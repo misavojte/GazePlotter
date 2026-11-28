@@ -172,6 +172,9 @@ export const CROSSHAIR_COLOR = '#007acc'
  *  step line) reuses it instead of duplicating the appearance. */
 export const CROSSHAIR_DASH = [2, 2]
 
+/** Corner radius (px) of every hover tint: the matrix tiles' and colorbar's soft corner. */
+const STRIP_RADIUS = 3
+
 /**
  * Translucent crosshair band — the shared hover-highlight fill. Alpha varies
  * by plot, and bands may stack (evolving-metrics layers a 0.08 window band
@@ -188,7 +191,10 @@ export function fillCrosshairBand(
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.fillStyle = CROSSHAIR_COLOR
-  ctx.fillRect(x, y, width, height)
+  // The strip mark's soft corners, so every hover tint shares one shape.
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, Math.max(0, Math.min(STRIP_RADIUS, width / 2, height / 2)))
+  ctx.fill()
   ctx.restore()
 }
 
@@ -267,111 +273,10 @@ export const rowStrips = (
     along: 'x',
   }))
 
-let _segmentsScratch: number[] = []
-
 /**
- * Given a set of rectangular highlight regions, calculates flat [x1, y1, x2, y2, ...]
- * coordinate segments for dashed guide lines strictly along the OUTER edges of their union.
- * Inner dashed lines at crossings or shared abutting borders are omitted.
- */
-export function getOuterCrosshairSegments(rects: readonly HighlightRect[]): readonly number[] {
-  _segmentsScratch.length = 0
-  for (let i = 0; i < rects.length; i++) {
-    const along = rects[i].along ?? 'both'
-    if (along === 'x' || along === 'both') {
-      pushOuterEdge(rects, i, true, true)
-      pushOuterEdge(rects, i, true, false)
-    }
-    if (along === 'y' || along === 'both') {
-      pushOuterEdge(rects, i, false, true)
-      pushOuterEdge(rects, i, false, false)
-    }
-  }
-  return _segmentsScratch
-}
-
-/**
- * One edge of one rect: collect the spans other rects cover on it, then push
- * what remains. A rect strictly crossing the edge always covers it; on a
- * coincident edge the OPPOSITE edge (their union is seamless there) covers
- * outright while the SAME edge dedups by index, so exactly one owner draws it.
- * `horizontal` picks the edge axis; `isNear` is top/left vs bottom/right.
- */
-function pushOuterEdge(
-  rects: readonly HighlightRect[],
-  i: number,
-  horizontal: boolean,
-  isNear: boolean
-): void {
-  const r = rects[i]
-  const fixed = horizontal
-    ? isNear ? r.y : r.y + r.height
-    : isNear ? r.x : r.x + r.width
-  const spanMin = horizontal ? r.x : r.y
-  const spanMax = horizontal ? r.x + r.width : r.y + r.height
-
-  const covered: Array<{ min: number; max: number }> = []
-  for (let j = 0; j < rects.length; j++) {
-    if (j === i) continue
-    const o = rects[j]
-    const oAlong = o.along ?? 'both'
-    const oNear = horizontal ? o.y : o.x
-    const oFar = horizontal ? o.y + o.height : o.x + o.width
-    const alongMatches =
-      oAlong === 'both' || oAlong === (horizontal ? 'x' : 'y')
-    const sameEdge = isNear ? oNear : oFar
-    const oppositeEdge = isNear ? oFar : oNear
-    if (
-      (fixed > oNear && fixed < oFar) ||
-      (fixed === oppositeEdge && alongMatches) ||
-      (fixed === sameEdge && alongMatches && j < i)
-    ) {
-      covered.push(
-        horizontal
-          ? { min: o.x, max: o.x + o.width }
-          : { min: o.y, max: o.y + o.height }
-      )
-    }
-  }
-  subtractIntervalsAndPush(spanMin, spanMax, alignToPixelCenter(fixed), horizontal, covered)
-}
-
-function subtractIntervalsAndPush(
-  start: number,
-  end: number,
-  cross: number,
-  horizontal: boolean,
-  covered: readonly { min: number; max: number }[]
-): void {
-  let remaining = [{ min: start, max: end }]
-  for (let cIdx = 0; cIdx < covered.length && remaining.length > 0; cIdx++) {
-    const c = covered[cIdx]
-    const next: Array<{ min: number; max: number }> = []
-    for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
-      const r = remaining[rIdx]
-      if (c.max <= r.min || c.min >= r.max) {
-        next.push(r)
-      } else {
-        if (c.min > r.min) next.push({ min: r.min, max: c.min })
-        if (c.max < r.max) next.push({ min: c.max, max: r.max })
-      }
-    }
-    remaining = next
-  }
-  for (let k = 0; k < remaining.length; k++) {
-    const seg = remaining[k]
-    if (seg.max > seg.min) {
-      if (horizontal) _segmentsScratch.push(seg.min, cross, seg.max, cross)
-      else _segmentsScratch.push(cross, seg.min, cross, seg.max)
-    }
-  }
-}
-
-/**
- * Renders one or more highlight areas (strips, cells, or bands), filling their translucent
- * background in a single unified path pass (so meeting/crossing areas have uniform color
- * with zero alpha stacking) and drawing dashed outlines ONLY on the outer perimeter of their union.
- * Inner dashed lines at crossings or abutting borders are automatically omitted.
+ * Renders one or more highlight areas (strips, cells, or bands) as one tonal
+ * layer: a single path pass, so meeting or crossing areas have one uniform
+ * tint with no alpha stacking.
  */
 export function markCrosshairStrips(
   ctx: CanvasRenderingContext2D,
@@ -382,28 +287,27 @@ export function markCrosshairStrips(
 
   const alpha = rects[0].alpha ?? defaultAlpha
 
-  // Fill all rects in a single path pass so overlapping areas (crossings) do not stack alpha
+  // A tonal layer, the way Material 3 marks a hovered surface: a tint with
+  // softly rounded corners (the radius the matrix tiles and colorbar use) and
+  // no outline. Its own edges show where the row or column runs; a dashed
+  // border around it only added noise. All rects fill in ONE path pass, so a
+  // crossing does not stack alpha.
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.fillStyle = CROSSHAIR_COLOR
   ctx.beginPath()
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]
-    ctx.rect(r.x, r.y, r.width, r.height)
+    ctx.roundRect(r.x, r.y, r.width, r.height, Math.max(0, Math.min(STRIP_RADIUS, r.width / 2, r.height / 2)))
   }
   ctx.fill()
   ctx.restore()
-
-  const segments = getOuterCrosshairSegments(rects)
-  if (segments.length > 0) {
-    strokeCrosshairGuides(ctx, segments)
-  }
 }
 
+
 /**
- * THE strip mark: "this row / column is designated". A translucent band plus its
- * two LONG edges dashed — `along: 'x'` for a row (horizontal edges), `'y'` for a
- * column.
+ * THE strip mark: "this row / column is designated". A tonal band with soft
+ * corners; `along` says which way it runs (`'x'` a row, `'y'` a column).
  */
 export function markCrosshairStrip(
   ctx: CanvasRenderingContext2D,

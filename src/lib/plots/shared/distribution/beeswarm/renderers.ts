@@ -367,8 +367,14 @@ function crossLine(
   lineWidth: number
 ): void {
   const v = alignToPixelCenter(valuePx)
-  const lo = alignToPixelCenter(center - halfExtent)
-  const hi = alignToPixelCenter(center + halfExtent)
+  // A thick mark (the mean or median) gets round ends, the soft shape the
+  // swatches and tiles share; the round cap's overhang is taken off the length
+  // so the mark keeps its width. Hairline caps stay square and exact.
+  const round = lineWidth > 1
+  const trim = round ? lineWidth / 2 : 0
+  const lo = alignToPixelCenter(center - halfExtent + trim)
+  const hi = alignToPixelCenter(center + halfExtent - trim)
+  ctx.lineCap = round ? 'round' : 'butt'
   inked(ctx, lineWidth, () => {
     if (layout.orientation === 'vertical') {
       ctx.moveTo(lo, v)
@@ -378,6 +384,7 @@ function crossLine(
       ctx.lineTo(v, hi)
     }
   })
+  ctx.lineCap = 'butt'
 }
 
 /** A line along the value axis, at the slot's centre. */

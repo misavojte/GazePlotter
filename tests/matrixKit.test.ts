@@ -103,7 +103,7 @@ describe('matrix kit', () => {
     expect(matrixKit.overlay!.key!(scene, NO_CURSOR, scene.input)).toBe('||')
   })
 
-  it('draws a 130-AOI matrix, one fill per cell', () => {
+  it('draws a 130-AOI matrix, one tile per cell', () => {
     const n = 130
     const values = new Float64Array(n * n).map((_, i) => i % 97)
     const { scene, ctx } = sceneOf(
@@ -114,14 +114,15 @@ describe('matrix kit', () => {
     expect(matrixKit.fit!(scene, ctx)).toBeNull()
     const rec = recordingContext()
     matrixKit.draw(rec.ctx, scene, ctx.frame)
-    expect(rec.count('fillRect')).toBeGreaterThanOrEqual(n * n)
+    // A cell is a rounded tile, or a plain rect once it is too small for one.
+    expect(rec.count('roundRect') + rec.count('fillRect')).toBeGreaterThanOrEqual(n * n)
   })
 
   it('renders the whole plot headless, with no Svelte', () => {
     const rec = recordingContext()
     const build = renderPlot(rec.ctx, matrixKit, input(), { width: 500, height: 500, margin: 0 })
     expect(build.placeholder).toBeNull()
-    expect(rec.count('fillRect')).toBeGreaterThanOrEqual(4)
+    expect(rec.count('roundRect') + rec.count('fillRect')).toBeGreaterThanOrEqual(4)
     const card = recordingContext()
     expect(renderPlot(card.ctx, matrixKit, input({ placeholder: 'No AOIs' }), { width: 500, height: 500, margin: 0 }).scene).toBeNull()
   })

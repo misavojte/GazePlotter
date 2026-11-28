@@ -5,16 +5,15 @@
  * Designed to be plot-agnostic.
  */
 
-import { strokeCrispRect, strokeParallelLines } from '$lib/plots/shared/canvasUtils'
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
-import { GRIDLINE_PRIMARY, LEGEND_FONT } from './const'
-import { COLOR_FALLBACKS } from '$lib/color'
+import { LEGEND_FONT } from './const'
+import { COLOR_FALLBACKS, UI_COLORS } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
-import { ceilToNiceStep, groupThousands } from './timelineUtils'
+import { groupThousands } from './timelineUtils'
 
 /** Max wrapped lines for the colorbar title before it ellipsises (bounds the
  *  reserved legend height so the layout never has to grow unpredictably). */
@@ -33,46 +32,6 @@ function legendDecimals(span: number): number {
 function formatLegendValue(val: number, decimals: number): string {
   const rounded = Number(val.toFixed(decimals))
   return Number.isInteger(rounded) ? groupThousands(rounded) : rounded.toString()
-}
-
-/** Min px between two value labels on the bar. */
-const LEGEND_LABEL_MIN_GAP = 8
-
-/**
- * Nice interior values between the bar's ends (about two of them), so a colour
- * in the middle of the ramp can be read as a number, not only the extremes.
- * Labels that would crowd an end label, or each other, are dropped.
- */
-function innerLegendTicks(
-  min: number,
-  max: number,
-  barX: number,
-  barWidth: number,
-  endTexts: [string, string]
-): Array<{ text: string; x: number }> {
-  const span = max - min
-  if (!(span > 0) || barWidth <= 0) return []
-  const step = ceilToNiceStep(span / 3)
-  const decimals = Math.max(legendDecimals(span), Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))
-  const width = (t: string) => estimateTextWidth(t, LEGEND_FONT.SIZE, LEGEND_FONT.FAMILY)
-  const xOf = (v: number) => barX + ((v - min) / span) * barWidth
-  // Occupied [left, right] extents, starting with the two end labels.
-  const taken: Array<[number, number]> = [
-    [barX - width(endTexts[0]) / 2, barX + width(endTexts[0]) / 2],
-    [barX + barWidth - width(endTexts[1]) / 2, barX + barWidth + width(endTexts[1]) / 2],
-  ]
-  const out: Array<{ text: string; x: number }> = []
-  for (let v = Math.ceil(min / step) * step; v < max - step * 1e-6; v += step) {
-    if (v <= min + step * 1e-6) continue
-    const text = formatLegendValue(v, decimals)
-    const x = xOf(v)
-    const half = width(text) / 2
-    const clear = taken.every(([l, r]) => x + half + LEGEND_LABEL_MIN_GAP <= l || x - half - LEGEND_LABEL_MIN_GAP >= r)
-    if (!clear) continue
-    taken.push([x - half, x + half])
-    out.push({ text, x })
-  }
-  return out
 }
 
 export interface GradientLegendConfig {
@@ -138,8 +97,6 @@ export interface GradientLegendGeometry {
   labels?: {
     min?: { text: string; x: number; y: number }
     max?: { text: string; x: number; y: number }
-    /** Nice values between the ends, each with its own tick. */
-    inner?: Array<{ text: string; x: number; y: number }>
   }
 
   // Optional out-of-bounds end caps flanking the gradient bar
@@ -160,8 +117,8 @@ const GRADIENT_LEGEND_BAR_HEIGHT = 12
 /** Width of an out-of-bounds end cap flanking the gradient bar. */
 const GRADIENT_LEGEND_CAP_WIDTH = 15
 
-/** Gap between the bottom of the gradient bar and the value labels. */
-const GRADIENT_LEGEND_LABEL_GAP = 10
+/** Gap between the bottom of the gradient bar and the value labels (no tick marks between). */
+const GRADIENT_LEGEND_LABEL_GAP = 4
 
 /** Minimum available height before the legend switches to minimalist mode. */
 const GRADIENT_LEGEND_MINIMALIST_THRESHOLD = 30
@@ -328,8 +285,6 @@ export function computeGradientLegendGeometry(
             x: gradientX + barWidth,
             y: valuesY,
           },
-          inner: innerLegendTicks(valueRange[0], effectiveMaxValue, gradientX, barWidth, [minText, maxText])
-            .map(t => ({ ...t, y: valuesY })),
         }
       : undefined
 
@@ -385,19 +340,45 @@ export function gradientCapHit(
 // ============================================================================
 
 /** The bar or an out-of-bounds end cap: a fill with the crisp legend border. */
-function fillCapRect(ctx: CanvasRenderingContext2D, rect: LegendRect, fill: string | CanvasGradient): void {
-  // Quantize to integers so the fill matches the strokeCrispRect border exactly.
+/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix tiles. */
+const BAR_RADIUS = 3
+
+/**
+ * A filled bar segment with rounded OUTER corners only (`round` picks the
+ * ends), so the bar and its out-of-range caps join flat and read as one
+ * rounded piece. A hairline in the lightest border grey keeps a near-white end
+ * of the ramp visible on white without drawing a box around the colours.
+ */
+function fillCapRect(
+  ctx: CanvasRenderingContext2D,
+  rect: LegendRect,
+  fill: string | CanvasGradient,
+  round: { left: boolean; right: boolean } = { left: true, right: true }
+): void {
   const x = rect.x | 0
   const y = rect.y | 0
   const w = rect.width | 0
   const h = rect.height | 0
+  const r = Math.min(BAR_RADIUS, h / 2, w / 2)
+  const radii = [round.left ? r : 0, round.right ? r : 0, round.right ? r : 0, round.left ? r : 0]
   ctx.fillStyle = fill
-  ctx.fillRect(x, y, w, h)
-  strokeCrispRect(ctx, x, y, w, h, GRIDLINE_PRIMARY.COLOR, 1)
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, radii)
+  ctx.fill()
+  ctx.strokeStyle = UI_COLORS.BORDER_DEFAULT
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, radii.map(v => Math.max(0, v - 0.5)))
+  ctx.stroke()
 }
 
 /** A bordered left-to-right gradient bar; evenly spaced stops (one colour: it to black). */
-export function drawGradientBar(ctx: CanvasRenderingContext2D, rect: LegendRect, colors: readonly string[]): void {
+export function drawGradientBar(
+  ctx: CanvasRenderingContext2D,
+  rect: LegendRect,
+  colors: readonly string[],
+  round: { left: boolean; right: boolean } = { left: true, right: true }
+): void {
   const x = rect.x | 0
   const gradient = ctx.createLinearGradient(x, 0, x + (rect.width | 0), 0)
   if (colors.length >= 2) {
@@ -407,7 +388,7 @@ export function drawGradientBar(ctx: CanvasRenderingContext2D, rect: LegendRect,
     gradient.addColorStop(0, colors[0] || COLOR_FALLBACKS.WHITE)
     gradient.addColorStop(1, COLOR_FALLBACKS.BLACK)
   }
-  fillCapRect(ctx, rect, gradient)
+  fillCapRect(ctx, rect, gradient, round)
 }
 
 /**
@@ -434,11 +415,14 @@ export function drawGradientLegend(
   }
 
   // 2. Draw Gradient Bar (the 2/3-stop palettes, or a sampled ramp of any length)
-  drawGradientBar(ctx, gradientRect, colorScale)
+  // A cap takes over the rounded end on its side.
+  const hasBelow = !!(belowMinRect && geometry.belowMinColor)
+  const hasAbove = !!(aboveMaxRect && geometry.aboveMaxColor)
+  drawGradientBar(ctx, gradientRect, colorScale, { left: !hasBelow, right: !hasAbove })
 
   // 2b. Out-of-bounds end caps
-  if (belowMinRect && geometry.belowMinColor) fillCapRect(ctx, belowMinRect, geometry.belowMinColor)
-  if (aboveMaxRect && geometry.aboveMaxColor) fillCapRect(ctx, aboveMaxRect, geometry.aboveMaxColor)
+  if (hasBelow) fillCapRect(ctx, belowMinRect!, geometry.belowMinColor!, { left: true, right: false })
+  if (hasAbove) fillCapRect(ctx, aboveMaxRect!, geometry.aboveMaxColor!, { left: false, right: true })
 
   // 3. Draw Layout Labels (Min/Max)
   if (labels) {
@@ -453,19 +437,9 @@ export function drawGradientLegend(
     if (labels.max) {
       ctx.fillText(labels.max.text, labels.max.x, labels.max.y)
     }
-    const inner = labels.inner ?? []
-    for (const t of inner) ctx.fillText(t.text, t.x, t.y)
-
-    // 4. Draw down-ticks at both ends of the gradient bar and at each inner value
-    const tickY1 = (gradientRect.y + gradientRect.height) | 0
-    const edges = [
-      gradientRect.x | 0,
-      (gradientRect.x + gradientRect.width) | 0,
-      ...inner.map(t => Math.round(t.x)),
-    ]
-    ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
-    ctx.lineWidth = 1
-    strokeParallelLines(ctx, false, edges.length, i => edges[i] + 0.5, tickY1, tickY1 + 5)
+    // Only the two ends, and no tick marks: each label centres on its end, and
+    // a rounded end curves away from the bar's bottom edge, so a tick there
+    // would hang in the air.
   }
 }
 

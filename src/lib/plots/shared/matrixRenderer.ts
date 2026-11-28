@@ -9,7 +9,7 @@ import {
   type HighlightRect,
 } from '$lib/plots/shared/canvasUtils'
 import { UI_COLORS } from '$lib/color'
-import { truncatedAxisLabel, type MatrixLayout } from './matrixLayout'
+import { matrixTileShape, truncatedAxisLabel, type MatrixLayout } from './matrixLayout'
 
 export type MatrixRenderConfig = {
   layout: MatrixLayout
@@ -80,6 +80,9 @@ function drawMatrixCells(
   const cellCount = rowCount * colCount
   if (_cellColors.length < cellCount) _cellColors = new Array<string>(cellCount)
   const colors = _cellColors
+  const { gap, radius } = matrixTileShape(cellSize)
+  const inset = gap / 2
+  const side = cellSize - gap
 
   for (let row = 0; row < rowCount; row++) {
     const rowOffset = row * colCount
@@ -94,7 +97,13 @@ function drawMatrixCells(
           : config.getCellColor(value)
       colors[rowOffset + col] = color
       ctx.fillStyle = color
-      ctx.fillRect(x, y, cellSize, cellSize)
+      if (radius > 0) {
+        ctx.beginPath()
+        ctx.roundRect(x + inset, y + inset, side, side, radius)
+        ctx.fill()
+      } else {
+        ctx.fillRect(x + inset, y + inset, side, side)
+      }
     }
   }
 }
@@ -277,7 +286,8 @@ export function renderMatrixContent(
     config.drawCells(ctx, config.layout)
     drawMatrixGrid(ctx, config)
   } else {
-    drawMatrixGrid(ctx, config)
+    // Tiles separate themselves; the grid only frames cells too small for a gutter.
+    if (matrixTileShape(config.layout.cellSize).gap === 0) drawMatrixGrid(ctx, config)
     drawMatrixCells(ctx, config)
   }
   setUpFont(ctx)

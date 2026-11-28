@@ -89,6 +89,18 @@ export type MatrixLayout = {
   cellValueFontSize: number
 }
 
+/**
+ * Cells as tiles: a white gutter and softly rounded corners instead of grid
+ * lines. The gutter separates neighbours of similar colour without adding ink,
+ * and the rounding keeps a dense matrix from reading as a spreadsheet. Both
+ * shrink with the cell and vanish below a size where they would eat the data.
+ */
+export function matrixTileShape(cellSize: number): { gap: number; radius: number } {
+  if (cellSize >= 14) return { gap: 2, radius: Math.min(3, cellSize * 0.1) }
+  if (cellSize >= 8) return { gap: 1, radius: 1 }
+  return { gap: 0, radius: 0 }
+}
+
 /** Width (px) of `text` in the matrix label font. */
 const labelWidth = (text: string, fontSize: number) =>
   estimateTextWidth(text, fontSize, FONT_PRIMARY.FAMILY)
@@ -259,10 +271,12 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
 
   // Cell values show at the largest size whose widest formatted value fits the
   // cell with `pad` to spare; never in ultra-compact.
+  // Measured against the TILE, not the cell: the gutter is no room for text.
+  const tile = cellSize - matrixTileShape(cellSize).gap
   const valueFits = (size: number, pad: number) => {
     let widest = 0
     for (const v of cellValueLabels) widest = Math.max(widest, labelWidth(v, size))
-    return cellSize >= widest + pad && cellSize >= size + pad - 2
+    return tile >= widest + pad && tile >= size + pad - 2
   }
   const defaultCellFontSize = cfg.CELL_VALUE_FONT_SIZE
   const reducedCellFontSize = defaultCellFontSize - 2

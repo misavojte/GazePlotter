@@ -11,7 +11,7 @@ import { rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
   clipRect,
-  fillCrosshairBand,
+  markCrosshairStrip,
   strokeCrosshairGuides,
 } from '$lib/plots/shared/canvasUtils'
 import { FONT_PRIMARY, PLOT_BORDER_PX, ROW_LABEL_GAP } from '$lib/plots/shared/const'
@@ -311,26 +311,16 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       const { x: plotLeft, y: plotTop, width: plotWidth, height: plotHeight } = frame
       const halfCat = item.categoryWidth / 2
 
+      // The shared strip mark (a tonal band, as in the scarf and the matrices),
+      // plus the one guide at the pointer's value.
       if (scene.isVertical) {
-        fillCrosshairBand(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2)
-        const left = alignToPixelCenter(item.categoryCenter - halfCat)
-        const right = alignToPixelCenter(item.categoryCenter + halfCat)
+        markCrosshairStrip(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2, 'y')
         const y = alignToPixelCenter(mouseValuePx)
-        strokeCrosshairGuides(ctx, [
-          left, plotTop, left, plotTop + plotHeight,
-          right, plotTop, right, plotTop + plotHeight,
-          plotLeft, y, plotLeft + plotWidth, y,
-        ])
+        strokeCrosshairGuides(ctx, [plotLeft, y, plotLeft + plotWidth, y])
       } else {
-        fillCrosshairBand(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2)
-        const top = alignToPixelCenter(item.categoryCenter - halfCat)
-        const bottom = alignToPixelCenter(item.categoryCenter + halfCat)
+        markCrosshairStrip(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2, 'x')
         const x = alignToPixelCenter(mouseValuePx)
-        strokeCrosshairGuides(ctx, [
-          plotLeft, top, plotLeft + plotWidth, top,
-          plotLeft, bottom, plotLeft + plotWidth, bottom,
-          x, plotTop, x, plotTop + plotHeight,
-        ])
+        strokeCrosshairGuides(ctx, [x, plotTop, x, plotTop + plotHeight])
       }
     },
   },

@@ -573,7 +573,12 @@ export function drawLegend(
       ctx.strokeRect(x + 0.5, boxTop + 0.5, iconWidth - 1, barHeight - 1)
       ctx.fillRect(x, boxTop + barHeight + 1, iconWidth, item.height)
     } else {
-      ctx.fillRect(x, Math.round(item.y + (item.rowHeight - item.height) / 2), iconWidth, item.height)
+      // The same soft corners as the matrix tiles and the colorbar; a thin
+      // non-fixation bar becomes a pill.
+      const y = Math.round(item.y + (item.rowHeight - item.height) / 2)
+      ctx.beginPath()
+      ctx.roundRect(x, y, iconWidth, item.height, Math.min(2, item.height / 2))
+      ctx.fill()
     }
   }
 

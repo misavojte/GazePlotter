@@ -326,11 +326,11 @@ describe('time-axis cursor', () => {
 
 // PARITY: nothing in a mark encodes WHO designated it. A plot's own CROSSHAIR and
 // the PLOT CURSOR hand the SAME helper their rects, so they differ only in which
-// rects they pass: one fill pass over the union, dashes along the union's OUTER
-// edge only. Shapes with no local mark at all (a node, a SPLOM dot, a whole panel)
-// use the dashed outline forms, which are then the only mark those shapes have.
+// rects they pass: one tonal fill pass over the union, no outline. Shapes with no
+// local mark at all (a node, a SPLOM dot, a whole panel) use the dashed outline
+// forms, which are then the only mark those shapes have.
 describe('mark parity', () => {
-  it('marks a strip with a band plus its two LONG edges dashed', () => {
+  it('marks a strip as one tonal band, with no outline', () => {
     const row = recorder()
     markCrosshairStrip(row.ctx, 100, 50, 400, 20, 0.2, 'x')
     // The band is a filled subpath, not a bare fillRect: strips that meet share the
@@ -338,13 +338,13 @@ describe('mark parity', () => {
     expect(row.rects).toEqual([100, 50, 400, 20])
     expect(row.fills).toHaveLength(1)
     expect(row.ctx.fillStyle).toBe(CROSSHAIR_COLOR)
-    expect(row.points).toEqual([100, 50.5, 500, 50.5, 100, 70.5, 500, 70.5])
-    expect(row.dashes).toEqual([CROSSHAIR_DASH])
-    expect(row.ctx.strokeStyle).toBe(CROSSHAIR_COLOR)
+    expect(row.points).toEqual([])
+    expect(row.strokes).toHaveLength(0)
 
     const col = recorder()
     markCrosshairStrip(col.ctx, 100, 50, 20, 400, 0.2, 'y')
-    expect(col.points).toEqual([100.5, 50, 100.5, 450, 120.5, 50, 120.5, 450])
+    expect(col.rects).toEqual([100, 50, 20, 400])
+    expect(col.strokes).toHaveLength(0)
   })
 
   it('gives the local crosshair and the cursor the same strip, less the crossing', () => {
@@ -355,18 +355,16 @@ describe('mark parity', () => {
     const cursor = recorder()
     drawMatrixParticipantStrips(cursor.ctx, geom, { rows: [1], cols: [] })
     expect(cursor.rects).toEqual([10, 50, 90, 30])
-    expect(cursor.points).toEqual([10, 50.5, 100, 50.5, 10, 80.5, 100, 80.5])
+    expect(cursor.fills).toHaveLength(1)
 
     const local = recorder()
     drawMatrixCrosshair(local.ctx, geom, { row: 1, col: 2 })
     // Both strips in ONE fill pass, so the crossed cell is no darker than the rest.
     expect(local.rects).toEqual([70, 20, 30, 60, 10, 50, 90, 30])
     expect(local.fills).toHaveLength(1)
-    // The column strip, then the SAME row strip: its top edge cut over the column's
-    // 70..100 span, its bottom edge whole because nothing is highlighted below it.
-    expect(local.points.slice(8)).toEqual([10, 50.5, 70, 50.5, 10, 80.5, 100, 80.5])
-    // One dash setup for the whole mark, so the two strips cannot drift apart.
-    expect(local.dashes).toEqual([CROSSHAIR_DASH])
+    // The row strip is the cursor's strip exactly; no outline on either.
+    expect(local.rects.slice(4)).toEqual(cursor.rects)
+    expect(local.strokes).toHaveLength(0)
   })
 
   it('closes the outline only where the region is not a strip', () => {
@@ -410,32 +408,24 @@ describe('mark parity', () => {
   it('marks every strip the cursor set occupies, on either axis', () => {
     // Square, so the pair below has a row AND a column for both participants.
     const geom = { xOffset: 10, yOffset: 20, cellSize: 30, gridWidth: 90, gridHeight: 90 }
-    // 8 numbers = 2 segments = one strip's long edges.
     const rowOnly = recorder()
     drawMatrixParticipantStrips(rowOnly.ctx, geom, { rows: [1], cols: [] })
     // Geometry, not just arity: a row strip is full grid WIDTH, one cell tall, at
-    // the row's y — so a row/col or cellSize/gridHeight swap cannot pass.
-    expect(rowOnly.points).toEqual([10, 50.5, 100, 50.5, 10, 80.5, 100, 80.5])
+    // the row's y, so a row/col or cellSize/gridHeight swap cannot pass.
+    expect(rowOnly.rects).toEqual([10, 50, 90, 30])
 
-    // A PAIR on a participant x participant matrix: two rows and two columns. Every
-    // strip still contributes its two long edges, but only the parts on the union's
-    // outer edge: an edge crossing another marked strip is interior and drops out.
+    // A PAIR on a participant x participant matrix: two rows and two columns,
+    // all in ONE fill pass, so the crossings are no darker than the strips.
     const pair = recorder()
     drawMatrixParticipantStrips(pair.ctx, geom, { rows: [0, 2], cols: [0, 2] })
-    expect(pair.points).toEqual([
-      10, 20.5, 100, 20.5,      // row 0, top: the union's outer edge, full width
-      40, 50.5, 70, 50.5,       // row 0, bottom: only the span between the columns
-      40, 80.5, 70, 80.5,       // row 2, top: likewise
-      10, 110.5, 100, 110.5,    // row 2, bottom: outer edge, full width
-      10.5, 20, 10.5, 110,      // col 0, left: outer edge, full height
-      40.5, 50, 40.5, 80,       // col 0, right: only the span between the rows
-      70.5, 50, 70.5, 80,       // col 2, left: likewise
-      100.5, 20, 100.5, 110,    // col 2, right: outer edge, full height
-    ])
+    expect(pair.fills).toHaveLength(1)
+    expect(pair.rects).toEqual(expect.arrayContaining([10, 20, 90, 30, 10, 80, 90, 30]))
+    expect(pair.rects).toHaveLength(16)
+    expect(pair.strokes).toHaveLength(0)
 
     const neither = recorder()
     drawMatrixParticipantStrips(neither.ctx, geom, { rows: [], cols: [] })
-    expect(neither.points).toEqual([])
+    expect(neither.rects).toEqual([])
   })
 
   it('composes a cell into the participants it designates', () => {

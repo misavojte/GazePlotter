@@ -59,6 +59,10 @@ export function canvasRecorder() {
     rect(x: number, y: number, w: number, h: number) {
       rects.push(x, y, w, h)
     },
+    /** Rounded tiles and swatches: recorded like a rect subpath. */
+    roundRect(x: number, y: number, w: number, h: number) {
+      rects.push(x, y, w, h)
+    },
     fillRect(x: number, y: number, w: number, h: number) {
       fillRects.push({ x, y, w, h })
     },

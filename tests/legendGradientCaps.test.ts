@@ -122,7 +122,7 @@ function barStops(colorScale: string[]): [number, string][] {
   const ctx = {
     createLinearGradient: () => ({ addColorStop: (o: number, c: string) => stops.push([o, c]) }),
     fillRect: noop, strokeRect: noop, beginPath: noop, moveTo: noop, lineTo: noop,
-    stroke: noop, fillText: noop, save: noop, restore: noop,
+    roundRect: noop, fill: noop, stroke: noop, fillText: noop, save: noop, restore: noop,
   } as unknown as CanvasRenderingContext2D
   drawGradientLegend(ctx, computeGradientLegendGeometry({ ...MINIMAL, colorScale }))
   return stops
