@@ -28,7 +28,8 @@ export const MIN_LEGIBLE_SPLOM_CELL_SIZE = 12
 
 export const MATRIX_LAYOUT = {
   minCellSize: 20,
-  maxLabelLength: 85,
+  /** Px every name label may take at least; the layout grows it into free space. */
+  minLabelBudget: 85,
   COMPACT_THRESHOLD: 26,
   LABEL_FONT_SIZE: 12,
   CELL_VALUE_FONT_SIZE: 9,
@@ -73,6 +74,10 @@ export type MatrixLayout = {
   matrixBottom: number
   rowCount: number
   colCount: number
+  /** Px the row / column names may take before they truncate: at least
+   *  `minLabelBudget`, grown into whatever room the cells do not need. */
+  rowLabelBudget: number
+  colLabelBudget: number
   /** Either axis shows indices instead of names. */
   isCompactMode: boolean
   /** Rows show indices (else full names). */
@@ -154,12 +159,12 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
   // Full names: rows right-aligned, columns rotated −45° from their centre (the
   // band is the rotated extent; the last one leans past the grid's right edge).
   const lastColLabel = colCount ? colLabels[colCount - 1] : ''
-  const standard: AxisLabelExtent = {
-    rowWidth: estimateMaxLabelWidth(rowLabels, fontSize, cfg.maxLabelLength),
-    colHeight: (estimateMaxLabelWidth(colLabels, fontSize, cfg.maxLabelLength) + fontSize) * SIN_45,
-    rightReach:
-      (labelWidth(truncatedAxisLabel(lastColLabel, fontSize, cfg.maxLabelLength), fontSize) + fontSize / 2) * SIN_45,
-  }
+  const namesExtent = (rowBudget: number, colBudget: number): AxisLabelExtent => ({
+    rowWidth: estimateMaxLabelWidth(rowLabels, fontSize, rowBudget),
+    colHeight: (estimateMaxLabelWidth(colLabels, fontSize, colBudget) + fontSize) * SIN_45,
+    rightReach: (labelWidth(truncatedAxisLabel(lastColLabel, fontSize, colBudget), fontSize) + fontSize / 2) * SIN_45,
+  })
+  const standard = namesExtent(cfg.minLabelBudget, cfg.minLabelBudget)
   // Compact: index labels (the widest is the count; Ø marks a sentinel row),
   // columns upright and centred.
   const compact: AxisLabelExtent = {
@@ -207,11 +212,39 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
   else if (fits(rowsOnly)) rowsCompact = false
   else if (fits(colsOnly)) colsCompact = false
   const isCompactMode = rowsCompact || colsCompact
-  const labels: AxisLabelExtent = {
-    rowWidth: rowsCompact ? compact.rowWidth : standard.rowWidth,
-    colHeight: colsCompact ? compact.colHeight : standard.colHeight,
-    rightReach: colsCompact ? compact.rightReach : standard.rightReach,
+  const extentFor = (rowBudget: number, colBudget: number): AxisLabelExtent => {
+    const names = namesExtent(rowBudget, colBudget)
+    return {
+      rowWidth: rowsCompact ? compact.rowWidth : names.rowWidth,
+      colHeight: colsCompact ? compact.colHeight : names.colHeight,
+      rightReach: colsCompact ? compact.rightReach : names.rightReach,
+    }
   }
+
+  // Names truncate only where the room is really needed: each axis's budget
+  // grows from the floor toward its widest name for as long as the cells keep
+  // their size, so space the cells cannot use goes to the names instead of
+  // sitting empty beside truncated ones. Rows first (they cost width), then
+  // columns (they cost height).
+  const baseCell = fitWith(extentFor(cfg.minLabelBudget, cfg.minLabelBudget)).cell
+  const growBudget = (labelsOf: string[], cellAt: (budget: number) => number): number => {
+    let lo: number = cfg.minLabelBudget
+    let hi = Math.max(lo, ...labelsOf.map(l => Math.ceil(labelWidth(l, fontSize))))
+    if (cellAt(hi) >= baseCell) return hi
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (cellAt(mid) >= baseCell) lo = mid
+      else hi = mid
+    }
+    return lo
+  }
+  const rowLabelBudget = rowsCompact
+    ? cfg.minLabelBudget
+    : growBudget(rowLabels, b => fitWith(extentFor(b, cfg.minLabelBudget)).cell)
+  const colLabelBudget = colsCompact
+    ? cfg.minLabelBudget
+    : growBudget(colLabels, b => fitWith(extentFor(rowLabelBudget, b)).cell)
+  const labels = extentFor(rowLabelBudget, colLabelBudget)
   const cellPass1 = fitWith(labels).cell
   const isUltraCompactMode = cellPass1 < cfg.minCellSize
 
@@ -290,6 +323,8 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
     matrixBottom: yOffset + gridHeight,
     rowCount,
     colCount,
+    rowLabelBudget,
+    colLabelBudget,
     isCompactMode,
     rowsCompact: rowsCompact || isUltraCompactMode,
     colsCompact: colsCompact || isUltraCompactMode,

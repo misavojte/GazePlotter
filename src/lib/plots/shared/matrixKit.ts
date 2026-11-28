@@ -180,7 +180,6 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       rowLabels: rows,
       colLabels: cols,
       matrix,
-      maxLabelLength: MATRIX_LAYOUT.maxLabelLength,
       formatCellValue: v => (Number.isFinite(v) ? format(v) : '—'),
       getCellColor: v => {
         if (!Number.isFinite(v)) return nonFinite

@@ -19,7 +19,6 @@ export type MatrixRenderConfig = {
   colLabels: string[]
   /** Flat row-major values (rowCount × colCount). */
   matrix: ArrayLike<number>
-  maxLabelLength: number
   formatCellValue: (value: number) => string
   getCellColor: (value: number) => string
   showCellValue?: (value: number) => boolean
@@ -204,11 +203,12 @@ function axisLabelText(
   config: MatrixRenderConfig,
   labels: readonly string[],
   i: number,
-  compact: boolean
+  compact: boolean,
+  budget: number
 ): string {
   const { layout } = config
   if (!compact) {
-    return truncatedAxisLabel(labels[i], layout.fontSize, config.maxLabelLength)
+    return truncatedAxisLabel(labels[i], layout.fontSize, budget)
   }
   if (config.hasLastRowSentinel && i === labels.length - 1) return 'Ø'
   return layout.isUltraCompactMode ? i.toString() : (i + 1).toString()
@@ -235,7 +235,7 @@ function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRender
       ctx.stroke()
     }
 
-    ctx.fillText(axisLabelText(config, rowLabels, row, layout.rowsCompact), x, y)
+    ctx.fillText(axisLabelText(config, rowLabels, row, layout.rowsCompact, layout.rowLabelBudget), x, y)
   }
 }
 
@@ -269,7 +269,7 @@ function drawMatrixColumnLabels(ctx: CanvasRenderingContext2D, config: MatrixRen
       ctx.textBaseline = 'bottom'
     }
 
-    ctx.fillText(axisLabelText(config, colLabels, col, layout.colsCompact), 0, 0)
+    ctx.fillText(axisLabelText(config, colLabels, col, layout.colsCompact, layout.colLabelBudget), 0, 0)
     ctx.restore()
   }
 }

@@ -57,7 +57,7 @@ describe('matrix layout keeps its labels and titles on the canvas', () => {
           const last = labels[labels.length - 1]
           const reach = L.colsCompact
             ? width(String(labels.length)) / 2
-            : (width(truncatedAxisLabel(last, L.fontSize, MATRIX_LAYOUT.maxLabelLength)) + L.fontSize / 2) *
+            : (width(truncatedAxisLabel(last, L.fontSize, L.colLabelBudget)) + L.fontSize / 2) *
               Math.SQRT1_2
           expect(lastCentre + reach).toBeLessThanOrEqual(w - margin)
           expect(L.xOffset + L.gridWidth).toBeLessThan(w - margin)
@@ -123,5 +123,29 @@ describe('frame resolver vertical edge', () => {
       { left: { ticks: { positions: [0, 0.5, 1], labels } } }
     )
     expect(rect.x).toBe(Math.floor(PLOT_TICK_LABEL_GAP + Math.max(...labels.map(l => width(l)))))
+  })
+})
+
+describe('matrix label budget', () => {
+  const longNames = Array.from({ length: 6 }, (_, i) => `Absolute dwell time on area ${i}`)
+  const layout = (width: number, height: number) =>
+    computeMatrixLayout({
+      width,
+      height,
+      rowLabels: longNames,
+      colLabels: longNames,
+      xAxisTitle: 'Metric',
+      yAxisTitle: 'Metric',
+      cellValueLabels: ['-1.00', '1.00'],
+      layoutConfig: MATRIX_LAYOUT,
+    })
+
+  it('gives row names the width the cells cannot use, without shrinking the cells', () => {
+    // A wide canvas: the square grid is limited by height, so width is free.
+    const wide = layout(1200, 400)
+    const tight = layout(400, 400)
+    expect(wide.rowLabelBudget).toBeGreaterThan(tight.rowLabelBudget)
+    expect(tight.rowLabelBudget).toBeGreaterThanOrEqual(MATRIX_LAYOUT.minLabelBudget)
+    expect(wide.cellSize).toBeGreaterThanOrEqual(tight.cellSize)
   })
 })
