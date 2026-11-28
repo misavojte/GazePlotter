@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import {
   formatTimelineLabel,
-  calculateNiceStepSize,
   getTimelinePositionRatio,
-  createAdaptiveTimeline,
-  getIntermediateTicks,
+  timelineDomain,
   intervalAt,
 } from '$lib/plots/shared/timelineUtils'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 
 describe('timelineUtils', () => {
   describe('formatTimelineLabel', () => {
@@ -41,24 +40,6 @@ describe('timelineUtils', () => {
     })
   })
 
-  describe('calculateNiceStepSize', () => {
-    it('should return 1 for zero range', () => {
-      expect(calculateNiceStepSize(0, 6)).toBe(1)
-    })
-
-    it('should return a nice step size for large range', () => {
-      // range=1000, count=6 -> initial step = 200 -> nice=200
-      expect(calculateNiceStepSize(1000, 6)).toBe(200)
-      // range=1000, count=11 -> initial step = 100 -> nice=100
-      expect(calculateNiceStepSize(1000, 11)).toBe(100)
-    })
-
-    it('should return a nice step size for small range', () => {
-      // range=1, count=6 -> initial step = 0.2 -> nice=0.2
-      expect(calculateNiceStepSize(1, 6)).toBe(0.2)
-    })
-  })
-
   describe('getTimelinePositionRatio', () => {
     const timeline = { minValue: 0, maxValue: 1000 }
 
@@ -85,91 +66,26 @@ describe('timelineUtils', () => {
     })
   })
 
-  describe('createAdaptiveTimeline', () => {
-    it('should create a timeline for typical range', () => {
-      const timeline = createAdaptiveTimeline(0, 1000, 6)
-      expect(timeline.minValue).toBe(0)
-      expect(timeline.maxValue).toBe(1000)
-      expect(timeline.ticks).toHaveLength(6)
-      expect(timeline.ticks[0].value).toBe(0)
-      expect(timeline.ticks[5].value).toBe(1000)
-      expect(timeline.ticks[0].isNice).toBe(true)
-      expect(timeline.ticks[5].isNice).toBe(true)
+  describe('timelineDomain', () => {
+    it('is the data range, the axis ending at the data', () => {
+      expect(timelineDomain(150, 850)).toEqual({ minValue: 150, maxValue: 850 })
     })
 
-    it('should ensure ticks are within bounds', () => {
-      const timeline = createAdaptiveTimeline(150, 850, 6)
-      expect(timeline.minValue).toBe(150)
-      expect(timeline.maxValue).toBe(850)
-      expect(timeline.ticks[0].value).toBe(150)
-      expect(timeline.ticks[timeline.ticks.length - 1].value).toBe(850)
-    })
-
-    it('should handle zero range', () => {
-      const timeline = createAdaptiveTimeline(0, 0, 6)
-      expect(timeline.ticks).toHaveLength(1)
-      expect(timeline.ticks[0].value).toBe(0)
-    })
-
-    it('should handle negative min value by clamping to zero', () => {
-      const timeline = createAdaptiveTimeline(-100, 500, 6)
-      expect(timeline.minValue).toBe(0)
-    })
-
-    it('should round up to nice max when roundToNiceMax is true', () => {
-      // range 850, count 6 -> step 200. Nice max should be 1000.
-      const timeline = createAdaptiveTimeline(0, 850, 6, true)
-      expect(timeline.maxValue).toBe(1000)
-      expect(timeline.ticks[timeline.ticks.length - 1].value).toBe(1000)
-    })
-
-    it('should not round up to nice max when roundToNiceMax is false', () => {
-      const timeline = createAdaptiveTimeline(0, 850, 6, false)
-      expect(timeline.maxValue).toBe(850)
-    })
-  })
-
-  describe('getIntermediateTicks', () => {
-    it('should return ticks between first and last', () => {
-      const timeline = createAdaptiveTimeline(0, 1000, 6)
-      const intermediate = getIntermediateTicks(timeline)
-      expect(intermediate).toHaveLength(4)
-      expect(intermediate[0].value).toBe(200)
-      expect(intermediate[3].value).toBe(800)
-    })
-
-    it('should return empty array if less than 3 ticks', () => {
-      const timeline = {
-        minValue: 0,
-        maxValue: 100,
-        ticks: [
-          { label: '0', value: 0, position: 0, isNice: true },
-          { label: '100', value: 100, position: 1, isNice: true },
-        ],
-      }
-      expect(getIntermediateTicks(timeline)).toHaveLength(0)
+    it('clamps a negative min to zero and a max below min up to it', () => {
+      expect(timelineDomain(-100, 500).minValue).toBe(0)
+      expect(timelineDomain(300, 100)).toEqual({ minValue: 300, maxValue: 300 })
     })
   })
 
   describe('a VALUE axis must be labelled by the tick labels, never by rounding', () => {
-    // A nice step is often fractional — 2.5 × 10^n, or anything at all when the
-    // range is small — so an integer formatter collapses distinct ticks onto one
-    // string and can print a top label ABOVE the axis maximum. The Metric
-    // Timeline's overlay Y axis did exactly that (0, 0.5, 1, 1.5 -> "0","1","1","2").
+    // A nice step is often fractional (2.5 x 10^n, or anything when the range is
+    // small), so an integer formatter would collapse distinct ticks onto one
+    // string and print a top label above the axis maximum. The Metric Timeline's
+    // overlay Y axis once did exactly that (0, 0.5, 1, 1.5 -> "0","1","1","2").
     it.each([3, 2.5, 1, 0.8, 15, 12])('keeps ticks distinct and truthful for max %s', max => {
-      const nice = createAdaptiveTimeline(0, max, 6).ticks.filter(t => t.isNice)
-      const labels = nice.map(t => t.label)
-
-      expect(new Set(labels).size).toBe(labels.length)
-      for (const t of nice) {
-        expect(Number(t.label.replace(/,/g, ''))).toBeCloseTo(t.value, 6)
-        expect(t.value).toBeLessThanOrEqual(max)
-      }
-    })
-
-    it('produces a fractional step for a small range, which is why rounding lies', () => {
-      expect(calculateNiceStepSize(3, 6)).toBe(0.5)
-      expect(calculateNiceStepSize(15, 6)).toBe(2.5)
+      const { labels } = timelineTicksFor(timelineDomain(0, max))(400)
+      expect(new Set(labels).size).toBe(labels!.length)
+      for (const label of labels!) expect(Number(label)).toBeLessThanOrEqual(max)
     })
   })
 })

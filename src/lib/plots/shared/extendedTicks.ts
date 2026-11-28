@@ -40,10 +40,10 @@ export interface ExtendedTicksOptions {
   pxPerLabel?: number
   /** Min px between two neighbouring labels (default 12). */
   minGap?: number
-  /** Bounds on the target label count, whatever the length (default 3 and 7):
-   *  a value axis wants a few reference values, never one, never a ruler. */
+  /** Floor on the target label count, however short the axis (default 3): a
+   *  value axis needs a few reference values, never just its two ends. There is
+   *  no ceiling: a wider axis gets more labels, at the same density. */
   minLabels?: number
-  maxLabels?: number
   /** Keep every label inside [dmin, dmax] (the axis does not extend past the data). Default true. */
   onlyInside?: boolean
   /** Whole-number steps only (an index axis: fixation 1, 2, 3). Default false. */
@@ -134,7 +134,6 @@ export function extendedTicks(dmin: number, dmax: number, options: ExtendedTicks
     onlyInside: true,
     integer: false,
     minLabels: 3,
-    maxLabels: 7,
     ...options,
   }
   const ends = (): ExtendedTicks => {
@@ -145,10 +144,27 @@ export function extendedTicks(dmin: number, dmax: number, options: ExtendedTicks
     return ends()
   }
 
-  // Target label count from the axis length, within the bounds (and at least
-  // 2, so density is defined). A target only: legibility still has the last word.
-  const m = Math.max(2, opts.minLabels, Math.min(opts.maxLabels, Math.round(opts.lengthPx / opts.pxPerLabel) + 1))
+  // Target label count from the axis length, at least the floor (and 2, so
+  // density is defined).
+  const m = Math.max(2, opts.minLabels, Math.round(opts.lengthPx / opts.pxPerLabel) + 1)
 
+  // The floor is a rule, not a preference: fewer labels only when no labeling
+  // with at least the floor fits legibly (a very short axis).
+  return (
+    searchLabelings(dmin, dmax, m, Math.max(2, opts.minLabels), opts) ??
+    searchLabelings(dmin, dmax, m, 2, opts) ??
+    ends()
+  )
+}
+
+/** The best-scoring legible labeling with at least `kMin` labels, or null. */
+function searchLabelings(
+  dmin: number,
+  dmax: number,
+  m: number,
+  kMin: number,
+  opts: Required<ExtendedTicksOptions>
+): ExtendedTicks | null {
   let best: ExtendedTicks | null = null
   let bestScore = -2
 
@@ -160,7 +176,7 @@ export function extendedTicks(dmin: number, dmax: number, options: ExtendedTicks
       if (W[0] * sm + W[1] + W[2] + W[3] < bestScore) continue
       anyQ = true
 
-      for (let k = 2; k < 50; k++) {
+      for (let k = kMin; k < 50; k++) {
         const dm = densityMax(k, m)
         if (W[0] * sm + W[1] + W[2] * dm + W[3] < bestScore) break
 
@@ -203,5 +219,5 @@ export function extendedTicks(dmin: number, dmax: number, options: ExtendedTicks
     if (!anyQ) break
   }
 
-  return best ?? ends()
+  return best
 }

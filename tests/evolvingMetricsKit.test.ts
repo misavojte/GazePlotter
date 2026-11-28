@@ -19,7 +19,7 @@ import { PLOT_LEGEND_GAP } from '$lib/plots/shared/const'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { recordingContext } from './helpers/canvasRecorder'
 
 const win = (startMs: number, endMs: number, value: number): EvolvingMetricsWindow => ({
@@ -39,7 +39,7 @@ function result(over: Partial<EvolvingMetricsResult> = {}): EvolvingMetricsResul
       // Only early data: the later time is a gap for Cy.
       { id: 30, label: 'Cy', windows: [win(0, 250, 1)] },
     ],
-    timeline: createAdaptiveTimeline(0, 1000, 6),
+    timeline: timelineDomain(0, 1000),
     xAxisLabel: 'Elapsed time / ms',
     yAxisLabel: 'Average fixation duration / ms',
     maxTime: 1000,

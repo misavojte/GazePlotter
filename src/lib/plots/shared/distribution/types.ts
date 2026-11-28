@@ -1,5 +1,5 @@
 import type { Scope } from '$lib/metrics'
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 
 /**
  * The figure's data contract: ONE DISTRIBUTION PER CATEGORY SLOT, drawn as a
@@ -85,7 +85,7 @@ export interface CategoryDistribution {
 
 export interface DistributionResult {
   data: CategoryDistribution[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   /**
    * Raw maximum across individual values (and whiskers for the boxplot
    * overlay), before nice-rounding is applied to the timeline. Exposed so

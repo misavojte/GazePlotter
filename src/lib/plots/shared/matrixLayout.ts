@@ -1,5 +1,6 @@
 import { getGradientLegendRequiredHeight } from './legendGradient'
-import { axisTitleLineHeight, calculateTickStep, wrapAxisTitle } from './axisUtils'
+import { axisTitleLineHeight, wrapAxisTitle } from './axisUtils'
+import { indexStride } from './ticks'
 import { FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_BORDER_PX, PLOT_TICK_LABEL_GAP } from './const'
 import { estimateTextWidth, truncateTextToPixelWidth } from '$lib/shared/textMeasure'
 
@@ -123,19 +124,6 @@ function estimateMaxLabelWidth(
   return max
 }
 
-/**
- * Compact-mode label-skip stride for one axis: derived from the digit width of
- * the axis' index labels against the cell size (the same rule the former
- * square layout applied to a single shared count).
- */
-function compactThinFactor(
-  count: number,
-  fontSize: number,
-  cellSize: number
-): number {
-  const approxIndexWidth = labelWidth(count.toString(), fontSize)
-  return Math.max(1, Math.ceil((approxIndexWidth + 4) / cellSize))
-}
 
 /** What one label mode occupies: row-label width, column-label height, and the last column label's reach right of its centre. */
 interface AxisLabelExtent {
@@ -260,14 +248,10 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
   let colThinFactor = 1
   let showAxisLabels = true
 
-  if (isUltraCompactMode) {
-    rowThinFactor = calculateTickStep(rowCount)
-    colThinFactor = calculateTickStep(colCount)
-  } else if (isCompactMode) {
-    if (rowsCompact) rowThinFactor = compactThinFactor(rowCount, fontSize, cellSize)
-    if (colsCompact) colThinFactor = compactThinFactor(colCount, fontSize, cellSize)
-    if (cellSize < 5) showAxisLabels = false
-  }
+  // Index labels thin by the axis rule (Extended Wilkinson for the axis length).
+  if (isUltraCompactMode || rowsCompact) rowThinFactor = indexStride(rowCount, rowCount * cellSize)
+  if (isUltraCompactMode || colsCompact) colThinFactor = indexStride(colCount, colCount * cellSize, 'horizontal')
+  if (isCompactMode && !isUltraCompactMode && cellSize < 5) showAxisLabels = false
 
   // Cell values show at the largest size whose widest formatted value fits the
   // cell with `pad` to spare; never in ultra-compact.

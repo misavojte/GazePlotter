@@ -26,7 +26,7 @@ import { defineKit } from '$lib/plots/shared/kit'
 import { highlightTooltip } from '$lib/plots/shared/legendRendering'
 import { TICK_LENGTH, fillPlotAreaBackground } from '$lib/plots/shared/plotArea'
 import { timelineTicksFor } from '$lib/plots/shared/ticks'
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import {
   drawCategoryDelimiters,
@@ -53,7 +53,7 @@ const CATEGORY_LABEL_GAP = 6
 
 export interface BeeswarmInput {
   data: CategoryDistribution[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   axisLabel: string
   orientation: 'horizontal' | 'vertical'
   statisticalOverlay?: StatisticalOverlayType

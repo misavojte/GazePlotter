@@ -4,7 +4,7 @@
  * whole-number ticks starting at 1, and hover snaps to the nearest pair.
  */
 import { describe, expect, it } from 'vitest'
-import { indexTicks } from '$lib/plots/shared/ticks'
+import { indexTicksFor } from '$lib/plots/shared/ticks'
 import {
   buildRecurrenceTooltipContent,
   latticeOffset,
@@ -13,41 +13,25 @@ import {
 } from '$lib/plots/recurrence/core'
 import type { RecurrenceData } from '$lib/plots/recurrence/types'
 
-describe('indexTicks', () => {
-  it('labels 1 at the origin, then multiples of a nice step', () => {
-    expect(indexTicks(47, 5).labels).toEqual(['1', '10', '20', '30', '40'])
-  })
-
-  it('puts item 1 at 0 and item N at 1', () => {
-    const { positions, labels } = indexTicks(11, 5)
-    expect(positions[0]).toBe(0)
-    expect(labels?.at(-1)).toBe('10')
-    expect(positions.at(-1)).toBeCloseTo(0.9)
-  })
-
-  it('labels every item on short axes', () => {
-    expect(indexTicks(2, 5).labels).toEqual(['1', '2'])
-    expect(indexTicks(5, 5).labels).toEqual(['1', '2', '3', '4', '5'])
-  })
-
-  it('never uses a fractional step', () => {
-    for (let n = 2; n <= 400; n++) {
-      for (const label of indexTicks(n, 5).labels!) {
-        expect(Number.isInteger(Number(label))).toBe(true)
-      }
+describe('indexTicksFor', () => {
+  it('ticks item 1 at the origin, then whole numbers', () => {
+    for (const n of [2, 5, 11, 47, 400]) {
+      const { positions, labels } = indexTicksFor(n)(400)
+      expect(positions[0]).toBe(0)
+      expect(labels![0]).toBe('1')
+      for (const label of labels!) expect(Number.isInteger(Number(label))).toBe(true)
+      for (const p of positions) expect(p).toBeLessThanOrEqual(1)
     }
   })
 
   it('can tick item 1 without labelling it, for a shared origin', () => {
-    const { positions, labels } = indexTicks(47, 5, { labelFirst: false })
+    const { positions, labels } = indexTicksFor(47, { labelFirst: false })(400)
     expect(positions[0]).toBe(0)
-    expect(labels).toEqual(['', '10', '20', '30', '40'])
+    expect(labels![0]).toBe('')
   })
 
   it('inverts for a bottom-origin axis', () => {
-    const { positions } = indexTicks(11, 5, { invert: true })
-    expect(positions[0]).toBe(1)
-    expect(positions.at(-1)).toBeCloseTo(0.1)
+    expect(indexTicksFor(11, { invert: true })(400).positions[0]).toBe(1)
   })
 })
 

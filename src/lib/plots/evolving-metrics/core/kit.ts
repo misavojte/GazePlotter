@@ -52,7 +52,7 @@ import {
 } from '$lib/plots/shared/plotArea'
 import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import {
-  createAdaptiveTimeline,
+  timelineDomain,
   intervalAt,
 } from '$lib/plots/shared/timelineUtils'
 import { rasterizeOverlayDensity, packOverlayDensity } from './overlayDensity'
@@ -181,7 +181,7 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
     participantCount > 0 &&
     probeHeight(data, timeAxes, size) / participantCount < COMPACT_THRESHOLD
 
-  const yTimeline = heatmap ? null : createAdaptiveTimeline(0, data.valueMax, 6)
+  const yTimeline = heatmap ? null : timelineDomain(0, data.valueMax)
   const yAxisMax = yTimeline ? yTimeline.maxValue : data.valueMax
 
   // Heatmap participant row labels, capped + pre-truncated (truncatedRowLabels

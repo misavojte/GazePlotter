@@ -1,4 +1,5 @@
 import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, ROW_LABEL_GAP } from './const'
+import { indexStride } from './ticks'
 import {
   estimateTextWidth,
   truncateTextToPixelWidth,
@@ -179,13 +180,6 @@ export function drawYAxisMainLabel(
   ctx.restore()
 }
 
-/** Smallest nice tick step that thins `count` index ticks down to ≤10. */
-const NICE_STEPS = [5, 10, 20, 25, 50, 100, 200, 500, 1000]
-
-export function calculateTickStep(count: number): number {
-  return NICE_STEPS.find(step => count / step <= 10) ?? 1000
-}
-
 /** Gap (px) from the plot's left edge to the right-aligned index tick labels. */
 const INDEX_AXIS_TICK_GAP = 8
 
@@ -202,8 +196,8 @@ export const participantIndexAxisWidth = (count: number): number =>
 /**
  * Rotated participant-index Y axis for compact participant-row plots (scarf,
  * evolving-metrics heatmap): a two-line "Participants / [order indices]" title
- * in the left gutter plus index labels every {@link calculateTickStep} rows,
- * with the last index always shown.
+ * in the left gutter plus index labels every {@link indexStride} rows (the
+ * same rule as every axis), with the last index always shown.
  */
 export function drawParticipantIndexAxis(
   ctx: CanvasRenderingContext2D,
@@ -229,7 +223,7 @@ export function drawParticipantIndexAxis(
 
   ctx.textAlign = 'right'
   const tickX = plotLeft - INDEX_AXIS_TICK_GAP
-  const step = calculateTickStep(count)
+  const step = indexStride(count, count * rowPitch)
   for (let i = 0; i < count; i += step) {
     ctx.fillText(String(i), tickX, plotTop + i * rowPitch + rowPitch / 2)
   }

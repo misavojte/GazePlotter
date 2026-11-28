@@ -22,8 +22,8 @@ import {
 } from '$lib/data/types'
 import { SEGMENT_STRIDE, SegmentField } from '$lib/data/binary/schema'
 import {
-  createAdaptiveTimeline,
-  type AdaptiveTimeline,
+  timelineDomain,
+  type TimelineDomain,
 } from '$lib/plots/shared/timelineUtils'
 import { OVERLAY_EVENT_STRIDE, SCARF_IDENTIFIERS } from '../const'
 import type {
@@ -183,7 +183,7 @@ function createScarfPlotAxis(
   participantIds: number[],
   stimulusId: number,
   settings: ScarfPlotSettings
-): AdaptiveTimeline {
+): TimelineDomain {
   const { minValue, maxValue } = calculateTimelineRange(
     engine,
     participantIds,
@@ -192,15 +192,11 @@ function createScarfPlotAxis(
   )
 
   if (settings.timeline === 'relative') {
-    return createAdaptiveTimeline(0, 100)
+    return timelineDomain(0, 100)
   } else if (settings.timeline === 'ordinal') {
-    return createAdaptiveTimeline(
-      minValue,
-      maxValue,
-      Math.min(10, maxValue - minValue)
-    )
+    return timelineDomain(minValue, maxValue)
   } else {
-    return createAdaptiveTimeline(minValue, maxValue)
+    return timelineDomain(minValue, maxValue)
   }
 }
 

@@ -10,7 +10,7 @@ import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '$lib/plots/aoi-
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { recordingContext } from './helpers/canvasRecorder'
 
 const kit = aoiStreamKit
@@ -35,7 +35,7 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
       color: ['#ff0000', '#00ff00', '#0000ff', '#ff00ff', '#00ffff', '#ffff00'][i % 6],
       values: Float32Array.from(row),
     })),
-    timeline: createAdaptiveTimeline(0, binCount * 100, 6),
+    timeline: timelineDomain(0, binCount * 100),
     binCount,
     windowSize: 100,
     stepSize: 100,
@@ -209,7 +209,7 @@ describe('AOI Timeline kit', () => {
     expect(key([200])).not.toBe(':')
     expect(key([200])).toBe(key([200, 9999]))
     // No bins: the fabricated empty timeline takes no guide.
-    const empty = sceneOf(input({}, { data: result([], { timeline: createAdaptiveTimeline(0, 100, 6) }) }))
+    const empty = sceneOf(input({}, { data: result([], { timeline: timelineDomain(0, 100) }) }))
     expect(kit.overlay!.key!(empty.scene, { times: [50], participants: [] }, input())).toBe(':')
   })
 

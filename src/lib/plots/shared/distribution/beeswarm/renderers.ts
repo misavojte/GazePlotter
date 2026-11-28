@@ -1,5 +1,5 @@
 import {
-  type AdaptiveTimeline,
+  type TimelineDomain,
   getTimelinePositionRatio,
 } from '$lib/plots/shared/timelineUtils'
 import { alignToPixelCenter, strokeParallelLines } from '$lib/plots/shared/canvasUtils'
@@ -14,7 +14,7 @@ export interface BeeswarmLayout {
   plotWidth: number
   plotHeight: number
   orientation: 'horizontal' | 'vertical'
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   items: CategorySlotLayout[]
 }
 

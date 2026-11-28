@@ -1,4 +1,4 @@
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { ParticipantScope } from '$lib/data/types'
 
 export type EvolvingMetricsSettings = ParticipantScope & {
@@ -51,7 +51,7 @@ export interface EvolvingMetricsParticipant {
 
 export interface EvolvingMetricsResult {
   participants: EvolvingMetricsParticipant[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   xAxisLabel: string
   yAxisLabel: string
   maxTime: number

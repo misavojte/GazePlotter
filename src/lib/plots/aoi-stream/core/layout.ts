@@ -8,9 +8,7 @@ import {
 import { calculateIdealStripHeight } from './ridgeline'
 import { desaturateToWhite, samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
-import { ceilToNiceStep } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
-import { computeNiceYAxis } from './axis'
 
 export interface RenderBuckets {
   xPositions: Float32Array
@@ -104,7 +102,6 @@ export interface StreamCoordsResult {
   yAxisMin: number
   yAxisMax: number
   axisHalfRange: number
-  axisTicks: number[]
   seriesPaint: StreamPaintInfo[]
   seriesRanks: Int32Array | null
 }
@@ -113,40 +110,29 @@ export interface AoiStreamYAxis {
   yAxisMin: number
   yAxisMax: number
   axisHalfRange: number
-  axisTicks: number[]
 }
 
 /**
- * Y-axis domain (range + nice tick values) for the stream plot. Pixel-independent
- * — derived only from the data's `maxTotal` / `maxValue` and the alignment — so a
- * figure can build the left-axis tick-label strings at layout-derive time (to
- * reserve the left gutter) without running the allocating coordinate transform
- * below. `transformStreamDataToCoordinates` consumes this too, so the domain has
- * a single source and the reserved gutter matches the drawn ticks exactly.
+ * Y-axis domain for the stream plot, from the data's `maxTotal` and the
+ * alignment alone. The axis ticks (`ticksFor`) and the coordinate transform
+ * below both read it, so the drawn ticks and the layers share one domain.
  */
 export function computeAoiStreamYAxis(
-  data: Pick<AoiStreamPlotResult, 'maxTotal' | 'maxValue'>,
+  data: Pick<AoiStreamPlotResult, 'maxTotal'>,
   alignment: StreamCoordsParams['alignment']
 ): AoiStreamYAxis {
   const maxTotalForAxis = Math.max(1, data.maxTotal)
-  const maxCellForRidge = Math.max(data.maxValue, Number.EPSILON)
 
   if (alignment === 'stream') {
-    const { axisHalfRange, ticks } = computeNiceYAxis(maxTotalForAxis / 2)
-    return { yAxisMin: -axisHalfRange, yAxisMax: axisHalfRange, axisHalfRange, axisTicks: ticks }
+    // The band hugs the data with a fixed headroom (HEADROOM_FACTOR - 1), the
+    // edge never snapped to a tick: the ticks are chosen inside it.
+    const axisHalfRange = Math.max(1, (maxTotalForAxis / 2) * Y_AXIS.HEADROOM_FACTOR)
+    return { yAxisMin: -axisHalfRange, yAxisMax: axisHalfRange, axisHalfRange }
   }
-  if (alignment === 'distribution') {
-    const step = ceilToNiceStep(maxTotalForAxis / (Y_AXIS.TARGET_POSITIVE_TICKS * 2))
-    const axisMax = Math.max(step, Math.ceil(maxTotalForAxis / step) * step)
-    const axisTicks = [0]
-    for (let v = step; v <= axisMax + step * 0.001; v += step) axisTicks.push(v)
-    return { yAxisMin: 0, yAxisMax: axisMax, axisHalfRange: 50, axisTicks }
-  }
-  if (alignment === 'ridgeline') {
-    return { yAxisMin: 0, yAxisMax: 100, axisHalfRange: 50, axisTicks: [0, maxCellForRidge] }
-  }
-  // heatmap: no left value axis (AOI row labels instead)
-  return { yAxisMin: 0, yAxisMax: 100, axisHalfRange: 50, axisTicks: [0] }
+  // Stacked: the axis ends at the data, as every value axis does.
+  if (alignment === 'distribution') return { yAxisMin: 0, yAxisMax: maxTotalForAxis, axisHalfRange: 50 }
+  // Ridgeline and heatmap: no left value axis (a scale bar / AOI row labels).
+  return { yAxisMin: 0, yAxisMax: 100, axisHalfRange: 50 }
 }
 
 /**
@@ -234,7 +220,7 @@ export function transformStreamDataToCoordinates(
   // 2. Axis and Scaling Configuration. The domain (range + nice ticks) is
   // pixel-independent and shared with the figure's gutter reservation via
   // computeAoiStreamYAxis — so the reserved left gutter matches the drawn ticks.
-  const { yAxisMin, yAxisMax, axisHalfRange, axisTicks } = computeAoiStreamYAxis(data, alignment)
+  const { yAxisMin, yAxisMax, axisHalfRange } = computeAoiStreamYAxis(data, alignment)
 
   // Stacking buffers (stream/distribution): totals hold the stacked sums; the
   // stream baseline is centred via cumulative.
@@ -446,7 +432,6 @@ export function transformStreamDataToCoordinates(
     yAxisMin,
     yAxisMax,
     axisHalfRange,
-    axisTicks,
     seriesPaint,
     seriesRanks,
   }

@@ -20,7 +20,6 @@ import {
 } from '$lib/plots/shared/canvasUtils'
 import { INACTIVE_COLOR, UI_COLORS } from '$lib/color/palettes'
 import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY } from './const'
-import type { AdaptiveTimeline } from './timelineUtils'
 
 /** Tick-mark length (px) outward from the border; an edge with mirrored ticks reserves it. */
 export const TICK_LENGTH = 5
@@ -304,62 +303,4 @@ function drawVerticalEdge(
     const y = alignToPixelCenter(floorTop + Math.round(positions[i] * floorHeight))
     ctx.fillText(label, labelX, Math.min(floorBottom - half, Math.max(floorTop + half, y)))
   }
-}
-
-/**
- * Converts an AdaptiveTimeline into PlotAreaTicks (filters to "nice" ticks).
- * Shared helper so every caller uses the same filter consistently.
- */
-export function niceTimelineTicks(timeline: AdaptiveTimeline): PlotAreaTicks {
-  const niceTicks = timeline.ticks.filter(t => t.isNice)
-  return {
-    positions: niceTicks.map(t => t.position),
-    labels: niceTicks.map(t => t.label),
-  }
-}
-
-/**
- * Builds PlotAreaTicks from numeric tick values against a max (e.g. Y-axis
- * bottom-origin: baseline at bottom, tick values mapped to `value / axisMax`).
- * Position 0 = top, 1 = bottom (canvas y-down), so we invert.
- */
-export function bottomOriginYTicks(
-  values: number[],
-  axisMax: number,
-  format: (v: number) => string = String
-): PlotAreaTicks {
-  const invMax = axisMax > 0 ? 1 / axisMax : 0
-  return {
-    positions: values.map(v => 1 - v * invMax),
-    labels: values.map(v => format(v)),
-  }
-}
-
-/**
- * Builds PlotAreaTicks from numeric tick values around a vertical centre (a
- * streamgraph's symmetric baseline). Each positive value emits two ticks, one
- * above and one below the centre, both labelled with the unsigned distance:
- * a stream grows outward both ways, and a "-2000" would read as negative time.
- * Use `labeled: false` for a tick-only edge.
- */
-export function centeredYTicks(
-  values: number[],
-  axisHalfRange: number,
-  format: (v: number) => string = String,
-  labeled: boolean = true
-): PlotAreaTicks {
-  const positions: number[] = []
-  const labels: string[] = []
-  const invRange = axisHalfRange > 0 ? 1 / axisHalfRange : 0
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]
-    const offset = v * invRange * 0.5 // half-height in normalised space
-    positions.push(0.5 - offset)
-    if (labeled) labels.push(format(v))
-    if (v > 0) {
-      positions.push(0.5 + offset)
-      if (labeled) labels.push(format(v))
-    }
-  }
-  return labeled ? { positions, labels } : { positions }
 }

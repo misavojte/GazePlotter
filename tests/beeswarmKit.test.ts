@@ -11,7 +11,7 @@ import { FONT_PRIMARY } from '$lib/plots/shared/const'
 import { computeSummaryStatistics } from '$lib/plots/shared/distribution/summaryStatistics'
 import type { CategoryDistribution } from '$lib/plots/shared/distribution/types'
 import type { SceneContext } from '$lib/plots/shared/kit'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { recordingContext } from './helpers/canvasRecorder'
 
@@ -29,7 +29,7 @@ function slot(label: string, values: number[], names?: string[]): CategoryDistri
 function input(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
   return {
     data: [slot('AOI A', [10, 20, 30, 40]), slot('AOI B', [50, 60, 70])],
-    timeline: createAdaptiveTimeline(0, 100, 6),
+    timeline: timelineDomain(0, 100),
     axisLabel: 'Dwell time / ms',
     orientation: 'horizontal',
     statisticalOverlay: 'meanCi95',

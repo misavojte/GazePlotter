@@ -1,4 +1,4 @@
-import { calculateTickStep } from '$lib/plots/shared/axisUtils'
+import { indexStride } from '$lib/plots/shared/ticks'
 import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY } from '$lib/plots/shared/const'
 import {
   alignToPixelCenter,
@@ -82,7 +82,8 @@ export function drawScarfGrid(
   }
 
   if (layout.isCompact) {
-    const step = calculateTickStep(data.participants.length)
+    // The same stride as the index labels (drawParticipantIndexAxis).
+    const step = indexStride(data.participants.length, data.participants.length * layout.heightOfBarWrap)
     strokeParallelLines(
       ctx, true, Math.ceil(data.participants.length / step),
       i => alignToPixelCenter(

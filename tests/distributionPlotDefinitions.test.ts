@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
 import type { BeeswarmInput } from '../src/lib/plots/shared/distribution/beeswarm/kit'
 import type { DistributionView } from '../src/lib/plots/shared/distribution/figure'
-import { createAdaptiveTimeline } from '../src/lib/plots/shared/timelineUtils'
+import { timelineDomain } from '../src/lib/plots/shared/timelineUtils'
 
 // Loaded through the registry, the comparison definitions run inside its import
 // cycle; a binding read before initialization would leave a definition broken.
@@ -45,7 +45,7 @@ describe('comparison plots defined by defineDistributionPlot', () => {
     const settings = plotRegistry.aoiComparison.getDefaultSettings()
     const view: DistributionView = {
       kit: {} as never,
-      input: { timeline: createAdaptiveTimeline(0, 40, 6) } as BeeswarmInput,
+      input: { timeline: timelineDomain(0, 40) } as BeeswarmInput,
       meta: { syncKey: 'absoluteTime', dataMax: 40 },
     }
     const item = { type: 'aoiComparison', w: 12, h: 10 }
@@ -55,6 +55,6 @@ describe('comparison plots defined by defineDistributionPlot', () => {
     expect(offer({ scaleRange: [0, 100] })).toBeNull()
     expect(offer({}, { ...view, meta: { syncKey: null, dataMax: 40 } })).toBeNull()
     expect(offer({}, null)).toBeNull()
-    expect(sync.input!(view, 90).timeline?.maxValue).toBe(createAdaptiveTimeline(0, 90, 6).maxValue)
+    expect(sync.input!(view, 90).timeline?.maxValue).toBe(timelineDomain(0, 90).maxValue)
   })
 })

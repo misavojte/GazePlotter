@@ -21,7 +21,7 @@ import {
   getParticipantsIds,
   getParticipantEndTime,
 } from '$lib/data/engine'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel } from '$lib/plots/shared/labels'
 import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
@@ -57,7 +57,7 @@ const CONTRACT = { outputShape: 'scalar', windowing: 'required', crossParticipan
 function emptyEvolvingMetricsResult(noMetric = false): EvolvingMetricsResult {
   return {
     participants: [],
-    timeline: createAdaptiveTimeline(0, 100, 6),
+    timeline: timelineDomain(0, 100),
     xAxisLabel: '',
     yAxisLabel: '',
     maxTime: 0,
@@ -220,7 +220,7 @@ export function getEvolvingMetricsData(
   if (!Number.isFinite(valueMin)) valueMin = 0
   if (valueMax <= valueMin) valueMax = valueMin + 1
 
-  const timeline = createAdaptiveTimeline(timelineMin, timelineMax, 6)
+  const timeline = timelineDomain(timelineMin, timelineMax)
 
   const xAxisLabel = getEvolvingMetricsXAxisLabel(windowLabel(window, windowUnit))
   // Time-axis plot: the window is on x, so the y label takes the projection's

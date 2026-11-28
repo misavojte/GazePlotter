@@ -8,7 +8,7 @@ import {
   figureDensityPeak,
   type BeeswarmLayout,
 } from '../src/lib/plots/shared/distribution/beeswarm/renderers'
-import { createAdaptiveTimeline } from '../src/lib/plots/shared'
+import { timelineDomain } from '../src/lib/plots/shared'
 import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
 import { canvasRecorder } from './helpers/canvasRecorder'
 
@@ -31,7 +31,7 @@ function layoutWith(valuesPerItem: (number[] | null)[]): BeeswarmLayout {
     plotWidth: 500,
     plotHeight: 300,
     orientation: 'horizontal',
-    timeline: createAdaptiveTimeline(0, 1000, 6),
+    timeline: timelineDomain(0, 1000),
     items: valuesPerItem.map((vals, i) => ({
       categoryCenter: 60 + i * 90,
       categoryWidth: 80,
@@ -158,7 +158,7 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   // from the data maximum, so every statistic is inside it.
   function narrowLayout(): BeeswarmLayout {
     const l = layoutWith([[100, 500, 900]])
-    return { ...l, timeline: createAdaptiveTimeline(300, 600, 6) }
+    return { ...l, timeline: timelineDomain(300, 600) }
   }
   function recordOverlay(stats: Record<string, number>, overlay: 'boxplot' | 'meanSd') {
     const layout = narrowLayout()

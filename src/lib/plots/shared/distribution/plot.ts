@@ -4,7 +4,7 @@ import type { PlotMetricContract } from '$lib/metrics'
 import { definePlot, type PlotDefinition, type PlotSyncSpec } from '$lib/plots/definePlot'
 import type { PlotGroup } from '$lib/plots/groups'
 import { participantScopeLabel, stimulusParticipantsSubtitle, subtitleParts } from '$lib/plots/shared/subtitles'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { PlotHighlightSpec } from '$lib/plots/shared/highlightLink'
 import { collectDistribution } from './collect'
 import { deriveDistributionFigure, type DistributionDisclosures, type DistributionView } from './figure'
@@ -89,7 +89,7 @@ function valueAxisSync<S extends DistributionPlotSettings | StimulusSpanningSett
       if (min !== 0 || max !== 0) return null
       return { key: [item.type, meta.syncKey, item.w, item.h], own: meta.dataMax }
     },
-    input: (view, max) => ({ timeline: createAdaptiveTimeline(view.input.timeline.minValue, max, 6) }),
+    input: (view, max) => ({ timeline: timelineDomain(view.input.timeline.minValue, max) }),
   }
 }
 

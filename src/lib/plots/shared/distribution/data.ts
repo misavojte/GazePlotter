@@ -1,6 +1,6 @@
 import {
-  createAdaptiveTimeline,
-  type AdaptiveTimeline,
+  timelineDomain,
+  type TimelineDomain,
 } from '$lib/plots/shared/timelineUtils'
 import type { CategoryDistribution } from './types'
 
@@ -30,7 +30,7 @@ export function applySorting(
 export function valueAxisTimeline(
   dataMax: number,
   scaleRange: [number, number] | undefined
-): AdaptiveTimeline {
+): TimelineDomain {
   let timelineMin = 0
   let timelineMax = dataMax || 100
   if (scaleRange) {
@@ -38,5 +38,5 @@ export function valueAxisTimeline(
     if (scaleRange[1] !== 0) timelineMax = scaleRange[1]
   }
   if (timelineMax <= timelineMin) timelineMax = timelineMin + 1
-  return createAdaptiveTimeline(timelineMin, timelineMax, 6)
+  return timelineDomain(timelineMin, timelineMax)
 }

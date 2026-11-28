@@ -40,11 +40,9 @@ import {
 } from '$lib/plots/shared/legendRendering'
 import {
   TICK_LENGTH,
-  bottomOriginYTicks,
-  centeredYTicks,
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
-import { timelineTicksFor } from '$lib/plots/shared/ticks'
+import { centeredTicksFor, timelineTicksFor } from '$lib/plots/shared/ticks'
 import { RIDGELINE_CONTENT_FILL } from '../const'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '../types'
 import {
@@ -96,12 +94,15 @@ function streamAxes(
     // Whole percents only, so '100' is the widest scale-bar label.
     return { bottom, left: { title: data.yAxisLabel, reserve: ['0', '100'] }, outline: 'bottom' }
   }
+  // The domain stays the stream's own (the layers are scaled to it); within it,
+  // Extended Wilkinson picks the values for the axis's real height, like every
+  // other value axis.
   const yDomain = computeAoiStreamYAxis(data, alignment)
-  const left =
+  const ticksFor =
     alignment === 'stream'
-      ? centeredYTicks(yDomain.axisTicks, yDomain.axisHalfRange)
-      : bottomOriginYTicks(yDomain.axisTicks, yDomain.yAxisMax)
-  return { bottom, left: { ticks: left, title: data.yAxisLabel }, outline: 'axes' }
+      ? centeredTicksFor(yDomain.axisHalfRange)
+      : timelineTicksFor({ minValue: 0, maxValue: yDomain.yAxisMax }, { orientation: 'vertical', invert: true })
+  return { bottom, left: { ticksFor, title: data.yAxisLabel }, outline: 'axes' }
 }
 
 /** Highlighted series ids; null when none of them is drawn here (nothing dims). */

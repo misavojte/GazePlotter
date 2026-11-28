@@ -1,7 +1,7 @@
 import { getAois, getParticipantsMaxEndTime, getParticipantsIds } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel } from '$lib/plots/shared/labels'
 import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
@@ -29,7 +29,7 @@ const CONTRACT = { outputShape: 'aoi-vector', windowing: 'required', crossPartic
 function emptyAoiStreamResult(noMetric = false): AoiStreamPlotResult {
   return {
     series: [],
-    timeline: createAdaptiveTimeline(0, 100, 6),
+    timeline: timelineDomain(0, 100),
     binCount: 0,
     windowSize: 0,
     stepSize: 0,
@@ -221,7 +221,7 @@ export function getAoiStreamPlotData(
   const metric = getMetric(instance.baseId)
   return {
     series,
-    timeline: createAdaptiveTimeline(plotStart, plotEnd, 6),
+    timeline: timelineDomain(plotStart, plotEnd),
     binCount,
     windowSize,
     // Reported step is the on-screen bin spacing (`displayStep`), which the

@@ -1,4 +1,4 @@
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
 
@@ -36,7 +36,7 @@ export interface AoiStreamPlotSeries {
 
 export interface AoiStreamPlotResult {
   series: AoiStreamPlotSeries[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   /** Number of windows produced by the metric — matches `series[0].values.length`. */
   binCount: number
   /**
