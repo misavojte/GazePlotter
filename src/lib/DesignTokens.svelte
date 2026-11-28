@@ -65,6 +65,9 @@
     --c-black: #1e293b; /* Slate 800: the one ink for all text */
     /* Border: translucent ink for a delicate, premium feel */
     --c-border: color-mix(in srgb, var(--c-black) 10%, transparent);
+    /* Floating layers (menus, modals, popovers): no shadow, a firmer hairline
+       so the layer reads over busy plots. Height is tone, not blur. */
+    --c-border-overlay: color-mix(in srgb, var(--c-black) 16%, transparent);
 
     /* Status hues dark enough to be text on white (WCAG AA), from the same
        Tailwind family as the slate greys. Tints derive via color-mix. */

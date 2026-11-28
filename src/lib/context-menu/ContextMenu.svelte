@@ -196,11 +196,10 @@
     position: fixed;
     pointer-events: auto;
     background: var(--c-white);
-    border: 1px solid color-mix(in srgb, var(--c-black) 8%, transparent);
+    border: 1px solid var(--c-border-overlay);
     border-radius: 12px;
     --menu-width: 220px;
     width: var(--menu-width);
-    box-shadow: var(--shadow-xl);
     overflow: hidden;
   }
 

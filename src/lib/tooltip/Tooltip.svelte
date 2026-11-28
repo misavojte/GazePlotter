@@ -69,13 +69,12 @@
     /* Stated, not inherited: the tooltip is portalled out of the app's own
        tree, and the size its placement assumed must be the size it renders. */
     line-height: var(--leading-normal);
-    background: var(--c-darkgrey); /* Modern Slate palette */
+    background: var(--c-black);
     color: var(--c-white);
     border-radius: var(--rounded-md);
     border: 1px solid color-mix(in srgb, var(--c-white) 12%, transparent);
     z-index: 10000;
     pointer-events: none;
-    box-shadow: var(--shadow-lg);
   }
 
   /* 3px per item makes a 6px gap between groups; the box's own 2px keeps

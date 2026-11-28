@@ -185,7 +185,7 @@
     padding: 10px;
     background-color: white;
     border-radius: var(--rounded-md);
-    box-shadow: var(--shadow-lg);
+    border: 1px solid var(--c-border-overlay);
     z-index: 9999;
     width: 210px;
     overflow-y: auto;

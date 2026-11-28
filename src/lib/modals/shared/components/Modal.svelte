@@ -373,8 +373,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid var(--c-border);
-    box-shadow: var(--shadow-xl);
+    border: 1px solid var(--c-border-overlay);
   }
 
   @media (min-width: 768px) {

@@ -184,9 +184,7 @@
     background-color: var(--c-white);
     z-index: 2;
     box-sizing: border-box;
-    border-left: 1px solid var(--c-border);
-    /* A sheet over the canvas: a shade strong enough to read over busy plots. */
-    box-shadow: -8px 0 20px -6px color-mix(in srgb, var(--c-black) 14%, transparent);
+    border-left: 1px solid var(--c-border-overlay);
     transition: background-color var(--transition-slow) ease;
   }
 
