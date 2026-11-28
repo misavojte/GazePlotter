@@ -299,6 +299,19 @@ export interface MergeMember {
   aoiDictRemap?: MergeDictRemap
   channelDictRemap?: MergeDictRemap
   /**
+   * Stimulus axis, written when a merged dataset is unfolded for saving: the
+   * rows this member appended to the representative's AOI (and event-channel)
+   * dictionary, as they are then. A row may have been renamed or recoloured
+   * since the merge; the file keeps the original dictionaries, so without
+   * these the next load would give the rows their old names back. With them,
+   * and the remap above, a load re-folds to exactly what was saved.
+   */
+  aoiRowsAfter?: string[][]
+  channelRowsAfter?: string[][]
+  /** Likewise the representative's display order of those dictionaries, as far as this member's rows. */
+  aoiOrderAfter?: number[]
+  channelOrderAfter?: number[]
+  /**
    * Stimulus axis only (M4): per `(member-local channel, participant)` event
    * cell the representative absorbed, with `boundary` = the representative
    * buffer's prior length. Un-merge splits it back exactly. The representative
@@ -343,6 +356,12 @@ export interface MergeLogEntry {
    * changed ones is the simplest exact inverse. Absent when none changed.
    */
   participantsSelectionsBefore?: { id: number; participantsIds: number[] }[]
+  /**
+   * Stimulus axis only, likewise: stimulus selections that held a member, as
+   * they were before the representative took its place. Absent when none did
+   * (and in logs written before stimulus selections followed a merge).
+   */
+  stimuliSelectionsBefore?: { id: number; memberIds: number[] }[]
   /** Epoch ms when the operation happened, for the audit trail. */
   at: number
 }

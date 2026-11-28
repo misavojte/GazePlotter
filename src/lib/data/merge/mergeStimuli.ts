@@ -1,8 +1,11 @@
-import type { DataType, MergeLogEntry, MergeMember } from '$lib/data/types'
+import type { DataType, EntitySelection, MergeLogEntry, MergeMember } from '$lib/data/types'
 import {
+  carriedBefore,
   displayedNameOf,
   dropMergeEntry,
+  giveBackMembers,
   restoreOrderVector,
+  type SelectionsOnUnfold,
   toNested,
   fromNested,
   type NestedDataset,
@@ -29,10 +32,22 @@ import {
  * Unify `memberRows` into `repRows` by displayed name (rep authoritative).
  * Returns the merged dictionary, a total member-local -> merged-id remap, and
  * the rep's length before appending (so un-merge can shrink back).
+ *
+ * With `oneToOne` (the AOI dictionary, whose ids the segments carry) a merged
+ * row takes at most one of the member's rows. Where the member has two rows of one displayed name, the first takes
+ * the rep's row of that name (or a new one) and the second is appended as a
+ * row of its own under the same name. Rows of one name are one AOI wherever
+ * they are read, as two such rows of a single stimulus always were, so the
+ * merged stimulus shows the same; but each of the member's rows keeps a row
+ * of its own, and un-merge gives every segment back the id it had. (A remap
+ * that sent both to one row could only give them back as the lower id.)
+ * Event channels keep the many-to-one remap: their occurrences are stacked
+ * with a recorded boundary each, which un-merge already splits exactly.
  */
 function reconcileDict(
   repRows: string[][],
-  memberRows: string[][]
+  memberRows: string[][],
+  oneToOne = false
 ): { merged: string[][]; remap: number[]; repCountBefore: number } {
   const repCountBefore = repRows.length
   const nameToId = new Map<string, number>()
@@ -41,12 +56,18 @@ function reconcileDict(
     if (n && !nameToId.has(n)) nameToId.set(n, id)
   })
   const merged = repRows.map(r => r.slice())
+  const taken = new Set<number>()
   const remap = memberRows.map(row => {
     const n = displayedNameOf(row)
-    if (n && nameToId.has(n)) return nameToId.get(n)!
+    const same = n ? nameToId.get(n) : undefined
+    if (same !== undefined && !(oneToOne && taken.has(same))) {
+      taken.add(same)
+      return same
+    }
     const newId = merged.length
     merged.push(row.slice())
-    if (n) nameToId.set(n, newId)
+    if (n && same === undefined) nameToId.set(n, newId)
+    taken.add(newId)
     return newId
   })
   return { merged, remap, repCountBefore }
@@ -84,6 +105,85 @@ const cloneRows2 = (d: string[][][]): string[][][] =>
   d.map(stim => stim.map(r => r.slice()))
 
 /**
+ * A stimulus selection that holds a member holds the representative from now
+ * on, as a participant selection does on the participant axis: the member's
+ * recordings are the representative's. The changed selections are snapshotted
+ * so that un-merge restores them exactly.
+ */
+function foldStimulusSelections(selections: EntitySelection[], representativeId: number, memberIds: number[]) {
+  const members = new Set(memberIds)
+  const before: { id: number; memberIds: number[] }[] = []
+  const next = selections.map(selection => {
+    if (!selection.memberIds.some(id => members.has(id))) return selection
+    before.push({ id: selection.id, memberIds: selection.memberIds.slice() })
+    const ids = selection.memberIds.map(id => (members.has(id) ? representativeId : id))
+    return { ...selection, memberIds: [...new Set(ids)] }
+  })
+  return { selections: next, before }
+}
+
+/**
+ * The dictionary a recorded merge made, remade from the record rather than by
+ * name: the same remap, and the appended rows as they were when saved. Used
+ * when a saved log is re-folded, so that what was renamed after the merge
+ * comes back as it was. `null` when the record does not fit the dictionaries
+ * (an older file without the rows, or one edited by hand): the caller then
+ * reconciles by name, as for a new merge.
+ */
+function recordedDict(
+  repRows: string[][],
+  memberRows: string[][],
+  record: { remap: number[]; repCountBefore: number } | undefined,
+  rowsAfter: string[][] | undefined
+): ReturnType<typeof reconcileDict> | null {
+  if (!record || !Array.isArray(rowsAfter) || !rowsAfter.every(Array.isArray) || !Array.isArray(record.remap)) return null
+  const size = repRows.length + rowsAfter.length
+  const fits =
+    record.repCountBefore === repRows.length &&
+    record.remap.length === memberRows.length &&
+    record.remap.every(id => Number.isInteger(id) && id >= 0 && id < size)
+  if (!fits) return null
+  return { merged: [...repRows.map(r => r.slice()), ...rowsAfter.map(r => r.slice())], remap: record.remap.slice(), repCountBefore: record.repCountBefore }
+}
+
+/** A recorded display order is used when it is one: distinct row ids of a dictionary of `size` rows. */
+const recordedOrder = (order: number[] | undefined, size: number): boolean =>
+  Array.isArray(order) && new Set(order).size === order.length && order.every(id => Number.isInteger(id) && id >= 0 && id < size)
+
+/**
+ * `entry` with each member's appended rows as they are in `data` now: what
+ * {@link recordedDict} needs to remake this merge after it is unfolded. To be
+ * taken just before the unfold, when every later merge is already undone.
+ */
+export function withRowsAfter(data: NestedDataset, entry: MergeLogEntry): MergeLogEntry {
+  if (entry.axis !== 'stimulus') return entry
+  const rows = (table: string[][][], dict: 'aoiDictRemap' | 'channelDictRemap', i: number) => {
+    const from = entry.members[i][dict]?.repCountBefore
+    const to = entry.members[i + 1]?.[dict]?.repCountBefore
+    return from === undefined ? undefined : (table[entry.representativeId] ?? []).slice(from, to).map(r => r.slice())
+  }
+  // The display order as far as this member's rows: ids a later member appended are not its to say.
+  const order = (orders: number[][], dict: 'aoiDictRemap' | 'channelDictRemap', i: number) => {
+    const to = entry.members[i + 1]?.[dict]?.repCountBefore ?? Infinity
+    return entry.members[i][dict] ? (orders[entry.representativeId] ?? []).filter(id => id < to) : undefined
+  }
+  return {
+    ...entry,
+    members: entry.members.map((member, i) => {
+      const [aoiRowsAfter, channelRowsAfter] = [rows(data.aois.data, 'aoiDictRemap', i), rows(data.eventData.data, 'channelDictRemap', i)]
+      const [aoiOrderAfter, channelOrderAfter] = [order(data.aois.orderVector, 'aoiDictRemap', i), order(data.eventData.orderVector, 'channelDictRemap', i)]
+      return {
+        ...member,
+        ...(aoiRowsAfter ? { aoiRowsAfter } : {}),
+        ...(channelRowsAfter ? { channelRowsAfter } : {}),
+        ...(aoiOrderAfter ? { aoiOrderAfter } : {}),
+        ...(channelOrderAfter ? { channelOrderAfter } : {}),
+      }
+    }),
+  }
+}
+
+/**
  * Merge `memberIds` into `representativeId` on the stimulus axis, operating on
  * the nested working form (segments already deserialized). The binary boundary
  * lives in the {@link mergeStimuli} wrapper / `foldMerges`.
@@ -97,7 +197,9 @@ export function foldStimulusMergeDataset(
   data: NestedDataset,
   representativeId: number,
   memberIds: number[],
-  at: number
+  at: number,
+  /** The log entry this fold remakes, when it is one that was saved or unwound. */
+  recorded?: MergeLogEntry
 ): NestedDataset {
   const segs = data.segments
   const spat = data.spatialData
@@ -110,18 +212,25 @@ export function foldStimulusMergeDataset(
 
   const members: MergeMember[] = memberIds.map(memberId => {
     // --- AOI dictionary reconciliation ---
-    const aoi = reconcileDict(aoisData[representativeId] ?? [], aoisData[memberId] ?? [])
+    const was = recorded?.members.find(m => m.id === memberId)
+    const aoiAsRecorded = recordedDict(aoisData[representativeId] ?? [], aoisData[memberId] ?? [], was?.aoiDictRemap, was?.aoiRowsAfter)
+    const aoi = aoiAsRecorded ?? reconcileDict(aoisData[representativeId] ?? [], aoisData[memberId] ?? [], true)
     aoisData[representativeId] = aoi.merged
-    for (let id = aoi.repCountBefore; id < aoi.merged.length; id++) {
-      ;(aoiOrder[representativeId] ??= []).push(id)
-    }
+    if (aoiAsRecorded && recordedOrder(was?.aoiOrderAfter, aoi.merged.length)) aoiOrder[representativeId] = was!.aoiOrderAfter!.slice()
+    else
+      for (let id = aoi.repCountBefore; id < aoi.merged.length; id++) {
+        ;(aoiOrder[representativeId] ??= []).push(id)
+      }
 
     // --- Event-channel dictionary reconciliation ---
-    const chan = reconcileDict(chanData[representativeId] ?? [], chanData[memberId] ?? [])
+    const chanAsRecorded = recordedDict(chanData[representativeId] ?? [], chanData[memberId] ?? [], was?.channelDictRemap, was?.channelRowsAfter)
+    const chan = chanAsRecorded ?? reconcileDict(chanData[representativeId] ?? [], chanData[memberId] ?? [])
     chanData[representativeId] = chan.merged
-    for (let id = chan.repCountBefore; id < chan.merged.length; id++) {
-      ;(chanOrder[representativeId] ??= []).push(id)
-    }
+    if (chanAsRecorded && recordedOrder(was?.channelOrderAfter, chan.merged.length)) chanOrder[representativeId] = was!.channelOrderAfter!.slice()
+    else
+      for (let id = chan.repCountBefore; id < chan.merged.length; id++) {
+        ;(chanOrder[representativeId] ??= []).push(id)
+      }
 
     // --- Segments: move member's participant cells into the rep, remap AOI ids ---
     const contributedCounterparts: number[] = []
@@ -192,17 +301,21 @@ export function foldStimulusMergeDataset(
 
   const memberSet = new Set(memberIds)
   const stimuliOrder = data.stimuli.orderVector.filter(id => !memberSet.has(id))
+  const folded = foldStimulusSelections(data.stimuliSelections ?? [], representativeId, memberIds)
+  const selectionsBefore = carriedBefore(folded.before, recorded?.stimuliSelectionsBefore)
 
   const entry: MergeLogEntry = {
     op: 'merge',
     axis: 'stimulus',
     representativeId,
     members,
+    ...(selectionsBefore.length ? { stimuliSelectionsBefore: selectionsBefore } : {}),
     at,
   }
 
   return {
     ...data,
+    ...(data.stimuliSelections ? { stimuliSelections: folded.selections } : {}),
     stimuli: { ...data.stimuli, orderVector: stimuliOrder },
     aois: { ...data.aois, data: aoisData, orderVector: aoiOrder },
     eventData: {
@@ -219,7 +332,8 @@ export function foldStimulusMergeDataset(
 /** Exact inverse of {@link foldStimulusMergeDataset} (nested working form). */
 export function unfoldStimulusMergeDataset(
   data: NestedDataset,
-  entry: MergeLogEntry
+  entry: MergeLogEntry,
+  selections: SelectionsOnUnfold = 'giveBack'
 ): NestedDataset {
   // Takes ownership of the segment / spatial / event buffers (unfolds in place).
   const segs = data.segments
@@ -285,8 +399,19 @@ export function unfoldStimulusMergeDataset(
     }
   }
 
+  const selectionsBefore = new Map((entry.stimuliSelectionsBefore ?? []).map(b => [b.id, b.memberIds]))
+  const memberIds = entry.members.map(m => m.id)
   return {
     ...data,
+    ...(data.stimuliSelections && selectionsBefore.size > 0 && selections === 'giveBack'
+      ? {
+          stimuliSelections: data.stimuliSelections.map(sel =>
+            selectionsBefore.has(sel.id)
+              ? { ...sel, memberIds: giveBackMembers(sel.memberIds, selectionsBefore.get(sel.id)!, rep, memberIds) }
+              : sel
+          ),
+        }
+      : {}),
     stimuli: {
       ...data.stimuli,
       orderVector: restoreOrderVector(data.stimuli.orderVector, entry.members),
@@ -312,10 +437,11 @@ export const mergeStimuli = (
   data: DataType,
   representativeId: number,
   memberIds: number[],
-  at: number
+  at: number,
+  recorded?: MergeLogEntry
 ): DataType =>
   fromNested(
-    foldStimulusMergeDataset(toNested(data), representativeId, memberIds, at)
+    foldStimulusMergeDataset(toNested(data), representativeId, memberIds, at, recorded)
   )
 
 /** Exact inverse of {@link mergeStimuli} (binary boundary). */

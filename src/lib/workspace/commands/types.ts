@@ -133,6 +133,12 @@ export interface MergeEntitiesCommand extends BaseCommandInterface {
   memberIds: number[]
   /** Timestamp stamped into the log entry; carried so forward + reverse agree. */
   at: number
+  /**
+   * The merge this one remakes, as it was just before it was taken apart: an
+   * undone un-merge, or a group a dialog left unchanged. The AOIs keep the
+   * names and the grouping they had, instead of being matched by name anew.
+   */
+  recorded?: MergeLogEntry
 }
 
 export interface UnmergeEntitiesCommand extends BaseCommandInterface {
