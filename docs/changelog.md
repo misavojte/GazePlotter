@@ -5,6 +5,7 @@
 ### 1.11.0
 
 * *Unreleased*
+* **Comparison plots**: the 95% confidence interval of the mean uses Student's t with (participants − 1) degrees of freedom instead of the normal 1.96, which was too narrow for small samples (by 29% at n = 5, 11% at n = 12, 4% at n = 30, 1% at n = 120). For metrics drawn as every fixation or visit (*Fixation duration*, *Visit duration*, and their event and eye-movement counterparts), the interval also counts each participant's events together instead of as independent observations, so it is wider, often by far (2.7 times for one AOI of the demo data). Whiskers in earlier versions are narrower than the correct ones. With one participant there is no interval, and the tooltip no longer shows ±0; it gives n as events and participants.
 * **Stimulus Comparison**: A new plot compares one metric between stimuli: one row per stimulus, one dot per participant, with the mean and its 95% CI. See [Stimulus Comparison](/docs/visualizations/stimulus-comparison).
 
 ## 1.10.x

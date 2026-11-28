@@ -174,12 +174,12 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   it('drops a whisker cap whose value lies past the axis', () => {
     const inside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 40, sem: 10, whiskerLow: 350, whiskerHigh: 550 },
+        sd: 40, ci95: 10, participants: 1, whiskerLow: 350, whiskerHigh: 550 },
       'boxplot'
     )
     const outside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 40, sem: 10, whiskerLow: 100, whiskerHigh: 900 },
+        sd: 40, ci95: 10, participants: 1, whiskerLow: 100, whiskerHigh: 900 },
       'boxplot'
     )
     // Same marks minus the two caps that fell outside.
@@ -189,12 +189,12 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   it('drops an SD arm cap that runs past the axis but keeps the stem', () => {
     const inside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 50, sem: 10, whiskerLow: 400, whiskerHigh: 500 },
+        sd: 50, ci95: 10, participants: 1, whiskerLow: 400, whiskerHigh: 500 },
       'meanSd'
     )
     const outside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 400, sem: 10, whiskerLow: 400, whiskerHigh: 500 },
+        sd: 400, ci95: 10, participants: 1, whiskerLow: 400, whiskerHigh: 500 },
       'meanSd'
     )
     expect(outside.length).toBe(inside.length - 2)
@@ -205,12 +205,12 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   it('drops the mean line when the mean itself is off the axis', () => {
     const on = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 0, sem: 0, whiskerLow: 450, whiskerHigh: 450 },
+        sd: 0, ci95: 0, participants: 1, whiskerLow: 450, whiskerHigh: 450 },
       'meanSd'
     )
     const off = recordOverlay(
       { count: 3, mean: 900, median: 900, q1: 400, q3: 500,
-        sd: 0, sem: 0, whiskerLow: 900, whiskerHigh: 900 },
+        sd: 0, ci95: 0, participants: 1, whiskerLow: 900, whiskerHigh: 900 },
       'meanSd'
     )
     expect(on.some(s => s.lw === 3)).toBe(true)

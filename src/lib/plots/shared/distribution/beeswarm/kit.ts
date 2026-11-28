@@ -112,12 +112,17 @@ function pushStats(
 ) {
   if (!stats || stats.count <= 0) return
   content.push(
-    { key: 'Stats', value: `n = ${stats.count}` },
+    {
+      key: 'Stats',
+      // Several values per participant: the CI's n is the participants.
+      value: stats.participants < stats.count ? `n = ${stats.count} (${stats.participants} participants)` : `n = ${stats.count}`,
+    },
     { key: '', value: `Mean = ${fmt(stats.mean, unit)}` },
     { key: '', value: `Median = ${fmt(stats.median, unit)}` },
-    { key: '', value: `SD = ${fmt(stats.sd, unit)}` },
-    { key: '', value: `95% CI = ±${fmt(stats.sem * 1.96, unit)}` }
+    { key: '', value: `SD = ${fmt(stats.sd, unit)}` }
   )
+  // One participant has no interval; ±0 would read as a certain mean.
+  if (Number.isFinite(stats.ci95)) content.push({ key: '', value: `95% CI = ±${fmt(stats.ci95, unit)}` })
 }
 
 export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({

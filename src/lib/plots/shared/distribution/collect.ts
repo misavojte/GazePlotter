@@ -105,7 +105,7 @@ export function collectDistribution(args: {
 
   const data: CategoryDistribution[] = axis.slots.map((slot, i) => {
     const values = pooled.values[i]
-    const stats = computeSummaryStatistics(values)
+    const stats = computeSummaryStatistics(values, pooled.names[i])
     return {
       value: formatDecimal(stats.mean),
       id: slot.id,

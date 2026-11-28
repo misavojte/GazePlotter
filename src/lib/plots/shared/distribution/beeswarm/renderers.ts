@@ -473,12 +473,10 @@ export function drawStatisticalOverlay(
       }
     } else {
       const meanPx = valueToPixel(layout, stats.mean)
-      const hasError = stats.count >= 2
-      const error = hasError
-        ? overlayType === 'meanSd'
-          ? stats.sd
-          : stats.sem * 1.96
-        : 0
+      // The CI is undefined with one participant, however many fixations.
+      const spread = overlayType === 'meanSd' ? (stats.count >= 2 ? stats.sd : Number.NaN) : stats.ci95
+      const hasError = Number.isFinite(spread)
+      const error = hasError ? spread : 0
       if (hasError) {
         const lowPx = valueToPixel(layout, stats.mean - error)
         const highPx = valueToPixel(layout, stats.mean + error)

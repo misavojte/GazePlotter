@@ -65,7 +65,7 @@ Configure the quantitative metric displayed on the value axis. For how these met
 Configure the layout and the statistical summary.
 - **Statistical overlay**: The summary drawn over the dots. Hidden for yes/no metrics, which draw as bars.
   - *None*: Shows only the dots.
-  - *Mean ± 95% CI*: The mean with whiskers for its 95% confidence interval (default).
+  - *Mean ± 95% CI*: The mean with whiskers for its 95% confidence interval (default): the standard error times Student's t with (participants − 1) degrees of freedom. Where the dots are events (every fixation or visit), the mean is over the events and the standard error counts each participant's events together (cluster-robust): one participant's fixations are not independent of each other. One participant has no interval, and the tooltip gives n as events and participants.
   - *Mean ± SD*: The mean with whiskers for one standard deviation.
   - *Boxplot*: The median, a box from the first to the third quartile, and whiskers to the furthest values within 1.5 × IQR.
 - **Orientation**: Select *Horizontal* (default) or *Vertical* layout.

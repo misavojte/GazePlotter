@@ -30,7 +30,12 @@ export interface SummaryStatistics {
   min: number
   max: number
   sd: number
-  sem: number
+  /** Half-width of the 95 % confidence interval of the mean: the
+   *  participant-clustered SE × Student's t with (participants − 1) degrees of
+   *  freedom. `NaN` with fewer than two participants. */
+  ci95: number
+  /** Participants the values came from (`count` when each gave one value). */
+  participants: number
   whiskerLow: number // max(min, Q1 - 1.5*IQR)
   whiskerHigh: number // min(max, Q3 + 1.5*IQR)
   count: number

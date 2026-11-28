@@ -49,7 +49,7 @@ Select the card to open its settings in the **Pane** (a bottom sheet on mobile).
 - **Edit metric library**: Opens the Metric Library modal.
 
 ### Visualization
-- **Statistical overlay**: *None*, *Mean ± 95% CI* (default), *Mean ± SD*, or *Boxplot*.
+- **Statistical overlay**: *None*, *Mean ± 95% CI* (default; the standard error times Student's t with n − 1 degrees of freedom, n being the participants with a value), *Mean ± SD*, or *Boxplot*.
 - **Orientation**: *Horizontal* (default) or *Vertical*.
 - **Order by**: *Value* or *Stimulus order* (the library's order, default).
 - **Direction**: *Ascending* or *Descending*.
