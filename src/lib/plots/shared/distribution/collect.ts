@@ -103,7 +103,12 @@ export function collectDistribution(args: {
     ? pooledScalars(instance, axis.slotScopes)
     : queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot))
 
-  const data: CategoryDistribution[] = axis.slots.map((slot, i) => {
+  // A stimulus on which nobody has a value has no row: a bar at 0 there would
+  // read as a measured zero. (An AOI or a type with no values keeps its row,
+  // it is part of the stimulus shown.)
+  const drawn = axis.slots.map((slot, i) => ({ slot, i })).filter(({ i }) => !axis.slotScopes || pooled.values[i].length > 0)
+  if (drawn.length === 0) return { ...emptyResult(), noParticipants: true }
+  const data: CategoryDistribution[] = drawn.map(({ slot, i }) => {
     const values = pooled.values[i]
     const stats = computeSummaryStatistics(values, pooled.names[i])
     return {

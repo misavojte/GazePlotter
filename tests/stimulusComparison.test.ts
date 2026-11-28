@@ -43,18 +43,22 @@ describe('stimulus comparison', () => {
 
   it('draws one distribution per stimulus, a dot per participant recorded on it', () => {
     const result = def.collect(engine(), settings())
-    expect(result.data.map(d => d.label)).toEqual(['S0', 'S1', 'S2'])
-    expect(result.data.map(d => d.individualValues)).toEqual([[2, 1], [3], []])
-    expect(result.data.map(d => d.individualParticipantNames)).toEqual([['P0', 'P1'], ['P0'], []])
+    // S2, where nobody has a value, has no row: a bar at 0 would read as a measured zero.
+    expect(result.data.map(d => d.label)).toEqual(['S0', 'S1'])
+    expect(result.data.map(d => d.individualValues)).toEqual([[2, 1], [3]])
+    expect(result.data.map(d => d.individualParticipantNames)).toEqual([['P0', 'P1'], ['P0']])
     // The bar is the mean across participants; one not shown a stimulus is not a zero there.
-    expect(result.data.map(d => d.value)).toEqual([1.5, 3, 0])
-    expect(result.data.map(d => d.stats?.count)).toEqual([2, 1, 0])
+    expect(result.data.map(d => d.value)).toEqual([1.5, 3])
+    expect(result.data.map(d => d.stats?.count)).toEqual([2, 1])
     expect(result.dataMax).toBe(3)
   })
 
   it('orders by value, and takes only a metric that is one number per participant', () => {
     const byValue = def.collect(engine(), settings({ orderBy: 'value', orderDirection: 'desc' }))
-    expect(byValue.data.map(d => d.label)).toEqual(['S1', 'S0', 'S2'])
+    expect(byValue.data.map(d => d.label)).toEqual(['S1', 'S0'])
+    // Nobody of the selection on any stimulus: the placeholder, not an empty frame.
+    const nobody = makeTestEngine([[[], []]], { participants: [['P0', 'P0'], ['P1', 'P1']], metricInstances: INSTANCES })
+    expect(def.collect(nobody, settings()).noParticipants).toBe(true)
     expect(def.collect(engine(), settings({ metricInstanceIds: ['perAoi'] })).noMetric).toBe(true)
     expect(def.collect(engine(), settings({ metricInstanceIds: [] })).noMetric).toBe(true)
   })

@@ -2,6 +2,8 @@
 
 Stimulus Comparison puts one metric side by side for every stimulus: one row per stimulus, one dot per participant, with the mean across participants. It answers questions between stimuli ("did the harder map take more fixations?"), where [AOI Comparison](/docs/visualizations/aoi-comparison/) compares the AOIs of one stimulus.
 
+![Stimulus Comparison card in the workspace: fixation duration per stimulus of the demo data for all participants, one dot per participant, mean with 95% CI.](/docs/images/stimulus-comparison.webp)
+
 | | |
 | --- | --- |
 | **Scope** | Any stimulus selection, any participant selection |
@@ -17,12 +19,12 @@ Stimulus Comparison puts one metric side by side for every stimulus: one row per
 
 ## Reading the Plot
 
-- **Rows**: one per stimulus (columns in *Vertical* orientation), in the order of the [Stimuli Library](/docs/workspace/stimuli-library/) by default.
+- **Rows**: one per stimulus (columns in *Vertical* orientation), in the order of the [Stimuli Library](/docs/workspace/stimuli-library/) by default. A stimulus on which no participant has a value has no row, for example one without the AOI the metric is about.
 - **Dots**: one per participant, the metric's value for that participant on that stimulus. A participant with no fixation on a stimulus was not shown it and has no dot there, so rows can differ in their number of dots.
 - **Overlay**: the black tick is the mean across participants, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
 - **Value axis**: the metric and its unit, followed by the statistic of the overlay.
 
-The mean is taken per participant first and then across participants, so a participant with a long recording counts as much as one with a short recording. The command line gives the same numbers with [`--per selection`](/docs/advanced/headless/#summaries-across-participants).
+The mean is taken per participant first and then across participants, so a participant with a long recording counts as much as one with a short recording. The command line gives the same mean, N and SD with [`--per selection`](/docs/advanced/headless/#summaries-across-participants), for a metric whose `Reduction` there is `mean`; a count of transitions is summed there by default and averaged here.
 
 ## Add a Stimulus Comparison
 
