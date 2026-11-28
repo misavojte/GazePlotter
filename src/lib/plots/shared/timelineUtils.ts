@@ -16,6 +16,20 @@ export interface AdaptiveTimeline {
   ticks: TimelineTick[]
 }
 
+/** Thin space (U+2009): the SI digit-group separator. */
+const THIN_SPACE = String.fromCharCode(0x2009)
+
+/**
+ * An integer with thin-space thousands groups from five digits up
+ * (`12500` -> `12 500`); four-digit numbers stay whole, as SI advises.
+ */
+export function groupThousands(value: number): string {
+  const s = Math.abs(value).toString()
+  if (s.length < 5) return value.toString()
+  const grouped = s.replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
+  return value < 0 ? '-' + grouped : grouped
+}
+
 /**
  * Format a tick label to be readable
  * @param value The value to format
@@ -28,11 +42,9 @@ export function formatTimelineLabel(value: number): string {
   // Handle zero explicitly
   if (value === 0) return '0'
 
-  // No thousands separators: a comma could be misread as a decimal comma.
-  if (Number.isInteger(value)) return value.toString()
-
-  // Large numbers with decimals
-  if (Math.abs(value) >= 1000) return Math.round(value).toString()
+  // Large numbers: whole, and from five digits grouped by thousands with a thin
+  // space (SI / ISO 80000-1), never a comma, which reads as a decimal comma.
+  if (Number.isInteger(value) || Math.abs(value) >= 1000) return groupThousands(Math.round(value))
 
   // Small numbers: determine precision based on magnitude
   const magnitude = Math.floor(Math.log10(Math.abs(value)))

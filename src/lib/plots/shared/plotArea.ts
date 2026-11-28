@@ -18,7 +18,7 @@ import {
   strokeCrispRect,
   strokeParallelLines,
 } from '$lib/plots/shared/canvasUtils'
-import { INACTIVE_COLOR } from '$lib/color/palettes'
+import { INACTIVE_COLOR, UI_COLORS } from '$lib/color/palettes'
 import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY } from './const'
 import type { AdaptiveTimeline } from './timelineUtils'
 
@@ -33,11 +33,25 @@ export interface PlotAreaTicks {
   labels?: string[]
 }
 
+/**
+ * Which edges of the data rect are stroked. The rule: a line is drawn only
+ * where it is an axis that carries values, or where it is the edge of data
+ * that fills the rect.
+ * - `box`: all four. Images, whose edge is the stimulus edge.
+ * - `axes`: left and bottom. An xy plane with a value axis on each edge.
+ * - `bottom`: the x value axis only. Row plots (scarf, comparison rows,
+ *   row heatmaps): the rows are categories and need no axis line.
+ * - `left`: the y value axis only. Column plots, the transpose of `bottom`.
+ */
+export type PlotAreaOutline = 'box' | 'axes' | 'bottom' | 'left'
+
 export interface PlotAreaSpec {
   x: number
   y: number
   width: number
   height: number
+  /** Defaults to `box`. */
+  outline?: PlotAreaOutline
   ticks?: {
     bottom?: PlotAreaTicks
     top?: PlotAreaTicks
@@ -135,7 +149,7 @@ export function drawPlotArea(
   ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
   ctx.lineWidth = 1
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
-  ctx.fillStyle = FONT_PRIMARY.COLOR
+  ctx.fillStyle = UI_COLORS.TEXT_SECONDARY
 
   if (spec.ticks?.bottom) {
     drawHorizontalEdge(
@@ -183,15 +197,31 @@ export function drawPlotArea(
   }
 
   // --- 2. Border (last — covers any overlapping tick baselines) ---
-  strokeCrispRect(
-    ctx,
-    floorLeft,
-    floorTop,
-    floorWidth,
-    floorHeight,
-    GRIDLINE_PRIMARY.COLOR,
-    1
-  )
+  const outline = spec.outline ?? 'box'
+  if (outline !== 'box') {
+    ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    if (outline === 'axes' || outline === 'left') {
+      ctx.moveTo(floorLeft + 0.5, floorTop)
+      ctx.lineTo(floorLeft + 0.5, floorBottom + (outline === 'axes' ? 0.5 : 1))
+    }
+    if (outline === 'axes' || outline === 'bottom') {
+      ctx.moveTo(floorLeft, floorBottom + 0.5)
+      ctx.lineTo(floorRight + 1, floorBottom + 0.5)
+    }
+    ctx.stroke()
+  } else {
+    strokeCrispRect(
+      ctx,
+      floorLeft,
+      floorTop,
+      floorWidth,
+      floorHeight,
+      GRIDLINE_PRIMARY.COLOR,
+      1
+    )
+  }
 
   ctx.restore()
 }
@@ -306,9 +336,11 @@ export function bottomOriginYTicks(
 }
 
 /**
- * Builds PlotAreaTicks from numeric tick values around a vertical centre
- * (e.g. diverging/centered Y-axis). Each positive value emits two ticks
- * (`+v` above centre, `-v` below). Use `labeled: false` for a tick-only edge.
+ * Builds PlotAreaTicks from numeric tick values around a vertical centre (a
+ * streamgraph's symmetric baseline). Each positive value emits two ticks, one
+ * above and one below the centre, both labelled with the unsigned distance:
+ * a stream grows outward both ways, and a "-2000" would read as negative time.
+ * Use `labeled: false` for a tick-only edge.
  */
 export function centeredYTicks(
   values: number[],
@@ -326,7 +358,7 @@ export function centeredYTicks(
     if (labeled) labels.push(format(v))
     if (v > 0) {
       positions.push(0.5 + offset)
-      if (labeled) labels.push(`-${format(v)}`)
+      if (labeled) labels.push(format(v))
     }
   }
   return labeled ? { positions, labels } : { positions }

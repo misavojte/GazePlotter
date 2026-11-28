@@ -57,7 +57,9 @@ export interface ScarfLayoutContext {
 }
 
 /**
- * Draws the vertical axis and horizontal grid lines.
+ * Draws the horizontal grid lines, plus the left axis line in compact mode
+ * (where it carries the participant index ticks). No side lines otherwise:
+ * the plot is outlined by its x-axis baseline alone.
  */
 export function drawScarfGrid(
   ctx: CanvasRenderingContext2D,
@@ -69,15 +71,15 @@ export function drawScarfGrid(
   const yTop = layout.plotTop
   const yBottom = Math.floor(layout.plotTop + layout.participantBarsHeight)
 
-  // Vertical axis lines
-  ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
-  ctx.lineWidth = GRIDLINE_PRIMARY.WIDTH
-  ctx.beginPath()
-  ctx.moveTo(leftX + 0.5, yTop)
-  ctx.lineTo(leftX + 0.5, yBottom)
-  ctx.moveTo(rightX + 0.5, yTop)
-  ctx.lineTo(rightX + 0.5, yBottom)
-  ctx.stroke()
+  if (layout.isCompact) {
+    ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
+    ctx.lineWidth = GRIDLINE_PRIMARY.WIDTH
+    ctx.beginPath()
+    // Just outside the data, so the bars never paint over it.
+    ctx.moveTo(leftX - 0.5, yTop)
+    ctx.lineTo(leftX - 0.5, yBottom)
+    ctx.stroke()
+  }
 
   if (layout.isCompact) {
     const step = calculateTickStep(data.participants.length)
@@ -89,14 +91,16 @@ export function drawScarfGrid(
       leftX + 0.5, leftX - 4.5
     )
   } else {
-    // Dividers between participant rows (all modes). In combined mode the gaze
-    // and the event band are separated by the whitespace seam gap, so gray is
-    // used only here, to divide participants.
+    // Dividers BETWEEN participant rows only: none above the first row (nothing
+    // to divide it from) and none below the last (the time axis is there). They
+    // sit on the row boundaries, the same ones the hover strips use. In combined
+    // mode the gaze and the event band are separated by the whitespace seam
+    // gap, so gray is used only here.
     ctx.strokeStyle = GRIDLINE_SECONDARY.COLOR
     ctx.lineWidth = GRIDLINE_SECONDARY.WIDTH
     strokeParallelLines(
-      ctx, true, data.participants.length + 1,
-      i => alignToPixelCenter(i * layout.heightOfBarWrap + layout.plotTop),
+      ctx, true, Math.max(0, data.participants.length - 1),
+      i => alignToPixelCenter((i + 1) * layout.heightOfBarWrap + layout.plotTop),
       leftX + 0.5, rightX + 0.5
     )
   }

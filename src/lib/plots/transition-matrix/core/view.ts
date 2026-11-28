@@ -64,6 +64,7 @@ export function deriveTransitionMatrixView(
       showAboveMaxLabels: settings.showAboveMaxLabels,
       hasLastRowSentinel: true,
       formatCellValue: formatCompact,
+      hideZeroValues: true,
       legendTitle: getLegendTitle(
         resolvedInstance,
         settings.hideNoAoi ?? false,

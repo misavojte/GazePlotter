@@ -94,11 +94,11 @@ function actOf(i: ScangraphInput) {
 }
 
 describe('scangraph kit', () => {
-  it('frames the data with only an outline, and passes the data placeholders through the chrome', () => {
+  it('draws no axes or outline, and passes the data placeholders through the chrome', () => {
     const size = { width: 100, height: 100, margin: 0 }
     const chrome = scangraphKit.chrome!(input(), size)
-    expect(chrome.axes).toEqual({})
-    expect(chrome.gutters).toEqual({ pad: { right: 1, bottom: 1 } })
+    expect(chrome.axes).toBeNull()
+    expect('gutters' in chrome).toBe(false)
     expect(chrome.placeholder).toBeNull()
     expect(scangraphKit.chrome!(input({ noMetric: true }), size).placeholder).toBe(
       METRIC_MISSING_MESSAGE

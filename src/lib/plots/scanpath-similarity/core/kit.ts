@@ -12,7 +12,6 @@ import {
   markCrosshairNode,
   strokeCrosshairRing,
 } from '$lib/plots/shared/canvasUtils'
-import { PLOT_BORDER_PX } from '$lib/plots/shared/const'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
 import {
   METRIC_MISSING_MESSAGE,
@@ -286,11 +285,10 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
   label: 'ScanGraph visualization',
   clip: false,
 
-  // No axes, only the outline. The border pixel is padded right and bottom,
-  // where a full-size rect would crop it; the force layout fills the frame.
+  // No axes and no outline: graph positions carry no scale, so a box would
+  // only fence in empty space. The force layout fills the frame.
   chrome: input => ({
-    axes: {},
-    gutters: { pad: { right: PLOT_BORDER_PX, bottom: PLOT_BORDER_PX } },
+    axes: null,
     placeholder: input.noMetric
       ? METRIC_MISSING_MESSAGE
       : input.data.nodes.length === 0

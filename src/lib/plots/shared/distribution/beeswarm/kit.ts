@@ -133,7 +133,6 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       Math.min(size.width * 0.4, 150)
     )
     const labelled = valueAxisTicks(timeline, { invert: isVertical })
-    const mirror = valueAxisTicks(timeline, { invert: isVertical, ticksOnly: true })
     return {
       placeholder: input.noMetric
         ? METRIC_MISSING_MESSAGE
@@ -142,8 +141,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
           : data.length === 0
             ? (input.emptyPlaceholder ?? 'Nothing to compare on this stimulus')
             : null,
-      // A dot on the value axis's min/max overhangs the border by its radius; the
-      // opposite edge carries the mirrored tick marks.
+      // A dot on the value axis's min/max overhangs the plot edge by its radius.
       gutters: {
         pad: isVertical
           ? { top: DOT_RADIUS, right: TICK_LENGTH + PLOT_BORDER_PX }
@@ -153,10 +151,11 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       axes: isVertical
         ? {
             left: { ticks: labelled, title: input.axisLabel },
-            right: { ticks: mirror },
             bottom: { reserve: data.map(d => d.label) },
+            // Like the scarf: the categories need no axis line, the values do.
+            outline: 'left',
           }
-        : { bottom: { ticks: labelled, title: input.axisLabel }, top: { ticks: mirror } },
+        : { bottom: { ticks: labelled, title: input.axisLabel }, outline: 'bottom' },
       rowLabels: rowColumn.labels,
       rowLabelWidth: rowColumn.width,
     }

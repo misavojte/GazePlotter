@@ -15,11 +15,14 @@ describe('timelineUtils', () => {
       expect(formatTimelineLabel(1000)).toBe('1000')
     })
 
-    it('never groups thousands, at any size or sign', () => {
-      expect(formatTimelineLabel(20000)).toBe('20000')
-      expect(formatTimelineLabel(1234567)).toBe('1234567')
+    it('groups thousands with a thin space from five digits, never a comma', () => {
+      const thin = String.fromCharCode(0x2009)
+      expect(formatTimelineLabel(20000)).toBe(`20${thin}000`)
+      expect(formatTimelineLabel(1234567)).toBe(`1${thin}234${thin}567`)
       expect(formatTimelineLabel(-5000)).toBe('-5000')
-      expect(formatTimelineLabel(20086.52)).toBe('20087')
+      expect(formatTimelineLabel(-12500)).toBe(`-12${thin}500`)
+      expect(formatTimelineLabel(20086.52)).toBe(`20${thin}087`)
+      expect(formatTimelineLabel(9999)).toBe('9999')
     })
 
     it('should format integers without decimals', () => {

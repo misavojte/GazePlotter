@@ -50,7 +50,7 @@ export const PLOT_BASE_CHROME_HEIGHT = 47 + GRID_ITEM_BODY_PADDING * 2 + 2
 export const ROW_LABEL_GAP = 10
 
 /** Visual gap in px between tick labels and the axis title (X or Y). */
-export const PLOT_AXIS_TITLE_GAP = 4
+export const PLOT_AXIS_TITLE_GAP = 8
 
 /** Visual gap in px between bottommost axis element and the top of the legend. */
 export const PLOT_LEGEND_GAP = 14

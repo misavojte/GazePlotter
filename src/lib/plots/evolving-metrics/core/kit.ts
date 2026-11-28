@@ -172,9 +172,10 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   const participantCount = data.participants.length
 
   const xAxisTicks = niceTimelineTicks(data.timeline)
+  // Heatmap rows are categories: only the time axis is a line.
   const timeAxes: FrameAxes = {
     bottom: { ticks: xAxisTicks, title: data.xAxisLabel },
-    top: { ticks: { positions: xAxisTicks.positions } },
+    outline: 'bottom',
   }
 
   const isCompact =
@@ -208,7 +209,8 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   // participants: the empty result's timeline is fabricated.
   let axes: FrameAxes | null
   if (participantCount === 0) axes = null
-  else if (!heatmap) axes = { ...timeAxes, left: { ticks: yTicks ?? undefined, title: data.yAxisLabel } }
+  else if (!heatmap)
+    axes = { bottom: timeAxes.bottom, left: { ticks: yTicks ?? undefined, title: data.yAxisLabel }, outline: 'axes' }
   else axes = isCompact ? timeAxes : { ...timeAxes, left: { reserve: participantLabels } }
 
   const gradientLegend: GradientLegendSlot | null = heatmap

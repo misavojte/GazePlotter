@@ -72,7 +72,12 @@ export type MatrixLayout = {
   matrixBottom: number
   rowCount: number
   colCount: number
+  /** Either axis shows indices instead of names. */
   isCompactMode: boolean
+  /** Rows show indices (else full names). */
+  rowsCompact: boolean
+  /** Columns show upright indices (else full names at 45 degrees). */
+  colsCompact: boolean
   isUltraCompactMode: boolean
   /** Label-skip stride for the row (y) axis in compact / ultra-compact mode. */
   rowThinFactor: number
@@ -190,8 +195,23 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
   const fitWith = (labels: AxisLabelExtent) =>
     fit(labels, ySpaceFor(labels.rowWidth), xSpaceFor(labels.colHeight))
 
-  const isCompactMode = fitWith(standard).cell < cfg.COMPACT_THRESHOLD
-  const labels = isCompactMode ? compact : standard
+  // Names are dropped one axis at a time. The rotated column names cost height,
+  // the row names cost width, so a tall matrix that cannot afford its column
+  // names can usually still afford its row names: indices only where needed.
+  const fits = (l: AxisLabelExtent) => fitWith(l).cell >= cfg.COMPACT_THRESHOLD
+  const rowsOnly: AxisLabelExtent = { rowWidth: standard.rowWidth, colHeight: compact.colHeight, rightReach: compact.rightReach }
+  const colsOnly: AxisLabelExtent = { rowWidth: compact.rowWidth, colHeight: standard.colHeight, rightReach: standard.rightReach }
+  let rowsCompact = true
+  let colsCompact = true
+  if (fits(standard)) rowsCompact = colsCompact = false
+  else if (fits(rowsOnly)) rowsCompact = false
+  else if (fits(colsOnly)) colsCompact = false
+  const isCompactMode = rowsCompact || colsCompact
+  const labels: AxisLabelExtent = {
+    rowWidth: rowsCompact ? compact.rowWidth : standard.rowWidth,
+    colHeight: colsCompact ? compact.colHeight : standard.colHeight,
+    rightReach: colsCompact ? compact.rightReach : standard.rightReach,
+  }
   const cellPass1 = fitWith(labels).cell
   const isUltraCompactMode = cellPass1 < cfg.minCellSize
 
@@ -232,8 +252,8 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
     rowThinFactor = calculateTickStep(rowCount)
     colThinFactor = calculateTickStep(colCount)
   } else if (isCompactMode) {
-    rowThinFactor = compactThinFactor(rowCount, fontSize, cellSize)
-    colThinFactor = compactThinFactor(colCount, fontSize, cellSize)
+    if (rowsCompact) rowThinFactor = compactThinFactor(rowCount, fontSize, cellSize)
+    if (colsCompact) colThinFactor = compactThinFactor(colCount, fontSize, cellSize)
     if (cellSize < 5) showAxisLabels = false
   }
 
@@ -273,6 +293,8 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
     rowCount,
     colCount,
     isCompactMode,
+    rowsCompact: rowsCompact || isUltraCompactMode,
+    colsCompact: colsCompact || isUltraCompactMode,
     isUltraCompactMode,
     rowThinFactor,
     colThinFactor,

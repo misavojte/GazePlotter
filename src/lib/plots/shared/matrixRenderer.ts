@@ -25,6 +25,9 @@ export type MatrixRenderConfig = {
   showCellValue?: (value: number) => boolean
   /** Cells off the highlight (neither axis highlighted): a flat grey with muted values. Unset greys none. */
   dimCell?: (row: number, col: number) => boolean
+  /** Cells carrying no information (a similarity matrix's self-pairs): a flat
+   *  neutral fill, no value. Unset masks none. */
+  maskCell?: (row: number, col: number) => boolean
   hasLastRowSentinel?: boolean
   /**
    * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells, or the
@@ -85,7 +88,10 @@ function drawMatrixCells(
       const x = xOffset + col * cellSize
       const y = yOffset + row * cellSize
       // Not INACTIVE_COLOR: that is the out-of-range fill, a different meaning.
-      const color = config.dimCell?.(row, col) ? UI_COLORS.SURFACE_SUBTLE : config.getCellColor(value)
+      const color =
+        config.maskCell?.(row, col) || config.dimCell?.(row, col)
+          ? UI_COLORS.SURFACE_SUBTLE
+          : config.getCellColor(value)
       colors[rowOffset + col] = color
       ctx.fillStyle = color
       ctx.fillRect(x, y, cellSize, cellSize)
@@ -112,7 +118,7 @@ function drawMatrixCellsText(
     const rowOffset = row * colCount
     for (let col = 0; col < colCount; col++) {
       const value = config.matrix[rowOffset + col] ?? 0
-      if (!showCellValue(value)) continue
+      if (!showCellValue(value) || config.maskCell?.(row, col)) continue
 
       const displayValue = config.formatCellValue(value)
       ctx.fillStyle = config.dimCell?.(row, col)
@@ -176,17 +182,23 @@ function drawMatrixAxisLabels(
 function shouldSkipLabel(
   index: number,
   thinFactor: number,
-  layout: MatrixLayout
+  layout: MatrixLayout,
+  compact: boolean
 ): boolean {
   if (layout.isUltraCompactMode) return index % thinFactor !== 0
-  if (layout.isCompactMode) return (index + 1) % thinFactor !== 0
+  if (compact) return (index + 1) % thinFactor !== 0
   return false
 }
 
-/** Compact: the index (Ø for the sentinel last entry); else the label truncated to its budget. */
-function axisLabelText(config: MatrixRenderConfig, labels: readonly string[], i: number): string {
+/** Compact axis: the index (Ø for the sentinel last entry); else the label truncated to its budget. */
+function axisLabelText(
+  config: MatrixRenderConfig,
+  labels: readonly string[],
+  i: number,
+  compact: boolean
+): string {
   const { layout } = config
-  if (!layout.isCompactMode) {
+  if (!compact) {
     return truncatedAxisLabel(labels[i], layout.fontSize, config.maxLabelLength)
   }
   if (config.hasLastRowSentinel && i === labels.length - 1) return 'Ø'
@@ -201,7 +213,7 @@ function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRender
   ctx.textBaseline = 'middle'
 
   for (let row = 0; row < rowLabels.length; row++) {
-    if (shouldSkipLabel(row, layout.rowThinFactor, layout)) continue
+    if (shouldSkipLabel(row, layout.rowThinFactor, layout, layout.rowsCompact)) continue
 
     const x = layout.xOffset - layout.individualLabelMargin
     const y = layout.yOffset + row * layout.cellSize + layout.cellSize * 0.5 + 1
@@ -214,7 +226,7 @@ function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRender
       ctx.stroke()
     }
 
-    ctx.fillText(axisLabelText(config, rowLabels, row), x, y)
+    ctx.fillText(axisLabelText(config, rowLabels, row, layout.rowsCompact), x, y)
   }
 }
 
@@ -226,7 +238,7 @@ function drawMatrixColumnLabels(ctx: CanvasRenderingContext2D, config: MatrixRen
   ctx.textBaseline = 'middle'
 
   for (let col = 0; col < colLabels.length; col++) {
-    if (shouldSkipLabel(col, layout.colThinFactor, layout)) continue
+    if (shouldSkipLabel(col, layout.colThinFactor, layout, layout.colsCompact)) continue
 
     const x = layout.xOffset + col * layout.cellSize + layout.cellSize * 0.5
     const y = layout.yOffset - layout.individualLabelMargin
@@ -241,14 +253,14 @@ function drawMatrixColumnLabels(ctx: CanvasRenderingContext2D, config: MatrixRen
 
     ctx.save()
     ctx.translate(x, y)
-    if (!layout.isCompactMode) {
+    if (!layout.colsCompact) {
       ctx.rotate(-Math.PI / 4)
     } else {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'bottom'
     }
 
-    ctx.fillText(axisLabelText(config, colLabels, col), 0, 0)
+    ctx.fillText(axisLabelText(config, colLabels, col, layout.colsCompact), 0, 0)
     ctx.restore()
   }
 }
@@ -383,7 +395,8 @@ export function matrixLabelAt(
   const { xOffset, yOffset, cellSize, individualLabelMargin } = layout
   const pick = (axis: 'row' | 'col', at: number, count: number, thin: number) => {
     const index = Math.floor(at / cellSize)
-    return index < 0 || index >= count || shouldSkipLabel(index, thin, layout) ? null : { axis, index }
+    const compact = axis === 'row' ? layout.rowsCompact : layout.colsCompact
+    return index < 0 || index >= count || shouldSkipLabel(index, thin, layout, compact) ? null : { axis, index }
   }
   if (mx < xOffset && mx >= xOffset - individualLabelMargin - layout.yAxisLabelWidth) {
     return pick('row', my - yOffset, rowCount, layout.rowThinFactor)
@@ -391,7 +404,7 @@ export function matrixLabelAt(
   const base = yOffset - individualLabelMargin
   if (my < yOffset && my >= base - layout.xAxisLabelHeight) {
     // Full labels rise at 45 degrees from their column; compact ones stand upright.
-    const lift = layout.isCompactMode ? 0 : Math.max(0, base - my)
+    const lift = layout.colsCompact ? 0 : Math.max(0, base - my)
     return pick('col', mx - lift - xOffset, colCount, layout.colThinFactor)
   }
   return null

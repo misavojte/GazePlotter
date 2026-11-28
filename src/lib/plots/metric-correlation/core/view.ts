@@ -102,6 +102,8 @@ export function deriveMetricCorrelationView(
     colorScale: HEATMAP_COLOR_SCALE,
     colorValueRange: [-1, 1],
     nonFiniteColor: INACTIVE_COLOR,
+    // A metric's correlation with itself is 1 by definition.
+    maskDiagonal: true,
     legendTitle: buildLegendTitle(result),
     tooltipWidth: 200,
   })

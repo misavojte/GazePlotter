@@ -178,6 +178,8 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
 
     const axes: FrameAxes = {
       bottom: { title: xAxisLabel, ticks: niceTimelineTicks(data.timeline) },
+      // Rows are categories: only the time axis is a line.
+      outline: 'bottom',
     }
 
     // ── The row band: the ONE height the scarf's layout reads ──

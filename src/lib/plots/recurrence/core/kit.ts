@@ -340,13 +340,14 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
     const xTicks = indexTicks(n, L.tickCount, { labelFirst: false })
     const yTicks = indexTicks(n, L.tickCount, { invert: true, labelFirst: false })
     return {
-      // The opposite edges mirror the ticks without labels. '1' reserves room for
+      // '1' reserves room for
       // the origin label drawAboveAxes puts in both gutters.
       axes: {
         bottom: { ticks: xTicks, title: 'Fixation j', reserve: ['1'] },
         left: { ticks: yTicks, title: 'Fixation i', reserve: ['1'] },
-        top: { ticks: { positions: xTicks.positions } },
-        right: { ticks: { positions: yTicks.positions } },
+        // The two index axes are the only lines; a closing box and mirrored
+        // ticks would repeat them.
+        outline: 'axes',
       },
       gutters: { aspect: 1, pad: { top: L.edgePadPx, right: L.edgePadPx } },
       placeholder: input.warning,

@@ -14,17 +14,65 @@ import { strokeCrispRect, strokeParallelLines } from '$lib/plots/shared/canvasUt
 import { GRIDLINE_PRIMARY, LEGEND_FONT } from './const'
 import { COLOR_FALLBACKS } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
+import { ceilToNiceStep, groupThousands } from './timelineUtils'
 
 /** Max wrapped lines for the colorbar title before it ellipsises (bounds the
  *  reserved legend height so the layout never has to grow unpredictably). */
 const MAX_LEGEND_TITLE_LINES = 2
 
 /**
- * Formats a value for legend text rendering.
- * Rounds to a maximum of 3 decimal places and strips trailing zeros.
+ * Decimals that resolve the bar's span to about three significant digits:
+ * 100 to 1476.652 reads "100" to "1477", 0 to 1 reads "0" to "1".
  */
-function formatLegendValue(val: number): string {
-  return Number(val.toFixed(3)).toString()
+function legendDecimals(span: number): number {
+  if (!(span > 0) || !Number.isFinite(span)) return 0
+  return Math.min(3, Math.max(0, 2 - Math.floor(Math.log10(span))))
+}
+
+/** A legend value at `decimals`, trailing zeros stripped, large integers grouped. */
+function formatLegendValue(val: number, decimals: number): string {
+  const rounded = Number(val.toFixed(decimals))
+  return Number.isInteger(rounded) ? groupThousands(rounded) : rounded.toString()
+}
+
+/** Min px between two value labels on the bar. */
+const LEGEND_LABEL_MIN_GAP = 8
+
+/**
+ * Nice interior values between the bar's ends (about two of them), so a colour
+ * in the middle of the ramp can be read as a number, not only the extremes.
+ * Labels that would crowd an end label, or each other, are dropped.
+ */
+function innerLegendTicks(
+  min: number,
+  max: number,
+  barX: number,
+  barWidth: number,
+  endTexts: [string, string]
+): Array<{ text: string; x: number }> {
+  const span = max - min
+  if (!(span > 0) || barWidth <= 0) return []
+  const step = ceilToNiceStep(span / 3)
+  const decimals = Math.max(legendDecimals(span), Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))
+  const width = (t: string) => estimateTextWidth(t, LEGEND_FONT.SIZE, LEGEND_FONT.FAMILY)
+  const xOf = (v: number) => barX + ((v - min) / span) * barWidth
+  // Occupied [left, right] extents, starting with the two end labels.
+  const taken: Array<[number, number]> = [
+    [barX - width(endTexts[0]) / 2, barX + width(endTexts[0]) / 2],
+    [barX + barWidth - width(endTexts[1]) / 2, barX + barWidth + width(endTexts[1]) / 2],
+  ]
+  const out: Array<{ text: string; x: number }> = []
+  for (let v = Math.ceil(min / step) * step; v < max - step * 1e-6; v += step) {
+    if (v <= min + step * 1e-6) continue
+    const text = formatLegendValue(v, decimals)
+    const x = xOf(v)
+    const half = width(text) / 2
+    const clear = taken.every(([l, r]) => x + half + LEGEND_LABEL_MIN_GAP <= l || x - half - LEGEND_LABEL_MIN_GAP >= r)
+    if (!clear) continue
+    taken.push([x - half, x + half])
+    out.push({ text, x })
+  }
+  return out
 }
 
 export interface GradientLegendConfig {
@@ -90,6 +138,8 @@ export interface GradientLegendGeometry {
   labels?: {
     min?: { text: string; x: number; y: number }
     max?: { text: string; x: number; y: number }
+    /** Nice values between the ends, each with its own tick. */
+    inner?: Array<{ text: string; x: number; y: number }>
   }
 
   // Optional out-of-bounds end caps flanking the gradient bar
@@ -173,8 +223,9 @@ export function computeGradientLegendGeometry(
     (hasAboveMax ? GRADIENT_LEGEND_CAP_WIDTH : 0)
   // `fixedWidth` skips the `* 0.8` shortening. The value labels centre on the
   // bar's ends, so the half-label past each end's cap needs room or it leaves the canvas.
-  const minText = formatLegendValue(valueRange[0])
-  const maxText = formatLegendValue(effectiveMaxValue)
+  const decimals = legendDecimals(effectiveMaxValue - valueRange[0])
+  const minText = formatLegendValue(valueRange[0], decimals)
+  const maxText = formatLegendValue(effectiveMaxValue, decimals)
   const hasLabels = !isMinimalist && availableHeight > GRADIENT_LEGEND_LABELS_MIN_HEIGHT
   const overhang = (text: string, cap: number) =>
     hasLabels ? Math.max(0, estimateTextWidth(text, LEGEND_FONT.SIZE, LEGEND_FONT.FAMILY) / 2 - cap) : 0
@@ -277,6 +328,8 @@ export function computeGradientLegendGeometry(
             x: gradientX + barWidth,
             y: valuesY,
           },
+          inner: innerLegendTicks(valueRange[0], effectiveMaxValue, gradientX, barWidth, [minText, maxText])
+            .map(t => ({ ...t, y: valuesY })),
         }
       : undefined
 
@@ -400,13 +453,19 @@ export function drawGradientLegend(
     if (labels.max) {
       ctx.fillText(labels.max.text, labels.max.x, labels.max.y)
     }
+    const inner = labels.inner ?? []
+    for (const t of inner) ctx.fillText(t.text, t.x, t.y)
 
-    // 4. Draw down-ticks at both ends of the gradient bar
+    // 4. Draw down-ticks at both ends of the gradient bar and at each inner value
     const tickY1 = (gradientRect.y + gradientRect.height) | 0
-    const edges = [gradientRect.x | 0, (gradientRect.x + gradientRect.width) | 0]
+    const edges = [
+      gradientRect.x | 0,
+      (gradientRect.x + gradientRect.width) | 0,
+      ...inner.map(t => Math.round(t.x)),
+    ]
     ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
     ctx.lineWidth = 1
-    strokeParallelLines(ctx, false, 2, i => edges[i] + 0.5, tickY1, tickY1 + 5)
+    strokeParallelLines(ctx, false, edges.length, i => edges[i] + 0.5, tickY1, tickY1 + 5)
   }
 }
 

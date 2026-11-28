@@ -4,7 +4,7 @@
  * TS (no runes) so kits can import it; `usePlot` wraps the resolver in a
  * `$derived`.
  */
-import type { PlotAreaTicks } from './plotArea'
+import type { PlotAreaOutline, PlotAreaTicks } from './plotArea'
 import {
   getXAxisLabelOffset,
   getXAxisHeight,
@@ -45,6 +45,8 @@ export interface FrameAxes {
   top?: FrameAxis
   left?: FrameAxis
   right?: FrameAxis
+  /** Which edges of the data rect are stroked (see PlotAreaOutline); box by default. */
+  outline?: PlotAreaOutline
 }
 
 /** Resolved plot geometry handed to drawData / drawOverlay / hitTest. */

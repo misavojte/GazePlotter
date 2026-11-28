@@ -90,23 +90,18 @@ function streamAxes(
   // the time label (e.g. "Elapsed time / ms · 500 ms window / 100 ms step"); no
   // time-range qualifier — the axis itself shows the range.
   const bottom = { ticks: xAxisTicks, title: withQualifiers('Elapsed time / ms', data.windowLabel) }
-  const top = { ticks: { positions: xAxisTicks.positions } }
-  if (alignment === 'heatmap') return { bottom, top, left: { reserve: heatmapAoiLabels } }
+  // Row plots (heatmap, ridgeline): only the time axis is a line.
+  if (alignment === 'heatmap') return { bottom, left: { reserve: heatmapAoiLabels }, outline: 'bottom' }
   if (alignment === 'ridgeline') {
     // Whole percents only, so '100' is the widest scale-bar label.
-    return { bottom, top, left: { title: data.yAxisLabel, reserve: ['0', '100'] } }
+    return { bottom, left: { title: data.yAxisLabel, reserve: ['0', '100'] }, outline: 'bottom' }
   }
   const yDomain = computeAoiStreamYAxis(data, alignment)
   const left =
     alignment === 'stream'
       ? centeredYTicks(yDomain.axisTicks, yDomain.axisHalfRange)
       : bottomOriginYTicks(yDomain.axisTicks, yDomain.yAxisMax)
-  return {
-    bottom,
-    top,
-    left: { ticks: left, title: data.yAxisLabel },
-    right: { ticks: { positions: left.positions } },
-  }
+  return { bottom, left: { ticks: left, title: data.yAxisLabel }, outline: 'axes' }
 }
 
 /** Highlighted series ids; null when none of them is drawn here (nothing dims). */

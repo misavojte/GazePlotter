@@ -123,9 +123,11 @@ describe('AOI Timeline kit', () => {
     expect(kit.hit!(scene, 100, 100, scene.frame, empty)).toBeNull()
   })
 
-  it('mirrors the value ticks for stream, reserves AOI labels and a colorbar for the heatmap', () => {
+  it('opens the stream to its two value axes, reserves AOI labels and a colorbar for the heatmap', () => {
     const stream = kit.chrome!(input(), { width: 600, height: 400, margin: 0 })
-    expect(stream.axes?.right?.ticks?.positions).toEqual(stream.axes?.left?.ticks?.positions)
+    expect(stream.axes?.right).toBeUndefined()
+    expect(stream.axes?.top).toBeUndefined()
+    expect(stream.axes?.outline).toBe('axes')
     expect(stream.gradientLegend).toBeNull()
     expect(stream.legendHeight).toBeGreaterThan(0)
 

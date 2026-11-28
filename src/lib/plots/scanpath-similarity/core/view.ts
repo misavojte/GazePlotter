@@ -95,6 +95,9 @@ export function deriveScanpathSimilarityView(
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
       formatCellValue: (v: number) => v.toFixed(2),
+      // Self-similarity is 1 by definition: no information, and it would take
+      // the darkest colour away from the pairs that differ.
+      maskDiagonal: true,
       // Similarity is a dimensionless [0,1] score — no unit, exactly like the
       // (dimensionless) correlation coefficient. The 0/1 bounds are shown by the
       // colorbar's end ticks; we don't fabricate a "%" or a "0–1" pseudo-unit.

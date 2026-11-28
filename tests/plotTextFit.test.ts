@@ -55,7 +55,7 @@ describe('matrix layout keeps its labels and titles on the canvas', () => {
           if (!L.isUltraCompactMode && L.cellSize === MATRIX_LAYOUT.minCellSize) return
           const lastCentre = L.xOffset + L.gridWidth - L.cellSize / 2
           const last = labels[labels.length - 1]
-          const reach = L.isCompactMode
+          const reach = L.colsCompact
             ? width(String(labels.length)) / 2
             : (width(truncatedAxisLabel(last, L.fontSize, MATRIX_LAYOUT.maxLabelLength)) + L.fontSize / 2) *
               Math.SQRT1_2

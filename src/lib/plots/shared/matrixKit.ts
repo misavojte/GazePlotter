@@ -37,7 +37,6 @@ import {
   renderMatrixContent,
   type MatrixRenderConfig,
 } from './matrixRenderer'
-import { drawPlotArea } from './plotArea'
 import { highlightTooltip } from './legendRendering'
 
 export interface MatrixInput {
@@ -80,6 +79,13 @@ export interface MatrixInput {
   showAboveMaxLabels?: boolean
   hasLastRowSentinel?: boolean
   formatCellValue?: (value: number) => string
+  /** Leave exact zeros unlabelled (their colour still shows the zero): in a
+   *  sparse count matrix the eye then goes straight to the non-empty cells. */
+  hideZeroValues?: boolean
+  /** Blank the main diagonal (self-pairs of a square matrix: always 1 for a
+   *  similarity or a correlation) and keep it out of the auto colour max, so
+   *  the scale spans the values that carry information. */
+  maskDiagonal?: boolean
   /** null hides the gradient legend (custom-content matrices like the SPLOM). */
   legendTitle?: string | null
   /**
@@ -133,9 +139,14 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     const [min, rangeMax] = input.colorValueRange ?? [0, 0]
     const format = input.formatCellValue ?? defaultFormat
 
+    const maskDiagonal = input.maskDiagonal ?? false
+    const isMasked = (row: number, col: number) => maskDiagonal && row === col
     let max = rangeMax
     if (max === 0) {
-      for (let i = 0; i < matrix.length; i++) if (matrix[i] > max) max = matrix[i]
+      for (let i = 0; i < matrix.length; i++) {
+        if (isMasked(Math.floor(i / cols.length), i % cols.length)) continue
+        if (matrix[i] > max) max = matrix[i]
+      }
       const scale = 10 ** (input.autoMaxDecimals ?? 2)
       max = Math.ceil(max * scale) / scale
     }
@@ -179,11 +190,13 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       },
       showCellValue: v => {
         if (!Number.isFinite(v)) return false
+        if (v === 0 && input.hideZeroValues) return false
         if (isBelow(v)) return showBelow
         if (isAbove(v)) return showAbove
         return true
       },
       dimCell: fade ? (row, col) => !lit[row] && !lit[col] : undefined,
+      maskCell: maskDiagonal ? isMasked : undefined,
       hasLastRowSentinel: input.hasLastRowSentinel ?? false,
       drawCells: input.drawCells,
     }
@@ -216,14 +229,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       : cannotFitPlaceholder('size', scene.input.fitSteps ?? []),
 
   draw: (ctx, scene) => {
-    const { layout } = scene
+    // The cell grid's own outer lines are the matrix edge; no second box over them.
     renderMatrixContent(ctx, scene.render)
-    drawPlotArea(ctx, {
-      x: layout.xOffset,
-      y: layout.yOffset,
-      width: layout.gridWidth,
-      height: layout.gridHeight,
-    })
     if (scene.legend) drawGradientLegend(ctx, scene.legend)
   },
 

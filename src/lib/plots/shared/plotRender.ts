@@ -120,6 +120,7 @@ export function paintPlot<C extends KitChrome, S>(
       y: f.y,
       width: f.width,
       height: f.height,
+      outline: axes.outline,
       ticks: {
         bottom: axes.bottom?.ticks,
         top: axes.top?.ticks,
