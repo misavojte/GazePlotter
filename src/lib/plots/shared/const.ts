@@ -18,6 +18,17 @@ export const FONT_PRIMARY = {
   FAMILY: SYSTEM_SANS_SERIF_SMALL_STACK,
 }
 
+/**
+ * Text the eye CONSULTS is muted: the scale (tick values, axis titles, index
+ * numbers) and every legend (the colorbar and the categorical keys, whose
+ * swatches carry the identity). Text that NAMES the data in place
+ * (participants, AOIs, stimuli, metrics beside their rows and columns) keeps
+ * `FONT_PRIMARY.COLOR`. The eye goes to the data and its names first, and
+ * reads the scale and the key only when it looks for a value or a colour.
+ * Still WCAG AA on white (6.2:1).
+ */
+export const SCALE_TEXT_COLOR = UI_COLORS.TEXT_SECONDARY
+
 /** 1px light divider between stacked heatmap rows / stream strips. */
 export const AREA_DIVIDER = {
   COLOR: 'rgba(255, 255, 255, 0.4)',
@@ -28,7 +39,8 @@ export const AREA_DIVIDER = {
 export const LEGEND_FONT = {
   FAMILY: FONT_PRIMARY.FAMILY,
   SIZE: FONT_PRIMARY.SIZE,
-  COLOR: FONT_PRIMARY.COLOR,
+  // The colorbar's title and values read its scale.
+  COLOR: SCALE_TEXT_COLOR,
 }
 
 /**

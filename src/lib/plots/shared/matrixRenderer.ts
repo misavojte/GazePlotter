@@ -1,7 +1,7 @@
 import { getContrastTextColor } from '$lib/color'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
 import { axisTitleLineHeight } from './axisUtils'
-import { FONT_PRIMARY } from './const'
+import { FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
 import {
   alignToPixelCenter,
   markCrosshairStrips,
@@ -144,6 +144,8 @@ function drawMatrixAxisLabels(
   config: MatrixRenderConfig
 ) {
   setUpFont(ctx)
+  // Axis titles read the scale; the row and column labels below name the data.
+  ctx.fillStyle = SCALE_TEXT_COLOR
   const { layout } = config
   const {
     xOffset,
@@ -214,9 +216,13 @@ function axisLabelText(
   return layout.isUltraCompactMode ? i.toString() : (i + 1).toString()
 }
 
+/** Names keep the primary ink; compact index numbers read like tick values. */
+const axisLabelColor = (compact: boolean) => (compact ? SCALE_TEXT_COLOR : FONT_PRIMARY.COLOR)
+
 function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRenderConfig) {
   const { layout, rowLabels } = config
   if (!layout.showAxisLabels) return
+  ctx.fillStyle = axisLabelColor(layout.rowsCompact)
 
   ctx.textAlign = 'end'
   ctx.textBaseline = 'middle'
@@ -242,6 +248,7 @@ function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRender
 function drawMatrixColumnLabels(ctx: CanvasRenderingContext2D, config: MatrixRenderConfig) {
   const { layout, colLabels } = config
   if (!layout.showAxisLabels) return
+  ctx.fillStyle = axisLabelColor(layout.colsCompact)
 
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'

@@ -18,8 +18,8 @@ import {
   strokeCrispRect,
   strokeParallelLines,
 } from '$lib/plots/shared/canvasUtils'
-import { INACTIVE_COLOR, UI_COLORS } from '$lib/color/palettes'
-import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY } from './const'
+import { INACTIVE_COLOR } from '$lib/color/palettes'
+import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
 
 /** Tick-mark length (px) outward from the border; an edge with mirrored ticks reserves it. */
 export const TICK_LENGTH = 5
@@ -148,7 +148,7 @@ export function drawPlotArea(
   ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
   ctx.lineWidth = 1
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
-  ctx.fillStyle = UI_COLORS.TEXT_SECONDARY
+  ctx.fillStyle = SCALE_TEXT_COLOR
 
   if (spec.ticks?.bottom) {
     drawHorizontalEdge(

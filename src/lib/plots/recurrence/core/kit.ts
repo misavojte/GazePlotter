@@ -12,7 +12,7 @@ import {
   strokeCrosshairGuides,
   type PixelLayer,
 } from '$lib/plots/shared/canvasUtils'
-import { FONT_PRIMARY, GRIDLINE_SECONDARY, PLOT_TICK_LABEL_GAP } from '$lib/plots/shared/const'
+import { FONT_PRIMARY, GRIDLINE_SECONDARY, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from '$lib/plots/shared/const'
 import type { CursorRead } from '$lib/plots/shared/cursorMarks'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trackOnlyHit } from '$lib/plots/shared/frame'
@@ -241,7 +241,8 @@ function drawMatrix(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
 function drawOriginLabel(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
   ctx.save()
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
-  ctx.fillStyle = FONT_PRIMARY.COLOR
+  // A tick value like the others on both axes.
+  ctx.fillStyle = SCALE_TEXT_COLOR
   ctx.textAlign = 'right'
   ctx.textBaseline = 'hanging'
   ctx.fillText('1', s.x - PLOT_TICK_LABEL_GAP, s.y + s.side + PLOT_TICK_LABEL_GAP)

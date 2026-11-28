@@ -16,7 +16,7 @@
  *   )
  */
 
-import { FONT_PRIMARY, GRIDLINE_PRIMARY } from './const'
+import { FONT_PRIMARY, GRIDLINE_PRIMARY, SCALE_TEXT_COLOR } from './const'
 import {
   truncateTextToPixelWidth,
   estimateTextWidth,
@@ -129,7 +129,9 @@ export const LEGEND_CONFIG: LegendConfig = {
   groupTitleSpacing: 3,
   fontFamily: FONT_PRIMARY.FAMILY,
   fontSize: FONT_PRIMARY.SIZE,
-  fontColor: FONT_PRIMARY.COLOR,
+  // A legend is a key the eye consults, like the scale: its swatches carry the
+  // identity, its text is muted (as on the colorbar).
+  fontColor: SCALE_TEXT_COLOR,
   topPadding: 0,
   lineDash: [2, 2] as const,
   nonFixationHeight: 4,

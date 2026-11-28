@@ -1,4 +1,4 @@
-import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, ROW_LABEL_GAP } from './const'
+import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, ROW_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
 import { indexStride } from './ticks'
 import {
   estimateTextWidth,
@@ -105,7 +105,7 @@ export const AXIS_CONFIG: AxisConfig = {
   tickLength: 5,
   fontSize: FONT_PRIMARY.SIZE,
   fontFamily: FONT_PRIMARY.FAMILY,
-  color: FONT_PRIMARY.COLOR,
+  color: SCALE_TEXT_COLOR,
   gridColor: GRIDLINE_SECONDARY.COLOR,
   baselineColor: GRIDLINE_PRIMARY.COLOR,
   tickLabelOffset: 10,
@@ -243,7 +243,8 @@ export function drawRowLabels(
   rowPitch: number
 ): void {
   ctx.font = `${AXIS_CONFIG.fontSize}px ${AXIS_CONFIG.fontFamily}`
-  ctx.fillStyle = AXIS_CONFIG.color
+  // Row labels NAME the data (participants, AOIs), so they keep the primary ink.
+  ctx.fillStyle = FONT_PRIMARY.COLOR
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'right'
   for (let i = 0; i < labels.length; i++) {
