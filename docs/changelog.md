@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.x
+
+### 1.11.0
+
+* *Unreleased*
+* **Stimulus Comparison**: A new plot compares one metric between stimuli: one row per stimulus, one dot per participant, with the mean and its 95% CI. See [Stimulus Comparison](/docs/visualizations/stimulus-comparison).
+
 ## 1.10.x
 
 ### 1.10.6

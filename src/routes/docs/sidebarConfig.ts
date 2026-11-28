@@ -215,6 +215,12 @@ export const SIDEBAR: readonly SidebarItem[] = [
         description: 'Compare event channels, such as dynamic AOI visibility or task markers, on one metric: counts, active time, durations, or onset latency across participants.'
       },
       {
+        name: 'Stimulus Comparison',
+        href: '/docs/visualizations/stimulus-comparison',
+        seoTitle: 'Stimulus Comparison: Eye-Tracking Metrics per Stimulus',
+        description: 'Compare one eye-tracking metric, such as fixation count or time to first fixation, across stimuli or conditions: one dot per participant, with the mean and 95% CI.'
+      },
+      {
         name: 'Transition Matrix',
         href: '/docs/visualizations/transition-matrix',
         seoTitle: 'AOI Transition Matrix for Eye Tracking',

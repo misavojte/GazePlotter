@@ -20,6 +20,7 @@ import { metricCorrelationDefinition } from './metric-correlation'
 import { metricMatrixDefinition } from './metric-matrix'
 import { eyeMovementComparisonDefinition } from './eye-movement-comparison'
 import { eventComparisonDefinition } from './event-comparison'
+import { stimulusComparisonDefinition } from './stimulus-comparison'
 
 export const plotRegistry = {
   // Add-visualization menu order within each group.
@@ -33,6 +34,7 @@ export const plotRegistry = {
   aoiStreamPlot: aoiStreamPlotDefinition,
   eyeMovementComparison: eyeMovementComparisonDefinition,
   eventComparison: eventComparisonDefinition,
+  stimulusComparison: stimulusComparisonDefinition,
   evolvingMetrics: evolvingMetricsDefinition,
   metricMatrix: metricMatrixDefinition,
   metricCorrelation: metricCorrelationDefinition,

@@ -63,6 +63,12 @@ export interface DistributionAxis {
   scopes: readonly Scope[]
   /** Display names, parallel to `scopes` — the dot-hover attribution. */
   participantNames: readonly string[]
+  /**
+   * Set where a slot is a stimulus, not an entry of one stimulus's vector: the
+   * scopes of slot `i` (its participants on that stimulus) and their names.
+   * Each scope then gives one scalar, one dot. `slot` is unread.
+   */
+  slotScopes?: readonly Pick<DistributionAxis, 'scopes' | 'participantNames'>[]
 }
 
 /** One category slot: its distribution, its summary, and its chrome. */

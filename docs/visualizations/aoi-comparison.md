@@ -97,6 +97,7 @@ Located at the bottom of the Pane:
 ## Related
 
 - [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/): the same plot along eye-movement types (fixations, saccades, blinks) instead of AOIs.
+- [Stimulus Comparison](/docs/visualizations/stimulus-comparison/): the same plot between stimuli, for a metric that is one number per participant.
 - [Event Comparison](/docs/visualizations/event-comparison/): the same plot along event channels.
 - [Transition Matrix](/docs/visualizations/transition-matrix/): how gaze moves between AOIs, rather than how much it rests in each.
 - [Scarf Plot](/docs/visualizations/scarf-plot/): the AOI sequence behind these totals, participant by participant.

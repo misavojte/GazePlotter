@@ -1,6 +1,8 @@
 import {
   getMetric,
+  query,
   queryPooledIndividuals,
+  type MetricInstance,
   type PlotMetricContract,
 } from '$lib/metrics'
 import {
@@ -25,6 +27,29 @@ export interface DistributionSettings {
   orderDirection?: 'asc' | 'desc'
   scaleRange?: [number, number]
   statisticalOverlay?: StatisticalOverlayType
+}
+
+/**
+ * The pooling where every slot has scopes of its own (a slot per stimulus): one
+ * scalar per participant, one dot. As in `queryPooledIndividuals`, a non-finite
+ * value leaves the distribution and a real 0 stays.
+ */
+function pooledScalars(instance: MetricInstance, slots: NonNullable<DistributionAxis['slotScopes']>) {
+  const values: number[][] = []
+  const names: string[][] = []
+  for (const { scopes, participantNames } of slots) {
+    const slotValues: number[] = []
+    const slotNames: string[] = []
+    scopes.forEach((scope, i) => {
+      const result = query(instance, scope)
+      if (result.shape !== 'scalar' || !Number.isFinite(result.value)) return
+      slotValues.push(result.value)
+      slotNames.push(participantNames[i])
+    })
+    values.push(slotValues)
+    names.push(slotNames)
+  }
+  return { values, names }
 }
 
 /**
@@ -74,12 +99,9 @@ export function collectDistribution(args: {
   if (axis.slots.length === 0) return emptyResult()
   if (axis.scopes.length === 0) return { ...emptyResult(), noParticipants: true }
 
-  const pooled = queryPooledIndividuals(
-    instance,
-    axis.scopes,
-    axis.participantNames,
-    axis.slots.map(s => s.slot)
-  )
+  const pooled = axis.slotScopes
+    ? pooledScalars(instance, axis.slotScopes)
+    : queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot))
 
   const data: CategoryDistribution[] = axis.slots.map((slot, i) => {
     const values = pooled.values[i]

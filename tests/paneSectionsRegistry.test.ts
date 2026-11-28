@@ -20,11 +20,12 @@ describe('paneSections / SHARED_SECTIONS consistency', () => {
   }>
 
   it('every plot declares a non-empty paneSections including the universal sections', () => {
+    // The Stimulus Comparison has stimuli as its categories, likewise without one of its own.
     // The Metric Matrix spans EVERY stimulus (it has no per-plot stimulusId), so
     // it carries neither the 'stimulus' section nor 'aoi' (the AOI info-section's
     // modal keys off a stimulusId it doesn't have). It is the sole exception to
     // the otherwise-universal 'stimulus', alongside scanpath for 'aoi'.
-    const STIMULUS_SPANNING = new Set(['metricMatrix'])
+    const STIMULUS_SPANNING = new Set(['metricMatrix', 'stimulusComparison'])
     // Plots whose unit is not the AOI: scanpath and the fixation heatmap draw
     // raw gaze; the eye-movement and event comparisons' bars are types and
     // channels, and their metrics ignore AOI slots, so an 'aoi' section would
