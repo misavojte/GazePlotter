@@ -1,14 +1,31 @@
 # Headless GazePlotter
 
 The analysis engine runs without the workspace, on the command line. It is
-the same code the app runs, so a
-table computed headlessly equals the app's
-[Metric Data export](/docs/export/metric-data/) for the same settings.
+the same code the app runs, so the values in a table computed headlessly
+equal those of the app's [Metric Data export](/docs/export/metric-data/) for
+the same settings. Two things differ in the table. The command line leaves
+out the rows of a participant on a stimulus they have no fixation on, which
+the app's export fills with zeros. And its `Metric` column holds the name a
+metric was asked by or its id, where the app's holds the label.
 
-The intended workflow: configure a study once in the app (rename AOIs, merge
-participants, save selections, build the metric library), export its
-**Analysis**, and replay that Analysis on every further recording from a
-script or a pipeline.
+There are two ways to work, and they mix:
+
+- Configure a study once in the app (rename AOIs, merge participants, save
+  selections, build the metric library), export its **Analysis**, and replay
+  it on every further recording from a script or a pipeline.
+- Without the app: ask for metrics by name, and write a short Analysis by
+  hand for whatever goes beyond the defaults. The command line tells you what
+  the files contain (`inspect`), what can be computed (`catalog`), and what
+  of your request it could not apply, with the reason.
+
+## Quick start
+
+```bash
+npx gazeplotter inspect rec.tsv                    # participants, stimuli, AOIs, metric instances
+npx gazeplotter catalog dwell                      # metrics with "dwell" in the name, in full
+npx gazeplotter metrics rec.tsv --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
+npx gazeplotter metrics rec.tsv --analysis study.json --out metrics.csv
+```
 
 ## The Analysis
 
@@ -21,118 +38,298 @@ it the analysis specification.
 | --- | --- |
 | `gazeplotter`, `schema` | The version that wrote it and the schema version (currently 1) |
 | `renames` | Source name to displayed name, for stimuli, participants, eye-movement types, and per stimulus for AOIs and event channels |
-| `merges` | Folds of participants or stimuli into a representative, by displayed name |
 | `selections` | Named selections and their members, for every library |
-| `noAoi` | The name and colour of the No AOI treatment, as shown in the app |
+| `noAoi` | The name and colour of the No AOI treatment, as shown in the app: `displayedName` and `color` |
 | `metrics` | The metric library: every instance with its parameters, projection, window, and label |
 
-A small one, for a study with two renamed AOIs and one saved group:
+Every field but `schema` is optional, so an Analysis written by hand states
+only what it changes. This one groups AOIs, saves a group of participants,
+and defines one metric:
 
 ```json
 {
-  "gazeplotter": "1.10.4",
   "schema": 1,
   "renames": {
-    "stimuli": [], "participants": [], "categories": [],
-    "aois": { "Scene": [{ "from": "AOI 1", "to": "Face" }, { "from": "AOI 2", "to": "Text" }] },
-    "events": {}
+    "aois": {
+      "*": [{ "from": "Logo *", "to": "Logo" }],
+      "Scene": [{ "from": "AOI 2", "to": "Text" }]
+    }
   },
-  "merges": [],
   "selections": {
-    "participants": [{ "name": "Experts", "members": ["P03", "P07"] }],
-    "stimuli": [], "categories": [], "aois": [], "events": []
+    "participants": [{ "name": "Experts", "members": ["P03", "P07"] }]
   },
-  "noAoi": { "displayedName": "No AOI", "color": "#cbd5e1" },
   "metrics": [
-    { "id": "absoluteTime", "baseId": "absoluteTime", "params": {}, "label": "Dwell time",
-      "projection": { "kind": "identity-aoi-vector" } }
+    { "id": "switches", "baseId": "transitionCount",
+      "params": { "mode": "visit" },
+      "projection": { "kind": "matrix-aggregate", "reducer": "sum", "exclude": "diagonal" } }
   ]
 }
 ```
 
-Three places produce it:
+### Renaming and grouping
+
+A rename gives a source name (`from`, the name in the file, which is not
+the name `inspect` shows once a workspace has renamed it; `analysis <files>`
+prints both) the name the analysis uses (`to`).
+**AOIs that share a name are one AOI**, in every metric, so renaming several
+AOIs to one name groups them; this is the app's *Merge* in the
+[AOI Library](/docs/workspace/aoi-library/). AOI and event-channel renames
+are listed per stimulus. In a `from` and in a stimulus key, `*` matches any
+run of characters: `"Logo *"` covers `Logo left` and `Logo right`, the key
+`*` is every stimulus, and `Map *` is every stimulus so named. What is named
+in full has the last word: a `from` that is exactly a source name means that
+name, even with a `*` in it, a rename that names its AOI wins over a pattern
+that also covers it, and the list of a stimulus named in full is applied
+after the lists of patterns (`*` first; of two patterns, the later one in
+the file wins). A stimulus key is the name the analysis uses, so after a
+stimulus rename it is the new name.
+
+Stimuli and participants follow the same rule as in the app: those of one
+name are one. A participant recorded in two files is joined by one rename,
+`{"from": "P01_b", "to": "P01"}`; the first in display order takes the
+others in (its id is the one in `Participant_ID`). Their AOI renames stay
+apart: one of several stimuli sharing a name is keyed by its name in the
+file (written `file:<name>` where a stimulus is shown under that very
+name). A list under the shared name covers all that share it, and a list
+under a name in the file is applied after it. Those of one name that record
+together (two participants on the same stimulus, or one participant on two
+of the stimuli) are not joined: one name joins what was split across files,
+never repeated sessions. It is reported, and they keep the names they had.
+Two that share a name in the files as they come are left as they are, and a
+third cannot join them by that name. In a workspace, one that is already
+merged into another cannot be renamed apart from it: that is reported;
+take it apart in the app.
+
+Also not applied: an AOI renamed to `No_AOI` or `Any_Fixation`, a name
+renamed twice, and a selection naming an AOI no stimulus has. Two selections
+may share a name, as in the app; asking for that name in `--participants` or
+`--stimuli` is then not applied. An Analysis from before 1.11 may hold a
+`merges` list. An empty one is ignored; any other is reported and nothing is
+computed, because those files did not rename what they merged: rename each
+one to be merged to the name of the one it joins, and delete the list.
+
+### Metrics
+
+Each entry of `metrics` is an instance of a base metric: `baseId`, and
+optionally `params`, a `projection`, an `id`, and a `label`. Left-out
+parameters take their defaults, a left-out projection is the metric's
+natural shape, the id defaults to the base id, and the label to the id. The
+app also writes `reduction` (`mean` or `sum`), which its plots use and the
+table does not. `catalog <metric>` prints what a metric accepts:
+
+```bash
+npx gazeplotter catalog fixationDuration
+```
+
+It lists the parameters with their defaults and allowed values, every
+projection written out with what it gives (one value per AOI, one AOI, all
+fixations together, a matrix summary), the values `statistic` takes where a
+projection has one, whether it can be cut into windows (as a `windowed`
+projection whose `inner` is one of the others) and what a window is counted
+in (milliseconds, or fixations for the recurrence metrics), and an
+`example` entry to copy. A projection marked `"table": false` gives a shape
+the metrics table cannot hold. `catalog <word>` also finds metrics by a part
+of their id or label.
+
+`metrics` is the library `--metrics all` and a run without `--metrics`
+compute. By id, `--metrics` still reaches the starter instances and the base
+metrics. A field that is left out keeps what the dataset has: without
+`metrics` its library (the starter library for recordings, the saved one for
+a workspace), without `selections` the saved selections.
+
+### Where an Analysis comes from
 
 - **Export** then **Analysis (JSON)** in the app.
 - The ZIP of a [Metric Data export](/docs/export/metric-data/#sidecar-codebook) with the codebook enabled, beside the codebook.
-- The command line writes it beside every table it exports (with `--out`).
+- `gazeplotter analysis <files...>` prints the full Analysis of a workspace or of plain recordings: every field, with the starter metric library. Add `--analysis` to see a hand-written one resolved.
+- The command line writes one beside every table it exports (with `--out`): everything that was applied, resolved, with the metrics that were computed. Replaying it with the same options gives the same table; the run record holds the arguments for that as `rerun`, to run from the same directory (add `--out` to write a file).
 
-Replaying an Analysis renames by source name, then merges and selects by
-displayed name, then installs the metric library through the same
-constructor the app uses, so parameters are resolved and a metric this
-version does not know is reported. A name that matches nothing is reported
-and skipped, never guessed. A merge joins one entity that was split across
-files; a merge whose members record on the same stimulus is refused, as it
-is in the app, because pooling repeated sessions would be a different
-analysis.
+Replaying an Analysis renames by source name, joins what the renames gave
+one name, selects by displayed name, then installs the metric library through the same
+constructor the app uses. Nothing is skipped silently and nothing is
+guessed. If anything cannot be applied, nothing is computed: each item is
+listed on stderr with the reason, and the run exits with code 2. That covers
+a name that matches nothing, a field the schema does not have, and a metric
+with an unknown base, parameter, value, or projection, or a projection the
+metric does not support. `--lenient` goes on without those items and lists
+them as a warning. A value of the wrong type (a list where an object
+belongs, an empty name) is an error that names its place in the file; all
+of them are listed at once. The file may be UTF-8 or UTF-16. A merge joins one
+entity that was split across files; a merge whose members record on the same
+stimulus is refused, as it is in the app, because pooling repeated sessions
+would be a different analysis. It is listed with the rest.
 
 ### What the Analysis does not contain
 
 Everything upstream of GazePlotter: fixation classification, AOI geometry,
 sampling rate, coordinate space, and the vendor's export settings. A Methods
 section states those separately. AOI, event, and eye-movement selections are
-plot settings; the metrics table always ranges over every AOI, with the
-`No_AOI` and `Any_Fixation` columns, as the app's export does.
+plot settings; the metrics table always ranges over every AOI, with
+`No_AOI` and `Any_Fixation`, as the app's export does.
 
 ## Command line
 
 Requires Node 20 or later. Pin the version you cite:
 
 ```bash
-npx gazeplotter@1.10.4 inspect  recordings/*.tsv
-npx gazeplotter@1.10.4 analysis study.gazeplotter > study.analysis.json
-npx gazeplotter@1.10.4 metrics  recordings/*.tsv --analysis study.analysis.json --out metrics.csv
-npx gazeplotter@1.10.4 catalog
+npx gazeplotter@1.11.0 inspect  recordings/*.tsv
+npx gazeplotter@1.11.0 analysis study.gazeplotter > study.analysis.json
+npx gazeplotter@1.11.0 metrics  recordings/*.tsv --analysis study.analysis.json --out metrics.csv
+npx gazeplotter@1.11.0 catalog
 ```
 
 | Command | Output |
 | --- | --- |
-| `inspect <files...>` | What the recordings contain: participants, stimuli with their AOIs, event channels, recorded participants and time span, selections, and the metric instances with their ids, parameters, and projections |
-| `analysis <workspace>` | The workspace's Analysis |
+| `inspect <files...>` | What the files contain, as JSON: participants, stimuli with their AOIs, event channels, the participants `missing` on each (no fixation there) and its time span, selections, and the metric instances these files can feed, with their ids, parameters, and projections |
 | `metrics <files...>` | The metrics table as CSV, to stdout or to `--out` |
-| `catalog` | Every base metric in the library: id, unit, shape, parameters, description |
+| `catalog` | Every base metric in the library, as JSON: id, unit, shape, description |
+| `catalog <metric...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
+| `analysis <files...>` | The Analysis of a workspace or of recordings, as JSON |
 
-Files are eye-tracker exports in any [supported format](/docs/upload-data/),
-CSV event files, or `.gazeplotter` workspaces; several workspaces
-[combine into one](/docs/export/workspace#combining-workspaces). A saved
+`gazeplotter --help` prints all of this in short, with an example Analysis;
+`--version` prints the version. An option a command does not read is an
+error, as is an unknown command or option; the message names the nearest
+one when one is near. `--out` never overwrites a file the run reads.
+
+Files are eye-tracker exports in any [supported format](/docs/upload-data/)
+with their CSV event files, or `.gazeplotter` workspaces; several workspaces
+[combine into one](/docs/export/workspace#combining-workspaces), and so do
+several recordings, but not the two kinds together. A `*` in a file name is
+expanded by the command itself where the shell does not (PowerShell, cmd).
+PowerShell also strips the double quotes from inline JSON and splits it at a
+space: there, pass the Analysis as a file. A saved
 workspace opens with its merges applied, as in the app.
 
 A metric in the table is a configured instance: a base metric from the
-library (`catalog` lists them, with their parameters), its parameter values,
-and a projection that picks the output shape (per AOI, one AOI, a summary,
-a window). Two instances of one base can differ entirely, so `metrics`
-never assumes which ones you want: name them with `--metrics`, take every
-instance with `--metrics all`, or pass the Analysis that defines them.
-`inspect` lists the dataset's instances with their ids, parameters, and
-projections; a fresh recording carries the app's starter library.
+library, its parameter values, and a projection that picks the output shape
+(per AOI, one AOI, a summary, a window). Two instances of one base can
+differ entirely, so `metrics` never assumes which ones you want. Name them
+with `--metrics`, take every instance with `--metrics all`, or pass an
+Analysis that lists them. `all` leaves out the windowed instances (time
+series), as the app's export does when it opens: a row per window, they
+would outnumber the rest of the table many times over. It names them on
+stderr and in the run record's `leftOut`; name them in `--metrics` to
+compute them. An Analysis that lists them computes them. `--metrics scalar`
+takes only the instances that give one number per trial (participant and
+stimulus): with `--format wide`, a trial table with a column per metric and
+no ids to look up. The starter library has such a form of most metrics: the
+`-any` instances (the whole stimulus), the totals of the transition and
+return matrices (`-total`), RQA, and `trialDuration`, the denominator for a
+rate per second. `--metrics` takes, in this order of precedence,
+the ids and then the labels of the dataset's instances (`inspect` lists
+them; a fresh recording carries the app's starter library), the ids of the
+starter instances, and base metric ids (`catalog` lists them), which are
+computed in their default form, often one value per AOI; a metric whose
+default is one value per eye-movement type or event channel does not fit
+the table that way. For any other form (one number per trial, a median, one
+AOI, a count of switches), write the instance into an Analysis.
+
+Reading the table:
+
+- Per-AOI metrics have one row per AOI plus two more: `No_AOI` for fixations
+  outside every AOI and `Any_Fixation` for all fixations together. Leave them
+  out before summing over AOIs. Transition matrices have a `No_AOI` row and
+  column, and a matrix summary counts those cells too.
+- A participant with no fixation on a stimulus was not recorded there and
+  has no rows for it, for any metric, event metrics included. A zero in the
+  table is therefore a measured zero. `inspect` lists who is `missing` on
+  each stimulus.
+- A value is empty where it is undefined, such as the duration of a first
+  fixation on an AOI that was never fixated. `catalog <metric>` says when
+  for each metric (`emptyWhen`), and so does the codebook (`Empty_When`):
+  RQA, for one, is empty on a sequence of fewer than 2 fixations. A metric
+  that is never empty counts what was not observed as 0. A windowed metric
+  has no rows for a trial shorter than one window.
+- The `Metric` column holds the name you asked by in `--metrics`. With `all`
+  or an Analysis it holds the instance id, because labels repeat across
+  instances. The command line does not print labels.
+- `Participant_ID`, `Participant`, and `Stimulus` come first, then only the
+  columns the chosen metrics need (`Window_Start` and `Window_End`, `AOI`,
+  `From_AOI` and `To_AOI`, `Participant_B`), then `Metric`, `Unit`, `Value`.
+  The wide layout has one row per participant and stimulus and a column per
+  metric and cell: `<metric>`, `<metric>_<AOI>`, `<metric>_<AOI>_to_<AOI>`,
+  or `<metric>_<participant>`, with spaces as `_`.
+- `--start` and `--end` are milliseconds from the start of each stimulus
+  recording; an `--end` under 100 gets a warning, since it reads like seconds.
+- A transition matrix has a row for every pair of AOIs. With many AOIs,
+  group them first or ask for a summary projection.
 
 Options for `metrics`:
 
 | Option | Meaning |
 | --- | --- |
-| `--analysis <file>` | An Analysis JSON, or a workspace whose Analysis is replayed first |
-| `--metrics <ids>` or `all` | The configured metric instances to compute, by id or label, or every one the layout can hold. Required unless `--analysis` names them. A label shared by several instances is an error; use the id |
-| `--participants <names>` | A saved participants selection, or participant names, comma-separated. Default: all |
-| `--stimuli <names>` | A saved stimuli selection, or stimulus names, comma-separated. Default: all |
+| `--analysis <file>` | An Analysis: a JSON file, the JSON itself (inline, for a one-off), or a workspace whose Analysis is replayed first |
+| `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required unless the Analysis lists metrics. A label shared by several instances cannot be applied; use the id |
+| `--participants <names>` | Comma-separated: participant names, saved selections, or patterns where `*` matches any characters (`P0*`). A selection comes before a participant of the same name. Default: all |
+| `--stimuli <names>` | The same for stimuli. Default: all |
+| `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start <ms>`, `--end <ms>` | Time range in milliseconds of recording time. Omitting `--end` means the recording end; `--start` alone is allowed |
-| `--codebook` | Also write the codebook beside the table (with `--out`) |
+| `--codebook` | Also write the codebook beside the table. Needs `--out` |
 | `--decimal ,` | Decimal comma instead of point |
-| `--out <file.csv>` | Write there; the Analysis that was applied goes beside it as `<stem>.analysis.json`, and `<stem>.run.json` records the run |
+| `--out <file.csv>` | Write to that file (a name, not a folder); the Analysis that reproduces the table goes beside it as `<stem>.analysis.json`, and `<stem>.run.json` records the run |
 | `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
-| `--lenient` | Exit 0 even when a name matched nothing or the table is empty |
+| `--lenient` | Go on without what could not be applied, and exit 0 (also for an empty table) |
+
+### Summaries across participants
+
+`--per selection` gives one row per item of `--participants` and stimulus
+where there would be one per participant: an item is a saved participant
+selection, a name, or a pattern, and without `--participants` all
+participants are one row named `All`.
+
+```sh
+gazeplotter metrics rec.tsv --analysis study.json --participants Experts,Novices --per selection --out groups.csv
+```
+
+The `Selection` column takes the place of the participant columns, and each
+`Value` has `Reduction`, `N` and `SD` beside it. The value reduces the
+participants' values, each computed as in the table per participant:
+`Reduction` says whether it is their `mean` or their `sum`. A metric has a
+default (`catalog <metric>` prints `reduction`, and `reductions` for what it
+allows: a count can be summed, a duration only averaged), and a metric entry
+sets its own with `"reduction": "sum"` or `"mean"`.
+`N` is the number of participants with a value: one with no fixation on a
+stimulus is not among them, and neither is one for whom the value is
+undefined. `SD` is the sample standard deviation (n − 1) of their values,
+also beside a sum, and empty for fewer than two. Where `Reduction` is
+`mean`, these are the numbers the [Stimulus Comparison](/docs/visualizations/stimulus-comparison/)
+plot draws; the plot always draws the mean. The table is long only (pivot it
+for a wide one). A metric that compares participants with each other has no
+value per selection: asked for by name it is not applied, and with `all` or
+an Analysis that lists metrics it is left out with a warning. A member of a
+selection may be a pattern (`"members": ["P0*"]`). For a median, an interval,
+or a model, take the table per participant.
 
 The run record lists the input files with their size and SHA-256, the
 Analysis file and its SHA-256, the participants, stimuli, and metric ids
-used, the time range, the layout, the row count, and every name that
-matched nothing. Attach it with the table.
+used, the instances of the library the table could not hold (`leftOut`), the
+time range, the layout, the row count, the trials (participant and
+stimulus) with no fixation and so no rows (`emptyTrials`), what `--lenient` went on without
+(`notApplied`), and the arguments that repeat the run (`rerun`: the files,
+the Analysis beside the table, and the options, `--lenient` and `--prompt`
+included). Attach it with the table.
 
-Warnings go to stderr, prefixed `warning:`. Exit codes:
+Messages go to stderr. A `warning:` does not change the exit code: an import
+warning, a metric that names an AOI only some stimuli have (its value is
+empty on the others; an AOI named in a projection that no stimulus of the
+files has is not applied), and the instances a table cannot hold when a run takes every
+instance, with `all` or an Analysis that lists metrics (the app's library
+always has some). Asking for such a metric by name with `--metrics` cannot
+be applied, like an unknown name; the message says why and suggests the
+nearest names. Everything wrong with a request is listed at once, and so is
+everything wrong with the options. A `note:` points to a next step: after
+`inspect` and after a table asked for with `--metrics`, that
+`catalog <metric>` lists the other forms a metric takes (one number per trial from a
+value per AOI or AOI pair, one AOI, a median, time windows); the trials
+left out for having no fixation; the windowed instances `all` left out.
+Exit codes:
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Done |
-| 1 | An error: a file could not be read or parsed, an option is invalid, a metric id is unknown |
-| 2 | The run completed but not over what was asked for: a name in the Analysis or an option matched nothing, or the table has no rows |
+| 1 | An error: a file could not be read or parsed, a command or option is unknown, repeated, or invalid, no metrics were chosen, an Analysis has a value of the wrong type |
+| 2 | Nothing was computed, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows |
 
 The Tobii prompt takes a JSON parsing configuration, matching the app's
 options: an empty value (`--prompt tobii-parsing-input=`) for Media Column,
@@ -146,14 +343,14 @@ From R or Python, call the command and read the table (on Windows the
 executable is `npx.cmd`):
 
 ```r
-status <- system2("npx", c("gazeplotter@1.10.4", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"))
+status <- system2("npx", c("gazeplotter@1.11.0", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"))
 stopifnot(status == 0)
 metrics <- read.csv("metrics.csv")
 ```
 
 ```python
 import subprocess, pandas as pd
-subprocess.run(["npx", "gazeplotter@1.10.4", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"], check=True)
+subprocess.run(["npx", "gazeplotter@1.11.0", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"], check=True)
 metrics = pd.read_csv("metrics.csv")
 ```
 

@@ -13,6 +13,7 @@
     METRIC_EXPORT_CONTRACT_LONG,
     METRIC_EXPORT_CONTRACT_WIDE,
     deduplicateMetricLabels,
+    inDefaultExport,
     longFormatMetricColumns,
   } from '$lib/data/export/mappers/metrics'
   import {
@@ -136,7 +137,7 @@
       }
       const initialChecked = allInstances.filter(inst =>
         instanceMatchesContract(inst, activeContract, engine.capabilities) &&
-        inst.projection.kind !== 'windowed'
+        inDefaultExport(inst)
       )
       return new Set<string>(initialChecked.map(m => m.id))
     })()

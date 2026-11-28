@@ -3,55 +3,114 @@
  * to the process so tests can run it in place.
  */
 import { createHash } from 'node:crypto'
-import { createReadStream, openAsBlob } from 'node:fs'
+import { createReadStream, existsSync, openAsBlob, readdirSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { basename } from 'node:path'
-import { parseArgs } from 'node:util'
+import { basename, dirname, join, resolve } from 'node:path'
+import { parseArgs, type ParseArgsConfig } from 'node:util'
 import {
   ANALYSIS_SCHEMA,
   applyAnalysis,
+  didYouMean,
   exportAnalysis,
   inspect,
+  matcher,
+  survivor,
   metricCatalog,
-  type Analysis,
+  metricDetail,
+  type AnalysisInput,
 } from '$lib/data/analysis'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getAllParticipants, getStimuli } from '$lib/data/engine/selectors'
+import {
+  getAllCategories,
+  getAllParticipants,
+  getAois,
+  getEventChannels,
+  getNumberOfFixations,
+  getParticipant,
+  getStimuli,
+  getStimulus,
+} from '$lib/data/engine/selectors'
 import {
   METRIC_EXPORT_CONTRACT_LONG,
   METRIC_EXPORT_CONTRACT_WIDE,
   exportMetrics,
+  inDefaultExport,
 } from '$lib/data/export/mappers/metrics'
 import { ingest } from '$lib/data/ingest/ingest'
-import { instanceMatchesContract } from '$lib/metrics/filters'
+import type { DataCapabilities } from '$lib/data/types'
+import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
+import { soundReductions } from '$lib/metrics/core/measurement'
+import { leafOf, projectionOutputShape } from '$lib/metrics/core/projection'
+import { ALL_SELECTION_LABEL } from '$lib/data/types'
+import {
+  datasetCanFeed,
+  instanceMatchesContract,
+  metricRequiredCapability,
+} from '$lib/metrics/filters'
+import {
+  createDefaultMetricInstances,
+  createMetricInstance,
+  type MetricInstance,
+} from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}
+const COMMAND_LINES = `  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
+  gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)
+  gazeplotter metrics  <files...>   The metrics table (CSV)
+  gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)
+`
+
+const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from recordings. Docs: https://gazeplotter.com/docs/advanced/headless
 
 Usage:
-  gazeplotter inspect  <files...>             What the recordings contain, as JSON
-  gazeplotter analysis <workspace>            The workspace's Analysis, as JSON
-  gazeplotter metrics  <files...> [options]   The metrics table, as CSV
-  gazeplotter catalog                         Every base metric in the library, as JSON
+${COMMAND_LINES}
+Examples, in the order a first look takes:
+  gazeplotter inspect rec.tsv
+  gazeplotter metrics rec.tsv --metrics scalar --format wide --stimuli "Map *" --out trials.csv
+  gazeplotter catalog dwell
+  gazeplotter metrics rec.tsv --analysis study.json --out m.csv
 
-Files are eye-tracker exports, CSV event files, or .gazeplotter workspaces (several combine into one).
+Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
 
-Options for metrics (inspect takes --analysis and --prompt too):
-  --analysis <file>       Analysis JSON, or a workspace whose Analysis replays first
-  --metrics <ids>|all     Configured metric instances to compute, by id or label; or every exportable one.
-                          Required unless --analysis names them. A metric is a base plus parameters
-                          plus a projection: inspect lists the dataset's instances, catalog the bases
-  --participants <names>  A participants selection, or participant names, comma-separated (default: all)
-  --stimuli <names>       A stimuli selection, or stimulus names, comma-separated (default: all)
-  --format <long|wide>    Table layout (default: long)
-  --start <ms> --end <ms> Time range in milliseconds of recording time
-  --codebook              Also write <stem>-codebook.csv
-  --decimal <. or ,>      Decimal separator (default: .)
-  --out <file.csv>        Write there instead of stdout; <stem>.analysis.json and <stem>.run.json go beside it
-  --prompt <id=value>     Answer a format prompt, repeatable (Tobii: tobii-parsing-input=<JSON config>)
-  --lenient               Exit 0 even when a name matched nothing or the table is empty
+Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
+  --metrics <ids>|all|scalar  Ids from inspect or catalog, comma-separated; all (but windowed); scalar (one number per trial)
+  --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
+  --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
+  --stimuli <names>        The same for stimuli
+  --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
+  --start <ms> --end <ms>  Time range, from the start of each stimulus recording
+  --format <long|wide>     Table layout (default: long)
+  --out <file.csv>         Write there, with <stem>.analysis.json and <stem>.run.json (how to rerun) beside it
+  --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .)
+  --prompt <id=value>      Answer an import question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
+  --lenient                Go on without what could not be applied, and exit 0
+  --help, --version
 
-Exit codes: 0 done; 1 error; 2 a name in the Analysis or an option matched nothing, or the table has no rows.
+Table (long): Participant_ID, Participant, Stimulus, Metric, Unit, Value, plus the columns a metric
+needs: AOI, From_AOI and To_AOI, Window_Start and Window_End, Participant_B. Wide: a column per metric
+and cell. Metric is the name you asked by; with all or an Analysis, the instance id. AOI also has
+No_AOI (outside every AOI) and Any_Fixation (all fixations): leave both out before summing. An empty
+Value is undefined (catalog <metric> says when). A trial with no fixation has no rows (the run record lists it).
+
+--metrics, alone or with an Analysis, computes an instance as defined, a base metric in its default form.
+Any other form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an
+Analysis: catalog <metric> prints the default, the parameters and projections a metric takes, and an entry
+to copy. Projections: pick-any-fixation (the whole stimulus), pick-aoi, pick-category, pick-event,
+aggregate-aoi, matrix-cell, matrix-row, matrix-col, matrix-diagonal, matrix-aggregate, and for most, windowed.
+
+Analysis: every field but schema is optional, and it holds for the whole run.
+  {"schema": 1,
+   "renames": {"aois": {"*": [{"from": "Logo *", "to": "Logo"}]}},
+   "selections": {"participants": [{"name": "Experts", "members": ["P03", "P07"]}]},
+   "metrics": [{"id": "medianFixation", "baseId": "fixationDuration",
+                "projection": {"kind": "pick-any-fixation", "statistic": "median"}},
+               {"id": "switches", "baseId": "transitionCount", "params": {"mode": "visit"},
+                "projection": {"kind": "matrix-aggregate", "reducer": "sum", "exclude": "diagonal"}}]}
+  "from" is the name in the file (analysis <files> prints a workspace's renames); elsewhere a name is the one
+  after renames. Those renamed to one name become one: AOIs, and stimuli or participants split across files.
+  * matches any characters, in "from" and in the stimulus key: "*" is every stimulus, "Map *" those so named.
+
+Exit: 0 done. 1 error. 2 nothing computed: something could not be applied (all listed on stderr), or no rows.
 `
 
 export interface Io {
@@ -59,57 +118,131 @@ export interface Io {
   stderr(text: string): void
 }
 
+const OPTIONS = {
+  analysis: { type: 'string' },
+  metrics: { type: 'string' },
+  participants: { type: 'string' },
+  stimuli: { type: 'string' },
+  per: { type: 'string', default: 'participant' },
+  format: { type: 'string', default: 'long' },
+  start: { type: 'string' },
+  end: { type: 'string' },
+  codebook: { type: 'boolean', default: false },
+  decimal: { type: 'string', default: '.' },
+  out: { type: 'string' },
+  prompt: { type: 'string', multiple: true, default: [] as string[] },
+  lenient: { type: 'boolean', default: false },
+  help: { type: 'boolean', short: 'h', default: false },
+  version: { type: 'boolean', default: false },
+} satisfies NonNullable<ParseArgsConfig['options']>
+
+type Option = keyof typeof OPTIONS
 type Values = {
-  analysis?: string
-  metrics?: string
-  participants?: string
-  stimuli?: string
-  format: string
-  start?: string
-  end?: string
-  codebook: boolean
-  decimal: string
-  out?: string
-  prompt: string[]
-  lenient: boolean
-  help: boolean
+  [K in Option]: (typeof OPTIONS)[K] extends { multiple: true }
+    ? string[]
+    : (typeof OPTIONS)[K] extends { type: 'boolean' }
+      ? boolean
+      : (typeof OPTIONS)[K] extends { default: string }
+        ? string
+        : string | undefined
 }
 
-/** Exit 2: the run completed, but not over what was asked for. */
+/** The options each command reads; any other is refused, never ignored. */
+const TAKES: Record<string, string[]> = {
+  inspect: ['analysis', 'prompt', 'lenient'],
+  analysis: ['analysis', 'prompt', 'lenient'],
+  catalog: [],
+  metrics: Object.keys(OPTIONS),
+}
+/** The options whose value is a comma-separated list. */
+const LISTS = ['metrics', 'participants', 'stimuli']
+
+/** A value that is one: not empty, not the next option taken for it, and
+ *  for a list not commas alone. */
+const hasValue = (value: string | undefined, inline: boolean | undefined, list: boolean) =>
+  !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
+
+/** What is wrong with the values of the options, all of it. */
+function valueProblems({ format, per, decimal, start, end, codebook, out, prompt }: Values): string[] {
+  const problems: string[] = []
+  if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
+  if (per !== 'participant' && per !== 'selection') problems.push(`--per is participant or selection, not ${per}.`)
+  else if (per === 'selection' && format === 'wide')
+    problems.push('--per selection needs --format long: each value has its N and SD beside it (pivot that table for a wide one).')
+  if (decimal !== '.' && decimal !== ',') problems.push(`--decimal is . or , not ${decimal}`)
+  if (codebook && !out) problems.push('--codebook needs --out: the codebook is a second file.')
+  if (out && (/(^|[\\/])\.?(\.csv)?$/i.test(out) || out.includes('*')))
+    problems.push(`--out is a file name, not ${out}.`)
+  const bad = Object.entries({ start, end }).filter(([, text]) => text !== undefined && !/^\d+(\.\d+)?$/.test(text))
+  for (const [name, text] of bad) problems.push(`--${name} is a time in milliseconds, not ${text}.`)
+  if (bad.length === 0 && Number(end ?? 0) > 0 && Number(end) <= Number(start ?? 0))
+    problems.push(`--end ${end} is not after --start ${start}.`)
+  for (const pair of prompt) if (!pair.includes('=')) problems.push(`--prompt is id=value, not ${pair}.`)
+  return problems
+}
+
+/** Exit 2: something asked for could not be applied. */
 class Unmatched extends Error {}
 
 export async function main(argv: string[], io: Io): Promise<number> {
   try {
-    const { values, positionals } = parseArgs({
+    // Not strict: an unknown option is ours to report, with every other one.
+    const { values, positionals, tokens } = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: {
-        analysis: { type: 'string' },
-        metrics: { type: 'string' },
-        participants: { type: 'string' },
-        stimuli: { type: 'string' },
-        format: { type: 'string', default: 'long' },
-        start: { type: 'string' },
-        end: { type: 'string' },
-        codebook: { type: 'boolean', default: false },
-        decimal: { type: 'string', default: '.' },
-        out: { type: 'string' },
-        prompt: { type: 'string', multiple: true, default: [] },
-        lenient: { type: 'boolean', default: false },
-        help: { type: 'boolean', short: 'h', default: false },
-      },
+      tokens: true,
+      strict: false,
+      options: OPTIONS,
     })
-    const [command, ...paths] = positionals
-    if (values.help) {
-      io.stdout(USAGE)
-      return 0
+    if (values.help) return io.stdout(USAGE), 0
+    if (values.version) return io.stdout(`${GAZEPLOTTER_VERSION}\n`), 0
+    const [command, ...rest] = positionals
+    if (!command) return io.stderr(USAGE), 1
+
+    // Every problem with the command line at once, so that one more try can fix them all.
+    const known = Object.hasOwn(COMMANDS, command)
+    const problems: string[] = []
+    const given = new Set<string>()
+    const unusable = new Set<string>()
+    for (const token of tokens) {
+      if (token.kind !== 'option') continue
+      const { name, rawName } = token
+      const option = Object.hasOwn(OPTIONS, name) ? OPTIONS[name as Option] : undefined
+      const flaw = !option
+        ? `Unknown option ${rawName}.${didYouMean(rawName, Object.keys(OPTIONS).map(o => `--${o}`))}`
+        : known && !TAKES[command].includes(name)
+          ? `${command} does not take --${name}` +
+            (TAKES[command].length > 0 ? ` (it takes ${TAKES[command].map(o => `--${o}`).join(', ')}).` : '.')
+          : given.has(name) && !('multiple' in option)
+            ? `--${name} is given twice.${LISTS.includes(name) ? ' List its values in one, comma-separated.' : ''}`
+            : option.type === 'boolean' && token.value !== undefined
+              ? `--${name} takes no value.`
+              : option.type === 'string' && !hasValue(token.value, token.inlineValue, LISTS.includes(name))
+                ? `--${name} needs a value.`
+                : null
+      if (flaw) {
+        problems.push(flaw)
+        unusable.add(name)
+      }
+      given.add(name)
     }
-    const run = command ? COMMANDS[command] : undefined
-    if (!run || (paths.length === 0 && command !== 'catalog')) {
-      io.stderr(USAGE)
-      return 1
+    // The values as their types promise: an option with a flaw is as if not given.
+    const clean = Object.fromEntries(
+      Object.entries(OPTIONS).map(([name, option]) => {
+        const value = values[name]
+        const fallback = 'default' in option ? option.default : undefined
+        if (Array.isArray(value)) return [name, value.filter(item => typeof item === 'string')]
+        return [name, unusable.has(name) || value === undefined ? fallback : value]
+      })
+    ) as Values
+    if (!known)
+      problems.unshift(`Unknown command ${command}.${didYouMean(command, Object.keys(COMMANDS))}\n${COMMAND_LINES.trimEnd()}`)
+    else {
+      problems.push(...valueProblems(clean))
+      if (rest.length === 0 && command !== 'catalog') problems.push(`${command} needs at least one file.`)
     }
-    await run(paths, values, io)
+    if (problems.length > 0) throw new Error(`${problems.join('\n')} See --help.`)
+    await COMMANDS[command](command === 'catalog' ? rest : expand(rest), clean, io)
     return 0
   } catch (error) {
     io.stderr(`gazeplotter: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -118,112 +251,373 @@ export async function main(argv: string[], io: Io): Promise<number> {
 }
 
 const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Promise<void>> = {
-  async catalog(_paths, _values, io) {
-    io.stdout(json(metricCatalog()))
+  async catalog(words, _values, io) {
+    const all = metricCatalog()
+    // A word is a metric id, or else part of an id or a label; failing those,
+    // of a parameter, a search tag, or the description.
+    const none: string[] = []
+    const wider = new Map(
+      listMetrics().map(({ meta }) => [meta.id, [...meta.params.map(p => p.id), ...meta.searchTags, meta.description].join(' ').toLowerCase()])
+    )
+    const found = words.flatMap(word => {
+      const w = word.toLowerCase()
+      const named = all.filter(m => `${m.id} ${m.label}`.toLowerCase().includes(w)).map(m => m.id)
+      const hits = all.some(m => m.id === word)
+        ? [word]
+        : named.length > 0
+          ? named
+          : all.filter(m => wider.get(m.id)!.includes(w)).map(m => m.id)
+      if (hits.length === 0) none.push(`No base metric like ${word}.${didYouMean(word, all.map(m => m.id))}`)
+      return hits
+    })
+    if (none.length > 0) throw new Error(none.join('\n'))
+    io.stdout(json(words.length > 0 ? [...new Set(found)].map(id => metricDetail(id)) : all))
   },
-  async analysis(paths, _values, io) {
-    io.stdout(json((await loadAnalysis(paths[0])).analysis))
+  async analysis(paths, values, io) {
+    const { engine, unmatched, base } = await load(paths, values, io)
+    settle(unmatched, values, io)
+    io.stdout(json(exportAnalysis(engine.toDataType()!, base)))
   },
   async inspect(paths, values, io) {
     const { engine, unmatched } = await load(paths, values, io)
+    settle(unmatched, values, io)
     io.stdout(json(inspect(engine)))
-    refuse(unmatched, values)
+    io.stderr(
+      'note: one number per trial for every metric that has one: metrics <files> --metrics scalar --format wide. ' +
+        'Each metric above is one form of a base metric (baseId); catalog <baseId> lists the others, ' +
+        'when its value is empty, and an entry to copy into an Analysis.\n'
+    )
   },
   async metrics(paths, values, io) {
-    if (values.format !== 'long' && values.format !== 'wide')
-      throw new Error(`--format must be long or wide, not ${values.format}`)
-    if (values.decimal !== '.' && values.decimal !== ',')
-      throw new Error(`--decimal must be . or , not ${values.decimal}`)
-    const timeStart = millis(values.start, '--start')
-    const timeEnd = millis(values.end, '--end')
-    const format = values.format
-    const { engine, analysis, unmatched, inputs } = await load(paths, values, io)
+    const format = values.format as 'long' | 'wide'
+    const { decimal } = values
+    const timeStart = Number(values.start ?? 0)
+    const timeEnd = Number(values.end ?? 0)
+    // Seconds given for milliseconds compute over next to nothing: said, since the table would not.
+    if (timeEnd > 0 && timeEnd < 100)
+      io.stderr(`warning: --end ${timeEnd} is ${timeEnd} milliseconds; for ${timeEnd} seconds write ${timeEnd * 1000}\n`)
+    const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
+    const stem = out?.slice(0, -4)
+    // What the run reads is never what it writes.
+    const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+    const read = [...paths, ...(values.analysis ? [values.analysis] : [])]
+    const written = out
+      ? [out, `${stem}.analysis.json`, `${stem}.run.json`, ...(values.codebook ? [`${stem}-codebook.csv`] : [])]
+      : []
+    const clash = written.find(target => read.some(source => same(source, target)))
+    if (clash) throw new Error(`--out ${values.out} would overwrite ${clash}, which this run reads; choose another name.`)
 
-    const contract = format === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
+    const { engine, analysis, files, unmatched, base } = await load(paths, values, io)
     const instances = engine.metadata!.metricInstances
+    const listed = analysis?.analysis.metrics !== undefined
+    const perSelection = values.per === 'selection'
+    // A metric between participants has no value for one of them, so none to reduce across a selection.
+    const whyNot = (inst: MetricInstance) =>
+      perSelection && projectionOutputShape(inst.projection) === 'participant-pair-matrix'
+        ? 'compares participants with each other, so it has no value per selection'
+        : unfit(inst, format, engine.capabilities)
     // A metric in the table is a configured instance (base, parameters,
     // projection), never "a metric" in the abstract, so the choice is
-    // explicit: named ids, every instance, or the Analysis that defines them.
-    if (!values.metrics && !analysis) {
-      const library = instances
-        .map(i => `  ${i.id}  ${i.label}`)
-        .join('\n')
+    // explicit: named ids, every instance, or the Analysis that lists them.
+    const fit = instances.filter(i => !whyNot(i))
+    const groups = entityGroups(engine, 'participants', values.participants, unmatched)
+    const participantIds = [...new Set(groups.flatMap(g => g.ids))]
+    const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
+    if (!values.metrics && !listed) {
+      settle(unmatched, values, io)
+      const library = fit.map(i => `  ${i.id}  ${i.label}`)
       throw new Error(
-        `Say which configured metrics to compute: --metrics <ids>, --metrics all, or --analysis <file>.\n` +
-          `This dataset's library (starter instances; the app or an Analysis configures others):\n${library}`
+        `Say which metrics to compute: --metrics <ids>, --metrics all, --metrics scalar, or an Analysis that lists metrics.\n` +
+          `Instances in this dataset (catalog lists the base metrics):\n${library.join('\n')}`
       )
     }
-    const chosen =
-      values.metrics && values.metrics !== 'all'
-        ? [...new Set(values.metrics.split(',').map(s => s.trim()))].map(key => {
-            const hits = instances.filter(i => i.id === key || i.label === key)
-            if (hits.length === 0) throw new Error(`No metric instance ${key}; see inspect`)
-            if (hits.length > 1)
-              throw new Error(`Metric label ${key} is ambiguous: ${hits.map(h => h.id).join(', ')}`)
-            return hits[0]
-          })
-        : instances.filter(i => instanceMatchesContract(i, contract, engine.capabilities))
-    const participantIds = entityIds(engine, 'participants', values.participants, unmatched)
-    const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
+    let chosen: MetricInstance[]
+    let leftOut: MetricInstance[] = []
+    let series: MetricInstance[] = []
+    let shaped: MetricInstance[] = []
+    // A set of instances by keyword: every one, or those giving one number per trial.
+    const keyword = values.metrics?.trim().replace(/[\s,]+$/, '').toLowerCase()
+    const scalarOnly = keyword === 'scalar'
+    if (values.metrics && keyword !== 'all' && !scalarOnly) {
+      // A key is an instance of this dataset (by id, then label), else a
+      // starter instance, else a base metric, computed as its default
+      // instance. Whichever it is, the table names it by the key.
+      const starters = createDefaultMetricInstances()
+      const known = [...instances, ...starters].map(i => i.id).concat(listMetrics().map(m => m.meta.id))
+      const askedBy = new Map<string, string>()
+      const instanceFor = (key: string): MetricInstance | string => {
+        if (/^(all|scalar)$/i.test(key)) return `${key} stands alone: it is a set of instances, not one of a list`
+        const hits = instances.filter(i => i.id === key)
+        if (hits.length === 0) hits.push(...instances.filter(i => i.label === key))
+        if (hits.length > 1) return `metric label ${key} is ambiguous: ${hits.map(h => h.id).join(', ')}`
+        const inst = hits[0] ?? starters.find(i => i.id === key) ?? createMetricInstance({ baseId: key, id: key })
+        if (!inst)
+          return (
+            `no metric ${key}.` +
+            (didYouMean(key, known) || ' inspect lists the instances; catalog <word> finds base metrics by a word of their name.')
+          )
+        if (askedBy.has(inst.id)) return `metric ${key} is ${askedBy.get(inst.id)} again`
+        const why = whyNot(inst)
+        if (why) return `metric ${key} ${why}`
+        askedBy.set(inst.id, key)
+        return { ...inst, id: key, label: key }
+      }
+      const resolved = values.metrics.split(',').map(s => s.trim()).filter(Boolean).map(instanceFor)
+      unmatched.push(...resolved.filter(r => typeof r === 'string'))
+      chosen = resolved.filter(r => typeof r !== 'string')
+    } else {
+      // Every instance the table holds, each named by its id: labels repeat.
+      // `all` leaves time series out, as the app's export does; instances an
+      // Analysis lists were each written on purpose and all stay.
+      // `scalar` takes only those giving one number per trial, a table row each.
+      const wanted = (i: MetricInstance) => !scalarOnly || projectionOutputShape(i.projection) === 'scalar'
+      shaped = fit.filter(i => !wanted(i))
+      series = values.metrics ? fit.filter(i => wanted(i) && !inDefaultExport(i)) : []
+      chosen = fit.filter(i => wanted(i) && !series.includes(i)).map(inst => ({ ...inst, label: inst.id }))
+      leftOut = instances.filter(i => !fit.includes(i) && wanted(i))
+    }
+    const missing = missingReferences(engine, chosen)
+    unmatched.push(...missing.map(m => m.why))
+    chosen = chosen.filter(inst => !missing.some(m => m.id === inst.id))
+    // Asked to sum what can only be averaged: the mean would come out under the name of a sum.
+    const unsound = perSelection
+      ? chosen.filter(i => i.reduction && !soundReductions(getMetric(i.baseId)?.meta.measurementClass ?? 'relational').includes(i.reduction))
+      : []
+    for (const inst of unsound)
+      unmatched.push(`metric ${inst.id}: reduction ${inst.reduction} does not apply to ${inst.baseId}, which can only be averaged`)
+    chosen = chosen.filter(inst => !unsound.includes(inst))
+    const notApplied = settle(unmatched, values, io)
+    // Said, never silent: with the reason where an Analysis listed the instance.
+    if (listed) for (const inst of leftOut) io.stderr(`warning: left out ${inst.id}, which ${whyNot(inst)}\n`)
+    else if (leftOut.length > 0)
+      io.stderr(
+        `warning: left out ${leftOut.length} instances this table cannot hold: ${leftOut.map(i => i.id).join(', ')}\n`
+      )
+    if (series.length > 0)
+      io.stderr(
+        `note: all leaves out ${series.length} windowed instances (a row per time window each): ` +
+          `${series.map(i => i.id).join(', ')}. Name them in --metrics to compute them.\n`
+      )
+    if (shaped.length > 0)
+      io.stderr(
+        `note: scalar takes the ${chosen.length} instances giving one number per trial and leaves out ` +
+          `${shaped.length} giving a value per AOI, AOI pair, participant pair, or time window.\n`
+      )
+    engine.setMetricInstances(chosen)
 
     const result = await exportMetrics(engine, {
       fileName: 'metrics',
       participantIds,
+      ...(perSelection ? { groups: groups.map(g => ({ name: g.name, participantIds: g.ids })) } : {}),
       stimulusIds,
       metricInstanceIds: chosen.map(i => i.id),
       format,
-      csvOptions: { decimalSeparator: values.decimal },
+      csvOptions: { decimalSeparator: decimal as '.' | ',' },
       timeStart,
       timeEnd,
       includeCodebook: values.codebook,
+      recordedOnly: true,
+    }).catch(error => {
+      if (!(error instanceof RangeError && /string length/i.test(error.message))) throw error
+      throw new Error(
+        'The table is too large to build. Ask for fewer metrics, participants, or stimuli; ' +
+          'a transition matrix has a row for every pair of AOIs, so grouping AOIs (renames in an Analysis) shrinks it most.'
+      )
     })
-    if (result.rows === 0) unmatched.push('rows: the table is empty')
-
-    if (!values.out) {
-      io.stdout(result.dataContent)
-      refuse(unmatched, values)
-      return
+    if (result.rows === 0) {
+      if (!values.lenient) throw new Unmatched('the table has no rows')
+      io.stderr('warning: the table has no rows\n')
     }
-    const out = values.out.endsWith('.csv') ? values.out : `${values.out}.csv`
-    const stem = out.slice(0, -4)
-    await writeFile(out, result.dataContent)
-    if (result.codebookContent !== null) await writeFile(`${stem}-codebook.csv`, result.codebookContent)
-    // The Analysis beside the table is the one that was asked for, verbatim,
-    // so a reused file never erodes; the run record says what was matched.
-    await writeFile(`${stem}.analysis.json`, json(analysis?.analysis ?? exportAnalysis(engine.toDataType()!)))
-    await writeFile(
+    for (const id of result.refMissing)
+      io.stderr(`warning: ${id} names an AOI, type, or channel that some stimuli do not have (empty there)\n`)
+    // Trials a participant did not record have no rows: easy to miss when counting rows per trial.
+    const emptyTrials = stimulusIds.flatMap(s =>
+      participantIds
+        .filter(p => getNumberOfFixations(engine, s, p) === 0)
+        .map(p => ({ participant: getParticipant(engine, p).displayedName, stimulus: getStimulus(engine, s).displayedName }))
+    )
+    if (emptyTrials.length > 0)
+      io.stderr(
+        `note: ${emptyTrials.length} of ${participantIds.length * stimulusIds.length} trials (participant × stimulus) ` +
+          'have no fixation, so the table leaves them out; ' +
+          (out ? `${stem}.run.json lists them as emptyTrials\n` : 'inspect lists them per stimulus as missing\n')
+      )
+    // Metrics named on the command line come in one form each: say that there are others, and where.
+    if (values.metrics) io.stderr(formsNote(chosen))
+
+    // A text file ends with a newline; the app's download has none to add.
+    const lines = (text: string) => (text.endsWith('\n') ? text : `${text}\n`)
+    if (!out) return io.stdout(lines(result.dataContent))
+    const inputs = await Promise.all(
+      paths.map(async (path, i) => ({ name: files[i].name, bytes: files[i].size, sha256: await sha256(path) }))
+    )
+    const write = (path: string, text: string) =>
+      writeFile(path, text).catch(error => {
+        throw new Error(`${path}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
+      })
+    await write(out, lines(result.dataContent))
+    if (result.codebookContent !== null) await write(`${stem}-codebook.csv`, lines(result.codebookContent))
+    // The Analysis beside the table: everything that was applied, resolved,
+    // with the metrics that were computed. `rerun` is the arguments that
+    // repeat the run from it: the files, that Analysis, and the options.
+    await write(`${stem}.analysis.json`, json(exportAnalysis(engine.toDataType()!, base)))
+    const kept = (['participants', 'stimuli', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+      values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
+        ? [`--${name}=${values[name]}`]
+        : []
+    )
+    await write(
       `${stem}.run.json`,
       json({
         gazeplotter: GAZEPLOTTER_VERSION,
         inputs,
         analysis: analysis ? { file: analysis.file, sha256: analysis.sha256 } : null,
-        participants: participantIds.map(id => getAllParticipants(engine).find(p => p.id === id)?.displayedName),
-        stimuli: stimulusIds.map(id => getStimuli(engine).find(s => s.id === id)?.displayedName),
+        participants: participantIds.map(id => getParticipant(engine, id).displayedName),
+        stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
         metrics: chosen.map(i => i.id),
+        leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
         timeStart,
         timeEnd,
         format,
-        decimal: values.decimal,
+        per: values.per,
+        decimal,
         rows: result.rows,
-        unmatched,
+        emptyTrials,
+        notApplied,
+        rerun: [
+          'metrics',
+          ...paths,
+          `--analysis=${stem}.analysis.json`,
+          ...kept,
+          ...values.prompt.map(pair => `--prompt=${pair}`),
+          ...(values.lenient ? ['--lenient'] : []),
+        ],
       })
     )
     io.stderr(`Wrote ${result.rows} rows to ${out}\n`)
-    refuse(unmatched, values)
   },
 }
 
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
-
-function millis(text: string | undefined, flag: string): number {
-  if (text === undefined) return 0
-  const value = Number(text)
-  if (!Number.isFinite(value) || value < 0) throw new Error(`${flag} expects milliseconds, got ${text}`)
-  return value
+/**
+ * That a metric is one form of a base metric, and where the others are:
+ * printed after a table asked for with `--metrics`, the call an exploration
+ * starts with, so the next step is in sight. Worded for any study; the forms
+ * named first are those the table in hand suggests.
+ */
+function formsNote(chosen: MetricInstance[]): string {
+  const shapes = new Set(chosen.map(i => projectionOutputShape(i.projection)))
+  const perCell = shapes.has('aoi-vector') || shapes.has('aoi-pair-matrix')
+  return (
+    'note: each metric is computed in one form. catalog <metric> lists the others it takes (' +
+    (perCell ? 'a value per AOI or AOI pair summed, averaged, or picked to one number per trial; ' : 'one AOI; ') +
+    'a median; time windows), its parameters, and an entry to copy into an Analysis for --analysis.\n'
+  )
 }
 
-function refuse(unmatched: string[], values: Values) {
-  if (unmatched.length > 0 && !values.lenient) throw new Unmatched(`not matched: ${unmatched.join('; ')}`)
+/** JSON indented by two spaces; a value that fits the line stays on it, and
+ *  so does a list of plain values (names, numbers) of any length. */
+const json = (value: unknown) => `${layout(value, '')}\n`
+function layout(value: unknown, indent: string): string {
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value) ?? 'null'
+  const entries: [string, unknown][] = Array.isArray(value)
+    ? value.map(item => ['', item])
+    : Object.entries(value).filter(([, item]) => item !== undefined)
+  const [open, close] = Array.isArray(value) ? '[]' : '{}'
+  if (entries.length === 0) return open + close
+  const key = (name: string) => (Array.isArray(value) ? '' : `${JSON.stringify(name)}: `)
+  const flat = open + entries.map(([name, item]) => key(name) + layout(item, '')).join(', ') + close
+  const plain = Array.isArray(value) && value.every(item => typeof item !== 'object' || item === null)
+  if (plain || (!flat.includes('\n') && indent.length + flat.length <= 110)) return flat
+  const inner = `${indent}  `
+  const lines = entries.map(([name, item]) => inner + key(name) + layout(item, inner))
+  return `${open}\n${lines.join(',\n')}\n${indent}${close}`
+}
+
+/**
+ * Nothing is computed over less than was asked for: what could not be
+ * applied stops the run, each item named. `--lenient` goes on without them,
+ * says so, and returns them for the run record.
+ */
+function settle(unmatched: string[], values: Values, io: Io): string[] {
+  if (unmatched.length === 0) return []
+  const list = unmatched.map(item => `  ${item}`).join('\n')
+  if (!values.lenient)
+    throw new Unmatched(`could not apply, so nothing was computed:\n${list}\n--lenient goes on without these.`)
+  io.stderr(`warning: went on without:\n${list}\n`)
+  return unmatched
+}
+
+/**
+ * Why the table cannot hold this instance, or `null` when it can.
+ * `instanceMatchesContract` decides; the reasons below name its gates, the
+ * last one standing for any other.
+ */
+function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataCapabilities): string | null {
+  const contract = format === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
+  if (instanceMatchesContract(inst, contract, caps)) return null
+  const recipe = getRecipe(inst.baseId)
+  if (recipe && !datasetCanFeed(inst, caps)) {
+    const need = { event: 'event data', spatial: 'fixation coordinates', segmented: 'gaze segments' }
+    return `needs ${need[metricRequiredCapability(recipe)]}, which these files do not have`
+  }
+  if (inst.projection.kind === 'windowed' && format === 'wide')
+    return 'is cut into time windows, which only --format long holds'
+  return (
+    `gives ${projectionOutputShape(inst.projection)}, which the table does not hold; ` +
+    `catalog ${inst.baseId} lists its projections`
+  )
+}
+
+/** The nearest known names (for a pattern, those it covers but for their
+ *  case), or all of them when they are few. */
+function nearOrAll(name: string, known: string[]): string {
+  const covers = matcher(name.toLowerCase())
+  const cased = name.includes('*') ? known.filter(k => covers(k.toLowerCase())).slice(0, 6) : []
+  if (cased.length > 0) return ` Names are case-sensitive: ${cased.join(', ')}.`
+  return didYouMean(name, known) || (known.length > 0 && known.length <= 12 ? ` There is ${known.join(', ')}.` : '')
+}
+
+const UNREADABLE = 'no such file, or it cannot be read'
+
+/** Paths with `*` in the file name, for shells that leave it to the program. */
+function expand(paths: string[]): string[] {
+  return paths.flatMap(path => {
+    if (!basename(path).includes('*') || existsSync(path)) return [path]
+    // As the file system of the platform compares names.
+    const fold = (name: string) => (process.platform === 'win32' ? name.toLowerCase() : name)
+    const matches = matcher(fold(basename(path)))
+    const found = existsSync(dirname(path))
+      ? readdirSync(dirname(path)).filter(name => matches(fold(name))).sort()
+      : []
+    // Nothing matches: the path stays as it is, for `open` to report.
+    return found.length > 0 ? found.map(name => join(dirname(path), name)) : [path]
+  })
+}
+
+/** A projection naming an AOI, type, or channel that no stimulus of the files
+ *  has. One that only some have is computed, empty on the others. */
+function missingReferences(engine: DataEngine, chosen: MetricInstance[]): { id: string; why: string }[] {
+  const names = (list: readonly { displayedName: string }[]) => list.map(item => item.displayedName)
+  const stimulusIds = getStimuli(engine).map(s => s.id)
+  const aois = new Set(stimulusIds.flatMap(id => names(getAois(engine, id))))
+  const events = new Set(stimulusIds.flatMap(id => names(getEventChannels(engine, id))))
+  const categories = new Set(names(getAllCategories(engine)))
+  return chosen.flatMap(inst => {
+    const leaf = leafOf(inst.projection) as unknown as Record<string, { by?: string; name?: string } | string>
+    const absent = (known: Set<string>, what: string, name: unknown) =>
+      typeof name === 'string' && !known.has(name)
+        ? [{ id: inst.id, why: `metric ${inst.id}: no ${what} ${name}.${nearOrAll(name, [...known])}` }]
+        : []
+    return [
+      ...['aoiRef', 'fromAoi', 'toAoi'].flatMap(key => {
+        const ref = leaf[key]
+        return typeof ref === 'object' && ref.by === 'name' ? absent(aois, 'AOI', ref.name) : []
+      }),
+      // The engine resolves these two trimmed, and an AOI as written.
+      ...absent(categories, 'eye-movement type', typeof leaf.categoryName === 'string' && leaf.categoryName.trim()),
+      ...absent(events, 'event channel', typeof leaf.eventName === 'string' && leaf.eventName.trim()),
+    ]
+  })
 }
 
 async function open(paths: string[]): Promise<File[]> {
@@ -231,13 +625,15 @@ async function open(paths: string[]): Promise<File[]> {
     paths.map(async p => {
       try {
         return new File([await openAsBlob(p)], basename(p))
-      } catch (error) {
-        throw new Error(`${p}: ${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        throw new Error(`${p}: ${basename(p).includes('*') ? 'no file matches' : UNREADABLE}`)
       }
     })
   )
 }
 
+/** The SHA-256 of what is in memory, or of the file at a path, read in pieces. */
+const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 function sha256(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256')
@@ -248,73 +644,129 @@ function sha256(path: string): Promise<string> {
   })
 }
 
-/** Ingests the files, replays `--analysis` when given, and reports warnings. */
+/** Ingests the files and replays `--analysis` when given; `unmatched` is
+ *  what of the Analysis could not be applied, for the command to settle. */
 async function load(paths: string[], values: Values, io: Io) {
   const prompts = Object.fromEntries(
-    values.prompt.map(pair => {
-      const at = pair.indexOf('=')
-      if (at < 0) throw new Error(`--prompt expects id=value, got ${pair}`)
-      return [pair.slice(0, at), pair.slice(at + 1)]
-    })
+    values.prompt.map(pair => pair.split(/=(.*)/s).slice(0, 2) as [string, string])
   )
-  const files = await open(paths)
-  const inputs = await Promise.all(
-    paths.map(async (p, i) => ({ name: files[i].name, bytes: files[i].size, sha256: await sha256(p) }))
-  )
-  const loaded = await ingest(files, { prompts })
-  const unmatched: string[] = []
+  // The Analysis first: inline JSON that a shell split at a space leaves a stray "file" behind.
   const analysis = values.analysis ? await loadAnalysis(values.analysis) : null
-  if (analysis) {
-    const applied = applyAnalysis(loaded.engine.toDataType()!, analysis.analysis)
-    loaded.engine.loadDataset(applied.data)
-    unmatched.push(...applied.unmatched)
-  }
+  const files = await open(paths)
+  const loaded = await ingest(files, { prompts }).catch(error => {
+    // The engine words its prompt hint for a caller in code.
+    const message = (error instanceof Error ? error.message : String(error)).replace(
+      /pass prompts: \{ '([^']+)': value \}/,
+      'pass --prompt $1=<value>'
+    )
+    throw new Error(`${paths.join(', ')}: ${message}`)
+  })
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
-  return { engine: loaded.engine, analysis, unmatched, inputs }
+  let unmatched: string[] = []
+  // The files as they came: what the Analysis written beside a table is to be replayed onto.
+  const base = analysis ? loaded.engine.toDataType()! : undefined
+  if (analysis) {
+    const applied = applyAnalysis(base!, analysis.analysis)
+    unmatched = applied.unmatched
+    loaded.engine.loadDataset(applied.data)
+  }
+  return { engine: loaded.engine, analysis, files, unmatched, base }
 }
 
-/** An Analysis JSON, or the Analysis of a workspace file. */
+/** The text of a file as an editor or a shell redirect may have written it:
+ *  UTF-8, or UTF-16 of either byte order, with or without a byte-order mark. */
+function decode(bytes: Buffer): string {
+  const bigEndian = (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0 && bytes[1] !== 0)
+  const littleEndian = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] !== 0 && bytes[1] === 0)
+  const text = bigEndian
+    ? Buffer.from(bytes).swap16().toString('utf16le')
+    : bytes.toString(littleEndian ? 'utf16le' : 'utf8')
+  return text.replace(/^\uFEFF/, '')
+}
+
+/** An Analysis as a JSON file or inline JSON, or the Analysis of a workspace file. */
 async function loadAnalysis(
-  path: string
-): Promise<{ analysis: Analysis; file: string; sha256: string }> {
-  const file = basename(path)
-  const digest = await sha256(path)
+  source: string
+): Promise<{ analysis: AnalysisInput; file: string; sha256: string }> {
+  const bytes = await readFile(source).catch(() => null)
+  const inline = bytes === null && /^\s*'?\{/.test(source)
+  if (bytes === null && !inline) throw new Error(`${source}: ${UNREADABLE}`)
+  const file = bytes ? basename(source) : '(inline)'
   let parsed: unknown = null
+  let jsonError = ''
   try {
-    parsed = JSON.parse(await readFile(path, 'utf8'))
-  } catch {
-    // Not JSON text: a .gazeplotter archive, read below.
+    parsed = JSON.parse(bytes ? decode(bytes) : source)
+  } catch (error) {
+    jsonError = error instanceof Error ? error.message : String(error)
   }
   if (parsed && typeof parsed === 'object' && 'schema' in parsed) {
     const { schema } = parsed as { schema: unknown }
     if (schema !== ANALYSIS_SCHEMA)
-      throw new Error(`${file}: Analysis schema ${String(schema)}; this build reads ${ANALYSIS_SCHEMA}`)
-    return { analysis: parsed as Analysis, file, sha256: digest }
+      throw new Error(`${file}: Analysis schema ${JSON.stringify(schema)}; this build reads ${ANALYSIS_SCHEMA}`)
+    return { analysis: parsed as AnalysisInput, file, sha256: digest(bytes ?? source) }
   }
-  const { engine, kind } = await ingest(await open([path]))
-  if (kind !== 'workspace') throw new Error(`${path} is neither an Analysis nor a workspace`)
-  return { analysis: exportAnalysis(engine.toDataType()!), file, sha256: digest }
+  const neither = `${file} is neither an Analysis (JSON with "schema": ${ANALYSIS_SCHEMA}) nor a workspace`
+  // PowerShell hands a native program its argument without the double quotes
+  // inside, and in pieces where it holds a space.
+  const shell = '; a shell may have taken its quotes out or split it at a space: pass a file, or write \\" for each "'
+  if (!bytes) throw new Error(jsonError ? `--analysis: ${jsonError}${shell}` : neither)
+  // Not an Analysis: a workspace, as an archive or as JSON.
+  const loaded = await ingest([new File([bytes], file)]).catch(() => null)
+  if (loaded?.kind !== 'workspace')
+    throw new Error(jsonError && /^\s*[{[]/.test(decode(bytes)) ? `${file}: ${jsonError}` : neither)
+  return { analysis: exportAnalysis(loaded.engine.toDataType()!), file, sha256: digest(bytes) }
 }
 
-/** A saved selection by name, or displayed names; names that match nothing
- *  are reported. Default: every visible entity. */
+/**
+ * Comma-separated items, each a saved selection, a displayed name, or a
+ * pattern where `*` is any run of characters; a selection comes before an
+ * entity of its name. An item that matches nothing is reported. Default:
+ * every visible entity.
+ */
 function entityIds(
   engine: DataEngine,
   axis: 'participants' | 'stimuli',
   text: string | undefined,
   unmatched: string[]
 ): number[] {
+  return [...new Set(entityGroups(engine, axis, text, unmatched).flatMap(g => g.ids))]
+}
+
+/** The same, item by item: each with the name it was asked by, and `All` for the default. */
+function entityGroups(
+  engine: DataEngine,
+  axis: 'participants' | 'stimuli',
+  text: string | undefined,
+  unmatched: string[]
+): { name: string; ids: number[] }[] {
   const entities = axis === 'participants' ? getAllParticipants(engine) : getStimuli(engine)
-  if (!text) return entities.map(e => e.id)
+  if (!text) return [{ name: ALL_SELECTION_LABEL, ids: entities.map(e => e.id) }]
   const meta = engine.metadata!
-  const selection =
+  const selection = (name: string) =>
     axis === 'participants'
-      ? meta.participantsSelections.find(s => s.name === text)?.participantsIds
-      : meta.stimuliSelections?.find(s => s.name === text)?.memberIds
-  if (selection) return selection
-  return text.split(',').flatMap(name => {
-    const ids = entities.filter(e => e.displayedName === name.trim()).map(e => e.id)
-    if (ids.length === 0) unmatched.push(`${axis}: ${name.trim()}`)
-    return ids
+      ? meta.participantsSelections.find(s => s.name === name)?.participantsIds
+      : meta.stimuliSelections?.find(s => s.name === name)?.memberIds
+  const one = axis === 'stimuli' ? 'stimulus' : 'participant'
+  // A selection or a name may itself hold a comma: the whole text is tried first.
+  const items = selection(text) || entities.some(e => e.displayedName === text) ? [text] : text.split(',')
+  const sameName = (name: string) =>
+    (axis === 'participants' ? meta.participantsSelections : (meta.stimuliSelections ?? [])).filter(s => s.name === name).length
+  // An item asked for twice is one item.
+  return [...new Set(items.map(item => item.trim()))].flatMap(name => {
+    if (!name) return []
+    if (sameName(name) > 1) {
+      unmatched.push(`${sameName(name)} ${one} selections are named ${name}: which is meant cannot be told`)
+      return []
+    }
+    const members = selection(name)
+    if (members?.length === 0) unmatched.push(`selection ${name} has no ${axis}`)
+    if (members)
+      return [{ name, ids: [...new Set(members.map(survivor(meta.merges, one)))].filter(id => entities.some(e => e.id === id)) }]
+    const exact = entities.filter(e => e.displayedName === name)
+    const matches = matcher(name)
+    const hits = exact.length > 0 ? exact : entities.filter(e => matches(e.displayedName))
+    if (hits.length === 0)
+      unmatched.push(`no ${one} ${name}.${nearOrAll(name, entities.map(e => e.displayedName))}`)
+    return [{ name, ids: hits.map(e => e.id) }]
   })
 }

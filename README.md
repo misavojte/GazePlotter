@@ -55,14 +55,16 @@ Requires Svelte 5 and a Vite build. See [Embedding GazePlotter](https://gazeplot
 
 ## Use from scripts and pipelines
 
-Configure a study once in the app, export its Analysis, and replay it on every new recording. Requires Node 20 or later.
+Ask for metrics by name, or configure a study once (in the app, or in a short JSON file) and replay it on every new recording. Requires Node 20 or later.
 
 ```bash
 npx gazeplotter inspect  recordings/*.tsv
+npx gazeplotter metrics  recordings/*.tsv --metrics absoluteTime,transitionCount --out metrics.csv
 npx gazeplotter metrics  recordings/*.tsv --analysis study.analysis.json --out metrics.csv
+npx gazeplotter --help
 ```
 
-Same code as the app, so the table equals the app's metric export. See [Headless GazePlotter](https://gazeplotter.com/docs/advanced/headless).
+Same code as the app, so the values equal the app's metric export. See [Headless GazePlotter](https://gazeplotter.com/docs/advanced/headless).
 
 ## Developing
 

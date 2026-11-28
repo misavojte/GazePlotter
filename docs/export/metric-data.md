@@ -75,6 +75,7 @@ The codebook contains the following columns:
 | `Projection` | Selected projection (e.g. `max across AOIs`) |
 | `Window` | Windowing parameters (e.g. `1000 ms window, 100 ms step`) |
 | `Output_Shape` | Reshaped dimension classification |
+| `Empty_When` | When a value of this metric is empty (undefined) rather than a number, e.g. `The AOI was never fixated (within the time range or window).`; `Never` for a metric that counts what was not observed as 0 |
 | `Time_Range` | Range restriction (e.g. `t ∈ [500, 2000] ms` or `full`) |
 | `AOIs` | The AOIs the values were computed on (`All`, or their names), noting when `No_AOI` was left out |
 | `Participants` | List of participants included |
