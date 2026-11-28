@@ -225,5 +225,6 @@ function toMeta(r: MetricRecipe<any, any>): MetricMeta {
     providesAnyFixation: r.providesAnyFixation ?? false,
     aoiAggregate: r.aoiAggregate,
     sampleSummary: r.sampleSummary ?? false,
+    emptyWhen: r.emptyWhen,
   }
 }

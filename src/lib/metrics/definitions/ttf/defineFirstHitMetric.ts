@@ -5,6 +5,7 @@ export function defineFirstHitMetric(spec: {
   id: string
   label: string
   description: string
+  emptyWhen: string
   searchTags: string[]
   aoiAggregate?: { min: string; max: string }
   extractValue: (fix: FixationEvent) => number
@@ -13,6 +14,7 @@ export function defineFirstHitMetric(spec: {
     id: spec.id,
     label: spec.label,
     description: spec.description,
+    emptyWhen: spec.emptyWhen,
     unit: 'ms',
     category: 'ttf',
     rawShape: 'aoi-vector',

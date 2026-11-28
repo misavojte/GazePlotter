@@ -73,6 +73,7 @@ defineMetric({
     "Each map is one participant's share of fixation time, blurred with the heatmap's kernel; the overlap sums the smaller share in every cell (SIM). " +
     'Ignores fixation order and needs no AOIs. Typical values sit well above 0, because most viewers look at the same central and salient areas.',
   unit: '',
+  emptyWhen: 'Either participant has no fixation with coordinates (within the time range or window).',
   category: 'spatial',
   rawShape: 'participant-pair-matrix',
   needsCoordinates: true,

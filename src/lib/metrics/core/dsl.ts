@@ -258,6 +258,8 @@ export interface MetricMeta {
   readonly aoiAggregate?: AoiAggregateLabels
   /** See {@link MetricRecipe.sampleSummary}. */
   readonly sampleSummary: boolean
+  /** See {@link MetricRecipe.emptyWhen}. */
+  readonly emptyWhen?: string
 }
 
 export interface Metric { readonly meta: MetricMeta }
@@ -267,6 +269,13 @@ export interface MetricRecipe<P, A> {
   label: string
   unit: string
   description: string
+  /**
+   * When a value is undefined (NaN, an empty cell in a table) rather than a
+   * number, as a sentence a reader can check against the data ("The AOI was
+   * never fixated."). Omitted: the metric always has a value, and nothing
+   * observed is 0. Shown by the codebook and `catalog`.
+   */
+  emptyWhen?: string
   category: string
   rawShape: OutputShape
   /** Reads fixation x/y, so datasets without coordinates hide it like an

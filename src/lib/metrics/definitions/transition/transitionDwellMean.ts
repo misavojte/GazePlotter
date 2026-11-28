@@ -17,6 +17,7 @@ defineTransitionMetric<Params>({
   unit: 'ms',
   // Intensive, not extensive: for a cohort total use transitionDwellSum.
   measurementClass: 'intensive',
+  emptyWhen: 'There is no transition between the pair (within the time range or window).',
   searchTags: ['transition', 'dwell', 'mean', 'average', 'duration', 'pair', 'aoi', 'time'],
   withAux: true,
   onTransition: (acc, cellIdx, prevDuration) => {

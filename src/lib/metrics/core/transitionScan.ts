@@ -56,6 +56,10 @@ export interface TransitionAcc {
   fixationIndex: number
   /** Index of the outside-AOI slot (row/column); = aoiCount. */
   outsideSlot: number
+  /** The cells of the last two transitions, for metrics that read a sequence of them (returns). */
+  lastStep: number
+  lastCells: number[]
+  cells: number[]
 }
 
 export function initTransitionAcc(totalSlots: number, withAux = false): TransitionAcc {
@@ -69,6 +73,9 @@ export function initTransitionAcc(totalSlots: number, withAux = false): Transiti
     prevDuration: 0,
     fixationIndex: 0,
     outsideSlot: aoiCount,
+    lastStep: -1,
+    lastCells: [],
+    cells: [],
   }
 }
 

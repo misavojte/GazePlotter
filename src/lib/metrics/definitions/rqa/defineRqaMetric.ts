@@ -39,6 +39,10 @@ export function defineRqaMetric(spec: {
     id: spec.id,
     label: spec.label,
     description: spec.description,
+    emptyWhen:
+      'The sequence has fewer than 2 fixations (only fixations in exactly one AOI count, off-AOI ones too ' +
+      'with include_no_aoi; within the time range, or the window of fixations)' +
+      (onNoRecurrence === undefined ? ', or no AOI recurs in it at all (REC is then 0).' : '.'),
     unit: '%',
     category: 'rqa-aoi',
     rawShape: 'scalar',

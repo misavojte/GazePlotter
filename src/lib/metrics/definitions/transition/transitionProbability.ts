@@ -24,6 +24,7 @@ defineTransitionMetric<Params>({
     '100%, where the remainder is the probability the gaze sequence ended before completing k transitions.',
   unit: '%',
   measurementClass: 'intensive',
+  emptyWhen: "The row's AOI has no transition out of it (within the time range or window); with no transition at all, every cell.",
   searchTags: ['transition', 'probability', 'markov', 'chain', 'aoi', 'pair', 'k-step'],
   extraParams: [integerParam('step', 'Step', 1, { min: 1, max: 10 })],
   onTransition: (acc, cellIdx) => { acc.matrix[cellIdx]++ },

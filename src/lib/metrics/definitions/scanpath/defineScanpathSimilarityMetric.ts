@@ -32,6 +32,7 @@ export function defineScanpathSimilarityMetric(spec: {
     id: spec.id,
     label: spec.label,
     description: spec.description,
+    emptyWhen: 'Both scanpaths of the pair are empty (within the time range): nothing to compare.',
     unit: '',
     category: 'scanpath',
     rawShape: 'participant-pair-matrix',

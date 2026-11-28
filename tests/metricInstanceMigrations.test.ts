@@ -152,7 +152,8 @@ describe('V4 → V5 transition-matrix settings migration', () => {
       const created = (m.data.metricInstances as MetricInstance[]).find(i => i.id === id)
       expect(created).toBeDefined()
       expect(created!.baseId).toBe('transitionProbability')
-      expect(created!.params).toEqual({ mode: 'fixation', step })
+      // The parameter every transition metric has since 1.11 comes in at its default.
+      expect(created!.params).toEqual({ mode: 'fixation', step, skip_no_aoi: false })
     }
   })
 

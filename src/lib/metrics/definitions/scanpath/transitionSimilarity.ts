@@ -38,6 +38,7 @@ defineMetric({
     'from 0 (no transition in common) to 1 (the same mix of transitions). Only the mix counts, not how many transitions there are or when. ' +
     'Visit changes counts moves between AOIs; Fixation pairs also counts staying in an AOI.',
   unit: '',
+  emptyWhen: 'Either participant has no transition (within the time range or window).',
   category: 'scanpath',
   rawShape: 'participant-pair-matrix',
   windowUnit: 'ms',

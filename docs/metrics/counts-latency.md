@@ -22,7 +22,7 @@ You can reduce the vector into a single numerical value:
 
 ## Metric Recipes
 
-GazePlotter supports four core recipes for counts, detection and latencies:
+GazePlotter supports five core recipes for counts, detection and latencies:
 
 ### 1. Fixation Count (`fixationCount`)
 The total number of separate fixations landing within each Area of Interest (AOI).
@@ -62,3 +62,13 @@ Whether the participant fixated each AOI: 100 if they did, 0 if they did not.
 - **Parameters**: **Min fixations** (default 1) and **Min dwell** (ms, default 0). An AOI counts as fixated only when it meets both.
 - **Measurement class**: Proportion. Across participants the mean is the share of participants who fixated the AOI, drawn as a proportional bar.
 - **Scientific Meaning**: Also called hit ratio or noticed rate. Shows whether an AOI was noticed at all, regardless of how long it was looked at.
+
+### 5. AOIs Fixated (`fixatedAoiCount`)
+How many different AOIs the participant fixated at least once: one number for the stimulus.
+
+- **Raw Shape**: `scalar`
+- **Unit**: `count`
+- **Windowing**: Supported. An AOI counts in every window a fixation on it overlaps.
+- **Measurement class**: Intensive. Across participants it is averaged; a sum over participants would count the same AOIs again.
+- **Grouping**: AOIs of one displayed name are one AOI, so with AOIs grouped by renames it counts the groups. Fixations outside every AOI add nothing.
+- **Scientific Meaning**: How much of what there was to look at was looked at. Beside the fixation count it tells searching widely (many AOIs, few fixations each) from looking back (few AOIs, many fixations each).

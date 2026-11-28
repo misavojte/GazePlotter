@@ -23,6 +23,7 @@ defineMetric({
   label: 'Visit duration',
   description: 'Per AOI: visit duration (ms) collapsed per participant (mean unless a summary projection chooses otherwise), where a visit accumulates consecutive same-AOI fixations and ends when gaze leaves.',
   unit: 'ms',
+  emptyWhen: 'The AOI has no visit (within the time range or window).',
   category: 'duration',
   rawShape: 'aoi-vector',
   windowUnit: 'ms',

@@ -12,6 +12,7 @@ defineMetric({
   label: 'Time to first eye movement',
   description: 'Per eye-movement type: elapsed time (ms) from the start of the stimulus timeline (time = 0) to the start of the first segment of that type. Picked at Saccade this is the time to first saccade (saccadic latency). No value if the type never occurs in the recording.',
   unit: 'ms',
+  emptyWhen: 'The type never occurred (within the time range or window).',
   category: 'eye-movement',
   rawShape: 'category-vector',
   windowUnit: 'ms',

@@ -12,6 +12,7 @@ defineMetric({
   label: 'Time to first event',
   description: 'Per event channel: elapsed time (ms) from the start of the stimulus timeline (time = 0) to the first occurrence on that channel. No value if the channel never occurs for the participant.',
   unit: 'ms',
+  emptyWhen: 'The event never occurred (within the time range or window).',
   category: 'events',
   rawShape: 'event-vector',
   windowUnit: 'ms',
