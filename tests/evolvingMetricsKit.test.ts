@@ -123,7 +123,8 @@ describe('metric timeline kit', () => {
     const over = sceneOf(input({ presentation: 'overlay' }))
     expect(over.chrome.gradientLegend).toBeNull()
     expect(over.chrome.axes?.left?.title).toBe('Average fixation duration / ms')
-    expect(over.chrome.axes?.left?.ticks?.labels?.length).toBeGreaterThan(1)
+    // Ticks are chosen for the axis's real height (Extended Wilkinson).
+    expect(over.chrome.axes?.left?.ticksFor?.(300).labels?.length).toBeGreaterThan(1)
     // The value axis runs to its nice max, which the lines are scaled to.
     expect(over.scene.yAxisMax).toBeGreaterThanOrEqual(8)
   })

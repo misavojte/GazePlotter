@@ -84,7 +84,8 @@ describe('recurrence kit', () => {
     expect(chrome.axes?.bottom?.title).toBe('Fixation j')
     expect(chrome.axes?.left?.title).toBe('Fixation i')
     // The shared origin is labelled once, off the corner, not by either axis.
-    expect(chrome.axes?.bottom?.ticks?.labels?.[0]).toBe('')
+    // Ticks are chosen for the axis's real length (Extended Wilkinson).
+    expect(chrome.axes?.bottom?.ticksFor?.(300).labels?.[0]).toBe('')
     expect(chrome.axes?.bottom?.reserve).toEqual(['1'])
   })
 

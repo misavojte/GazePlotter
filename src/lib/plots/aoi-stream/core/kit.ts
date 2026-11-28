@@ -42,9 +42,9 @@ import {
   TICK_LENGTH,
   bottomOriginYTicks,
   centeredYTicks,
-  niceTimelineTicks,
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import { RIDGELINE_CONTENT_FILL } from '../const'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '../types'
 import {
@@ -85,11 +85,11 @@ function streamAxes(
 ): FrameAxes | null {
   if (data.binCount <= 0) return null
   // Pixel-independent axis domains; `yDomain` is the one the stream coordinates scale by.
-  const xAxisTicks = niceTimelineTicks(data.timeline)
   // Time is the main axis here, so the binning window is a mid-dot qualifier on
   // the time label (e.g. "Elapsed time / ms · 500 ms window / 100 ms step"); no
-  // time-range qualifier — the axis itself shows the range.
-  const bottom = { ticks: xAxisTicks, title: withQualifiers('Elapsed time / ms', data.windowLabel) }
+  // time-range qualifier — the axis itself shows the range. Ticks are chosen
+  // for the axis's real width (Extended Wilkinson).
+  const bottom = { ticksFor: timelineTicksFor(data.timeline), title: withQualifiers('Elapsed time / ms', data.windowLabel) }
   // Row plots (heatmap, ridgeline): only the time axis is a line.
   if (alignment === 'heatmap') return { bottom, left: { reserve: heatmapAoiLabels }, outline: 'bottom' }
   if (alignment === 'ridgeline') {

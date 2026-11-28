@@ -33,7 +33,7 @@ import {
   type LegendGroup,
   type LegendItemGeometry,
 } from '$lib/plots/shared/legendRendering'
-import { niceTimelineTicks } from '$lib/plots/shared/plotArea'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import { OVERLAY_EVENT_STRIDE, SCARF_LAYOUT } from '../const'
 import { findGazeSegmentAt } from './hitTest'
 import {
@@ -177,7 +177,8 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
     const legendSpace = legendHeight > 0 ? LEGEND_GAP + legendHeight : 0
 
     const axes: FrameAxes = {
-      bottom: { title: xAxisLabel, ticks: niceTimelineTicks(data.timeline) },
+      // Ticks chosen for the axis's real width (Extended Wilkinson).
+      bottom: { title: xAxisLabel, ticksFor: timelineTicksFor(data.timeline) },
       // Rows are categories: only the time axis is a line.
       outline: 'bottom',
     }

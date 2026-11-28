@@ -22,7 +22,7 @@ import {
 import type { KitChrome } from './kit'
 import type { PlaybackSettings } from './playbackFields'
 import { drawStimulusBackground, mediaBackground, type StimulusBackground } from './stimulusBackground'
-import { linearTicks } from './ticks'
+import { linearTicksFor } from './ticks'
 
 /** The settings a stimulus-space plot's shell and frame read. */
 export type StimulusSettings = PlaybackSettings & {
@@ -85,9 +85,6 @@ export function playerOf(input: StimulusInput): PlayerState {
   )
 }
 
-/** Ticks per stimulus axis. */
-const TICK_COUNT = 5
-
 /** Data rect width/height for `world`, held within 1:3..3:1 so a thin extent stays a usable plot. */
 function worldAspect(world: Rect): number {
   const a = world.height > 0 ? world.width / world.height : 1
@@ -103,8 +100,9 @@ function stimulusSpace(world: Rect, frameW: number, frameH: number) {
   const minY = -view.offsetY / view.scale
   return {
     view,
-    xTicks: linearTicks(minX, minX + w / view.scale, TICK_COUNT),
-    yTicks: linearTicks(minY, minY + h / view.scale, TICK_COUNT),
+    // Extended Wilkinson for each axis's real length, as on every value axis.
+    xTicks: linearTicksFor(minX, minX + w / view.scale, w),
+    yTicks: linearTicksFor(minY, minY + h / view.scale, h, 'vertical'),
   }
 }
 

@@ -18,7 +18,7 @@ import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceho
 import { trackOnlyHit } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef, type KitChrome, type SceneContext } from '$lib/plots/shared/kit'
 import { packRgb } from '$lib/plots/shared/matrixTexture'
-import { indexTicks } from '$lib/plots/shared/ticks'
+import { indexTicksFor } from '$lib/plots/shared/ticks'
 import { RECURRENCE_LAYOUT } from '../const'
 import type { RecurrenceData, RecurrenceHighlight, RecurrenceMasking } from '../types'
 import { fixationAt, fixationMidpoint } from './collector'
@@ -337,14 +337,15 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
     // Fixation k sits ON its tick: 1 at the axis line, N on the opposite border.
     // The axes share fixation 1 at the origin, so neither labels it: one "1" sits
     // off the corner instead (drawOriginLabel).
-    const xTicks = indexTicks(n, L.tickCount, { labelFirst: false })
-    const yTicks = indexTicks(n, L.tickCount, { invert: true, labelFirst: false })
+    // Extended Wilkinson for each axis's real length, whole fixation numbers only.
+    const xTicks = indexTicksFor(n, { labelFirst: false })
+    const yTicks = indexTicksFor(n, { invert: true, labelFirst: false, orientation: 'vertical' })
     return {
       // '1' reserves room for
       // the origin label drawAboveAxes puts in both gutters.
       axes: {
-        bottom: { ticks: xTicks, title: 'Fixation j', reserve: ['1'] },
-        left: { ticks: yTicks, title: 'Fixation i', reserve: ['1'] },
+        bottom: { ticksFor: xTicks, title: 'Fixation j', reserve: ['1'] },
+        left: { ticksFor: yTicks, title: 'Fixation i', reserve: ['1'] },
         // The two index axes are the only lines; a closing box and mirrored
         // ticks would repeat them.
         outline: 'axes',

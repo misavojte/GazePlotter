@@ -48,13 +48,11 @@ import {
 import { defineKit, memoByRef, type SceneContext } from '$lib/plots/shared/kit'
 import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
 import {
-  bottomOriginYTicks,
-  niceTimelineTicks,
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import {
   createAdaptiveTimeline,
-  formatTimelineLabel,
   intervalAt,
 } from '$lib/plots/shared/timelineUtils'
 import { rasterizeOverlayDensity, packOverlayDensity } from './overlayDensity'
@@ -171,10 +169,10 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   const heatmap = (settings.presentation ?? 'heatmap') === 'heatmap'
   const participantCount = data.participants.length
 
-  const xAxisTicks = niceTimelineTicks(data.timeline)
-  // Heatmap rows are categories: only the time axis is a line.
+  // Heatmap rows are categories: only the time axis is a line. Its ticks are
+  // chosen for the axis's real width (Extended Wilkinson).
   const timeAxes: FrameAxes = {
-    bottom: { ticks: xAxisTicks, title: data.xAxisLabel },
+    bottom: { ticksFor: timelineTicksFor(data.timeline), title: data.xAxisLabel },
     outline: 'bottom',
   }
 
@@ -185,16 +183,6 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
 
   const yTimeline = heatmap ? null : createAdaptiveTimeline(0, data.valueMax, 6)
   const yAxisMax = yTimeline ? yTimeline.maxValue : data.valueMax
-  // The timeline's own formatter, never a rounding one: a nice step is often
-  // fractional (2.5 × 10^n), and rounding collapses distinct ticks onto one
-  // string — 0, 0.5, 1, 1.5 printed "0", "1", "1", "2".
-  const yTicks = yTimeline
-    ? bottomOriginYTicks(
-        yTimeline.ticks.filter(t => t.isNice).map(t => t.value),
-        yAxisMax,
-        formatTimelineLabel
-      )
-    : null
 
   // Heatmap participant row labels, capped + pre-truncated (truncatedRowLabels
   // owns the budget rule). Reads the canvas WIDTH, not the frame; the frame
@@ -210,7 +198,15 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   let axes: FrameAxes | null
   if (participantCount === 0) axes = null
   else if (!heatmap)
-    axes = { bottom: timeAxes.bottom, left: { ticks: yTicks ?? undefined, title: data.yAxisLabel }, outline: 'axes' }
+    axes = {
+      bottom: timeAxes.bottom,
+      // The value axis, like the time axis: Extended Wilkinson for its real height.
+      left: {
+        ticksFor: timelineTicksFor({ minValue: 0, maxValue: yAxisMax }, { orientation: 'vertical', invert: true }),
+        title: data.yAxisLabel,
+      },
+      outline: 'axes',
+    }
   else axes = isCompact ? timeAxes : { ...timeAxes, left: { reserve: participantLabels } }
 
   const gradientLegend: GradientLegendSlot | null = heatmap

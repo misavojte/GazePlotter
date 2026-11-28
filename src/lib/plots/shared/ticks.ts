@@ -7,8 +7,11 @@
  */
 import type { PlotAreaTicks } from './plotArea'
 import type { AdaptiveTimeline } from './timelineUtils'
-import { calculateNiceStepSize } from './timelineUtils'
+import { calculateNiceStepSize, formatTimelineLabel } from './timelineUtils'
 import { niceTimelineTicks } from './plotArea'
+import { extendedTicks } from './extendedTicks'
+import { FONT_PRIMARY } from './const'
+import { estimateTextWidth } from '$lib/shared/textMeasure'
 
 export interface ValueAxisTickOptions {
   /** Invert positions (1 − p). Use for a bottom-origin Y value axis. */
@@ -124,4 +127,100 @@ export function linearTicks(min: number, max: number, count: number): PlotAreaTi
     labels.push(value.toFixed(decimals))
   }
   return { positions, labels }
+}
+
+/** Label extent along an axis: its width on a horizontal one, its line height on a vertical one. */
+function labelExtentFor(vertical: boolean): (text: string) => number {
+  return vertical
+    ? () => FONT_PRIMARY.SIZE * 1.2
+    : text => estimateTextWidth(text, FONT_PRIMARY.SIZE, FONT_PRIMARY.FAMILY)
+}
+
+/**
+ * Extended Wilkinson ticks over a linear [min, max] axis `lengthPx` long, e.g.
+ * gaze coordinates (min may be negative). Labels share one precision, from
+ * the chosen step, so "0.0" never stands beside "2.5" as "0".
+ */
+export function linearTicksFor(
+  min: number,
+  max: number,
+  lengthPx: number,
+  orientation: 'horizontal' | 'vertical' = 'horizontal'
+): PlotAreaTicks {
+  if (!(max > min)) return linearTicks(min, max, 2)
+  const vertical = orientation === 'vertical'
+  const { values } = extendedTicks(min, max, {
+    lengthPx,
+    format: v => String(Number(v.toPrecision(6))),
+    labelExtent: labelExtentFor(vertical),
+    pxPerLabel: PX_PER_LABEL,
+  })
+  const step = values.length > 1 ? values[1] - values[0] : max - min
+  const decimals = stepDecimals(step)
+  return {
+    positions: values.map(v => (v - min) / (max - min)),
+    labels: values.map(v => (Math.abs(v) < step * 1e-6 ? 0 : v).toFixed(decimals)),
+  }
+}
+
+/**
+ * Extended Wilkinson ticks over a 1-based index axis (items 1..count), whole
+ * steps only, for an axis `lengthPx` long. Item 1 keeps its tick; with
+ * `labelFirst: false` it goes unlabelled, so a shared origin reads "1" once.
+ */
+export function indexTicksFor(
+  count: number,
+  options: { invert?: boolean; labelFirst?: boolean; orientation?: 'horizontal' | 'vertical' } = {}
+): (lengthPx: number) => PlotAreaTicks {
+  return lengthPx => {
+    if (count < 2) return { positions: [0], labels: ['1'] }
+    const vertical = options.orientation === 'vertical'
+    const span = count - 1
+    const { values } = extendedTicks(1, count, {
+      lengthPx,
+      format: String,
+      labelExtent: labelExtentFor(vertical),
+      pxPerLabel: PX_PER_LABEL,
+      integer: true,
+    })
+    const all = values[0] === 1 ? values : [1, ...values]
+    return {
+      positions: all.map(v => {
+        const p = (v - 1) / span
+        return options.invert ? 1 - p : p
+      }),
+      labels: all.map(v => (v === 1 && options.labelFirst === false ? '' : String(v))),
+    }
+  }
+}
+
+/** Px of axis per label: the density Extended Wilkinson aims for. One value
+ *  for both orientations: a vertical axis could pack its short labels tighter,
+ *  but a value axis needs only a few reference values, not a ruler. */
+const PX_PER_LABEL = 120
+
+/**
+ * Ticks for a continuous axis over `timeline`'s [min, max], chosen for the
+ * axis's real length by Extended Wilkinson (`extendedTicks`): as many labels
+ * as the length comfortably holds, never colliding, and never past the data
+ * (the axis still ends at the data max, as every value axis here does).
+ * Hand the result to `FrameAxis.ticksFor`.
+ */
+export function timelineTicksFor(
+  timeline: Pick<AdaptiveTimeline, 'minValue' | 'maxValue'>,
+  options: { orientation?: 'horizontal' | 'vertical'; invert?: boolean } = {}
+): (lengthPx: number) => PlotAreaTicks {
+  const vertical = options.orientation === 'vertical'
+  const { minValue: min, maxValue: max } = timeline
+  return lengthPx => {
+    const { values, labels } = extendedTicks(min, max, {
+      lengthPx,
+      format: formatTimelineLabel,
+      labelExtent: labelExtentFor(vertical),
+      pxPerLabel: PX_PER_LABEL,
+    })
+    const span = max - min || 1
+    const positions = values.map(v => (v - min) / span)
+    return { positions: options.invert ? positions.map(p => 1 - p) : positions, labels }
+  }
 }

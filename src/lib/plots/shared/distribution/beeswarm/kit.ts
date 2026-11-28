@@ -25,7 +25,7 @@ import type { FrameHit } from '$lib/plots/shared/frame'
 import { defineKit } from '$lib/plots/shared/kit'
 import { highlightTooltip } from '$lib/plots/shared/legendRendering'
 import { TICK_LENGTH, fillPlotAreaBackground } from '$lib/plots/shared/plotArea'
-import { valueAxisTicks } from '$lib/plots/shared/ticks'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import {
@@ -132,7 +132,8 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       data.map(d => d.label),
       Math.min(size.width * 0.4, 150)
     )
-    const labelled = valueAxisTicks(timeline, { invert: isVertical })
+    // Value ticks chosen for the axis's real length (Extended Wilkinson).
+    const labelled = timelineTicksFor(timeline, isVertical ? { orientation: 'vertical', invert: true } : {})
     return {
       placeholder: input.noMetric
         ? METRIC_MISSING_MESSAGE
@@ -150,12 +151,12 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       // Vertical: the category labels under the columns are the draw's own.
       axes: isVertical
         ? {
-            left: { ticks: labelled, title: input.axisLabel },
+            left: { ticksFor: labelled, title: input.axisLabel },
             bottom: { reserve: data.map(d => d.label) },
             // Like the scarf: the categories need no axis line, the values do.
             outline: 'left',
           }
-        : { bottom: { ticks: labelled, title: input.axisLabel }, outline: 'bottom' },
+        : { bottom: { ticksFor: labelled, title: input.axisLabel }, outline: 'bottom' },
       rowLabels: rowColumn.labels,
       rowLabelWidth: rowColumn.width,
     }
