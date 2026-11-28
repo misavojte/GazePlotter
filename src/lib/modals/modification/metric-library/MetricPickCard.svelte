@@ -31,7 +31,6 @@
   .pick-card:hover {
     border-color: var(--c-brand);
     background: var(--c-white);
-    box-shadow: var(--shadow);
   }
   /* A ring, so keyboard focus differs from the hover border. */
   .pick-card:focus-visible {

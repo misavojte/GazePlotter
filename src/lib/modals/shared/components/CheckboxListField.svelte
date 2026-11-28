@@ -209,7 +209,6 @@
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
     background-color: var(--c-white);
-    box-shadow: var(--shadow-sm);
     transition: border-color var(--transition-normal);
     overflow: hidden;
   }

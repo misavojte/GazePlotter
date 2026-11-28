@@ -685,13 +685,11 @@
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
     overflow: hidden;
-    box-shadow: var(--shadow-sm);
 
     &.dragging {
       opacity: 0.3;
       border-style: dashed;
       border-color: var(--c-midgrey);
-      box-shadow: none;
     }
   }
 

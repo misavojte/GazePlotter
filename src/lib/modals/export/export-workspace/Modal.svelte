@@ -235,7 +235,6 @@
     background: var(--c-white);
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
-    box-shadow: var(--shadow-sm);
   }
 
   .file-head {
@@ -350,11 +349,9 @@
     transition: all var(--transition-normal) ease;
     text-align: left;
     width: 100%;
-    box-shadow: var(--shadow-sm);
 
     &:hover {
       border-color: var(--c-brand);
-      box-shadow: var(--shadow);
       transform: translateY(-1px);
     }
 
@@ -366,7 +363,6 @@
 
     &:active {
       transform: translateY(0);
-      box-shadow: var(--shadow-sm);
     }
   }
 

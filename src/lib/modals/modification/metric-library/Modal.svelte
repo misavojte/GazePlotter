@@ -221,7 +221,6 @@
   .metric-card {
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
-    box-shadow: var(--shadow-sm);
     background: var(--c-lightgrey);
     overflow: hidden;
     transition: border-color var(--transition-fast), background var(--transition-fast);
@@ -235,7 +234,6 @@
       opacity: 0.3;
       border-style: dashed;
       border-color: var(--c-midgrey);
-      box-shadow: none;
     }
   }
 
