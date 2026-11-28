@@ -75,6 +75,9 @@ export function deriveMetricMatrixView(
     // The grid width varies with the stimulus count; pin the gradient legend
     // to one fixed length centered under the figure (no dynamic shortening).
     legendFixedWidth: true,
+    // Participants × stimuli are two kinds of thing: columns widen into the
+    // free width so the stimulus names can read horizontally.
+    cells: 'fit',
     placeholder,
     fitSteps: [
       'Reduce the number of participants or stimuli shown',

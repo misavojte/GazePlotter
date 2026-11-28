@@ -16,6 +16,7 @@ import {
   truncatedAxisLabel,
 } from '$lib/plots/shared'
 import { resolveFrameLayout } from '$lib/plots/shared/frame'
+import { CORNER_ARROW_GAP, cornerArrowSize } from '$lib/plots/shared/matrixLayout'
 import { estimateTextWidth } from '$lib/shared/textMeasure'
 
 const width = (text: string, size: number = FONT_PRIMARY.SIZE) =>
@@ -52,23 +53,39 @@ describe('matrix layout keeps its labels and titles on the canvas', () => {
           })
           // A cell clamped up to the floor overflows by design (the fit guard
           // takes over); every fitted layout must stay inside.
-          if (!L.isUltraCompactMode && L.cellSize === MATRIX_LAYOUT.minCellSize) return
-          const lastCentre = L.xOffset + L.gridWidth - L.cellSize / 2
+          if (!L.isUltraCompactMode && Math.min(L.cellWidth, L.cellHeight) === MATRIX_LAYOUT.minCellSize) return
+          const lastCentre = L.xOffset + L.gridWidth - L.cellWidth / 2
           const last = labels[labels.length - 1]
-          const reach = L.colsCompact
-            ? width(String(labels.length)) / 2
-            : (width(truncatedAxisLabel(last, L.fontSize, L.colLabelBudget)) + L.fontSize / 2) *
-              Math.SQRT1_2
+          const lastLines = L.colLabelLines[labels.length - 1] ?? []
+          const reach =
+            L.colLabelMode === 'compact'
+              ? width(String(labels.length)) / 2
+              : L.colLabelMode === 'rotated'
+                ? (width(truncatedAxisLabel(last, L.fontSize, L.colLabelBudget)) + L.fontSize / 2) * Math.SQRT1_2
+                : Math.max(...lastLines.map(width)) / 2
           expect(lastCentre + reach).toBeLessThanOrEqual(w - margin)
           expect(L.xOffset + L.gridWidth).toBeLessThan(w - margin)
 
           const lh = axisTitleLineHeight(L.fontSize)
-          const yTitleOuter =
-            L.xOffset - L.individualLabelMargin - L.yAxisLabelWidth - L.axisTitleGap - L.yTitleLines.length * lh
-          const xTitleTop =
-            L.yOffset - L.individualLabelMargin - L.xAxisLabelHeight - L.axisTitleGap - L.xTitleLines.length * lh
-          expect(yTitleOuter).toBeGreaterThanOrEqual(margin - 1)
-          expect(xTitleTop).toBeGreaterThanOrEqual(margin - 1)
+          if (L.cornerTitles.length > 0) {
+            // Titles in the corner: right-aligned at the row names, standing on
+            // the column names' baseline, so they must fit left and above it.
+            const cornerLeft =
+              L.xOffset - L.individualLabelMargin - Math.max(...L.cornerTitles.map(t => width(t.text))) -
+              CORNER_ARROW_GAP - cornerArrowSize(L.fontSize)
+            const cornerTop = L.yOffset - L.individualLabelMargin - L.cornerTitles.length * lh
+            expect(cornerLeft).toBeGreaterThanOrEqual(margin - 1)
+            expect(cornerTop).toBeGreaterThanOrEqual(margin - 1)
+            expect(L.xTitleLines).toEqual([])
+            expect(L.yTitleLines).toEqual([])
+          } else {
+            const yTitleOuter =
+              L.xOffset - L.individualLabelMargin - L.yAxisLabelWidth - L.axisTitleGap - L.yTitleLines.length * lh
+            const xTitleTop =
+              L.yOffset - L.individualLabelMargin - L.xAxisLabelHeight - L.axisTitleGap - L.xTitleLines.length * lh
+            expect(yTitleOuter).toBeGreaterThanOrEqual(margin - 1)
+            expect(xTitleTop).toBeGreaterThanOrEqual(margin - 1)
+          }
         })
       }
     }
@@ -146,6 +163,74 @@ describe('matrix label budget', () => {
     const tight = layout(400, 400)
     expect(wide.rowLabelBudget).toBeGreaterThan(tight.rowLabelBudget)
     expect(tight.rowLabelBudget).toBeGreaterThanOrEqual(MATRIX_LAYOUT.minLabelBudget)
-    expect(wide.cellSize).toBeGreaterThanOrEqual(tight.cellSize)
+    expect(wide.cellHeight).toBeGreaterThanOrEqual(tight.cellHeight)
+  })
+})
+
+describe('matrix axis titles in the corner', () => {
+  const base = {
+    width: 700,
+    height: 600,
+    cellValueLabels: ['0', '65'],
+    layoutConfig: MATRIX_LAYOUT,
+  }
+  const aois = ['Visitor face', 'Visitor body', 'Women faces', 'Women bodies', 'Children faces']
+
+  it('sets distinct titles as "x →" over "y ↓" when both axes show names', () => {
+    const L = computeMatrixLayout({ ...base, rowLabels: aois, colLabels: aois, xAxisTitle: 'To AOI', yAxisTitle: 'From AOI' })
+    expect(L.cornerTitles).toEqual([
+      { text: 'To AOI', arrow: 'right' },
+      { text: 'From AOI', arrow: 'down' },
+    ])
+  })
+
+  it('sets a shared title once, pointing both ways', () => {
+    const L = computeMatrixLayout({ ...base, rowLabels: aois, colLabels: aois, xAxisTitle: 'Metric', yAxisTitle: 'Metric' })
+    expect(L.cornerTitles).toEqual([{ text: 'Metric', arrow: 'both' }])
+  })
+
+  it('keeps the titles on their axes when an axis shows indices', () => {
+    const many = Array.from({ length: 120 }, (_, i) => `Participant ${i}`)
+    const L = computeMatrixLayout({ ...base, rowLabels: many, colLabels: many, xAxisTitle: 'Participant', yAxisTitle: 'Participant' })
+    expect(L.cornerTitles).toEqual([])
+    expect(L.xTitleLines.length).toBeGreaterThan(0)
+  })
+})
+
+describe('fit cells: columns widen and names stand upright while they fit', () => {
+  const participants = Array.from({ length: 13 }, (_, i) => `P${i + 1}`)
+  const names = ['Promo video', 'Yarbus Free viewing', 'Yarbus Estimate ages', 'Yarbus Remember clothes']
+  const stimuli = (n: number) => Array.from({ length: n }, (_, i) => names[i % names.length] + (i < names.length ? '' : ` ${i}`))
+  const layout = (cols: number) =>
+    computeMatrixLayout({
+      width: 700,
+      height: 600,
+      rowLabels: participants,
+      colLabels: stimuli(cols),
+      xAxisTitle: 'Stimulus',
+      yAxisTitle: 'Participant',
+      cellValueLabels: ['0.0', '578.0'],
+      layoutConfig: MATRIX_LAYOUT,
+      cells: 'fit',
+    })
+
+  it('widens few columns to what their names need and sets them upright', () => {
+    const L = layout(4)
+    expect(L.cellWidth).toBeGreaterThan(L.cellHeight)
+    expect(['horizontal', 'wrapped']).toContain(L.colLabelMode)
+    expect(L.colLabelLines).toHaveLength(4)
+    // Every line fits its column.
+    for (const lines of L.colLabelLines) for (const line of lines) expect(width(line)).toBeLessThanOrEqual(L.cellWidth)
+  })
+
+  it('steps down the ladder as the columns multiply', () => {
+    const order = ['horizontal', 'wrapped', 'rotated', 'compact']
+    let last = 0
+    for (const n of [2, 4, 8, 16, 40]) {
+      const step = order.indexOf(layout(n).colLabelMode)
+      expect(step).toBeGreaterThanOrEqual(last)
+      last = step
+    }
+    expect(order[last]).not.toBe('horizontal')
   })
 })

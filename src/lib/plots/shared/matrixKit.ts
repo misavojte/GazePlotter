@@ -26,6 +26,7 @@ import {
   MATRIX_LEGEND_GAP,
   MIN_LEGIBLE_CELL_SIZE,
   computeMatrixLayout,
+  type MatrixCellShape,
   type MatrixLayout,
 } from './matrixLayout'
 import {
@@ -94,6 +95,8 @@ export interface MatrixInput {
    * the data (the metric matrix), so the legend never shrinks with the grid.
    */
   legendFixedWidth?: boolean
+  /** Cell shape (see MatrixCellShape); `square` by default. */
+  cells?: MatrixCellShape
   /** Data-level placeholder message; null renders the matrix. */
   placeholder?: PlotPlaceholderContent | null
   /** Fix-it steps for the too-small fit guard. */
@@ -162,6 +165,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       cellValueLabels: [format(min), format(max)],
       layoutConfig: MATRIX_LAYOUT,
       margin: size.margin,
+      cells: input.cells,
     })
 
     const below = input.belowMinColor
@@ -223,7 +227,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
   },
 
   fit: scene =>
-    scene.layout.cellSize >= (scene.input.minLegibleCellSize ?? MIN_LEGIBLE_CELL_SIZE)
+    Math.min(scene.layout.cellWidth, scene.layout.cellHeight) >= (scene.input.minLegibleCellSize ?? MIN_LEGIBLE_CELL_SIZE)
       ? null
       : cannotFitPlaceholder('size', scene.input.fitSteps ?? []),
 
@@ -262,8 +266,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       const isRow = label.axis === 'row'
       return {
         content: highlightTooltip(scene.render.rowLabels[index], scene.lit[index]),
-        anchorX: isRow ? layout.xOffset - layout.individualLabelMargin : layout.xOffset + (index + 0.5) * layout.cellSize,
-        anchorY: isRow ? layout.yOffset + (index + 1) * layout.cellSize : layout.yOffset - layout.individualLabelMargin,
+        anchorX: isRow ? layout.xOffset - layout.individualLabelMargin : layout.xOffset + (index + 0.5) * layout.cellWidth,
+        anchorY: isRow ? layout.yOffset + (index + 1) * layout.cellHeight : layout.yOffset - layout.individualLabelMargin,
         offset: { x: 0, y: 7 },
         cursor: 'pointer',
         data: { label: index },
@@ -273,8 +277,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     if (!cell) return null
     return {
       content: scene.input.getCellTooltip(cell.row, cell.col),
-      anchorX: layout.xOffset + cell.col * layout.cellSize + layout.cellSize,
-      anchorY: layout.yOffset + cell.row * layout.cellSize + layout.cellSize,
+      anchorX: layout.xOffset + (cell.col + 1) * layout.cellWidth,
+      anchorY: layout.yOffset + (cell.row + 1) * layout.cellHeight,
       offset: { x: 10, y: 10 },
       tooltipWidth: scene.input.tooltipWidth ?? 160,
       cursor: 'crosshair',

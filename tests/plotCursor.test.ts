@@ -351,7 +351,7 @@ describe('mark parity', () => {
     // THE parity pin: a matrix cursor marking row 1 and the row half of the local
     // crosshair over a cell in row 1 are one mark. Only where the crosshair's own
     // column crosses the row edge does that edge turn interior and drop out.
-    const geom = { xOffset: 10, yOffset: 20, cellSize: 30, gridWidth: 90, gridHeight: 60 }
+    const geom = { xOffset: 10, yOffset: 20, cellWidth: 30, cellHeight: 30, gridWidth: 90, gridHeight: 60 }
     const cursor = recorder()
     drawMatrixParticipantStrips(cursor.ctx, geom, { rows: [1], cols: [] })
     expect(cursor.rects).toEqual([10, 50, 90, 30])
@@ -407,11 +407,11 @@ describe('mark parity', () => {
 
   it('marks every strip the cursor set occupies, on either axis', () => {
     // Square, so the pair below has a row AND a column for both participants.
-    const geom = { xOffset: 10, yOffset: 20, cellSize: 30, gridWidth: 90, gridHeight: 90 }
+    const geom = { xOffset: 10, yOffset: 20, cellWidth: 30, cellHeight: 30, gridWidth: 90, gridHeight: 90 }
     const rowOnly = recorder()
     drawMatrixParticipantStrips(rowOnly.ctx, geom, { rows: [1], cols: [] })
     // Geometry, not just arity: a row strip is full grid WIDTH, one cell tall, at
-    // the row's y, so a row/col or cellSize/gridHeight swap cannot pass.
+    // the row's y, so a row/col or cellHeight/gridHeight swap cannot pass.
     expect(rowOnly.rects).toEqual([10, 50, 90, 30])
 
     // A PAIR on a participant x participant matrix: two rows and two columns,

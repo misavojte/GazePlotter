@@ -89,8 +89,8 @@ describe('matrix kit', () => {
 
   it('hit-tests a cell into its tooltip and payload', () => {
     const { scene, ctx } = sceneOf(input())
-    const { xOffset, yOffset, cellSize } = scene.layout
-    const hit = matrixKit.hit!(scene, xOffset + cellSize * 1.5, yOffset + cellSize * 0.5, ctx.frame, scene.input)
+    const { xOffset, yOffset, cellWidth, cellHeight } = scene.layout
+    const hit = matrixKit.hit!(scene, xOffset + cellWidth * 1.5, yOffset + cellHeight * 0.5, ctx.frame, scene.input)
     expect(hit?.data).toEqual({ row: 0, col: 1 })
     expect(hit?.content).toEqual([{ key: 'Cell', value: '0,1' }])
   })
@@ -137,18 +137,18 @@ describe('matrix kit', () => {
     expect(sceneOf(input({ labelIds: ['1', '-1'], highlights: ['9'] })).scene.render.dimCell).toBeUndefined()
 
     const { layout } = scene
-    const rowLabel = matrixKit.hit!(scene, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellSize * 1.5, scene as never, scene.input)
+    const rowLabel = matrixKit.hit!(scene, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellHeight * 1.5, scene as never, scene.input)
     expect(rowLabel?.data).toEqual({ label: 1 })
     expect(rowLabel?.content).toEqual([{ key: '', value: 'Highlight B' }])
     const toggled: unknown[] = []
     matrixKit.click!({ label: 1 }, { input: () => scene.input, toggle: (k: string, v: string) => toggled.push(k, v) } as never)
     expect(toggled).toEqual(['highlights', '-1'])
-    // A rotated column label: up and to the right of its column's foot.
+    // A column label: just above its column's foot (upright or rotated).
     const foot = layout.yOffset - layout.individualLabelMargin
-    const colLabel = matrixKit.hit!(scene, layout.xOffset + layout.cellSize * 0.5 + 6, foot - 6, scene as never, scene.input)
+    const colLabel = matrixKit.hit!(scene, layout.xOffset + layout.cellWidth * 0.5 + 6, foot - 6, scene as never, scene.input)
     expect(colLabel?.data).toEqual({ label: 0 })
     // Without ids the labels stay inert.
     const plain = sceneOf(input()).scene
-    expect(matrixKit.hit!(plain, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellSize * 1.5, plain as never, plain.input)).toBeNull()
+    expect(matrixKit.hit!(plain, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellHeight * 1.5, plain as never, plain.input)).toBeNull()
   })
 })

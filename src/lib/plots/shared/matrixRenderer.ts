@@ -9,7 +9,14 @@ import {
   type HighlightRect,
 } from '$lib/plots/shared/canvasUtils'
 import { UI_COLORS } from '$lib/color'
-import { matrixTileShape, truncatedAxisLabel, type MatrixLayout } from './matrixLayout'
+import {
+  CORNER_ARROW_GAP,
+  cornerArrowSize,
+  matrixTileShape,
+  truncatedAxisLabel,
+  type MatrixCornerArrow,
+  type MatrixLayout,
+} from './matrixLayout'
 
 export type MatrixRenderConfig = {
   layout: MatrixLayout
@@ -48,17 +55,17 @@ function drawMatrixGrid(
 ) {
   ctx.strokeStyle = UI_COLORS.BORDER_DEFAULT
   ctx.lineWidth = 0.5
-  const { xOffset, yOffset, cellSize, gridWidth, gridHeight, rowCount, colCount } =
+  const { xOffset, yOffset, cellWidth, cellHeight, gridWidth, gridHeight, rowCount, colCount } =
     config.layout
 
   strokeParallelLines(
     ctx, false, colCount + 1,
-    col => alignToPixelCenter(xOffset + col * cellSize),
+    col => alignToPixelCenter(xOffset + col * cellWidth),
     yOffset, yOffset + gridHeight
   )
   strokeParallelLines(
     ctx, true, rowCount + 1,
-    row => alignToPixelCenter(yOffset + row * cellSize),
+    row => alignToPixelCenter(yOffset + row * cellHeight),
     xOffset, xOffset + gridWidth
   )
 }
@@ -75,20 +82,21 @@ function drawMatrixCells(
   ctx: CanvasRenderingContext2D,
   config: MatrixRenderConfig
 ) {
-  const { xOffset, yOffset, cellSize, rowCount, colCount } = config.layout
+  const { xOffset, yOffset, cellWidth, cellHeight, rowCount, colCount } = config.layout
   const cellCount = rowCount * colCount
   if (_cellColors.length < cellCount) _cellColors = new Array<string>(cellCount)
   const colors = _cellColors
-  const { gap, radius } = matrixTileShape(cellSize)
+  const { gap, radius } = matrixTileShape(cellWidth, cellHeight)
   const inset = gap / 2
-  const side = cellSize - gap
+  const tileW = cellWidth - gap
+  const tileH = cellHeight - gap
 
   for (let row = 0; row < rowCount; row++) {
     const rowOffset = row * colCount
     for (let col = 0; col < colCount; col++) {
       const value = config.matrix[rowOffset + col] ?? 0
-      const x = xOffset + col * cellSize
-      const y = yOffset + row * cellSize
+      const x = xOffset + col * cellWidth
+      const y = yOffset + row * cellHeight
       // Not INACTIVE_COLOR: that is the out-of-range fill, a different meaning.
       const color =
         config.maskCell?.(row, col) || config.dimCell?.(row, col)
@@ -98,10 +106,10 @@ function drawMatrixCells(
       ctx.fillStyle = color
       if (radius > 0) {
         ctx.beginPath()
-        ctx.roundRect(x + inset, y + inset, side, side, radius)
+        ctx.roundRect(x + inset, y + inset, tileW, tileH, radius)
         ctx.fill()
       } else {
-        ctx.fillRect(x + inset, y + inset, side, side)
+        ctx.fillRect(x + inset, y + inset, tileW, tileH)
       }
     }
   }
@@ -116,7 +124,7 @@ function drawMatrixCellsText(
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const { xOffset, yOffset, cellSize, cellValueFontSize, rowCount, colCount } = layout
+  const { xOffset, yOffset, cellWidth, cellHeight, cellValueFontSize, rowCount, colCount } = layout
   ctx.font = `${cellValueFontSize}px ${SYSTEM_SANS_SERIF_SMALL_STACK}`
   const showCellValue = config.showCellValue ?? (() => true)
   // Reuse the fill colours computed in drawMatrixCells (run just before this).
@@ -132,11 +140,59 @@ function drawMatrixCellsText(
       ctx.fillStyle = config.dimCell?.(row, col)
         ? UI_COLORS.MUTED_MARK
         : getContrastTextColor(colors[rowOffset + col] ?? config.getCellColor(value))
-      const x = xOffset + col * cellSize
-      const y = yOffset + row * cellSize
-      ctx.fillText(displayValue, x + cellSize * 0.5, y + cellSize * 0.5 + 1)
+      const x = xOffset + col * cellWidth
+      const y = yOffset + row * cellHeight
+      ctx.fillText(displayValue, x + cellWidth * 0.5, y + cellHeight * 0.5 + 1)
     }
   }
+}
+
+/**
+ * A corner arrow in the `size` square at (x, y), stroked in the title ink:
+ * a shaft with a small open head pointing right or down, or, for a title both
+ * axes share, one combined arrow from the square's top-left corner, a shaft
+ * right and a shaft down, each with its head. A hairline at reduced ink, so it
+ * reads as a quiet hint beside the text, never as a mark of its own.
+ */
+function drawCornerArrow(
+  ctx: CanvasRenderingContext2D,
+  kind: MatrixCornerArrow,
+  x: number,
+  y: number,
+  size: number
+): void {
+  const head = size * 0.28
+  const inset = size * 0.1
+  ctx.save()
+  ctx.strokeStyle = ctx.fillStyle
+  ctx.globalAlpha = 0.75
+  ctx.lineWidth = 1
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  const toRight = (y0: number, x0: number, x1: number) => {
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y0)
+    ctx.moveTo(x1 - head, y0 - head)
+    ctx.lineTo(x1, y0)
+    ctx.lineTo(x1 - head, y0 + head)
+  }
+  const toBottom = (x0: number, y0: number, y1: number) => {
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x0, y1)
+    ctx.moveTo(x0 - head, y1 - head)
+    ctx.lineTo(x0, y1)
+    ctx.lineTo(x0 + head, y1 - head)
+  }
+  if (kind === 'right') toRight(y + size / 2, x + inset, x + size - inset)
+  else if (kind === 'down') toBottom(x + size / 2, y + inset, y + size - inset)
+  else {
+    // One corner, two shafts: the arrow names both axes at once.
+    toRight(y + inset, x + inset, x + size - inset)
+    toBottom(x + inset, y + inset, y + size - inset)
+  }
+  ctx.stroke()
+  ctx.restore()
 }
 
 function drawMatrixAxisLabels(
@@ -146,6 +202,24 @@ function drawMatrixAxisLabels(
   setUpFont(ctx)
   // Axis titles read the scale; the row and column labels below name the data.
   ctx.fillStyle = SCALE_TEXT_COLOR
+  // Titles in the corner: standing on the column names' baseline, the last
+  // line lowest, their arrows centred in one column at the row names' edge and
+  // the titles right-aligned just left of it.
+  if (config.layout.cornerTitles.length > 0) {
+    const { cornerTitles, xOffset, yOffset, individualLabelMargin, fontSize } = config.layout
+    const lh = axisTitleLineHeight(fontSize)
+    const right = xOffset - individualLabelMargin
+    const size = cornerArrowSize(fontSize)
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    for (let i = 0; i < cornerTitles.length; i++) {
+      // The line's middle: its box stands on the baseline, one line high.
+      const cy = yOffset - individualLabelMargin - (cornerTitles.length - 1 - i) * lh - lh / 2
+      drawCornerArrow(ctx, cornerTitles[i].arrow, right - size, cy - size / 2, size)
+      ctx.fillText(cornerTitles[i].text, right - size - CORNER_ARROW_GAP, cy)
+    }
+    return
+  }
   const { layout } = config
   const {
     xOffset,
@@ -231,7 +305,7 @@ function drawMatrixRowLabels(ctx: CanvasRenderingContext2D, config: MatrixRender
     if (shouldSkipLabel(row, layout.rowThinFactor, layout, layout.rowsCompact)) continue
 
     const x = layout.xOffset - layout.individualLabelMargin
-    const y = layout.yOffset + row * layout.cellSize + layout.cellSize * 0.5 + 1
+    const y = layout.yOffset + row * layout.cellHeight + layout.cellHeight * 0.5 + 1
 
     if (layout.isUltraCompactMode) {
       ctx.beginPath()
@@ -253,10 +327,27 @@ function drawMatrixColumnLabels(ctx: CanvasRenderingContext2D, config: MatrixRen
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
 
+  // Upright names (horizontal, wrapped): the layout's lines verbatim, centred
+  // on the column and stacked up from the label margin.
+  if (layout.colLabelMode === 'horizontal' || layout.colLabelMode === 'wrapped') {
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    const lineHeight = axisTitleLineHeight(layout.fontSize)
+    const baseY = layout.yOffset - layout.individualLabelMargin
+    for (let col = 0; col < colLabels.length; col++) {
+      const lines = layout.colLabelLines[col] ?? []
+      const x = layout.xOffset + col * layout.cellWidth + layout.cellWidth * 0.5
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], x, baseY - (lines.length - 1 - i) * lineHeight)
+      }
+    }
+    return
+  }
+
   for (let col = 0; col < colLabels.length; col++) {
     if (shouldSkipLabel(col, layout.colThinFactor, layout, layout.colsCompact)) continue
 
-    const x = layout.xOffset + col * layout.cellSize + layout.cellSize * 0.5
+    const x = layout.xOffset + col * layout.cellWidth + layout.cellWidth * 0.5
     const y = layout.yOffset - layout.individualLabelMargin
 
     if (layout.isUltraCompactMode) {
@@ -294,7 +385,7 @@ export function renderMatrixContent(
     drawMatrixGrid(ctx, config)
   } else {
     // Tiles separate themselves; the grid only frames cells too small for a gutter.
-    if (matrixTileShape(config.layout.cellSize).gap === 0) drawMatrixGrid(ctx, config)
+    if (matrixTileShape(config.layout.cellWidth, config.layout.cellHeight).gap === 0) drawMatrixGrid(ctx, config)
     drawMatrixCells(ctx, config)
   }
   setUpFont(ctx)
@@ -326,29 +417,29 @@ export function matrixCellParticipants(
 
 type MatrixGeom = Pick<
   MatrixLayout,
-  'xOffset' | 'yOffset' | 'cellSize' | 'gridWidth' | 'gridHeight'
+  'xOffset' | 'yOffset' | 'cellWidth' | 'cellHeight' | 'gridWidth' | 'gridHeight'
 >
 
 const MATRIX_STRIP_ALPHA = 0.18
 
 function matrixRowRect(geom: MatrixGeom, row: number): HighlightRect {
-  const { xOffset, yOffset, cellSize, gridWidth } = geom
+  const { xOffset, yOffset, cellHeight, gridWidth } = geom
   return {
     x: xOffset,
-    y: yOffset + row * cellSize,
+    y: yOffset + row * cellHeight,
     width: gridWidth,
-    height: cellSize,
+    height: cellHeight,
     along: 'x',
     alpha: MATRIX_STRIP_ALPHA,
   }
 }
 
 function matrixColRect(geom: MatrixGeom, col: number): HighlightRect {
-  const { xOffset, yOffset, cellSize, gridHeight } = geom
+  const { xOffset, yOffset, cellWidth, gridHeight } = geom
   return {
-    x: xOffset + col * cellSize,
+    x: xOffset + col * cellWidth,
     y: yOffset,
-    width: cellSize,
+    width: cellWidth,
     height: gridHeight,
     along: 'y',
     alpha: MATRIX_STRIP_ALPHA,
@@ -388,14 +479,14 @@ export function drawMatrixCrosshair(
 
 /** Map canvas coords to a matrix cell (display space), or null outside. */
 export function matrixCellAt(
-  geom: Pick<MatrixLayout, 'xOffset' | 'yOffset' | 'cellSize'>,
+  geom: Pick<MatrixLayout, 'xOffset' | 'yOffset' | 'cellWidth' | 'cellHeight'>,
   mx: number,
   my: number,
   rowCount: number,
   colCount: number
 ): { row: number; col: number } | null {
-  const col = Math.floor((mx - geom.xOffset) / geom.cellSize)
-  const row = Math.floor((my - geom.yOffset) / geom.cellSize)
+  const col = Math.floor((mx - geom.xOffset) / geom.cellWidth)
+  const row = Math.floor((my - geom.yOffset) / geom.cellHeight)
   if (row < 0 || row >= rowCount || col < 0 || col >= colCount) return null
   return { row, col }
 }
@@ -409,9 +500,9 @@ export function matrixLabelAt(
   colCount: number
 ): { axis: 'row' | 'col'; index: number } | null {
   if (!layout.showAxisLabels) return null
-  const { xOffset, yOffset, cellSize, individualLabelMargin } = layout
+  const { xOffset, yOffset, individualLabelMargin } = layout
   const pick = (axis: 'row' | 'col', at: number, count: number, thin: number) => {
-    const index = Math.floor(at / cellSize)
+    const index = Math.floor(at / (axis === 'row' ? layout.cellHeight : layout.cellWidth))
     const compact = axis === 'row' ? layout.rowsCompact : layout.colsCompact
     return index < 0 || index >= count || shouldSkipLabel(index, thin, layout, compact) ? null : { axis, index }
   }
@@ -420,8 +511,8 @@ export function matrixLabelAt(
   }
   const base = yOffset - individualLabelMargin
   if (my < yOffset && my >= base - layout.xAxisLabelHeight) {
-    // Full labels rise at 45 degrees from their column; compact ones stand upright.
-    const lift = layout.colsCompact ? 0 : Math.max(0, base - my)
+    // Rotated names rise at 45 degrees from their column; the others stand upright.
+    const lift = layout.colLabelMode === 'rotated' ? Math.max(0, base - my) : 0
     return pick('col', mx - lift - xOffset, colCount, layout.colThinFactor)
   }
   return null

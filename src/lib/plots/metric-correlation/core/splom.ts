@@ -67,7 +67,8 @@ function cellProjection(
   row: number,
   col: number
 ) {
-  const { xOffset, yOffset, cellSize } = layout
+  // The correlation matrix is square: its cells too (cellWidth = cellHeight).
+  const { xOffset, yOffset, cellWidth: cellSize } = layout
   const pad = Math.max(3, cellSize * 0.08)
   const inner = cellSize - pad * 2
   const xR = ranges[col]
@@ -129,7 +130,8 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
   const n = result.metrics.length
 
   return (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => {
-    const { xOffset, yOffset, cellSize } = layout
+    // The correlation matrix is square: its cells too (cellWidth = cellHeight).
+    const { xOffset, yOffset, cellWidth: cellSize } = layout
 
     const scatterFontSize = Math.min(14, Math.max(9, cellSize / 5))
     const rFontSize = Math.min(20, Math.max(11, cellSize / 3.2))
