@@ -253,7 +253,7 @@
     transform: translate(-50%, -50%);
     border: 2px solid white;
     border-radius: 50%;
-    box-shadow: var(--shadow-sm);
+    outline: 1px solid color-mix(in srgb, var(--c-black) 30%, transparent);
     pointer-events: none;
   }
 

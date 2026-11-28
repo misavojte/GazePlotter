@@ -153,7 +153,7 @@
     height: 12px;
     border-radius: 50%;
     border: 2px solid white;
-    box-shadow: var(--shadow-sm);
+    outline: 1px solid color-mix(in srgb, var(--c-black) 30%, transparent);
     position: absolute;
     cursor: pointer;
     padding: 0;

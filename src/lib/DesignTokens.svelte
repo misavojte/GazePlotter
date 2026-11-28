@@ -122,12 +122,5 @@
     --spacing-md: 16px;
     --spacing-lg: 24px;
     --spacing-xl: 32px;
-
-    /* Elevation Tokens (ink-based shadows) */
-    --shadow-sm: 0 1px 2px 0 color-mix(in srgb, var(--c-black) 5%, transparent);
-    --shadow: 0 1px 3px 0 color-mix(in srgb, var(--c-black) 10%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--c-black) 10%, transparent);
-    --shadow-md: 0 4px 6px -1px color-mix(in srgb, var(--c-black) 8%, transparent), 0 2px 4px -2px color-mix(in srgb, var(--c-black) 4%, transparent);
-    --shadow-lg: 0 10px 15px -3px color-mix(in srgb, var(--c-black) 8%, transparent), 0 4px 6px -4px color-mix(in srgb, var(--c-black) 4%, transparent);
-    --shadow-xl: 0 20px 25px -5px color-mix(in srgb, var(--c-black) 10%, transparent), 0 8px 10px -6px color-mix(in srgb, var(--c-black) 5%, transparent);
   }
 </style>
