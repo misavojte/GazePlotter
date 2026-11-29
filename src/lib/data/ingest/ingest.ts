@@ -194,15 +194,6 @@ export function eventUpdatesMergedWithLoaded(
   return { updates, channels: names.size, stimuli: updates.length }
 }
 
-/** The per-stimulus replacement payloads a stimulus map amounts to. */
-export function eventUpdatesOf(stimulusMap: StimulusMap): EventDataUpdate[] {
-  return [...stimulusMap].map(([stimulusId, channels]) => ({
-    stimulusId,
-    channelDefs: [...channels.values()].map(c => c.def),
-    eventBuffers: [...channels.values()].map(c => c.perParticipant),
-  }))
-}
-
 export interface IngestOptions {
   /** Answers to format prompts by prompt id. Tobii exports with an Event
    *  column ask 'tobii-parsing-input' (a JSON TobiiParsingConfig; '' for
@@ -271,7 +262,8 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
   if (events.byFile.length > 0) {
     const resolved = resolveCsvEvents(engine, events.byFile)
     warnings.push(...resolved.warnings)
-    engine.updateEventDataBatch(eventUpdatesOf(resolved.stimulusMap))
+    // Merged, not replaced: the gaze files may bring channels of their own.
+    engine.updateEventDataBatch(eventUpdatesMergedWithLoaded(engine, resolved.stimulusMap).updates)
   }
   return {
     engine,

@@ -76,6 +76,21 @@ describe('ingest', () => {
     expect(seen.stimuli[0].events).toEqual(['click'])
   })
 
+  it('keeps the events the gaze files bring when event files come with them', async () => {
+    // A saved workspace that carries its own 'click' channel stands for any
+    // gaze file with events (Tobii's Event column, for one).
+    const first = await ingest([file('rec.csv', GAZE), file('events.csv', EVENTS)])
+    const json = generateWorkspaceJson(first.engine.toDataType()!, [], null)
+    const { engine } = await ingest([
+      file('study.json', json),
+      file('more.csv', 'stimulus,participant,eventName,start,duration\nMap_A,P1,click,2,0\nMap_A,P2,task,4,2\n'),
+    ])
+    expect(inspect(engine).stimuli[0].events).toEqual(['click', 'task'])
+    const [click, task] = engine.getEventReader().getStimulusJson(0)
+    expect(click).toEqual([[1, 0, 2, 0], [4.5, 0.5]])
+    expect(task).toEqual([[], [4, 2]])
+  })
+
   it('folds a saved workspace\'s merges, as the app does', async () => {
     // The file is original-on-disk: pristine rows plus the merge log.
     const merged = mergeParticipants(named(), 0, [2], 1)

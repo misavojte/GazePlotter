@@ -10,6 +10,7 @@ import { createGazePlotterSession } from '$lib/session'
 import { addEventsModal } from '$lib/modals/import/definitions'
 import { describeEventFiles } from '$lib/modals/import/add-events/summary'
 import type { DataType } from '$lib/data/types'
+import { partitionUploadFiles } from '$lib/data/ingest/ingest'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { createIngestDeps, stubWorkerGlobals } from './helpers/ingestServiceHarness'
 
@@ -124,6 +125,27 @@ describe('adding events to the loaded data', () => {
     expect(engine.metadata!.eventData.data[0]).toEqual([['Click', 'Clicks', '#123456']])
     expect(engine.getEventReader().getStimulusJson(0)[0]).toEqual([[1, 0], []])
     expect(engine.capabilities.event).toBe(true)
+  })
+
+  it('keeps the gaze files\' own events when event files are imported with them', async () => {
+    // Gaze + event files in one upload: the events apply after the gaze data
+    // loads, and must join the channels it brought, not replace them.
+    const { session } = loadedSession(gazeDataset(true))
+    const { eventFiles } = await partitionUploadFiles([
+      csvFile('more.csv', ['S0,P0,Clicks,20,0', 'S0,P1,Gaze lost,5,10']),
+    ])
+    await (session.ingest as never as {
+      processEventFilesPostLoad(files: typeof eventFiles): Promise<void>
+    }).processEventFilesPostLoad(eventFiles)
+
+    const engine = session.engine
+    expect(engine.metadata!.eventData.data[0]).toEqual([
+      ['Click', 'Clicks', '#123456'],
+      ['Gaze lost', 'Gaze lost', '#888888'],
+    ])
+    const [clicks, lost] = engine.getEventReader().getStimulusJson(0)
+    expect(clicks).toEqual([[1, 0, 20, 0], []])
+    expect(lost).toEqual([[], [5, 10]])
   })
 
   it('reports rows and files that match no loaded stimulus or participant', async () => {

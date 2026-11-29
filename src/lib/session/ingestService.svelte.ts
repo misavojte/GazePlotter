@@ -15,7 +15,6 @@ import {
   csvEventContributions,
   eventOnlyDataset,
   eventUpdatesMergedWithLoaded,
-  eventUpdatesOf,
   partitionUploadFiles,
   resolveCsvEvents,
   seedStarterMetrics,
@@ -1122,8 +1121,9 @@ export class IngestService {
       ...resolveCsvEvents(engine, events.byFile, stimulusMap).warnings,
     ])
 
-    // --- Build merged updates and apply ---
-    const mergedUpdates = eventUpdatesOf(stimulusMap)
+    // Merged into the loaded channels, not replacing them: the gaze files may
+    // have brought events of their own (Tobii's Event column, for one).
+    const mergedUpdates = eventUpdatesMergedWithLoaded(engine, stimulusMap).updates
 
     if (mergedUpdates.length === 0) {
       this.deps.toastState.addInfo(
