@@ -84,8 +84,11 @@ The collapsed section header shows the view.
 
 ### Time range
 Limit the fixations the map is built from (Tobii Pro Lab's Time of interest).
-- **Start / ms**: Fixations before it are left out; one that straddles it is clipped (duration) or counted by its midpoint (count).
-- **End / ms (0 = Auto)**: The upper bound, or 0 for the end of the recording.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+- A fixation that straddles a bound is clipped (duration) or counted by its midpoint (count). With an event, each participant contributes only the fixations of their own window.
+- A participant whose trial lacks the event has no window there and is left out; the legend title says how many and why, for example *2 left out: no Task start*. When nobody has a window, the plot says so instead.
+- Playback is off while the range has an event: each participant's window sits at a different recording time, so no one playhead fits them all. The play bar stays, disabled, and says why.
 
 ### Export
 Located at the bottom of the Pane:

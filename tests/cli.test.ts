@@ -89,6 +89,55 @@ describe('cli', () => {
     expect(listed.notes).not.toContain('each metric is computed in one form')
   })
 
+  it('starts the time range at an event, per trial, and says which trials lack it', async () => {
+    const { dir, file } = await study()
+    // P1: Region_1 0–20 ms, Region_2 30–50 ms, "Task start" at 25 ms. P2 has no Task start.
+    const rec = await file(
+      'trial.csv',
+      'Time,Participant,Stimulus,AOI\n0,P1,S,Region_1\n10,P1,S,Region_1\n20,P1,S,Region_1\n30,P1,S,Region_2\n40,P1,S,Region_2\n50,P1,S,Region_2\n' +
+        '0,P2,S,Region_2\n10,P2,S,Region_2\n20,P2,S,Region_1\n30,P2,S,Region_1\n'
+    )
+    const events = await file('events.csv', 'stimulus,participant,eventName,start,duration\nS,P1,Task start,25,0\nS,P1,Task start,45,10\n')
+    const ttff = (...range: string[]) => run(['metrics', rec, events, '--metrics', 'timeToFirstFixation', ...range])
+    const fromEvent = await ttff('--start', 'Task start', '--out', join(dir, 'ev.csv'))
+    expect(fromEvent.code).toBe(0)
+    const table = await readFile(join(dir, 'ev.csv'), 'utf8')
+    // Counted from 25 ms: Region_2 at 30 ms is 5 ms away. P2 has no window, so no rows.
+    expect(table).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,5\n')
+    expect(table).not.toContain(',P2,')
+    expect(fromEvent.notes).toContain('note: 1 trials have no time window (no Task start), so the table leaves them out')
+    const record = JSON.parse(await readFile(join(dir, 'ev.run.json'), 'utf8'))
+    expect(record.noWindow).toEqual([{ participant: 'P2', stimulus: 'S', reason: 'no Task start' }])
+    expect(record.window).toBe('t ∈ [Task start, end]')
+    // An offset moves the start: 5 ms before the event is 20 ms, so Region_2 is 10 ms away.
+    expect((await ttff('--start', 'Task start-5')).out).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,10\n')
+    // "#2" picks the second occurrence (45–55 ms), ":end" its end; the run record words the window.
+    const second = await ttff('--start', 'Task start#2:end-5', '--out', join(dir, 'ev2.csv'))
+    expect(second.code).toBe(0)
+    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).window).toBe('t ∈ [2nd Task start (end) −5 ms, end]')
+    expect((await ttff('--start', 'Task start#0')).err).toContain('--start is ms from time 0 or an event')
+    // Names are checked against the files' event channels.
+    const typo = await ttff('--start', 'Task strat')
+    expect(typo.code).toBe(2)
+    expect(typo.err).toContain('--start: no event Task strat.')
+    const noEvents = await run(['metrics', rec, '--metrics', 'timeToFirstFixation', '--start', 'Task start'])
+    expect(noEvents.err).toContain('these files have no event data; add the event files to the same command')
+    expect((await run(['metrics', rec, '--metrics', 'visitCount', '--start', '-5'])).err).toContain('--start is ms from time 0 or an event')
+  })
+
+  it('measures time to first fixation from the start of the time range', async () => {
+    const { file } = await study()
+    // P1 looks at Region_1 from 0 to 20 ms, at Region_2 from 30 ms.
+    const rec = await file('ttf.csv', 'Time,Participant,Stimulus,AOI\n0,P1,S,Region_1\n10,P1,S,Region_1\n20,P1,S,Region_1\n30,P1,S,Region_2\n40,P1,S,Region_2\n')
+    const ttff = async (...range: string[]) =>
+      (await run(['metrics', rec, '--metrics', 'timeToFirstFixation', ...range])).out
+    expect(await ttff()).toContain(',Region_2,timeToFirstFixation,ms,30\n')
+    // From 5 ms: Region_2 is 25 ms away, and Region_1, already looked at, is 0.
+    const later = await ttff('--start', '5')
+    expect(later).toContain(',Region_2,timeToFirstFixation,ms,25\n')
+    expect(later).toContain(',Region_1,timeToFirstFixation,ms,0\n')
+  })
+
   it('inspects, exports a table with its analysis and run record, and names mistakes', async () => {
     const { dir, rec } = await study()
 
@@ -194,8 +243,7 @@ describe('cli', () => {
     expect(await error('metrics', rec, '--metrics', 'all', '--format', 'csv', '--start', 'soon', '--end', '-5', '--decimal', ';')).toBe(
       'gazeplotter: --format is long or wide, not csv.\n' +
         '--decimal is . or , not ;\n' +
-        '--start is a time in milliseconds, not soon.\n' +
-        '--end is a time in milliseconds, not -5. See --help.\n'
+        '--end is ms from time 0 or an event with an offset ("Task start+200"), not -5. See --help.\n'
     )
     // An option and a value are not taken for one another.
     expect(await error('metrics', rec, '--metrics', ',', '--lenient=false', '--out', '--codebook', '--bogus', '--format', 'csv', '--start', '5', '--end', '3', '--prompt', 'x')).toBe(

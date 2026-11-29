@@ -1,3 +1,4 @@
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { Scope } from '$lib/metrics'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 
@@ -74,6 +75,9 @@ export interface DistributionAxis {
    * Each scope then gives one scalar, one dot. `slot` is unread.
    */
   slotScopes?: readonly Pick<DistributionAxis, 'scopes' | 'participantNames'>[]
+  /** Participants of the selection left out for having no time window here
+   *  (an event range whose event their trial lacks), with the first reason. */
+  leftOut?: LeftOut
 }
 
 /** One category slot: its distribution, its summary, and its chrome. */
@@ -101,6 +105,8 @@ export interface DistributionResult {
   noMetric?: boolean
   /** True when the slots exist but no participant in the selection is on the stimulus. */
   noParticipants?: boolean
+  /** See `DistributionAxis.leftOut`. */
+  leftOut?: LeftOut
   /**
    * True when the metric aggregates as a `proportion` (e.g. `fixated`): the
    * figure renders a plain proportional bar, not a beeswarm. The value is

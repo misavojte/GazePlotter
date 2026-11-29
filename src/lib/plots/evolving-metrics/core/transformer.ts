@@ -13,6 +13,11 @@
  * span that reached over unmeasured time was invisible from here. This file
  * resolves the metric, the display stride and each participant's scope, then
  * hands over.
+ *
+ * Over an event range (`locked`), the plot is EVENT-LOCKED: each participant is
+ * measured in their own window, and their windows are placed at the time from
+ * their anchor (the start event's first onset), so every row lines up on the
+ * event. Participants without it are left out, and said on the x axis.
  */
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
@@ -21,7 +26,7 @@ import {
   getParticipantsIds,
   getParticipantEndTime,
 } from '$lib/data/engine'
-import { timelineDomain } from '$lib/plots/shared/timelineUtils'
+import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel } from '$lib/plots/shared/labels'
 import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
@@ -38,6 +43,8 @@ import {
   type WindowedProjection,
 } from '$lib/metrics'
 import { getEvolvingMetricsXAxisLabel } from '../const'
+import type { LockedRows, TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import { fixationWindowSpans, timeWindowSpans } from './windowSpans'
 import type {
   EvolvingMetricsSettings,
@@ -54,7 +61,7 @@ const CONTRACT = { outputShape: 'scalar', windowing: 'required', crossParticipan
  * participants, broken projection) return the empty shell without the flag,
  * matching the bar / transition-matrix conventions.
  */
-function emptyEvolvingMetricsResult(noMetric = false): EvolvingMetricsResult {
+function emptyEvolvingMetricsResult(noMetric = false, leftOut?: LeftOut): EvolvingMetricsResult {
   return {
     participants: [],
     timeline: timelineDomain(0, 100),
@@ -64,12 +71,14 @@ function emptyEvolvingMetricsResult(noMetric = false): EvolvingMetricsResult {
     valueMin: 0,
     valueMax: 1,
     ...(noMetric ? { noMetric: true as const } : {}),
+    ...(leftOut ? { leftOut } : {}),
   }
 }
 
 export function getEvolvingMetricsData(
   engine: DataEngine,
   settings: ParticipantScope &
+    TimelineRangeSettings &
     Pick<EvolvingMetricsSettings, 'stimulusId' | 'metricInstanceIds' | 'aoiSelectionId'> & {
     timelineMin?: number
     timelineMax?: number
@@ -80,6 +89,8 @@ export function getEvolvingMetricsData(
      * regardless of recording length. Defaults to {@link DEFAULT_MAX_COLUMNS}.
      */
     maxColumns?: number
+    /** The rows over an event range (`lockedRows`); unset, every participant shares the timeline. */
+    locked?: LockedRows
   },
 ): EvolvingMetricsResult {
   const meta = engine.metadata
@@ -96,10 +107,10 @@ export function getEvolvingMetricsData(
   const metric = getMetric(instance.baseId)
   if (!metric) return emptyEvolvingMetricsResult(true)
 
-  const { stimulusId } = settings
-  const participantIds = getParticipantsIds(engine, settings, stimulusId)
+  const { stimulusId, locked } = settings
+  const participantIds = locked ? locked.participantIds : getParticipantsIds(engine, settings, stimulusId)
   const numParticipants = participantIds.length
-  if (numParticipants === 0) return emptyEvolvingMetricsResult()
+  if (numParticipants === 0) return emptyEvolvingMetricsResult(false, locked?.leftOut)
 
   const participantEnds: number[] = new Array(numParticipants)
   let maxTime = 0
@@ -108,8 +119,18 @@ export function getEvolvingMetricsData(
     participantEnds[i] = t
     if (t > maxTime) maxTime = t
   }
-  const timelineMin = settings.timelineMin ?? 0
-  const timelineMax = settings.timelineMax ?? maxTime
+  // Each participant's measured span in recording ms, and where it sits on the
+  // axis (`anchor` is its time 0). Locked: their own window, cut at their own
+  // end; the axis runs from the range start to the furthest row end.
+  const spans = participantIds.map((_, i) => {
+    if (!locked) return { timeStart: settings.timelineMin ?? 0, timeEnd: settings.timelineMax ?? maxTime, anchor: 0 }
+    const w = locked.windows[i]
+    return { timeStart: w.timeStart, timeEnd: w.timeEnd > 0 ? w.timeEnd : participantEnds[i], anchor: locked.anchors[i] }
+  })
+  const timelineMin = locked ? (settings.timelineStart ?? 0) : (settings.timelineMin ?? 0)
+  const timelineMax = locked
+    ? Math.max(timelineMin + 1, ...spans.map((r, i) => Math.min(r.timeEnd, participantEnds[i]) - r.anchor))
+    : (settings.timelineMax ?? maxTime)
 
   const windowUnit = metric.meta.windowUnit
   // Centered anchor: each window's value is attributed to its middle
@@ -141,6 +162,10 @@ export function getEvolvingMetricsData(
       }
     }
     fullW = Math.floor((maxFix - window.windowSize) / window.stepSize) + 1
+  } else if (locked) {
+    // Bound by the longest participant window (ms).
+    const longest = Math.max(window.windowSize, ...spans.map(r => r.timeEnd - r.timeStart))
+    fullW = Math.floor((longest - window.windowSize) / window.stepSize) + 1
   } else {
     // Bound by the global timeline extent (ms).
     const extent = Math.max(timelineMin + window.windowSize, timelineMax)
@@ -173,11 +198,11 @@ export function getEvolvingMetricsData(
     const label = getParticipant(engine, pid).displayedName
     const scope: Scope = {
       engine, stimulusId, participantId: pid,
-      timeStart: timelineMin,
+      timeStart: spans[p].timeStart,
       // Clamp to this participant's own run end so windows past their data
       // aren't synthesised — they'd report 0 (count) or NaN (mean), conflating
       // missing data with real zero observations.
-      timeEnd: Math.min(timelineMax, participantEnds[p]),
+      timeEnd: Math.min(spans[p].timeEnd, participantEnds[p]),
       aoiSelectionId: settings.aoiSelectionId,
     }
     const result = asShape(query(effInstance, scope), 'scalar-timeseries')
@@ -209,6 +234,8 @@ export function getEvolvingMetricsData(
     } else {
       windows = timeWindowSpans(timeline, values, window.windowSize)
     }
+    const anchor = spans[p].anchor
+    if (anchor !== 0) windows = windows.map(w => shiftWindow(w, anchor))
     for (const w of windows) {
       if (w.value < valueMin) valueMin = w.value
       if (w.value > valueMax) valueMax = w.value
@@ -220,9 +247,9 @@ export function getEvolvingMetricsData(
   if (!Number.isFinite(valueMin)) valueMin = 0
   if (valueMax <= valueMin) valueMax = valueMin + 1
 
-  const timeline = timelineDomain(timelineMin, timelineMax)
+  const timeline = locked ? eventLockedDomain(timelineMin, timelineMax) : timelineDomain(timelineMin, timelineMax)
 
-  const xAxisLabel = getEvolvingMetricsXAxisLabel(windowLabel(window, windowUnit))
+  const xAxisLabel = getEvolvingMetricsXAxisLabel(windowLabel(window, windowUnit), settings, locked?.leftOut)
   // Time-axis plot: the window is on x, so the y label takes the projection's
   // SLICE only — which AOI / type / matrix cell this series is. Dropping the
   // projection wholesale (the old behaviour) left two plots of different AOIs
@@ -237,5 +264,16 @@ export function getEvolvingMetricsData(
     maxTime: timelineMax,
     valueMin,
     valueMax,
+    ...(locked?.leftOut ? { leftOut: locked.leftOut } : {}),
   }
 }
+
+/** A window placed at its time from `anchor` (recording ms). */
+const shiftWindow = (w: EvolvingMetricsWindow, anchor: number): EvolvingMetricsWindow => ({
+  ...w,
+  startMs: w.startMs - anchor,
+  endMs: w.endMs - anchor,
+  centerMs: w.centerMs - anchor,
+  windowStartMs: w.windowStartMs - anchor,
+  windowEndMs: w.windowEndMs - anchor,
+})

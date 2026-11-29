@@ -17,6 +17,13 @@ export type ScanpathPlotSettings = PlaybackSettings & {
   /** Recording-time range (ms) of the fixations drawn; 0 end = to the end. */
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
 }
 
 export interface ScanpathFixation {
@@ -39,6 +46,8 @@ export interface ScanpathBBox {
 }
 
 export interface ScanpathData {
+  /** The participant's time window, recording ms (end 0 = to the end): the play span. */
+  window: { start: number; end: number }
   fixations: ScanpathFixation[]
   bbox: ScanpathBBox
   /** min/max duration across rendered fixations (≥ 0; equal if N === 1). */
@@ -51,7 +60,9 @@ export type ScanpathUnavailableReason =
   | 'no-fixations'
   | 'no-spatial-coords'
   | 'none-in-range'
+  /** The trial has no time window (an event it lacks): `detail` says why. */
+  | 'no-window'
 
 export type ScanpathTransformResult =
   | { kind: 'ok'; data: ScanpathData }
-  | { kind: 'unavailable'; reason: ScanpathUnavailableReason }
+  | { kind: 'unavailable'; reason: ScanpathUnavailableReason; detail?: string }

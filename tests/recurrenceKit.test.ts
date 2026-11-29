@@ -39,6 +39,7 @@ function input(
   return {
     data: d,
     settings: { highlight: 'none', masking: 'none', participantId: PID, ...settings } as RecurrencePlotSettings,
+    noWindow: null,
     highlightMask: null,
     warning: null,
     ...over,

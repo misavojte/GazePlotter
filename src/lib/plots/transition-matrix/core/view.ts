@@ -5,6 +5,7 @@ import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getTransitionMatrixData } from './transformer'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { getLegendTitle, TRANSITION_MATRIX_DEFAULTS } from '../const'
 import type { TransitionMatrixPlotSettings } from '../types'
 
@@ -27,8 +28,7 @@ export function deriveTransitionMatrixView(
     settings.stimulusId,
     settings,
     settings.metricInstanceIds[0] ?? null,
-    settings.timelineStart ?? 0,
-    settings.timelineEnd ?? 0,
+    timeRangeOf(settings),
     settings.hideNoAoi ?? false,
     settings.aoiSelectionId
   )
@@ -68,8 +68,8 @@ export function deriveTransitionMatrixView(
       legendTitle: getLegendTitle(
         resolvedInstance,
         settings.hideNoAoi ?? false,
-        settings.timelineStart ?? 0,
-        settings.timelineEnd ?? 0
+        settings,
+        transitionData.leftOut
       ),
       placeholder: noMetric
         ? METRIC_MISSING_MESSAGE

@@ -58,8 +58,12 @@ Configure the timeline representation mode.
 
 ### Time range / Ordinal range
 Defines temporal or index boundaries. The section follows the active timeline mode:
-- *Absolute* or *Relative*: **Time range**, with **Start / ms** and **End / ms (0 = Auto)** limiting sequence start and end times.
-- *Ordinal*: **Ordinal range**, with **Start** and **End (0 = Auto)** limiting sequence start and end fixation indices.
+- *Absolute* or *Relative*: **Time range**:
+  - **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+  - **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+  - **Locked on the event**: with an event at the start on the *Absolute* timeline, time 0 of the x-axis is that event, and each row is drawn from its own participant's onset, so all rows line up on it; the axis title says so, for example *Time from Task start / ms*. Each row ends at its own end of the range. On the *Relative* timeline each row's 0 to 100 % is its own window. Dragging to pan, linked hovering and the shared timeline end pause while the plot is locked.
+  - A participant whose trial lacks the event has no window there and is left out; the axis title says how many and why, for example *2 left out: no Task start*. When nobody has a window, the plot says so instead.
+- *Ordinal*: **Ordinal range**, with **Start** and **End (0 = Auto)** limiting sequence start and end fixation indices. Events do not bound an ordinal range.
 
 ### Areas of Interest
 Narrows which AOIs this plot ranges over.

@@ -97,7 +97,8 @@ export function collectDistribution(args: {
 
   const axis = args.axis()
   if (axis.slots.length === 0) return emptyResult()
-  if (axis.scopes.length === 0) return { ...emptyResult(), noParticipants: true }
+  const leftOut = axis.leftOut ? { leftOut: axis.leftOut } : {}
+  if (axis.scopes.length === 0) return { ...emptyResult(), noParticipants: true, ...leftOut }
 
   const pooled = axis.slotScopes
     ? pooledScalars(instance, axis.slotScopes)
@@ -149,5 +150,6 @@ export function collectDistribution(args: {
     timeline: valueAxisTimeline(dataMax, args.settings.scaleRange),
     dataMax,
     proportion,
+    ...leftOut,
   }
 }

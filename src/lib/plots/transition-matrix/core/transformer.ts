@@ -8,6 +8,7 @@ import {
 } from '$lib/metrics'
 import { asShape, resolveMetric } from '$lib/plots/shared'
 import type { TransitionMatrixData } from '../types'
+import { resolveWindows, type TimeRange } from '$lib/data/engine/timeWindow'
 
 const CONTRACT = { outputShape: 'aoi-pair-matrix', windowing: 'forbidden', crossParticipant: 'reduce' } as const satisfies PlotMetricContract
 
@@ -16,15 +17,21 @@ export function getTransitionMatrixData(
   stimulusId: number,
   participants: ParticipantScope,
   metricInstanceId: string | null,
-  timeStart: number = 0,
-  timeEnd: number = 0,
+  range: TimeRange = {},
   hideNoAoi: boolean = false,
   aoiSelectionId?: number,
 ): TransitionMatrixData {
   const meta = engine.metadata
   if (!meta) throw new Error('Data engine metadata not available')
 
-  const participantIds = getParticipantsIds(engine, participants, stimulusId)
+  // Each participant's own window; one without (an event the trial lacks) is left out, and said.
+  const { participantIds, windows, leftOut } = resolveWindows(
+    engine,
+    stimulusId,
+    getParticipantsIds(engine, participants, stimulusId),
+    range
+  )
+  const said = leftOut ? { leftOut } : {}
   const aoiList = getAois(engine, stimulusId, aoiSelectionId)
   const aoiCount = aoiList.length
   const size = hideNoAoi ? aoiCount : aoiCount + 1
@@ -44,15 +51,14 @@ export function getTransitionMatrixData(
     return { matrix: new Float64Array(size * size), aoiLabels, aoiList, noMetric: true }
   }
   if (participantIds.length === 0) {
-    return { matrix: new Float64Array(size * size), aoiLabels, aoiList }
+    return { matrix: new Float64Array(size * size), aoiLabels, aoiList, ...said }
   }
 
   const scope: GroupScope = {
     engine,
     stimulusId,
     participantIds,
-    timeStart,
-    timeEnd,
+    windows,
     aoiSelectionId,
   }
   const result = asShape(queryGroup(resolved.instance, scope), 'aoi-pair-matrix')
@@ -73,5 +79,6 @@ export function getTransitionMatrixData(
     matrix: rawMatrix,
     aoiLabels,
     aoiList,
+    ...said,
   }
 }

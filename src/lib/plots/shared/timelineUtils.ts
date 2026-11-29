@@ -82,6 +82,14 @@ export function timelineDomain(minValue: number = 0, maxValue: number = 0): Time
 }
 
 /**
+ * The domain of an axis locked on an event: the time from it, which starts
+ * before it at a negative offset, so min is not floored at 0.
+ */
+export function eventLockedDomain(minValue: number, maxValue: number): TimelineDomain {
+  return { minValue, maxValue: Math.max(minValue, maxValue) }
+}
+
+/**
  * Binary search for the interval holding `t` among `count` sorted, disjoint
  * half-open intervals; `-1` in a gap, outside them all, or for a `NaN` time.
  */

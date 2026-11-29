@@ -1,3 +1,4 @@
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
@@ -24,6 +25,13 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
   ridgelineScale?: number
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   hideNoAoi?: boolean
 }
 
@@ -88,6 +96,10 @@ export interface AoiStreamPlotResult {
    * same phrasing regardless of metric.
    */
   windowLabel: string
+  /** The time axis title: `Elapsed time / ms`, or the time from the start event, with its qualifiers. */
+  timeAxisTitle: string
   /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
   noMetric?: boolean
+  /** Participants without a time window over an event range: not in the plot, and said. */
+  leftOut?: LeftOut
 }

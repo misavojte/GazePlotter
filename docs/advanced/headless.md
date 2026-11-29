@@ -251,6 +251,18 @@ Reading the table:
   or `<metric>_<participant>`, with spaces as `_`.
 - `--start` and `--end` are milliseconds from the start of each stimulus
   recording; an `--end` under 100 gets a warning, since it reads like seconds.
+  Either may instead name an event channel, with an optional offset in
+  milliseconds: `--start "Task start+200" --end "Response"` counts each trial
+  from its own first *Task start* plus 200 ms to the first *Response* after
+  that. `#2` or `#last` picks another occurrence, `:end` the end of one with a
+  duration: `--start "GIS visible" --end "GIS visible:end"` is exactly while
+  it was visible, `--start "Question#2"` the second question. The start counts
+  occurrences from time 0, the end only those after the start. The run record
+  gives the window in words (`window`), as the codebook does. An
+  event name the files do not have is refused with the nearest names, or,
+  without event data, with a pointer to adding the event files to the same
+  command. A trial without the event has no window and no rows; the run says
+  how many, and the run record lists them as `noWindow`.
 - A transition matrix has a row for every pair of AOIs. With many AOIs,
   group them first or ask for a summary projection.
 
@@ -264,7 +276,7 @@ Options for `metrics`:
 | `--stimuli <names>` | The same for stimuli. Default: all |
 | `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
-| `--start <ms>`, `--end <ms>` | Time range in milliseconds of recording time. Omitting `--end` means the recording end; `--start` alone is allowed |
+| `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
 | `--codebook` | Also write the codebook beside the table. Needs `--out` |
 | `--decimal ,` | Decimal comma instead of point |
 | `--out <file.csv>` | Write to that file (a name, not a folder); the Analysis that reproduces the table goes beside it as `<stem>.analysis.json`, and `<stem>.run.json` records the run |

@@ -22,6 +22,7 @@ import {
 } from '$lib/data/types'
 import { SEGMENT_STRIDE, SegmentField } from '$lib/data/binary/schema'
 import {
+  eventLockedDomain,
   timelineDomain,
   type TimelineDomain,
 } from '$lib/plots/shared/timelineUtils'
@@ -42,6 +43,7 @@ import type {
 } from '../types'
 import type { LegendGroup } from '$lib/plots/shared/legendRendering'
 import { memoByRef } from '$lib/plots/shared/kit'
+import { hasEventBound, type LockedRows } from '$lib/plots/shared/timeRange'
 
 interface ResolvedSlices {
   slotBase: Int32Array
@@ -125,6 +127,14 @@ export function scarfRange(settings: ScarfPlotSettings, stimulusId = settings.st
   } as const
 }
 
+/**
+ * Whether the scarf is drawn over an event range: each row cut to its own
+ * window (and, locked on a start event, aligned on it). The ordinal timeline's
+ * range is segment indices, which no event bounds.
+ */
+export const eventLocked = (settings: ScarfPlotSettings): boolean =>
+  settings.timeline !== 'ordinal' && hasEventBound(settings)
+
 /** Largest per-participant extent: segment count (ordinal) or end time. */
 export function scarfDataMax(
   engine: DataEngine,
@@ -143,16 +153,37 @@ export function scarfDataMax(
 }
 
 /**
+ * The end of each row over an event range, in recording ms: the window's end,
+ * else the participant's own end.
+ */
+function lockedRowEnds(engine: DataEngine, stimulusId: number, locked: LockedRows): number[] {
+  return locked.participantIds.map((pid, i) => {
+    const end = locked.windows[i].timeEnd
+    return end > 0 ? end : getParticipantEndTime(engine, stimulusId, pid)
+  })
+}
+
+/**
  * Calculates the timeline range for the plot based on settings and participant data
  */
 function calculateTimelineRange(
   engine: DataEngine,
   participantIds: number[],
   stimulusId: number,
-  settings: ScarfPlotSettings
+  settings: ScarfPlotSettings,
+  locked?: LockedRows
 ): { minValue: number; maxValue: number } {
   if (settings.timeline === 'relative') {
     return { minValue: 0, maxValue: 100 }
+  }
+  if (locked) {
+    // Time from each row's anchor: from the start (an offset from the event, or
+    // ms) to the furthest row end. Stimulus limits are recording time: not here.
+    const minValue = settings.timelineStart ?? 0
+    const ends = lockedRowEnds(engine, stimulusId, locked)
+    let maxValue = minValue + 1
+    for (let i = 0; i < ends.length; i++) maxValue = Math.max(maxValue, ends[i] - locked.anchors[i])
+    return { minValue, maxValue }
   }
   const { ordinal, start, end, limits } = scarfRange(settings, stimulusId)
   const dataMax = () => scarfDataMax(engine, stimulusId, participantIds, ordinal)
@@ -182,17 +213,21 @@ function createScarfPlotAxis(
   engine: DataEngine,
   participantIds: number[],
   stimulusId: number,
-  settings: ScarfPlotSettings
+  settings: ScarfPlotSettings,
+  locked?: LockedRows
 ): TimelineDomain {
   const { minValue, maxValue } = calculateTimelineRange(
     engine,
     participantIds,
     stimulusId,
-    settings
+    settings,
+    locked
   )
 
   if (settings.timeline === 'relative') {
     return timelineDomain(0, 100)
+  } else if (locked) {
+    return eventLockedDomain(minValue, maxValue)
   } else if (settings.timeline === 'ordinal') {
     return timelineDomain(minValue, maxValue)
   } else {
@@ -332,15 +367,21 @@ export function assignOverlayLanes(events: OverlayEvent[]): {
 }
 
 /**
- * Creates visualizable data for the ScarfPlot
+ * Creates visualizable data for the ScarfPlot. With `locked` (a time range
+ * with an event bound; never ordinal), the rows are its participants, each cut
+ * to its own window: on the absolute timeline x is the time from the row's
+ * anchor (the start event's onset), so every row lines up on the event; on the
+ * relative one each row's 0–100 % is its own window.
  */
 export function transformDataToScarfPlot(
   engine: DataEngine,
   stimulusId: number,
   participantIds: number[],
   settings: ScarfPlotSettings,
-  noAoiTreatment: { displayedName: string; color: string }
+  noAoiTreatment: { displayedName: string; color: string },
+  locked?: LockedRows
 ): ScarfData {
+  if (locked) participantIds = locked.participantIds
   const stimulusHasEvents = hasEventsForStimulus(engine, stimulusId)
   // Events ride as an overlay on the gaze segments. The ordinal view is
   // segment-index-based, so the time-based event overlay is never shown there.
@@ -351,8 +392,10 @@ export function transformDataToScarfPlot(
     engine,
     participantIds,
     stimulusId,
-    settings
+    settings,
+    locked
   )
+  const lockedEnds = locked ? lockedRowEnds(engine, stimulusId, locked) : null
   const { minValue, maxValue } = timeline
   const invVisibleRange = 1 / (maxValue - minValue || 1)
 
@@ -626,7 +669,17 @@ export function transformDataToScarfPlot(
     let clipMax = maxValue
     let scale = invVisibleRange
 
-    if (isRelative) {
+    if (locked && lockedEnds) {
+      // The row's own window; absolute x is measured from its anchor.
+      clipMax = lockedEnds[pIndex]
+      if (isRelative) {
+        clipMin = locked.windows[pIndex].timeStart
+        if (clipMax <= clipMin) clipMax = clipMin + 1
+        scale = 1 / (clipMax - clipMin)
+      } else {
+        clipMin = locked.anchors[pIndex] + minValue
+      }
+    } else if (isRelative) {
       const tStart = relTimelineStart
       const tEnd = relTimelineEnd
       clipMin = typeof tStart === 'number' && !isNaN(tStart) ? tStart : 0
@@ -767,6 +820,7 @@ export function transformDataToScarfPlot(
     gazeSource,
     isOverlay: showEventStripMarkers,
     eventZoneConcurrency: observedMaxConcurrency,
+    ...(locked?.leftOut ? { leftOut: locked.leftOut } : {}),
   }
 }
 

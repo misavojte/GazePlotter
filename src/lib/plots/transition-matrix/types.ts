@@ -1,3 +1,4 @@
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { ExtendedInterpretedDataType, ParticipantScope } from '$lib/data/types'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 
@@ -15,6 +16,13 @@ export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSetting
   metricInstanceIds: string[]
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   stimuliColorValueRanges: [number, number][]
   colorScale: string[]
   hideNoAoi?: boolean
@@ -28,4 +36,6 @@ export interface TransitionMatrixData {
   aoiList: readonly ExtendedInterpretedDataType[]
   /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
   noMetric?: boolean
+  /** Participants with no time window here (an event their trial lacks). */
+  leftOut?: LeftOut
 }

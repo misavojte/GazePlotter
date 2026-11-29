@@ -6,6 +6,8 @@ import type {
   ScanpathTransformResult,
 } from '../types'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
+import { resolveTimeWindow } from '$lib/data/engine/timeWindow'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
 
 /**
  * Collects a single participant's fixation sequence on a stimulus.
@@ -15,7 +17,8 @@ import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
  * skipped. Each fixation contributes one point at its recorded spatial
  * coordinate; segments with missing spatial data are excluded from the
  * rendered set (and therefore from the 1..N rank as well). A time range keeps
- * the fixations overlapping it, ranked as in the full recording.
+ * the fixations overlapping it, ranked as in the full recording; an event range
+ * is the participant's own window, and a trial without the event has none.
  */
 export function getScanpathData(
   engine: DataEngine,
@@ -27,12 +30,15 @@ export function getScanpathData(
     return { kind: 'unavailable', reason: 'no-spatial-data' }
   }
 
+  const window = resolveTimeWindow(engine, settings.stimulusId, settings.participantId, timeRangeOf(settings))
+  if (!window.ok) return { kind: 'unavailable', reason: 'no-window', detail: window.reason }
+  const { timeStart: timelineStart, timeEnd: timelineEnd } = window
+
   const { startIndex, endIndex } = reader.getSegmentRange(
     settings.stimulusId,
     settings.participantId
   )
 
-  const { timelineStart = 0, timelineEnd = 0 } = settings
   let anyFixation = false
   let rank = 0
   const fixations: ScanpathFixation[] = []
@@ -86,6 +92,7 @@ export function getScanpathData(
   }
 
   const data: ScanpathData = {
+    window: { start: timelineStart, end: timelineEnd },
     fixations,
     bbox: { minX, maxX, minY, maxY },
     minDuration,

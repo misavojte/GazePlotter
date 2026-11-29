@@ -58,6 +58,7 @@ import {
 import { rasterizeOverlayDensity, packOverlayDensity } from './overlayDensity'
 import type { EvolvingMetricsInput } from './view'
 import type { EvolvingMetricsResult, EvolvingMetricsWindow } from '../types'
+import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
 
 /** The hovered instant, the pointer's pixel, and the row (heatmap) or nearest line (overlay). */
 export interface EvolvingMetricsHover {
@@ -220,7 +221,11 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
     : null
 
   return {
-    placeholder: data.noMetric ? METRIC_MISSING_MESSAGE : null,
+    placeholder: data.noMetric
+      ? METRIC_MISSING_MESSAGE
+      : data.participants.length === 0 && data.leftOut
+        ? noWindowPlaceholder(data.leftOut.reason)
+        : null,
     axes,
     gutters: gutters(isCompact ? participantIndexAxisWidth(participantCount) : undefined),
     gradientLegend,

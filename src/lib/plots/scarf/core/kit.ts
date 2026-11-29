@@ -58,10 +58,12 @@ import { buildScarfEventTooltipContent } from './tooltip'
 import {
   calculateHighlightMask,
   createStyleArrays,
+  eventLocked,
   mapDataToLegendGroups,
   scarfRange,
 } from './transformer'
 import type { ScarfInput } from './view'
+import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
 import type {
   ScarfData,
   ScarfEventStyle,
@@ -165,13 +167,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
 
   chrome: (input, size) => {
     const { data, settings } = input
-    const xAxisLabel = getXAxisLabel(
-      settings.timeline,
-      settings.timelineStart,
-      settings.timelineEnd,
-      settings.ordinalStart,
-      settings.ordinalEnd
-    )
+    const xAxisLabel = getXAxisLabel(settings, data.leftOut)
     const legendWidth = Math.max(0, size.width - 2 * size.margin)
     const legendHeight = calculateLegendStructuralHeight(data.legendData?.groups ?? [], legendWidth)
     const legendSpace = legendHeight > 0 ? LEGEND_GAP + legendHeight : 0
@@ -228,6 +224,10 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
       labelColumn,
       participantBarsHeight,
       legendWidth,
+      // Nobody has a window over the event range: say why instead of empty rows.
+      ...(data.participants.length === 0 && data.leftOut
+        ? { placeholder: noWindowPlaceholder(data.leftOut.reason) }
+        : {}),
     }
   },
 
@@ -451,10 +451,12 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
         act.draft(panStep(act.settings(), act.input().data.timeline, d.dx, scene.canvasWidth))
         drafted = true
       },
-      // A relative timeline has nothing to drag.
+      // A relative timeline has nothing to drag; an event range's rows each
+      // have their own window, which a pan in shared ms cannot move.
       ownsDragAt: (x, y) => {
         const scene = act.scene()
-        return act.input().settings.timeline !== 'relative' && scene !== null && inRows(scene.rowBand, x, y)
+        const { settings } = act.input()
+        return settings.timeline !== 'relative' && !eventLocked(settings) && scene !== null && inRows(scene.rowBand, x, y)
       },
       onUp: p => {
         if (p.dragged && drafted) act.commit(panRelease(act.settings(), act.input().dataMax))

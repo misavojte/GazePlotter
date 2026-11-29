@@ -68,11 +68,11 @@ The duration (in milliseconds) of individual occurrences on each channel, collap
 - **Measurement class**: Intensive (normalized). Distribution plots pool the raw per-occurrence sample instead of the collapse. A pure marker channel yields an all-zero sample, which is the honest reading of instants.
 
 ### 5. Time to First Event (`eventLatency`)
-The elapsed time (in milliseconds) from the start of the stimulus timeline (time = 0) to the first occurrence on each channel.
+The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, to the first occurrence on each channel.
 
 - **Raw Shape**: `event-vector`
 - **Unit**: `ms`
-- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. A plot's time-range bound narrows which occurrences are scanned but does not re-zero the clock: the first in-range occurrence reports its true onset, which can lie before the range start when the occurrence straddles it.
+- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. With a time range set, the clock starts at the start of the range: the first occurrence in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within an interval that starts at a different moment in each trial.)
 - **Invariants**: A channel that never occurs for the participant returns NaN, never 0; a value of 0 means an occurrence genuinely starts at time zero. Event files may carry negative onsets, and they are reported as-is.
 - **Measurement class**: Intensive (normalized).
 - **Time-base note**: Event files share the gaze data's timeline, so what time zero means follows the same source rules as [Time to First Eye Movement](/docs/metrics/eye-movement/).

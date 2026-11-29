@@ -15,7 +15,7 @@ import { buildAoiSlots } from './core/aoiSlots'
 import { reduceFinite } from './core/aggregation'
 import type { GroupReduction } from './core/measurement'
 import { projectionOutputShape, type Projection } from './core/projection'
-import type { AoiSlotInfo, GroupScope } from './core/dsl'
+import { participantWindow, type AoiSlotInfo, type GroupScope } from './core/dsl'
 import { getAois } from '$lib/data/engine'
 import { resolveReduction, type MetricInstance } from './instances'
 
@@ -144,11 +144,11 @@ export function queryGroup(instance: MetricInstance, group: GroupScope): MetricR
   // per-participant mean (or cohort total) of what `query` gives each of them.
   // Order matters for `aggregate-aoi`, whose winning AOI may differ between
   // participants; the mean vector's extreme is not the mean of their extremes.
-  const perParticipant = group.participantIds.map(pid =>
+  const perParticipant = group.participantIds.map((pid, index) =>
     projectLeaf(recipe, instance.projection, group.engine, group.stimulusId, aoiNames,
       runRaw(recipe, instance, {
         engine: group.engine, stimulusId: group.stimulusId, participantId: pid,
-        timeStart: group.timeStart, timeEnd: group.timeEnd,
+        ...participantWindow(group, index),
         aoiSelectionId: group.aoiSelectionId,
       }), slots)
   )

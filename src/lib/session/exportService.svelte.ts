@@ -353,6 +353,7 @@ export class ExportService {
     options: MetricDataExportOptions
   ): Promise<boolean> {
     let exportedRows = 0
+    let leftOutTrials: { reason: string }[] = []
     return this.runExport(async () => {
       if (options.metricInstanceIds.length === 0) {
         throw new Error('Select at least one metric to export')
@@ -374,6 +375,7 @@ export class ExportService {
         this.track
       )
       exportedRows = result.rows
+      leftOutTrials = result.leftOut
 
       if (options.includeCodebook && result.codebookContent !== null) {
         // The codebook documents the table; the Analysis replays it (CLI),
@@ -391,7 +393,11 @@ export class ExportService {
       () => {
         const metricCount = options.metricInstanceIds.length
         const stimulusCount = options.stimulusIds.length
-        return `Exported ${exportedRows} rows (${metricCount} ${metricCount === 1 ? 'metric' : 'metrics'} across ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'})`
+        // Never silent: trials an event range found no window in are said.
+        const left = leftOutTrials.length
+          ? `; ${leftOutTrials.length} ${leftOutTrials.length === 1 ? 'trial' : 'trials'} left out (${leftOutTrials[0].reason})`
+          : ''
+        return `Exported ${exportedRows} rows (${metricCount} ${metricCount === 1 ? 'metric' : 'metrics'} across ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'})${left}`
       },
       {
         exportType: 'metric-data',

@@ -1,5 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getParticipantsIds, getParticipant } from '$lib/data/engine'
+import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { queryGroup, type GroupScope, type PlotMetricContract } from '$lib/metrics'
 import { asShape, resolveMetric } from '$lib/plots/shared'
 import { memoByRef } from '$lib/plots/shared/kit'
@@ -31,15 +33,21 @@ export function similarityDataFor(
   if (!engine.metadata) return empty()
   const resolved = resolveMetric({ engine, id: settings.metricInstanceIds[0] ?? null, contract: CONTRACT })
   if (!resolved.ok) return empty({ noMetric: true })
-  const participantIds = getParticipantsIds(engine, settings, settings.stimulusId)
-  if (participantIds.length === 0) return empty()
+  // Each participant's own window; one without (an event the trial lacks) is left out, and said.
+  const { participantIds, windows, leftOut } = resolveWindows(
+    engine,
+    settings.stimulusId,
+    getParticipantsIds(engine, settings, settings.stimulusId),
+    timeRangeOf(settings)
+  )
+  const said = leftOut ? { leftOut } : {}
+  if (participantIds.length === 0) return { ...empty(), ...said }
 
   const scope: GroupScope = {
     engine,
     stimulusId: settings.stimulusId,
     participantIds,
-    timeStart: settings.timelineStart ?? 0,
-    timeEnd: settings.timelineEnd ?? 0,
+    windows,
     aoiSelectionId: settings.aoiSelectionId,
   }
   const result = asShape(queryGroup(resolved.instance, scope), 'participant-pair-matrix')
@@ -49,6 +57,7 @@ export function similarityDataFor(
     participantIds: result.participantIds,
     matrix: result.matrix,
     size: result.size,
+    ...said,
   }
 }
 

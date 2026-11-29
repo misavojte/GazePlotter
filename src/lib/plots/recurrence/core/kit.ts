@@ -333,6 +333,7 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
   // No fit guard: a dense matrix draws as a texture. The placeholders are no
   // data and a matrix that is recurrent everywhere.
   chrome: (input): KitChrome => {
+    if (input.noWindow) return { placeholder: input.noWindow }
     const n = input.data?.fixationCount ?? 0
     if (n < 2) return { placeholder: FEWER_THAN_TWO }
     // Fixation k sits ON its tick: 1 at the axis line, N on the opposite border.

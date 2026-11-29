@@ -1,5 +1,5 @@
 import { defineMetric } from '../../core/defineMetric'
-import type { GroupScope } from '../../core/dsl'
+import { participantWindow, type GroupScope } from '../../core/dsl'
 import {
   autoRadius,
   blurGaussian,
@@ -45,8 +45,8 @@ function participantMaps(scope: GroupScope, radius: number): (Float32Array | nul
   const grid = gridFor(extent, r, CELLS_PER_RADIUS, MAX_CELLS)
   const taps = kernelTaps(r, grid.cell)
   const scratch = new Float32Array(grid.cols * grid.rows)
-  return scope.participantIds.map(id => {
-    const f = scopedFixations(reader, spatial, scope.stimulusId, [id], scope.timeStart ?? 0, scope.timeEnd ?? 0, 'duration')
+  return scope.participantIds.map((id, index) => {
+    const f = scopedFixations(reader, spatial, scope.stimulusId, [id], [participantWindow(scope, index)], 'duration')
     const values = new Float32Array(grid.cols * grid.rows)
     splatFixations(f.xs, f.ys, f.weights, f.xs.length, grid, values)
     blurGaussian(values, grid, taps, scratch)

@@ -3,6 +3,7 @@ import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import { PRESET_PALETTES } from '$lib/color/palettes'
 import type { EvolvingMetricsSettings } from './types'
+import { lockEventOf } from '$lib/plots/shared/timeRange'
 
 export const evolvingMetricsDefinition = definePlot<
   'evolvingMetrics',
@@ -47,8 +48,9 @@ export const evolvingMetricsDefinition = definePlot<
     deriveView: deriveEvolvingMetricsView,
     viewDependsOnWidth: true,
   },
-  // x is absolute ms in both presentations.
-  cursor: { time: s => s.stimulusId, stimulus: s => s.stimulusId },
+  // x is absolute ms in both presentations, except locked on a start event
+  // (time from each participant's own onset), which shares no ms.
+  cursor: { time: s => (lockEventOf(s) ? null : s.stimulusId), stimulus: s => s.stimulusId },
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,

@@ -5,6 +5,8 @@ import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { StimulusMedia } from '$lib/data/types'
 import { memoByRef } from '$lib/plots/shared/kit'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
+import { resolveWindows, type LeftOut } from '$lib/data/engine/timeWindow'
 import {
   autoRadius,
   blurGaussian,
@@ -31,15 +33,18 @@ const MAP_CACHE_SIZE = 16
 const inside = (r: Rect, x: number, y: number) =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
 
-const unavailable = (reason: FixationHeatmapUnavailableReason): FixationHeatmapTransformResult => ({
+const unavailable = (reason: FixationHeatmapUnavailableReason, leftOut?: LeftOut): FixationHeatmapTransformResult => ({
   kind: 'unavailable',
   reason,
+  ...(leftOut ? { leftOut } : {}),
 })
 
 /**
  * The selection's fixation map on one stimulus, weighted as `scopedFixations`
  * documents. Weights are normalised per participant (share, %) or averaged
- * over the N participants with a located fixation in range (mean).
+ * over the N participants with a located fixation in range (mean). Each
+ * participant contributes only their own time window (an event range differs
+ * per trial); one without a window is left out, and said.
  */
 export function getFixationHeatmapData(
   engine: DataEngine,
@@ -52,7 +57,13 @@ export function getFixationHeatmapData(
   const { stimulusId } = settings
   const media = engine.metadata?.stimuliMedia?.[stimulusId] ?? null
   const radius = settings.radius > 0 ? settings.radius : autoRadius(reader, media)
-  const ids = getParticipantsIds(engine, settings, stimulusId)
+  const { participantIds: ids, windows, leftOut } = resolveWindows(
+    engine,
+    stimulusId,
+    getParticipantsIds(engine, settings, stimulusId),
+    timeRangeOf(settings)
+  )
+  if (ids.length === 0 && leftOut) return unavailable('no-window', leftOut)
   const names = ids.map(id => getParticipant(engine, id).displayedName)
 
   // Everything the map depends on; view-only settings (colours, opacity, scale) are not in it.
@@ -62,8 +73,8 @@ export function getFixationHeatmapData(
     settings.accumulate,
     settings.normalization,
     radius,
-    settings.timelineStart ?? 0,
-    settings.timelineEnd ?? 0,
+    windows,
+    leftOut,
     ids,
     names,
     region && [region.x, region.y, region.width, region.height],
@@ -75,7 +86,7 @@ export function getFixationHeatmapData(
     maps.set(key, cached)
     return cached
   }
-  const result = computeHeatmap(reader, spatial, settings, media, radius, ids, names)
+  const result = computeHeatmap(reader, spatial, settings, media, radius, ids, windows, names, leftOut)
   maps.set(key, result)
   if (maps.size > MAP_CACHE_SIZE) maps.delete(maps.keys().next().value!)
   return result
@@ -88,7 +99,9 @@ function computeHeatmap(
   media: StimulusMedia | null,
   radius: number,
   ids: number[],
-  names: string[]
+  windows: { timeStart: number; timeEnd: number }[],
+  names: string[],
+  leftOut: LeftOut | undefined
 ): FixationHeatmapTransformResult {
   const { stimulusId } = settings
   const recorded = ids.filter(id => reader.getSegmentCount(stimulusId, id) > 0).length
@@ -97,14 +110,13 @@ function computeHeatmap(
     spatial,
     stimulusId,
     ids,
-    settings.timelineStart ?? 0,
-    settings.timelineEnd ?? 0,
+    windows,
     settings.accumulate
   )
   const count = xs.length
-  if (total === 0) return unavailable('no-fixations')
-  if (inRange === 0) return unavailable('none-in-range')
-  if (count === 0) return unavailable('no-coordinates')
+  if (total === 0) return unavailable('no-fixations', leftOut)
+  if (inRange === 0) return unavailable('none-in-range', leftOut)
+  if (count === 0) return unavailable('no-coordinates', leftOut)
   const totals = new Float64Array(ids.length)
   let lastEnd = 0
   for (let k = 0; k < count; k++) {
@@ -138,7 +150,7 @@ function computeHeatmap(
     : { x: extent.x - radius, y: extent.y - radius, width: extent.width + 2 * radius, height: extent.height + 2 * radius }
   let outside = 0
   for (let k = 0; k < count; k++) if (!inside(drawn, xs[k], ys[k])) outside++
-  if (media && outside === count) return unavailable('none-on-media')
+  if (media && outside === count) return unavailable('none-on-media', leftOut)
 
   const grid = gridFor(extent, radius)
   const values = new Float32Array(grid.cols * grid.rows)
@@ -183,6 +195,7 @@ function computeHeatmap(
         participantsWithout: recorded - n,
         selected: recorded,
       },
+      ...(leftOut ? { leftOut } : {}),
     },
   }
 }

@@ -20,6 +20,13 @@ export type RecurrencePlotSettings = {
   minLineLength: number
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   highlight: RecurrenceHighlight
   masking: RecurrenceMasking
 }

@@ -2,14 +2,13 @@ import { getMetric, type MetricInstance } from '$lib/metrics'
 import { getDistributionAxisLabel } from '../labels'
 import type { DistributionResult, StatisticalOverlayType } from '../types'
 import type { BeeswarmInput } from './kit'
+import { noWindowPlaceholder, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 /** The settings this view reads, declared here so the shared layer depends on no consumer's settings type. */
-export interface BeeswarmViewSettings {
-  timelineStart?: number
-  timelineEnd?: number
+export interface BeeswarmViewSettings extends TimelineRangeSettings {
   statisticalOverlay: StatisticalOverlayType
   orientation: 'vertical' | 'horizontal'
-}
+} 
 
 /**
  * THE input every `beeswarmKit` plot renders with. Load-bearing: a PROPORTION
@@ -29,14 +28,17 @@ export function buildBeeswarmInput(
     timeline: result.timeline,
     axisLabel: getDistributionAxisLabel(
       resolvedInstance,
-      settings.timelineStart,
-      settings.timelineEnd,
-      result.proportion ? 'none' : settings.statisticalOverlay
+      settings,
+      result.proportion ? 'none' : settings.statisticalOverlay,
+      result.leftOut
     ),
     orientation: settings.orientation,
     statisticalOverlay: settings.statisticalOverlay,
     noMetric: result.noMetric ?? false,
     noParticipants: result.noParticipants ?? false,
+    ...(result.noParticipants && result.leftOut
+      ? { noWindow: noWindowPlaceholder(result.leftOut.reason) }
+      : {}),
     proportion: result.proportion ?? false,
     unit: resolvedInstance ? (getMetric(resolvedInstance.baseId)?.meta.unit ?? '') : '',
     ...extras,

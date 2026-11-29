@@ -71,6 +71,8 @@ export interface BeeswarmInput {
   itemTooltipKey?: string
   cannotFitHints?: string[]
   emptyPlaceholder?: PlotPlaceholderContent
+  /** Why nobody has a time window (an event range): said before any plot's own empty text. */
+  noWindow?: PlotPlaceholderContent
   ariaLabel?: string
   /**
    * Highlighted slot ids. The category labels are the legend: a label toggles
@@ -143,7 +145,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       placeholder: input.noMetric
         ? METRIC_MISSING_MESSAGE
         : input.noParticipants
-          ? NO_PARTICIPANTS_MESSAGE
+          ? (input.noWindow ?? NO_PARTICIPANTS_MESSAGE)
           : data.length === 0
             ? (input.emptyPlaceholder ?? 'Nothing to compare on this stimulus')
             : null,

@@ -7,6 +7,7 @@
 
 import type { TimelineDomain } from '$lib/plots/shared'
 import type { ParticipantScope } from '$lib/data/types'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 
 export type ScarfPlotSettings = ParticipantScope & {
   stimulusId: number
@@ -25,6 +26,13 @@ export type ScarfPlotSettings = ParticipantScope & {
   highlights?: string[]
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   ordinalStart?: number
   ordinalEnd?: number
   /** Exclude fixations with no AOI coverage from timeline rendering. */
@@ -232,6 +240,8 @@ export type ScarfData = {
    * sits at a constant y. 0 when there is no event band.
    */
   eventZoneConcurrency?: number
+  /** Participants without a time window (an event range their trial lacks): no row, said on the x axis. */
+  leftOut?: LeftOut
 }
 
 export interface ScarfRectStyle {

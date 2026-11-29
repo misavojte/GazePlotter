@@ -1,0 +1,234 @@
+/**
+ * Time windows anchored on events: the first onset of a channel (by displayed
+ * name) per trial, offsets, missing events, and the per-participant windows
+ * every plot and export resolves through `resolveWindows`.
+ */
+import { describe, expect, it } from 'vitest'
+import { makeTestEngine } from './helpers/testEngine'
+import {
+  eventOnset,
+  eventRangeText,
+  isDuring,
+  occurrenceWord,
+  resolveTimeWindow,
+  resolveWindows,
+} from '../src/lib/data/engine/timeWindow'
+import { exportMetrics } from '../src/lib/data/export/mappers/metrics'
+import { distributionParticipants } from '../src/lib/plots/shared/distribution'
+import { buildBeeswarmInput } from '../src/lib/plots/shared/distribution/beeswarm/input'
+import {
+  endOfEvent,
+  endOfValue,
+  endSourceOptions,
+  endSourceValue,
+  noWindowPlaceholder,
+  occurrenceOptions,
+  rangeSources,
+  timeAxisQuantity,
+} from '../src/lib/plots/shared/timeRange'
+
+const STIM = 1
+// P0 records 0–400 ms, P1 0–200 ms.
+const SEGMENTS: number[][][] = [
+  [
+    [0, 100, 0, 1],
+    [130, 200, 0, 2],
+    [220, 400, 0],
+  ],
+  [[0, 200, 0]],
+]
+// P0: "Task start" at 120 and again at 300 (stored out of order); "Response" at
+// 100 (before the task: a stray answer) and 350; "GIS visible" 50–150 and
+// 250–300. P1 has none of them.
+const engine = () =>
+  makeTestEngine([[], SEGMENTS], {
+    eventData: [
+      [],
+      [
+        ['Task start', 'Task start', '#101010'],
+        ['Response', 'Response', '#202020'],
+        ['GIS visible', 'GIS visible', '#303030'],
+      ],
+    ],
+    eventOrderVector: [[], [0, 1, 2]],
+    events: [
+      [],
+      [
+        [[300, 0, 120, 0], []],
+        [[100, 0, 350, 0], []],
+        [[50, 100, 250, 50], []],
+      ],
+    ],
+  })
+const window = (range: Parameters<typeof resolveTimeWindow>[3], participant = 0) =>
+  resolveTimeWindow(engine(), STIM, participant, range)
+
+describe('time windows from events', () => {
+  it('anchors on the first onset of the channel, in each trial', () => {
+    const e = engine()
+    expect(eventOnset(e, STIM, 0, 'Task start')).toBe(120)
+    expect(eventOnset(e, STIM, 0, ' Task start ')).toBe(120)
+    expect(eventOnset(e, STIM, 1, 'Task start')).toBeNull()
+    expect(resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start', start: 30, endEvent: 'Response' })).toEqual({
+      ok: true,
+      timeStart: 150,
+      timeEnd: 350,
+    })
+    // A negative offset reaches before the event; never before time 0.
+    expect(resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start', start: -500 })).toEqual({ ok: true, timeStart: 0, timeEnd: 0 })
+    // Without the event there is no window, and the reason names it.
+    expect(resolveTimeWindow(e, STIM, 1, { startEvent: 'Task start' })).toEqual({ ok: false, reason: 'no Task start' })
+    // An end with nothing after the start leaves no window.
+    expect(resolveTimeWindow(e, STIM, 0, { start: 360, endEvent: 'Response' })).toEqual({
+      ok: false,
+      reason: 'no Response after the start',
+    })
+    // Plain ms ranges are as before.
+    expect(resolveTimeWindow(e, STIM, 1, { start: 50, end: 100 })).toEqual({ ok: true, timeStart: 50, timeEnd: 100 })
+  })
+
+  it('resolves each kind of bound the way the design table says', () => {
+    // Task start → Response: the first Response AFTER the start, not the stray one at 100.
+    expect(window({ startEvent: 'Task start', endEvent: 'Response' })).toEqual({ ok: true, timeStart: 120, timeEnd: 350 })
+    // GIS visible (onset) → GIS visible (end): exactly while it was visible, one occurrence.
+    expect(window({ startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end' })).toEqual({ ok: true, timeStart: 50, timeEnd: 150 })
+    // Task start → Task start +2000: a fixed window from the same occurrence.
+    expect(window({ startEvent: 'Task start', endEvent: 'Task start', end: 2000 })).toEqual({ ok: true, timeStart: 120, timeEnd: 2120 })
+    // 2nd Task start → Response: the answer that followed the second task.
+    expect(window({ startEvent: 'Task start', startOccurrence: 2, endEvent: 'Response' })).toEqual({ ok: true, timeStart: 300, timeEnd: 350 })
+    // Task start −50 → Task start: a 50 ms baseline before the event.
+    expect(window({ startEvent: 'Task start', start: -50, endEvent: 'Task start' })).toEqual({ ok: true, timeStart: 70, timeEnd: 120 })
+    // The last occurrence, and the end of an interval as the start.
+    expect(window({ startEvent: 'Task start', startOccurrence: -1 })).toEqual({ ok: true, timeStart: 300, timeEnd: 0 })
+    expect(window({ startEvent: 'GIS visible', startPoint: 'end', startOccurrence: 2 })).toEqual({ ok: true, timeStart: 300, timeEnd: 0 })
+    // The 2nd occurrence after the start: GIS visible ends at 150 and 300, both after 0.
+    expect(window({ endEvent: 'GIS visible', endPoint: 'end', endOccurrence: 2 })).toEqual({ ok: true, timeStart: 0, timeEnd: 300 })
+    // What is missing is named.
+    expect(window({ startEvent: 'Task start', startOccurrence: 3 })).toEqual({ ok: false, reason: 'no 3rd Task start' })
+    expect(window({ startEvent: 'Task start', startOccurrence: 2, endEvent: 'GIS visible' })).toEqual({
+      ok: false,
+      reason: 'no GIS visible after the start',
+    })
+    expect(window({ startEvent: 'Task start' }, 1)).toEqual({ ok: false, reason: 'no Task start' })
+  })
+
+  it('keeps the participants with a window and counts the others', () => {
+    const e = engine()
+    expect(resolveWindows(e, STIM, [0, 1], { startEvent: 'Task start' })).toEqual({
+      participantIds: [0],
+      windows: [{ timeStart: 120, timeEnd: 0 }],
+      leftOut: { count: 1, reason: 'no Task start' },
+    })
+    const axis = distributionParticipants(e, { stimulusId: STIM, timelineStartEvent: 'Task start', timelineStart: 10 })
+    expect(axis.scopes.map(s => [s.participantId, s.timeStart])).toEqual([[0, 130]])
+    expect(axis.leftOut).toEqual({ count: 1, reason: 'no Task start' })
+  })
+
+  it('says why a comparison plot is empty when nobody has a window, before its own empty text', () => {
+    const input = buildBeeswarmInput(
+      {
+        data: [],
+        timeline: { min: 0, max: 1, ticks: [] } as never,
+        dataMax: 0,
+        noParticipants: true,
+        leftOut: { count: 13, reason: 'no 2nd GIS visible' },
+      },
+      null,
+      { statisticalOverlay: 'none', orientation: 'horizontal', timelineStartEvent: 'GIS visible', timelineStartOccurrence: 2 },
+      { emptyPlaceholder: 'No AOIs to show on this stimulus.' }
+    )
+    expect(input.noWindow).toEqual(noWindowPlaceholder('no 2nd GIS visible'))
+    expect(input.axisLabel).toContain('13 left out: no 2nd GIS visible')
+  })
+
+  it('offers the occurrences the data has, each with how many trials have it', () => {
+    const e = engine()
+    // P0 has Task start twice, P1 never: 2 recorded trials.
+    expect(occurrenceOptions(e, [STIM], 'Task start', 'start').map(o => [o.label, o.detail])).toEqual([
+      ['First', 'In 1 of 2 trials'],
+      ['2nd', 'In 1 of 2 trials'],
+      ['Last', 'In 1 of 2 trials'],
+    ])
+    // The same words at the end; its subtitle says it counts after the start (no count: that differs per trial).
+    expect(occurrenceOptions(e, [STIM], 'Task start', 'end').map(o => [o.label, o.detail])).toEqual([
+      ['First', 'After the start'],
+      ['2nd', 'After the start'],
+      ['Last', 'After the start'],
+    ])
+    // A choice no trial has stays listed, so it can be seen and changed.
+    expect(occurrenceOptions(e, [STIM], 'Task start', 'start', 4).at(-2)).toEqual({ value: '4', label: '4th', detail: 'In no trial' })
+  })
+
+  it('words an event range once for plots and the codebook', () => {
+    expect(eventRangeText({ startEvent: 'Task start', start: 200, endEvent: 'Response' })).toBe('t ∈ [Task start +200 ms, Response]')
+    expect(eventRangeText({ startEvent: 'Task start', start: -50 })).toBe('t ∈ [Task start −50 ms, end]')
+    expect(eventRangeText({ start: 100, end: 200 })).toBeNull()
+    expect(
+      eventRangeText({ startEvent: 'Question', startOccurrence: 2, endEvent: 'GIS visible', endPoint: 'end', endOccurrence: -1 })
+    ).toBe('t ∈ [2nd Question, last GIS visible (end)]')
+    expect(occurrenceWord(11)).toBe('11th')
+    expect(occurrenceWord(22)).toBe('22nd')
+    expect(occurrenceWord(1)).toBe('')
+  })
+
+  it('words onset to the end of the same occurrence as "during" it, everywhere', () => {
+    const during = { startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end' as const }
+    expect(isDuring(during)).toBe(true)
+    expect(isDuring({ ...during, startPoint: 'onset', endOccurrence: 1, start: 0, end: 0 })).toBe(true)
+    // Any offset, another end occurrence, the start's end, or another event is a plain range.
+    expect(isDuring({ ...during, end: 100 })).toBe(false)
+    expect(isDuring({ ...during, start: -50 })).toBe(false)
+    expect(isDuring({ ...during, endOccurrence: 2 })).toBe(false)
+    expect(isDuring({ ...during, startPoint: 'end' })).toBe(false)
+    expect(isDuring({ ...during, endPoint: 'onset' })).toBe(false)
+    expect(isDuring({ ...during, endEvent: 'Response' })).toBe(false)
+    expect(eventRangeText(during)).toBe('t during GIS visible')
+    expect(eventRangeText({ ...during, startOccurrence: 2 })).toBe('t during 2nd GIS visible')
+    expect(eventRangeText({ ...during, end: 100 })).toBe('t ∈ [GIS visible, GIS visible (end) +100 ms]')
+    // The resolver is unchanged: the same window as before.
+    expect(window(during)).toEqual({ ok: true, timeStart: 50, timeEnd: 150 })
+    // The locked axis names the onset; a plain range keeps the event's name.
+    const settings = { timelineStartEvent: 'GIS visible', timelineEndEvent: 'GIS visible', timelineEndPoint: 'end' as const }
+    expect(timeAxisQuantity(settings)).toBe('Time from GIS visible onset / ms')
+    expect(timeAxisQuantity({ ...settings, timelineEnd: 100 })).toBe('Time from GIS visible / ms')
+  })
+
+  it('offers "End of" the start event in End at when that event lasts', () => {
+    const e = engine()
+    const sources = rangeSources(e, [STIM]).options
+    // GIS visible lasts (50–150): "End of GIS visible" leads the events, the plain ones stay.
+    const withEndOf = endSourceOptions(e, [STIM], sources, 'GIS visible')
+    expect(withEndOf.map(o => o.label)).toEqual(['Time', 'End of GIS visible', 'Task start', 'Response', 'GIS visible'])
+    expect(withEndOf[1]).toEqual({ value: endOfValue('GIS visible'), label: 'End of GIS visible', detail: 'While it lasts' })
+    expect(endOfEvent(withEndOf[1].value)).toBe('GIS visible')
+    expect(endOfEvent('GIS visible')).toBeNull()
+    // Task start is a moment: no shortcut; nor without a start event.
+    expect(endSourceOptions(e, [STIM], sources, 'Task start')).toEqual(sources)
+    expect(endSourceOptions(e, [STIM], sources, '')).toEqual(sources)
+    // The menu shows the shortcut while the range is "during", else the event.
+    expect(endSourceValue({ startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end' })).toBe(endOfValue('GIS visible'))
+    expect(endSourceValue({ startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end', end: 5 })).toBe('GIS visible')
+    expect(endSourceValue({})).toBe('')
+  })
+
+  it('exports each trial in its own window and lists the trials without one', async () => {
+    const e = engine()
+    e.metadata!.metricInstances = [
+      { id: 'dwell', baseId: 'absoluteTime', params: {}, label: 'Dwell', projection: { kind: 'pick-any-fixation' } },
+    ]
+    const result = await exportMetrics(e, {
+      fileName: 'm',
+      participantIds: [0, 1],
+      stimulusIds: [STIM],
+      metricInstanceIds: ['dwell'],
+      format: 'long',
+      startEvent: 'Task start',
+      endEvent: 'Response',
+      includeCodebook: true,
+    })
+    // P0 from 120 to 350: fixations 130–200 and 220–350 → 70 + 130 ms.
+    expect(result.dataContent).toMatch(/,Dwell,ms,200(\r?\n|$)/)
+    expect(result.leftOut).toEqual([{ participant: expect.any(String), stimulus: expect.any(String), reason: 'no Task start' }])
+    expect(result.codebookContent).toContain('t ∈ [Task start, Response]')
+  })
+})

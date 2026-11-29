@@ -57,7 +57,10 @@ Select the individual participant whose gaze trajectory you want to visualize. T
   - **Speed**: Playback rate relative to recording time, from 0.25x to 2x. Plots played together run at the rate of the one that started them.
 
 ### Time range
-- **Start / ms** / **End / ms (0 = Auto)**: Limits the scanpath to fixations overlapping this recording-time range. Fixation numbers stay those of the whole recording, and the play bar spans the range.
+Limits the scanpath to fixations overlapping the range. Fixation numbers stay those of the whole recording, and the play bar spans the range.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+- With an event, the range is this participant's own window in their recording, and the play bar spans it. When their trial lacks the event, there is no window and the plot says so, for example *No participant has a time window here: no Task start*.
 
 ### Export
 Located at the bottom of the Pane:

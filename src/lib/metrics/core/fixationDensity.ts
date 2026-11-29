@@ -13,7 +13,7 @@ import type { StimulusMedia } from '$lib/data/types'
 import { fillWindowFrame, segmentInRange, type WindowFrame } from './dsl'
 import { percentileSorted } from './numeric'
 
-/** The located fixations of some participants on one stimulus within a time range. */
+/** The located fixations of some participants on one stimulus, each within their own time window. */
 export interface ScopedFixations {
   xs: Float32Array
   ys: Float32Array
@@ -39,8 +39,8 @@ export function scopedFixations(
   spatial: Float32Array,
   stimulusId: number,
   participantIds: readonly number[],
-  timeStart: number,
-  timeEnd: number,
+  /** Each participant's own time window, parallel to `participantIds` (end 0 = open). */
+  windows: readonly { timeStart: number; timeEnd: number }[],
   weight: 'duration' | 'count'
 ): ScopedFixations {
   let capacity = 0
@@ -64,6 +64,7 @@ export function scopedFixations(
     const { startIndex, endIndex } = reader.getFixationRange(stimulusId, participantIds[p])
     const rStart = reader.getParticipantStartTime(stimulusId, participantIds[p])
     const rEnd = reader.getParticipantEndTime(stimulusId, participantIds[p])
+    const { timeStart, timeEnd } = windows[p]
     for (let k = startIndex; k < endIndex; k++) {
       const i = fixIdx[k]
       const base = i * SEGMENT_STRIDE

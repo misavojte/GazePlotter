@@ -3,6 +3,7 @@ import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { GridGeometry } from '$lib/metrics/core/fixationDensity'
 import type { ParticipantScope } from '$lib/data/types'
 import type { PlaybackSettings } from '$lib/plots/shared/playbackFields'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 
 export type FixationHeatmapAccumulate = 'duration' | 'count'
 export type FixationHeatmapNormalization = 'share' | 'mean'
@@ -31,6 +32,13 @@ export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & 
   background: StimulusBackground
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
 }
 
 /** One contributing participant: W_j > 0. */
@@ -82,6 +90,8 @@ export interface FixationHeatmapData {
   participantIndex: Uint32Array
   participants: HeatmapParticipant[]
   summary: HeatmapDataSummary
+  /** Selected participants without a time window (an event their trial lacks): not in the map. */
+  leftOut?: LeftOut
 }
 
 export type FixationHeatmapUnavailableReason =
@@ -90,7 +100,9 @@ export type FixationHeatmapUnavailableReason =
   | 'none-in-range'
   | 'no-coordinates'
   | 'none-on-media'
+  /** No selected participant has a time window (`leftOut` says why). */
+  | 'no-window'
 
 export type FixationHeatmapTransformResult =
   | { kind: 'ok'; data: FixationHeatmapData }
-  | { kind: 'unavailable'; reason: FixationHeatmapUnavailableReason }
+  | { kind: 'unavailable'; reason: FixationHeatmapUnavailableReason; leftOut?: LeftOut }

@@ -2,6 +2,8 @@ import { getNumberOfFixations, getParticipant, getParticipantsIds, getStimuliInS
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
 import type { DistributionAxis, DistributionSlot } from './types'
+import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { timeRangeOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 /**
  * The participant dimension every comparison axis shares: one Scope and one
@@ -12,28 +14,29 @@ import type { DistributionAxis, DistributionSlot } from './types'
  */
 export function distributionParticipants(
   engine: DataEngine,
-  settings: ParticipantScope & {
-    stimulusId: number
-    timelineStart?: number
-    timelineEnd?: number
-    aoiSelectionId?: number
-  }
-): Pick<DistributionAxis, 'scopes' | 'participantNames'> {
-  const participantIds = getParticipantsIds(engine, settings, settings.stimulusId)
-  const timeStart = settings.timelineStart ?? 0
-  const timeEnd = settings.timelineEnd ?? 0
+  settings: ParticipantScope &
+    TimelineRangeSettings & {
+      stimulusId: number
+      aoiSelectionId?: number
+    }
+): Pick<DistributionAxis, 'scopes' | 'participantNames' | 'leftOut'> {
+  // Each participant's own window: an event range differs per trial.
+  const { participantIds, windows, leftOut } = resolveWindows(
+    engine,
+    settings.stimulusId,
+    getParticipantsIds(engine, settings, settings.stimulusId),
+    timeRangeOf(settings)
+  )
   return {
-    scopes: participantIds.map(participantId => ({
+    scopes: participantIds.map((participantId, i) => ({
       engine,
       stimulusId: settings.stimulusId,
       participantId,
-      timeStart,
-      timeEnd,
+      ...windows[i],
       aoiSelectionId: settings.aoiSelectionId,
     })),
-    participantNames: participantIds.map(
-      id => getParticipant(engine, id).displayedName
-    ),
+    participantNames: participantIds.map(id => getParticipant(engine, id).displayedName),
+    ...(leftOut ? { leftOut } : {}),
   }
 }
 

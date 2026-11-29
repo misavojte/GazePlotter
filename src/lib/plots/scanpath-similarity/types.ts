@@ -1,3 +1,4 @@
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
 
@@ -17,6 +18,13 @@ export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings 
   metricInstanceIds: string[]
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   view: ScanpathSimilarityView
   /** Matrix row and column order: the participant list, or similar participants
    *  side by side (see similarityOrder). Unset = participant order. */
@@ -56,6 +64,8 @@ export interface ScanpathSimilarityData {
   size: number
   /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
   noMetric?: boolean
+  /** Participants with no time window here (an event their trial lacks), left out. */
+  leftOut?: LeftOut
 }
 
 export interface ScangraphData {

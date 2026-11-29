@@ -33,6 +33,7 @@ import {
   resolveCsvFormatOptions,
 } from '../encoders/csv'
 import type { PlotMetricContract } from '$lib/metrics/filters'
+import { eventRangeText, resolveTimeWindow, type EventPoint, type TimeRange } from '$lib/data/engine/timeWindow'
 
 export const METRIC_EXPORT_CONTRACT_LONG: PlotMetricContract = {
   outputShape: ['scalar', 'aoi-vector', 'aoi-pair-matrix', 'participant-pair-matrix'],
@@ -93,8 +94,17 @@ export type MetricDataExportOptions = {
   metricInstanceIds: string[]
   format: 'long' | 'wide'
   csvOptions?: CsvFormatOptions
+  /** ms from time 0, or, with `startEvent`/`endEvent`, from that event's first
+   *  onset in each trial (see `resolveTimeWindow`). `timeEnd` 0 = open. */
   timeStart?: number
   timeEnd?: number
+  startEvent?: string
+  endEvent?: string
+  /** Which occurrence (1-based, -1 = last) and point of it; see `TimeRange`. */
+  startOccurrence?: number
+  endOccurrence?: number
+  startPoint?: EventPoint
+  endPoint?: EventPoint
   /** Displayed names of the AOIs to compute on, as a plot's AOI selection
    *  does: fixations on the other AOIs count as No AOI. Unset = all AOIs. */
   aoiNames?: ReadonlySet<string>
@@ -293,20 +303,50 @@ export async function exportMetrics(
   stimulusCount: number
   /** Ids of the instances naming an AOI, type, or channel that some stimulus lacks. */
   refMissing: string[]
+  /** Trials left out for having no time window (an event they lack). */
+  leftOut: { participant: string; stimulus: string; reason: string }[]
 }> {
   const { decimalSeparator } = resolveCsvFormatOptions(options.csvOptions)
   const timeStart = options.timeStart ?? 0
   const timeEnd = options.timeEnd ?? 0
+  // An offset from an event may be negative; a time from time 0 may not.
   if (
     !Number.isFinite(timeStart) ||
     !Number.isFinite(timeEnd) ||
-    timeStart < 0 ||
-    timeEnd < 0
+    (timeStart < 0 && !options.startEvent) ||
+    (timeEnd < 0 && !options.endEvent)
   ) {
     throw new Error('Time range must be a non-negative number of milliseconds')
   }
-  if (timeEnd > 0 && timeEnd <= timeStart) {
+  if (!options.startEvent && !options.endEvent && timeEnd > 0 && timeEnd <= timeStart) {
     throw new Error('Time end must be greater than time start')
+  }
+  const range: TimeRange = {
+    start: timeStart,
+    end: timeEnd,
+    startEvent: options.startEvent,
+    endEvent: options.endEvent,
+    startOccurrence: options.startOccurrence,
+    endOccurrence: options.endOccurrence,
+    startPoint: options.startPoint,
+    endPoint: options.endPoint,
+  }
+  // Trials with no window (an event they lack), each said once.
+  const leftOut = new Map<string, { participant: string; stimulus: string; reason: string }>()
+  /** The trial's scope window, clamped to the participant's own recording end
+   *  (so windowed timelines stay ragged per participant), or null without one. */
+  const windowOf = (stimulusId: number, participantId: number) => {
+    const window = resolveTimeWindow(engine, stimulusId, participantId, range)
+    if (!window.ok) {
+      leftOut.set(`${stimulusId}|${participantId}`, {
+        participant: getParticipant(engine, participantId).displayedName,
+        stimulus: getStimulus(engine, stimulusId).displayedName,
+        reason: window.reason,
+      })
+      return null
+    }
+    const end = window.timeEnd > 0 ? window.timeEnd : getStimulusHighestEndTime(engine, stimulusId)
+    return { timeStart: window.timeStart, timeEnd: Math.min(end, getParticipantEndTime(engine, stimulusId, participantId)) }
   }
   const includeCodebook = !!options.includeCodebook
   // Passed where a plot passes its selection id; getAois resolves either.
@@ -386,7 +426,6 @@ export async function exportMetrics(
       for (const stimulusId of options.stimulusIds) {
         const stimulusName = getStimulus(engine, stimulusId).displayedName
         const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-        const effectiveTimeEnd = timeEnd > 0 ? timeEnd : getStimulusHighestEndTime(engine, stimulusId)
         for (const group of options.groups) {
           const participantIds = options.recordedOnly
             ? group.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
@@ -395,13 +434,13 @@ export async function exportMetrics(
           // then one row per cell, reduced across those who have a value there.
           const cells = new Map<string, { inst: MetricInstance; unit: string; cell: ExportCell; values: number[] }>()
           for (const participantId of participantIds) {
-            const participantEnd = getParticipantEndTime(engine, stimulusId, participantId)
+            const window = windowOf(stimulusId, participantId)
+            if (!window) continue
             const scope: Scope = {
               engine,
               stimulusId,
               participantId,
-              timeStart,
-              timeEnd: Math.min(effectiveTimeEnd, participantEnd),
+              ...window,
               aoiSelectionId,
             }
             const batchResult = queryBatch(perParticipantInstances, scope)
@@ -450,7 +489,6 @@ export async function exportMetrics(
         ? options.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
         : options.participantIds
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-      const effectiveTimeEnd = timeEnd > 0 ? timeEnd : getStimulusHighestEndTime(engine, stimulusId)
 
       // Per-participant metrics: each result flattens to cells via resultCells.
       for (const participantId of participantIds) {
@@ -464,13 +502,13 @@ export async function exportMetrics(
         // fabricated zero-value windows up to the stimulus-global end (the
         // evolving-metrics pattern). Plain metrics are unaffected — no segment
         // exists past the participant's end, so the clip is a no-op for them.
-        const participantEnd = getParticipantEndTime(engine, stimulusId, participantId)
+        const window = windowOf(stimulusId, participantId)
+        if (!window) continue
         const scope: Scope = {
           engine,
           stimulusId,
           participantId,
-          timeStart,
-          timeEnd: Math.min(effectiveTimeEnd, participantEnd),
+          ...window,
           aoiSelectionId,
         }
 
@@ -492,12 +530,15 @@ export async function exportMetrics(
       // Relational metrics are group-level: the upper triangle of the
       // participant×participant matrix, one row per unordered pair.
       if (relationalInstances.length > 0) {
+        const windowed = participantIds.flatMap(pid => {
+          const window = windowOf(stimulusId, pid)
+          return window ? [{ pid, window }] : []
+        })
         const groupScope: GroupScope = {
           engine,
           stimulusId,
-          participantIds,
-          timeStart,
-          timeEnd: effectiveTimeEnd,
+          participantIds: windowed.map(w => w.pid),
+          windows: windowed.map(w => w.window),
           aoiSelectionId,
         }
         for (const inst of relationalInstances) {
@@ -658,7 +699,6 @@ export async function exportMetrics(
         ? options.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
         : options.participantIds
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-      const effectiveTimeEnd = timeEnd > 0 ? timeEnd : getStimulusHighestEndTime(engine, stimulusId)
 
       // Relational results are group-level: computed ONCE per stimulus, then
       // read per row. `indexByPid` avoids an indexOf per cell.
@@ -667,12 +707,15 @@ export async function exportMetrics(
         { matrix: readonly number[]; size: number; indexByPid: Map<number, number> }
       >()
       if (relationalInstances.length > 0) {
+        const windowed = participantIds.flatMap(pid => {
+          const window = windowOf(stimulusId, pid)
+          return window ? [{ pid, window }] : []
+        })
         const groupScope: GroupScope = {
           engine,
           stimulusId,
-          participantIds,
-          timeStart,
-          timeEnd: effectiveTimeEnd,
+          participantIds: windowed.map(w => w.pid),
+          windows: windowed.map(w => w.window),
           aoiSelectionId,
         }
         for (const inst of relationalInstances) {
@@ -695,13 +738,13 @@ export async function exportMetrics(
 
         await reportProgress(onProgress, count, total, `Computing metrics for ${participantName} · ${stimulusName}`)
 
-        const participantEnd = getParticipantEndTime(engine, stimulusId, participantId)
+        const window = windowOf(stimulusId, participantId)
+        if (!window) continue
         const scope: Scope = {
           engine,
           stimulusId,
           participantId,
-          timeStart,
-          timeEnd: Math.min(effectiveTimeEnd, participantEnd),
+          ...window,
           aoiSelectionId,
         }
 
@@ -790,7 +833,8 @@ export async function exportMetrics(
 
         const maxEndStr = timeEnd > 0 ? `${timeEnd}` : 'max'
         const timeRangeStr =
-          timeStart === 0 && timeEnd === 0 ? 'full' : `t ∈ [${timeStart}, ${maxEndStr}] ms`
+          eventRangeText(range) ??
+          (timeStart === 0 && timeEnd === 0 ? 'full' : `t ∈ [${timeStart}, ${maxEndStr}] ms`)
 
         cbRows.push([
           deDupLabel,
@@ -824,6 +868,7 @@ export async function exportMetrics(
       metricCount: selectedInstances.length,
       stimulusCount: options.stimulusIds.length,
       refMissing: [...refMissingMap.keys()],
+      leftOut: [...leftOut.values()],
     }
   }
 }

@@ -1,7 +1,7 @@
 import { defineMetric, getRecipe } from '../../core/defineMetric'
 import { pairMatrix } from '../../core/pairMatrix'
 import { enumParam } from '../../core/params'
-import { runRaw } from '../../core/runtime'
+import { participantScope, runRaw } from '../../core/runtime'
 import type { MetricInstance } from '../../instances'
 
 const params = [
@@ -56,7 +56,7 @@ defineMetric({
       label: '',
       projection: { kind: 'identity-aoi-pair-matrix' },
     }
-    const vectors = participantIds.map(participantId => runRaw(counts, instance, { ...scope, participantId }))
+    const vectors = participantIds.map((_, index) => runRaw(counts, instance, participantScope(scope, index)))
     return { matrix: pairMatrix(vectors, cosine), participantIds }
   },
 })

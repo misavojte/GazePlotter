@@ -133,16 +133,19 @@ export function collectAllScanpaths(
   participantIds: readonly number[],
   aois: readonly ExtendedInterpretedDataType[],
   collapsed: boolean,
-  timeStart: number = 0,
-  timeEnd: number = 0,
+  /** The window of the `index`-th participant; default the whole recording. */
+  windowOf: (index: number) => { timeStart: number; timeEnd: number } = () => ({ timeStart: 0, timeEnd: 0 }),
 ): { participantId: number; label: string; scanpath: string }[] {
   const meta = engine.metadata
   if (!meta) return []
 
   const aoiLookup = aoiLetterIndex(aois)
-  return participantIds.map(pid => ({
-    participantId: pid,
-    label: meta.participants.data[pid]?.[1] ?? meta.participants.data[pid]?.[0] ?? `P${pid}`,
-    scanpath: encodeScanpath(engine, stimulusId, pid, aoiLookup, collapsed, timeStart, timeEnd),
-  }))
+  return participantIds.map((pid, index) => {
+    const { timeStart, timeEnd } = windowOf(index)
+    return {
+      participantId: pid,
+      label: meta.participants.data[pid]?.[1] ?? meta.participants.data[pid]?.[0] ?? `P${pid}`,
+      scanpath: encodeScanpath(engine, stimulusId, pid, aoiLookup, collapsed, timeStart, timeEnd),
+    }
+  })
 }

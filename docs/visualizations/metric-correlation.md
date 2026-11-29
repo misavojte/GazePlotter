@@ -73,8 +73,9 @@ Select the statistical algorithm used to calculate correlation coefficients:
 
 ### Time range
 Filter the temporal range.
-- **Start / ms**: Limit the minimum time boundary.
-- **End / ms (0 = Auto)**: Limit the maximum time boundary, or leave at 0 for automatic duration matching.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *End* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t during GIS visible*, and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+- A participant whose trial lacks the event has no window there and is left out; the colorbar title says how many and why, for example *2 left out: no Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
 
 ### Areas of Interest
 Filters which Areas of Interest (AOIs) are active for the metric calculations. No fixations are dropped, and whole-stimulus metrics (the `-any` instances) are unaffected.

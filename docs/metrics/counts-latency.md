@@ -44,12 +44,12 @@ The number of times a participant entered and exited an AOI. A visit consists of
 - **Scientific Meaning**: Reflects search-and-compare behaviors. A high visit count with short visit durations suggests the participant was toggling back and forth to compare information across regions.
 
 ### 3. Time to First Fixation (`timeToFirstFixation` / TTFF)
-The elapsed time (in milliseconds) from stimulus onset (time = 0) until the onset of the very first fixation landing within a target AOI.
+The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, until the onset of the very first fixation landing within a target AOI. What time 0 is depends on the source; see the time-base note under [Time to First Eye Movement](/docs/metrics/eye-movement/).
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `ms`
 - **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. A rolling window would calculate "time to first fixation within this window" (which is just relative entry latency), which violates the standard eye-tracking definition.
-- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell.
+- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell. With a time range set, the clock starts at the start of the range: the first fixation on the AOI in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within an interval that starts at a different moment in each trial.)
 - **Measurement class**: Intensive (normalized). A per-participant latency, averaged across participants; latencies do not add into a cohort total.
 - **Scientific Meaning**: A measure of visual salience. AOIs with low TTFF values are highly salient and captured the participant's attention first, either due to bottom-up visual features (e.g., high contrast, bright colors) or top-down task goals.
 

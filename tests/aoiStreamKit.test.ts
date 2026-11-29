@@ -46,6 +46,7 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
     yAxisLabel: 'Dwell time / ms',
     unit: 'ms',
     windowLabel: '100 ms window',
+    timeAxisTitle: 'Elapsed time / ms · 100 ms window',
     ...over,
   }
 }

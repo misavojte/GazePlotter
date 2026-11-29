@@ -1,7 +1,9 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { INACTIVE_COLOR } from '$lib/color'
-import { withQualifiers, timeRangeQualifier } from '$lib/plots/shared/labels'
+import { withQualifiers } from '$lib/plots/shared/labels'
+import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
+import { leftOutQualifier } from '$lib/data/engine/timeWindow'
 import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
@@ -31,7 +33,8 @@ function buildLegendTitle(result: MetricCorrelationResult): string {
     `${method} correlation coefficient`,
     `N = ${baseN}`,
     minN < baseN ? `min pairwise n = ${minN}` : null,
-    timeRangeQualifier(result.timelineStart ?? 0, result.timelineEnd ?? 0)
+    rangeQualifierOf(result),
+    leftOutQualifier(result.leftOut)
   )
 }
 

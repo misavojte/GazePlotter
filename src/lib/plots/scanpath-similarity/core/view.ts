@@ -5,8 +5,9 @@ import {
   buildMetricLabel,
   formatInstanceLabel,
   resolvePickedInstance,
-  timeRangeQualifier,
 } from '$lib/plots/shared'
+import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
+import { leftOutQualifier } from '$lib/data/engine/timeWindow'
 import {
   METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
@@ -104,7 +105,7 @@ export function deriveScanpathSimilarityView(
       legendTitle: buildMetricLabel(resolvedInstance, {
         fallback: 'Similarity',
         projection: 'full',
-        extra: [timeRangeQualifier(settings.timelineStart ?? 0, settings.timelineEnd ?? 0)],
+        extra: [rangeQualifierOf(settings), leftOutQualifier(similarityData.leftOut)],
       }),
       placeholder: noMetric
         ? METRIC_MISSING_MESSAGE

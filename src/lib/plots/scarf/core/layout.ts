@@ -3,10 +3,12 @@
 import { participantIndexAxisWidth, rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import { PLOT_BORDER_PX, PLOT_EDGE_PAD_TOP } from '$lib/plots/shared/const'
 import type { FrameGutters } from '$lib/plots/shared/frame'
-import { rangeQualifier, timeRangeQualifier, withQualifiers } from '$lib/plots/shared/labels'
+import { rangeQualifier, withQualifiers } from '$lib/plots/shared/labels'
+import { rangeQualifierOf, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import { leftOutQualifier, type LeftOut } from '$lib/data/engine/timeWindow'
 import { computeGroupedLegendGeometry, LEGEND_CONFIG } from '$lib/plots/shared/legendRendering'
 import { SCARF_LAYOUT } from '../const'
-import type { ScarfStyling } from '../types'
+import type { ScarfPlotSettings, ScarfStyling } from '../types'
 
 /**
  * The scarf's frame declaration: the label column and border pixel as padding,
@@ -270,20 +272,19 @@ export function calculateOverlayMinRowPitch(concurrency: number): number {
  * clipped to a sub-extent (not the full stimulus) the range trails as a mid-dot
  * qualifier in math-interval notation, so a researcher (and a static export)
  * can see the analysis is not on the full recording — relative `%` ticks and
- * order-index ticks otherwise hide the absolute / index bounds.
+ * order-index ticks otherwise hide the absolute / index bounds. An absolute
+ * axis locked on a start event is the time from it (`"Time from Task start /
+ * ms"`), and participants an event range left out are said last.
  */
 export function getXAxisLabel(
-  timelineType: 'absolute' | 'relative' | 'ordinal',
-  timelineStart = 0,
-  timelineEnd = 0,
-  ordinalStart = 0,
-  ordinalEnd = 0
+  settings: TimelineRangeSettings & Pick<ScarfPlotSettings, 'timeline' | 'ordinalStart' | 'ordinalEnd'>,
+  leftOut?: LeftOut
 ): string {
-  if (timelineType === 'ordinal') {
-    return withQualifiers('Order index', rangeQualifier('i', ordinalStart, ordinalEnd))
+  if (settings.timeline === 'ordinal') {
+    return withQualifiers('Order index', rangeQualifier('i', settings.ordinalStart ?? 0, settings.ordinalEnd ?? 0))
   }
-  const quantity = timelineType === 'absolute' ? 'Elapsed time / ms' : 'Elapsed time / %'
-  return withQualifiers(quantity, timeRangeQualifier(timelineStart, timelineEnd))
+  const quantity = settings.timeline === 'absolute' ? timeAxisQuantity(settings) : 'Elapsed time / %'
+  return withQualifiers(quantity, rangeQualifierOf(settings), leftOutQualifier(leftOut))
 }
 /**
  * Creates a unified identifier mapping system for Scarf Plots, indexed in

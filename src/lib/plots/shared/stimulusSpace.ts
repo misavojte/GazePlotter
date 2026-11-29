@@ -27,9 +27,6 @@ import { linearTicksFor } from './ticks'
 /** The settings a stimulus-space plot's shell and frame read. */
 export type StimulusSettings = PlaybackSettings & {
   background: StimulusBackground
-  /** The time range the data was cut to; the play span follows it. */
-  timelineStart?: number
-  timelineEnd?: number
   /** The one participant the plot is about (a scanpath panel): a rail hover marks it with the time. */
   participantId?: number
 }
@@ -43,6 +40,17 @@ export interface StimulusInput {
    * placeholder): no play bar, an empty span.
    */
   dataEnd: number | null
+  /**
+   * The time window the data was cut to, in recording ms (end 0 = to the data's
+   * end): the play span follows it. An event range resolves to the one
+   * participant's own window.
+   */
+  span: { start: number; end: number }
+  /**
+   * Why playback is off, said on the play bar; null when it plays. A pooled
+   * plot over an event range has no recording time all its participants share.
+   */
+  playbackOff: string | null
   /** Why there is nothing to draw: the data placeholder. */
   unavailableMessage: PlotPlaceholderContent | null
   /** The stimulus's reference medium, drawn under the data. */
@@ -74,7 +82,8 @@ export interface PlayerState {
 export function playerOf(input: StimulusInput): PlayerState {
   return (
     input.player ?? {
-      playTime: input.settings.playTime ?? null,
+      // Playback off shows everything, as parked.
+      playTime: input.playbackOff ? null : (input.settings.playTime ?? null),
       trail: input.trailLength,
       isPlaying: false,
       onClock: false,

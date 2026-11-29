@@ -7,6 +7,7 @@ import { participantScopeLabel, stimulusParticipantsSubtitle, subtitleParts } fr
 import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { PlotHighlightSpec } from '$lib/plots/shared/highlightLink'
 import { collectDistribution } from './collect'
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import { deriveDistributionFigure, type DistributionDisclosures, type DistributionView } from './figure'
 import { distributionDefaults, distributionVisualizationSection } from './paneSection'
 import type { DistributionAxis, DistributionResult, StatisticalOverlayType } from './types'
@@ -14,14 +15,14 @@ import type { DistributionAxis, DistributionResult, StatisticalOverlayType } fro
 /** The settings of a comparison plot whose categories are stimuli: it has no stimulus of its own. */
 export type StimulusSpanningSettings<TOrder extends string = string> = Omit<
   DistributionPlotSettings<TOrder>,
-  'stimulusId' | 'timelineStart' | 'timelineEnd'
+  'stimulusId' | keyof TimelineRangeSettings
 > & {
   /** Per-plot stimulus SELECTION id; unset/0 = all stimuli. */
   stimulusSelectionId?: number
 }
 
 /** The settings every comparison plot of one stimulus stores; `TOrder` is its category-order value. */
-export type DistributionPlotSettings<TOrder extends string = string> = ParticipantScope & {
+export type DistributionPlotSettings<TOrder extends string = string> = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number
   /** Metric-library reference; an array (0 or 1 long) so persistence matches multi-select plots. */
   metricInstanceIds: string[]
@@ -29,8 +30,6 @@ export type DistributionPlotSettings<TOrder extends string = string> = Participa
   orderBy: 'value' | TOrder
   orderDirection: 'asc' | 'desc'
   scaleRange: [number, number]
-  timelineStart?: number
-  timelineEnd?: number
   statisticalOverlay: StatisticalOverlayType
   /** Highlighted slots by their axis `id`; a row label toggles its own. */
   highlights?: string[]

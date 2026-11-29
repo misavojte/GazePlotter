@@ -14,7 +14,9 @@
    * media and the play bar, and hands the kit their state as plain values
    * (`input.player`), so the scene rebuilds on every tick while the kit stays
    * pure. Export renders through it too, with the inert host (no clock): the
-   * saved moment, else the rest.
+   * saved moment, else the rest. A view with playback off (`input.playbackOff`)
+   * stays off the clock and parked, with no play bar; the view says why
+   * where it lists what it leaves out.
    */
   interface Props extends CanvasExportProps {
     kit: PlotKit<I, C, S, H, St>
@@ -32,11 +34,13 @@
   const mediaStimulusId = $derived(settings?.stimulusId)
   const trailLength = $derived(input.trailLength)
   const playbackSpeed = $derived(settings?.playbackSpeed ?? 1)
-  const savedTime = $derived(settings?.playTime ?? null)
-  const timelineStart = $derived(settings?.timelineStart ?? 0)
-  const timelineEnd = $derived(settings?.timelineEnd ?? 0)
+  const playbackOff = $derived(input.playbackOff)
+  const savedTime = $derived(playbackOff ? null : (settings?.playTime ?? null))
+  const spanStart = $derived(input.span.start)
+  const spanEnd = $derived(input.span.end)
   const participantId = $derived(settings?.participantId)
-  const playback = $derived(host.playback)
+  // Off: the plot never joins the clock, so it stays parked on everything.
+  const playback = $derived(playbackOff ? null : host.playback)
 
   // A medium the browser can't decode falls back to the fixation clock, and
   // the bar says why the background is missing.
@@ -63,8 +67,8 @@
     mediaElement: () => mediaElement,
     hasData: () => dataEnd !== null,
     dataEnd: () => dataEnd ?? 0,
-    timelineStart: () => timelineStart,
-    timelineEnd: () => timelineEnd,
+    timelineStart: () => spanStart,
+    timelineEnd: () => spanEnd,
     speed: () => playbackSpeed,
     trailLength: () => trailLength,
     savedTime: () => savedTime,
@@ -74,7 +78,7 @@
   let trail = $derived(trailLength)
 
   const playerState = $derived<PlayerState>({
-    playTime: player.playTime,
+    playTime: playbackOff ? null : player.playTime,
     trail,
     isPlaying: player.isPlaying,
     onClock: player.clock !== null,
@@ -84,8 +88,8 @@
   })
   const kitInput = $derived({ ...input, player: playerState })
 
-  /** The bar gets its own row below the canvas, on screen only. */
-  const hasPlayBar = $derived(dataEnd !== null && playback !== null)
+  /** The bar gets its own row below the canvas, on screen only, and none when playback is off. */
+  const hasPlayBar = $derived(dataEnd !== null && host.playback !== null && !playbackOff)
   const canvasHeight = $derived(hasPlayBar ? Math.max(60, height - PLAY_BAR_HEIGHT) : height)
 
   // ── Play bar: hovering its rail marks that moment on the stimulus's other plots.

@@ -119,8 +119,7 @@ function worldOf(d: FixationHeatmapData): Rect {
 function windowOf(input: FixationHeatmapInput) {
   const { playTime, trail } = playerOf(input)
   if (playTime === null) return null
-  const timelineStart = input.settings.timelineStart ?? 0
-  const timelineEnd = input.settings.timelineEnd ?? 0
+  const { start: timelineStart, end: timelineEnd } = input.span
   const end = timelineEnd > 0 ? Math.min(playTime, timelineEnd) : playTime
   const start = Math.max(timelineStart, trail > 0 ? playTime - trail : -Infinity)
   return { start, end }

@@ -37,6 +37,7 @@ import {
   inDefaultExport,
 } from '$lib/data/export/mappers/metrics'
 import { ingest } from '$lib/data/ingest/ingest'
+import { eventRangeText } from '$lib/data/engine/timeWindow'
 import type { DataCapabilities } from '$lib/data/types'
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { soundReductions } from '$lib/metrics/core/measurement'
@@ -78,7 +79,7 @@ Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
-  --start <ms> --end <ms>  Time range, from the start of each stimulus recording
+  --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
   --out <file.csv>         Write there, with <stem>.analysis.json and <stem>.run.json (how to rerun) beside it
   --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .)
@@ -173,12 +174,33 @@ function valueProblems({ format, per, decimal, start, end, codebook, out, prompt
   if (codebook && !out) problems.push('--codebook needs --out: the codebook is a second file.')
   if (out && (/(^|[\\/])\.?(\.csv)?$/i.test(out) || out.includes('*')))
     problems.push(`--out is a file name, not ${out}.`)
-  const bad = Object.entries({ start, end }).filter(([, text]) => text !== undefined && !/^\d+(\.\d+)?$/.test(text))
-  for (const [name, text] of bad) problems.push(`--${name} is a time in milliseconds, not ${text}.`)
-  if (bad.length === 0 && Number(end ?? 0) > 0 && Number(end) <= Number(start ?? 0))
-    problems.push(`--end ${end} is not after --start ${start}.`)
+  const bounds = { start: start === undefined ? undefined : bound(start), end: end === undefined ? undefined : bound(end) }
+  for (const [name, b] of Object.entries(bounds))
+    if (b === null) problems.push(`--${name} is ms from time 0 or an event with an offset ("Task start+200"), not ${name === 'start' ? start : end}.`)
+  // Only two times can be compared before the data are read.
+  const [s, e] = [bounds.start, bounds.end]
+  if (s && e && !s.event && !e.event && e.ms > 0 && e.ms <= s.ms) problems.push(`--end ${end} is not after --start ${start}.`)
   for (const pair of prompt) if (!pair.includes('=')) problems.push(`--prompt is id=value, not ${pair}.`)
   return problems
+}
+
+/**
+ * A bound of the time range: a number of ms from time 0 (not negative), or an
+ * event's displayed name with an optional signed offset in ms, `Task start+200`.
+ * `null` when it is neither.
+ */
+function bound(text: string): { event?: string; occurrence?: number; point?: 'onset' | 'end'; ms: number } | null {
+  const t = text.trim()
+  if (/^\d+(\.\d+)?$/.test(t)) return { ms: Number(t) }
+  // name, then #n or #last (the occurrence), :onset or :end (the point), then +ms or -ms.
+  const m = /^(.*?\S)\s*(?:#\s*(\d+|last))?\s*(?::\s*(onset|end))?\s*(?:([+-])\s*(\d+(?:\.\d+)?))?$/i.exec(t)
+  if (!m || /^[-+]?\d/.test(t) || m[2] === '0') return null
+  return {
+    event: m[1],
+    ...(m[2] ? { occurrence: m[2].toLowerCase() === 'last' ? -1 : Number(m[2]) } : {}),
+    ...(m[3] ? { point: m[3].toLowerCase() as 'onset' | 'end' } : {}),
+    ms: m[5] ? Number(m[5]) * (m[4] === '-' ? -1 : 1) : 0,
+  }
 }
 
 /** Exit 2: something asked for could not be applied. */
@@ -291,10 +313,12 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
   async metrics(paths, values, io) {
     const format = values.format as 'long' | 'wide'
     const { decimal } = values
-    const timeStart = Number(values.start ?? 0)
-    const timeEnd = Number(values.end ?? 0)
+    const startBound = values.start === undefined ? { ms: 0 } : bound(values.start)!
+    const endBound = values.end === undefined ? { ms: 0 } : bound(values.end)!
+    const timeStart = startBound.ms
+    const timeEnd = endBound.ms
     // Seconds given for milliseconds compute over next to nothing: said, since the table would not.
-    if (timeEnd > 0 && timeEnd < 100)
+    if (!endBound.event && timeEnd > 0 && timeEnd < 100)
       io.stderr(`warning: --end ${timeEnd} is ${timeEnd} milliseconds; for ${timeEnd} seconds write ${timeEnd * 1000}\n`)
     const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
     const stem = out?.slice(0, -4)
@@ -323,6 +347,16 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const groups = entityGroups(engine, 'participants', values.participants, unmatched)
     const participantIds = [...new Set(groups.flatMap(g => g.ids))]
     const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
+    // An event bound names a channel of these files (by displayed name, trimmed).
+    const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
+    for (const [name, b] of [['start', startBound], ['end', endBound]] as const) {
+      if (!b.event || channels.includes(b.event)) continue
+      unmatched.push(
+        channels.length === 0
+          ? `--${name} ${b.event}: these files have no event data; add the event files to the same command (docs/upload-data/events)`
+          : `--${name}: no event ${b.event}.${nearOrAll(b.event, channels)}`
+      )
+    }
     if (!values.metrics && !listed) {
       settle(unmatched, values, io)
       const library = fit.map(i => `  ${i.id}  ${i.label}`)
@@ -415,6 +449,12 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       csvOptions: { decimalSeparator: decimal as '.' | ',' },
       timeStart,
       timeEnd,
+      startEvent: startBound.event,
+      endEvent: endBound.event,
+      startOccurrence: startBound.occurrence,
+      endOccurrence: endBound.occurrence,
+      startPoint: startBound.point,
+      endPoint: endBound.point,
       includeCodebook: values.codebook,
       recordedOnly: true,
     }).catch(error => {
@@ -430,6 +470,12 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     }
     for (const id of result.refMissing)
       io.stderr(`warning: ${id} names an AOI, type, or channel that some stimuli do not have (empty there)\n`)
+    // Trials whose event the range starts or ends at is missing have no window, so no rows.
+    if (result.leftOut.length > 0)
+      io.stderr(
+        `note: ${result.leftOut.length} trials have no time window (${result.leftOut[0].reason}), so the table leaves them out; ` +
+          (out ? `${stem}.run.json lists them as noWindow\n` : `e.g. ${result.leftOut[0].participant} on ${result.leftOut[0].stimulus}\n`)
+      )
     // Trials a participant did not record have no rows: easy to miss when counting rows per trial.
     const emptyTrials = stimulusIds.flatMap(s =>
       participantIds
@@ -478,11 +524,27 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
         timeStart,
         timeEnd,
+        // The window in words, as the codebook gives it.
+        ...(startBound.event || endBound.event
+          ? {
+              window: eventRangeText({
+                start: timeStart,
+                end: timeEnd,
+                startEvent: startBound.event,
+                endEvent: endBound.event,
+                startOccurrence: startBound.occurrence,
+                endOccurrence: endBound.occurrence,
+                startPoint: startBound.point,
+                endPoint: endBound.point,
+              }),
+            }
+          : {}),
         format,
         per: values.per,
         decimal,
         rows: result.rows,
         emptyTrials,
+        noWindow: result.leftOut,
         notApplied,
         rerun: [
           'metrics',

@@ -29,7 +29,6 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameAxes, FrameHit, GradientLegendSlot } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
-import { withQualifiers } from '$lib/plots/shared/labels'
 import {
   LEGEND_CONFIG,
   calculateFlatLegendHeight,
@@ -53,6 +52,7 @@ import {
 } from './layout'
 import { drawCatmullRom } from './path'
 import type { AoiStreamInput } from './view'
+import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
 
 type Alignment = NonNullable<AoiStreamPlotSettings['alignment']>
 
@@ -83,11 +83,9 @@ function streamAxes(
 ): FrameAxes | null {
   if (data.binCount <= 0) return null
   // Pixel-independent axis domains; `yDomain` is the one the stream coordinates scale by.
-  // Time is the main axis here, so the binning window is a mid-dot qualifier on
-  // the time label (e.g. "Elapsed time / ms · 500 ms window / 100 ms step"); no
-  // time-range qualifier — the axis itself shows the range. Ticks are chosen
-  // for the axis's real width (Extended Wilkinson).
-  const bottom = { ticksFor: timelineTicksFor(data.timeline), title: withQualifiers('Elapsed time / ms', data.windowLabel) }
+  // The title (e.g. "Elapsed time / ms · 500 ms window / 100 ms step") is the
+  // transformer's. Ticks are chosen for the axis's real width (Extended Wilkinson).
+  const bottom = { ticksFor: timelineTicksFor(data.timeline), title: data.timeAxisTitle }
   // Row plots (heatmap, ridgeline): only the time axis is a line.
   if (alignment === 'heatmap') return { bottom, left: { reserve: heatmapAoiLabels }, outline: 'bottom' }
   if (alignment === 'ridgeline') {
@@ -161,7 +159,11 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
         : PLOT_BORDER_PX + TICK_LENGTH
 
     return {
-      placeholder: data.noMetric ? METRIC_MISSING_MESSAGE : null,
+      placeholder: data.noMetric
+        ? METRIC_MISSING_MESSAGE
+        : data.participants === 0 && data.leftOut
+          ? noWindowPlaceholder(data.leftOut.reason)
+          : null,
       axes: streamAxes(data, alignment, heatmapAoiLabels),
       // PLOT_LEGEND_GAP is folded into the legend block; the legend anchors at
       // frame.legendY + PLOT_LEGEND_GAP.

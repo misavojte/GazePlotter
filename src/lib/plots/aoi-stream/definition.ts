@@ -11,6 +11,7 @@ import { getAois, getParticipantsMaxEndTime } from '$lib/data/engine'
 import { PRESET_PALETTES } from '$lib/color/palettes'
 import { RIDGELINE_SCALE } from './const'
 import type { AoiStreamPlotSettings } from './types'
+import { lockEventOf } from '$lib/plots/shared/timeRange'
 
 // Mode-gated sub-controls hide while `alignment` diverges across a bulk
 // selection — one plot's mode-specific options are meaningless for a mixed set.
@@ -85,8 +86,9 @@ export const aoiStreamPlotDefinition = definePlot<
       input: s => ({ highlights: s.highlights ?? [] }),
     },
   },
-  // x is absolute ms in all four alignments.
-  cursor: { time: s => s.stimulusId },
+  // x is absolute ms in all four alignments, except locked on a start event
+  // (time from each participant's own onset), which shares no ms.
+  cursor: { time: s => (lockEventOf(s) ? null : s.stimulusId) },
   sync: [
     // Same-width plots with a fully-auto timeline share their timeline max, so
     // they compare directly. Customizing any range opts the plot out.

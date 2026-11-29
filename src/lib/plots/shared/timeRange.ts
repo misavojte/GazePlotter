@@ -1,0 +1,271 @@
+import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { getEventChannels } from '$lib/data/engine/selectors/eventDataSelectors'
+import { getNumberOfFixations, getParticipantsIds } from '$lib/data/engine'
+import { getStimulus } from '$lib/data/engine/selectors/entitySelectors'
+import type { SelectOption } from '$lib/shared/components/select'
+import {
+  anchorText,
+  eventRangeText,
+  eventOccurrences,
+  isDuring,
+  occurrenceWord,
+  resolveTimeWindow,
+  resolveWindows,
+  type EventPoint,
+  type LeftOut,
+  type TimeRange,
+} from '$lib/data/engine/timeWindow'
+import { timeRangeQualifier } from './labels'
+import type { PlotPlaceholderContent } from './drawCanvasPlaceholder'
+
+/**
+ * The time range every plot with one keeps in its settings. Without an event,
+ * `timelineStart`/`timelineEnd` are ms from time 0 (end 0 = the end of the
+ * recording); with `timelineStartEvent`/`timelineEndEvent`, they are offsets
+ * from an occurrence of that event in each trial: the n-th (`…Occurrence`,
+ * 1-based, -1 = last; default the first) at its onset or end (`…Point`). The
+ * end counts only occurrences after the start (see `resolveTimeWindow`).
+ */
+export type TimelineRangeSettings = {
+  timelineStart?: number
+  timelineEnd?: number
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: EventPoint
+  timelineEndPoint?: EventPoint
+}
+
+/** Onset or end of the occurrence: the end makes an interval event a window of its own. */
+export const POINT_OPTIONS = [
+  { value: 'onset', label: 'Onset', detail: 'When it began' },
+  { value: 'end', label: 'End', detail: 'When it ended' },
+]
+
+/** More than this many occurrences of one event in a trial are reached as "Last". */
+const MAX_LISTED_OCCURRENCES = 20
+
+/**
+ * The occurrences a bound can pick, from the data: 1st up to the most any
+ * recorded trial of these stimuli has (at most 20), then Last. A start
+ * occurrence says in how many trials it exists, so a choice that leaves people
+ * out shows before it is made; an end counts after each trial's own start, so
+ * its ordinals (Last too) carry no count. A chosen occurrence no trial has stays listed,
+ * marked, so it can be seen and changed.
+ */
+export function occurrenceOptions(
+  engine: DataEngine,
+  stimulusIds: readonly number[],
+  event: string,
+  bound: 'start' | 'end',
+  current?: number
+): SelectOption[] {
+  const counts: number[] = []
+  for (const stimulusId of stimulusIds)
+    for (const participantId of getParticipantsIds(engine, {}, stimulusId)) {
+      if (getNumberOfFixations(engine, stimulusId, participantId) === 0) continue
+      counts.push(event ? eventOccurrences(engine, stimulusId, participantId, event).length : 0)
+    }
+  const trials = counts.length
+  const most = Math.min(Math.max(1, ...counts), MAX_LISTED_OCCURRENCES)
+  const inTrials = (n: number) => `In ${counts.filter(c => c >= n).length} of ${trials} trials`
+  // The same words for both bounds; what differs is said once, as the subtitle:
+  // the start counts in the trial, the end only after the start.
+  const label = (n: number) => (n === 1 ? 'First' : n === -1 ? 'Last' : occurrenceWord(n))
+  const detail = (n: number) => (bound === 'end' ? { detail: 'After the start' } : trials > 0 ? { detail: inTrials(n) } : {})
+  const options: SelectOption[] = Array.from({ length: most }, (_, i) => i + 1).map(n => ({
+    value: String(n),
+    label: label(n),
+    ...detail(n),
+  }))
+  if (current !== undefined && current > most)
+    options.push({ value: String(current), label: label(current), detail: 'In no trial' })
+  options.push({ value: '-1', label: 'Last', ...detail(1) })
+  return options
+}
+
+/** What a range bound can count from, for some stimuli (the plot pane and the Metric Data export). */
+export interface RangeSources {
+  /** `Time` (value '') and the event channels by displayed name, each partial one
+   *  with its coverage, plus any event a bound names that these stimuli lack. */
+  options: SelectOption[]
+  /** Whether any of the stimuli has an event channel. */
+  hasEvents: boolean
+  /** Without any: the state and what events would add, for a note beside the
+   *  times (never a menu row). */
+  note: string | null
+}
+
+/**
+ * The sources of a range bound. A source menu with only `Time` has no choice,
+ * so the callers show it only when `hasEvents` (or a bound already names an
+ * event, to switch it back) and show `note` instead: information is text, never
+ * a disabled menu row.
+ */
+export function rangeSources(
+  engine: DataEngine,
+  stimulusIds: readonly number[],
+  boundEvents: readonly string[] = []
+): RangeSources {
+  const counts = new Map<string, number>()
+  for (const id of stimulusIds) {
+    for (const name of new Set(getEventChannels(engine, id).map(c => c.displayedName.trim())))
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  const options: SelectOption[] = [
+    { label: 'Time', value: '', detail: 'From time 0' },
+    ...[...counts.entries()].map(([name, n]) => ({
+      label: name,
+      value: name,
+      detail: n < stimulusIds.length ? `Event on ${n} of ${stimulusIds.length} stimuli` : 'Event, per trial',
+    })),
+  ]
+  for (const name of new Set(boundEvents.filter(e => e && !counts.has(e))))
+    options.push({ label: name, value: name, detail: 'Not on these stimuli' })
+
+  const where = stimulusIds.length === 1 ? getStimulus(engine, stimulusIds[0]).displayedName : 'these stimuli'
+  const note =
+    counts.size > 0
+      ? null
+      : `${engine.capabilities.event ? `No events on ${where}.` : 'No event data.'} Events can also start or end the range: a stimulus onset, a response, or a physiological moment such as galvanic skin response crossing a threshold or a change in HRV.`
+  return { options, hasEvents: counts.size > 0, note }
+}
+
+// The End at value of "End of <event>": no event name starts with this control
+// character, so it never collides with a plain event option.
+const END_OF = '\u0001end-of:'
+
+/** The End at menu's value for "End of <event>". */
+export const endOfValue = (event: string): string => `${END_OF}${event}`
+
+/** The event an End at value is "End of", or `null` for Time or a plain event. */
+export const endOfEvent = (value: string): string | null => (value.startsWith(END_OF) ? value.slice(END_OF.length) : null)
+
+/** Whether any occurrence of the event on these stimuli lasts (ends after its onset). */
+function eventHasDuration(engine: DataEngine, stimulusIds: readonly number[], event: string): boolean {
+  for (const stimulusId of stimulusIds)
+    for (const participantId of getParticipantsIds(engine, {}, stimulusId))
+      if (eventOccurrences(engine, stimulusId, participantId, event).some(o => o.end > o.onset)) return true
+  return false
+}
+
+/**
+ * The End at menu: the bound sources, led (when the start is an event that
+ * lasts in the data) by "End of <start event>", the one-pick way to the span of
+ * the start's own occurrence. Picking it sets what `isDuring` reads: the end
+ * of the first occurrence after the start, offset 0.
+ */
+export function endSourceOptions(
+  engine: DataEngine,
+  stimulusIds: readonly number[],
+  options: readonly SelectOption[],
+  startEvent: string | undefined
+): SelectOption[] {
+  const event = startEvent?.trim()
+  if (!event || !eventHasDuration(engine, stimulusIds, event)) return [...options]
+  const shortcut: SelectOption = { value: endOfValue(event), label: `End of ${event}`, detail: 'While it lasts' }
+  return [options[0], shortcut, ...options.slice(1)]
+}
+
+/** The End at menu's value for a range: "End of" while it is `isDuring`, else the end event or '' (Time). */
+export const endSourceValue = (range: TimeRange): string =>
+  isDuring(range) ? endOfValue(range.endEvent!.trim()) : (range.endEvent ?? '')
+
+/** The settings' range in the engine's terms. */
+export const timeRangeOf = (s: TimelineRangeSettings): TimeRange => ({
+  start: s.timelineStart ?? 0,
+  end: s.timelineEnd ?? 0,
+  startEvent: s.timelineStartEvent || undefined,
+  endEvent: s.timelineEndEvent || undefined,
+  startOccurrence: s.timelineStartOccurrence,
+  endOccurrence: s.timelineEndOccurrence,
+  startPoint: s.timelineStartPoint,
+  endPoint: s.timelineEndPoint,
+})
+
+/** Just the range fields of some settings, for a result that carries its range. */
+export const rangeFields = (s: TimelineRangeSettings): TimelineRangeSettings => ({
+  timelineStart: s.timelineStart,
+  timelineEnd: s.timelineEnd,
+  timelineStartEvent: s.timelineStartEvent,
+  timelineEndEvent: s.timelineEndEvent,
+  timelineStartOccurrence: s.timelineStartOccurrence,
+  timelineEndOccurrence: s.timelineEndOccurrence,
+  timelineStartPoint: s.timelineStartPoint,
+  timelineEndPoint: s.timelineEndPoint,
+})
+
+/** The subtitle qualifier of the settings' range, or `null` for the whole recording. */
+export const rangeQualifierOf = (s: TimelineRangeSettings): string | null =>
+  eventRangeText(timeRangeOf(s)) ?? timeRangeQualifier(s.timelineStart ?? 0, s.timelineEnd ?? 0)
+
+/** Whether the settings' range has an event bound at either end. */
+export const hasEventBound = (s: TimelineRangeSettings): boolean =>
+  !!(s.timelineStartEvent?.trim() || s.timelineEndEvent?.trim())
+
+/** The event a timeline plot is locked on (its start event), or `null`. */
+export const lockEventOf = (s: TimelineRangeSettings): string | null => s.timelineStartEvent?.trim() || null
+
+/** The empty state of a plot where no participant has a time window. */
+export const noWindowMessage = (reason: string): string => `No participant has a time window here: ${reason}`
+
+/** The same as a canvas placeholder, with the way out. */
+export const noWindowPlaceholder = (reason: string): PlotPlaceholderContent => ({
+  message: noWindowMessage(reason),
+  steps: ['Pick another event or clear it in Time range'],
+})
+
+/**
+ * The time axis of a timeline plot: elapsed recording time, or, locked on a
+ * start event, the time from it (`Time from Task start / ms`, `Time from 2nd
+ * Task start (end) / ms`). Over a "during" range (`isDuring`) it names the
+ * onset, since the subtitle names the whole occurrence (`Time from GIS visible
+ * onset / ms · t during GIS visible`).
+ */
+export function timeAxisQuantity(s: TimelineRangeSettings): string {
+  const event = lockEventOf(s)
+  if (!event) return 'Elapsed time / ms'
+  const anchor = anchorText(event, s.timelineStartOccurrence, s.timelineStartPoint)
+  return `Time from ${anchor}${isDuring(timeRangeOf(s)) ? ' onset' : ''} / ms`
+}
+
+/** The rows of an EVENT-LOCKED timeline plot. */
+export interface LockedRows {
+  /** The participants with a window, in order. */
+  participantIds: number[]
+  /** Each one's window in recording ms (end 0 = open), as `resolveWindows`. */
+  windows: { timeStart: number; timeEnd: number }[]
+  /**
+   * Each one's time 0 on the axis, in recording ms: the start event's point in
+   * their trial (the occurrence and point the range names), else 0 (an axis of
+   * recording time). A row is drawn at `t − anchor`, so every row lines up on
+   * the event.
+   */
+  anchors: number[]
+  leftOut?: LeftOut
+}
+
+/**
+ * The rows of a timeline plot (Scarf, AOI Timeline, Metric Timeline) over an
+ * event range: the windows every plot resolves, plus each row's anchor. A
+ * participant without the event has no window and no row (`leftOut`).
+ */
+export function lockedRows(
+  engine: DataEngine,
+  stimulusId: number,
+  participantIds: readonly number[],
+  settings: TimelineRangeSettings
+): LockedRows {
+  const range = timeRangeOf(settings)
+  const { participantIds: kept, windows, leftOut } = resolveWindows(engine, stimulusId, participantIds, range)
+  // The anchor is the start bound at offset 0 with no end: the same occurrence
+  // and point the window resolved (a kept participant has it).
+  const anchorRange: TimeRange = { startEvent: range.startEvent, startOccurrence: range.startOccurrence, startPoint: range.startPoint }
+  const anchors = kept.map(id => {
+    if (!range.startEvent) return 0
+    const at = resolveTimeWindow(engine, stimulusId, id, anchorRange)
+    return at.ok ? at.timeStart : 0
+  })
+  return { participantIds: kept, windows, anchors, ...(leftOut ? { leftOut } : {}) }
+}

@@ -31,6 +31,7 @@ const FIXATIONS = [
 ]
 
 const DATA: ScanpathData = {
+  window: { start: 0, end: 0 },
   fixations: FIXATIONS,
   bbox: { minX: 100, maxX: 350, minY: 100, maxY: 260 },
   minDuration: 100,
@@ -42,6 +43,8 @@ const input = (over: Partial<ScanpathInput & StimulusInput> = {}): ScanpathInput
   settings: { participantId: 7 } as ScanpathPlotSettings,
   data: DATA,
   dataEnd: 1300,
+  span: { start: 0, end: 0 },
+  playbackOff: null,
   unavailableMessage: null,
   media: null,
   trailLength: 0,
