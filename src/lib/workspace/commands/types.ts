@@ -6,6 +6,7 @@ import type {
   NameSelection,
   MergeLogEntry,
   StimulusMedia,
+  EventDataUpdate,
 } from '$lib/data/types'
 import type { MetricInstance } from '$lib/metrics'
 import type {
@@ -72,6 +73,16 @@ export interface UpdateEventDataCommand extends BaseCommandInterface {
   /** Display order for the NEW defs (omit for identity). Inverse commands
       carry it so undo restores a custom channel order. */
   orderVector?: number[]
+}
+
+// Event files added to the loaded dataset as ONE undo step: one
+// updateEventData child per stimulus (each update already holds the
+// stimulus's existing channels plus the added ones), whose recorded reverses
+// restore the previous channels on undo; the root's own reverse is a noop,
+// as for applyAxisEdits.
+export interface ImportEventDataCommand extends BaseCommandInterface {
+  type: 'importEventData'
+  updates: EventDataUpdate[]
 }
 
 export interface UpdateEventChannelsCommand extends BaseCommandInterface {
@@ -275,6 +286,7 @@ export type WorkspaceCommand =
   | UpdateAoisCommand
   | UpdateEntitiesCommand
   | UpdateEventDataCommand
+  | ImportEventDataCommand
   | UpdateEventChannelsCommand
   | UpdateSelectionsCommand
   | UpdateStimulusMediaCommand

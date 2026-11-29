@@ -73,6 +73,8 @@ const WORKSPACE_COMMAND_LABELS: Record<
 
   updateEventData: { action: 'event data update', default: 'Event data updated' },
 
+  importEventData: { action: 'event import', default: 'Events added' },
+
   updateEventChannels: {
     action: 'event channels update',
     default: 'Event channels updated',

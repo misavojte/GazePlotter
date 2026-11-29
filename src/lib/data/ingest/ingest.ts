@@ -16,6 +16,7 @@ import {
   parseCsvEventText,
   resolveContributionsForEngine,
   type StimulusMap,
+  type UnmatchedEventRows,
 } from './formats/csvEvent'
 import { FORMAT_REGISTRY, detectEnrichmentFormat } from './formats/registry'
 import type { EnrichmentFormatDefinition } from './kernel/format'
@@ -32,10 +33,14 @@ export type ClaimedEventFile = { file: File; format: EnrichmentFormatDefinition 
  * files (claimed by ENRICHMENT_FORMATS, consumed after the load), and
  * stimulus reference media (images/videos, matched to stimuli by file name
  * after the load). Detection is registry-driven. One routing policy lives
- * here, not in a format: a LONE .json upload is never an event file
- * (workspace precedence).
+ * here, not in a format: a LONE .json upload is a workspace (workspace
+ * precedence), unless `loneJsonMayBeEvents` asks for the content to decide:
+ * the app does, when a loaded dataset could take the events.
  */
-export async function partitionUploadFiles(files: File[]): Promise<{
+export async function partitionUploadFiles(
+  files: File[],
+  { loneJsonMayBeEvents = false }: { loneJsonMayBeEvents?: boolean } = {}
+): Promise<{
   eyeFiles: File[]
   eventFiles: ClaimedEventFile[]
   mediaFiles: File[]
@@ -45,7 +50,8 @@ export async function partitionUploadFiles(files: File[]): Promise<{
   const mediaFiles: File[] = []
   for (const file of files) {
     const ext = file.name.split('.').pop()?.toLowerCase()
-    if (ext === 'gazeplotter' || (ext === 'json' && files.length === 1)) {
+    const loneJson = ext === 'json' && files.length === 1 && !loneJsonMayBeEvents
+    if (ext === 'gazeplotter' || loneJson) {
       eyeFiles.push(file)
       continue
     }
@@ -99,14 +105,26 @@ export function eventOnlyDataset(
 }
 
 /** CSV event rows resolved against the loaded dataset's stimulus and
- *  participant names, merged into one map per stimulus. */
+ *  participant names, merged into one map per stimulus. `unmatched` counts
+ *  and names the rows that matched nothing; `unmatchedFiles` names the files
+ *  none of whose rows matched. */
 export function resolveCsvEvents(
   engine: DataEngine,
   byFile: { name: string; contributions: EventContribution[] }[],
   into: StimulusMap = new Map()
-): { stimulusMap: StimulusMap; warnings: string[] } {
+): {
+  stimulusMap: StimulusMap
+  warnings: string[]
+  unmatched: UnmatchedEventRows
+  unmatchedFiles: string[]
+} {
   const meta = engine.metadata!
   const warnings: string[] = []
+  const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
+  const unmatchedFiles: string[] = []
+  const addUnique = (target: string[], names: string[]) => {
+    for (const name of names) if (!target.includes(name)) target.push(name)
+  }
   for (const { name, contributions } of byFile) {
     const resolved = resolveContributionsForEngine(
       contributions,
@@ -116,9 +134,64 @@ export function resolveCsvEvents(
       meta.aois.data
     )
     warnings.push(...resolved.warnings.map(w => `${name}: ${w}`))
+    unmatched.rows += resolved.unmatched.rows
+    addUnique(unmatched.stimuli, resolved.unmatched.stimuli)
+    addUnique(unmatched.participants, resolved.unmatched.participants)
+    if (resolved.stimulusMap.size === 0) unmatchedFiles.push(name)
     mergeIntoStimulusMap(into, resolved.stimulusMap)
   }
-  return { stimulusMap: into, warnings }
+  return { stimulusMap: into, warnings, unmatched, unmatchedFiles }
+}
+
+/**
+ * Event channels folded into the LOADED dataset's channels, as the
+ * per-stimulus replacement payloads `updateEventDataBatch` and the
+ * `updateEventData` command take. A channel whose name equals an existing
+ * channel's displayed name joins it (occurrences concatenated per
+ * participant, the rule files of one upload already follow); any other is
+ * appended after the existing ones, whose display order is kept.
+ * `channels` counts the distinct channel names brought in, `stimuli` the
+ * stimuli they land on.
+ */
+export function eventUpdatesMergedWithLoaded(
+  engine: DataEngine,
+  stimulusMap: StimulusMap
+): { updates: EventDataUpdate[]; channels: number; stimuli: number } {
+  const meta = engine.metadata!
+  const participantCount = meta.participants.data.length
+  const reader = engine.getEventReader()
+  const names = new Set<string>()
+  const updates: EventDataUpdate[] = []
+  for (const [stimulusId, incoming] of stimulusMap) {
+    if (incoming.size === 0) continue
+    const channelDefs = (meta.eventData.data[stimulusId] ?? []).map(def => [...def])
+    const existingBuffers = reader.getStimulusJson(stimulusId)
+    const eventBuffers = channelDefs.map((_, c) =>
+      Array.from({ length: participantCount }, (_, p) => [...(existingBuffers[c]?.[p] ?? [])])
+    )
+    const stored = meta.eventData.orderVector?.[stimulusId] ?? []
+    const orderVector =
+      stored.length === channelDefs.length ? [...stored] : channelDefs.map((_, i) => i)
+    const byDisplayedName = new Map(channelDefs.map((def, i) => [def[1] || def[0], i]))
+
+    for (const [name, entry] of incoming) {
+      names.add(name)
+      let index = byDisplayedName.get(name)
+      if (index === undefined) {
+        index = channelDefs.length
+        channelDefs.push([...entry.def])
+        eventBuffers.push(Array.from({ length: participantCount }, () => []))
+        orderVector.push(index)
+        byDisplayedName.set(name, index)
+      }
+      const target = eventBuffers[index]
+      entry.perParticipant.forEach((occurrences, p) => {
+        if (p < participantCount) target[p].push(...occurrences)
+      })
+    }
+    updates.push({ stimulusId, channelDefs, eventBuffers, orderVector })
+  }
+  return { updates, channels: names.size, stimuli: updates.length }
 }
 
 /** The per-stimulus replacement payloads a stimulus map amounts to. */

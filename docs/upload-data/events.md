@@ -32,9 +32,19 @@ XML and JSON event files must be uploaded together with eye-tracking data files 
 GazePlotter automatically separates event files from eye-tracking data:
 
 - All `.xml` files are classified as event files (SMI BeGaze format).
-- `.json` files are classified as event files only when multiple files are selected and the file matches the Tobii AOI format. A single `.json` file is always treated as a workspace import.
+- `.json` files are classified as event files when they match the Tobii AOI format and either several files are selected or eye-tracking data is already loaded. Otherwise a single `.json` file is treated as a workspace import.
 
 After the eye-tracking data is parsed and loaded, the **Map Event Files** modal appears automatically.
+
+### Adding events to loaded data
+
+With eye-tracking data already loaded, you can import event files on their own (**Import**, `Ctrl+O`, or a drop) without replacing the data. GazePlotter asks **Add events to the loaded data?** and says how many of the files match the loaded stimuli, naming those that do not:
+
+- **Add to loaded data** adds the events to the current dataset. AOI names, plots, selections, merges and the metric library stay as they are. Custom CSV rows are matched to stimuli and participants by name; rows that match none are skipped and reported. XML and JSON files are assigned in the **Map Event Files** modal. A channel with the same name as an existing one joins it. The whole import is one step: **Undo** removes it, and **Save** keeps it in the workspace.
+- **Open as a new dataset** (only for Custom CSV files) replaces the loaded data with an [event-only dataset](#event-only-datasets).
+- **Cancel** leaves everything as it was.
+
+With data loaded, a single `.json` file is read before it is opened: Tobii AOI event data is offered for adding, and anything else opens as a workspace. A selection that also holds eye-tracking data replaces the loaded data, as described above.
 
 ## Mapping event files
 
@@ -75,13 +85,15 @@ Image1,*,Marker,2000,0
 
 The delimiter is auto-detected (`,` or `;`). Columns can appear in any order.
 
+Events need not come from the eye tracker. Moments found in another signal, such as galvanic skin response crossing a threshold or a change in heart rate variability (HRV), can be saved from your physiology software as rows of this file (an instant event has duration `0`; a period above the threshold has its length). The [Time range](/docs/visualizations/aoi-comparison#time-range) of a plot or an export can then start or end at them.
+
 Custom CSV event files are self-describing. They contain stimulus and participant information directly, so the **Map Event Files** modal does not appear for them. Rows referencing unrecognized stimulus or participant names are skipped with a warning.
 
 Custom CSV event files can be uploaded together with SMI or Tobii event files in the same file selection. All sources are merged before being applied.
 
 ## Event-only datasets
 
-A file selection containing only Custom CSV event files loads as an event-only dataset: stimuli and participants are taken from the CSV rows themselves. Since such a dataset carries no gaze recording, gaze analysis stays hidden; the workspace opens with an [Event Comparison](/docs/visualizations/event-comparison/) plot and the metric library offers the [event metrics](/docs/metrics/events/). XML and JSON event files cannot stand alone, as they rely on already-loaded stimuli for mapping.
+A file selection containing only Custom CSV event files loads as an event-only dataset (with eye-tracking data loaded, choose **Open as a new dataset**): stimuli and participants are taken from the CSV rows themselves. Since such a dataset carries no gaze recording, gaze analysis stays hidden; the workspace opens with an [Event Comparison](/docs/visualizations/event-comparison/) plot and the metric library offers the [event metrics](/docs/metrics/events/). XML and JSON event files cannot stand alone, as they rely on already-loaded stimuli for mapping.
 
 ## After uploading
 

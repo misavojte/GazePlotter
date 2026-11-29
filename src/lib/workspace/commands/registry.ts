@@ -213,6 +213,20 @@ export function createWorkspaceCommandRegistry(
       ])
     }),
 
+    // Orchestrator, like applyAxisEdits: the children do the work and carry
+    // the reverses; on undo/redo the recorded children replay directly.
+    importEventData: (command, context) => {
+      if (context.isUndoRedoOperation) return
+      for (const update of command.updates) {
+        context.dispatch(
+          createChildCommand(
+            { type: 'updateEventData', ...update, source: command.source },
+            command.chainId
+          )
+        )
+      }
+    },
+
     updateEventChannels: redrawing(command =>
       engine.updateEventChannelsBatch([
         { stimulusId: command.stimulusId, channels: command.channels },
@@ -582,6 +596,7 @@ export function createWorkspaceCommandRegistry(
     // real reverses. A noop keeps the bus's reverse-before-execute contract.
     reconcileMerges: () => ({ type: 'noop' }),
     applyAxisEdits: () => ({ type: 'noop' }),
+    importEventData: () => ({ type: 'noop' }),
 
     noop: () => ({ type: 'noop' }),
 
