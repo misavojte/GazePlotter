@@ -28,7 +28,7 @@ describe('rangeSources', () => {
   test('lists Time, then the channels, with partial coverage named', () => {
     const r = rangeSources(engine(), [0, 1])
     expect(labels(r)).toEqual(['Time', 'Task start', 'Response'])
-    expect(r.options[2].detail).toBe('Event on 1 of 2 stimuli')
+    expect(r.options[2].detail).toBe('On 1 of 2 stimuli')
     expect(r).toMatchObject({ hasEvents: true, note: null })
   })
 
@@ -37,7 +37,7 @@ describe('rangeSources', () => {
     const r = rangeSources(e, [2])
     expect(labels(r)).toEqual(['Time'])
     expect(r.hasEvents).toBe(false)
-    expect(r.note).toMatch(/^No events on .+\. Events can also start or end the range: a stimulus onset, a response, or a physiological moment such as galvanic skin response crossing a threshold or a change in HRV\.$/)
+    expect(r.note).toMatch(/^No events on .+\. An event \(stimulus onset, a response, a GSR or HRV threshold\) can start or end the range\.$/)
     expect(r.options.some(o => o.disabled)).toBe(false)
   })
 
@@ -49,6 +49,6 @@ describe('rangeSources', () => {
 
   test('no event data at all', () => {
     const r = rangeSources(makeTestEngine([[[]]]), [0])
-    expect(r.note).toBe('No event data. Events can also start or end the range: a stimulus onset, a response, or a physiological moment such as galvanic skin response crossing a threshold or a change in HRV.')
+    expect(r.note).toBe('No event data. An event (stimulus onset, a response, a GSR or HRV threshold) can start or end the range.')
   })
 })

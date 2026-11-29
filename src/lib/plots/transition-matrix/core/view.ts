@@ -68,8 +68,7 @@ export function deriveTransitionMatrixView(
       legendTitle: getLegendTitle(
         resolvedInstance,
         settings.hideNoAoi ?? false,
-        settings,
-        transitionData.leftOut
+        settings
       ),
       placeholder: noMetric
         ? METRIC_MISSING_MESSAGE

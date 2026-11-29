@@ -25,6 +25,7 @@ import {
   occurrenceOptions,
   rangeSources,
   timeAxisQuantity,
+  axisRangeQualifierOf,
 } from '../src/lib/plots/shared/timeRange'
 
 const STIM = 1
@@ -138,7 +139,7 @@ describe('time windows from events', () => {
       { emptyPlaceholder: 'No AOIs to show on this stimulus.' }
     )
     expect(input.noWindow).toEqual(noWindowPlaceholder('no 2nd GIS visible'))
-    expect(input.axisLabel).toContain('13 left out: no 2nd GIS visible')
+    expect(input.axisLabel).not.toContain('without')
   })
 
   it('offers the occurrences the data has, each with how many trials have it', () => {
@@ -160,12 +161,23 @@ describe('time windows from events', () => {
   })
 
   it('words an event range once for plots and the codebook', () => {
-    expect(eventRangeText({ startEvent: 'Task start', start: 200, endEvent: 'Response' })).toBe('t ∈ [Task start +200 ms, Response]')
-    expect(eventRangeText({ startEvent: 'Task start', start: -50 })).toBe('t ∈ [Task start −50 ms, end]')
-    expect(eventRangeText({ start: 100, end: 200 })).toBeNull()
-    expect(
-      eventRangeText({ startEvent: 'Question', startOccurrence: 2, endEvent: 'GIS visible', endPoint: 'end', endOccurrence: -1 })
-    ).toBe('t ∈ [2nd Question, last GIS visible (end)]')
+    // Interval notation on recording time; the end counts after the start ("next").
+    const text = (range: Parameters<typeof eventRangeText>[0]) => eventRangeText(range)
+    expect(text({ startEvent: 'Task start' })).toBe('t ≥ Task start')
+    expect(text({ startEvent: 'Task start', endEvent: 'Response' })).toBe('t ∈ [Task start, next Response]')
+    expect(text({ startEvent: 'Task start', start: 200, endEvent: 'Response' })).toBe('t ∈ [Task start + 200 ms, next Response]')
+    expect(text({ startEvent: 'Task start', endEvent: 'Task start', end: 2000 })).toBe('t ∈ [Task start, Task start + 2000 ms]')
+    expect(text({ startEvent: 'Task start', start: -500, endEvent: 'Task start' })).toBe('t ∈ [Task start − 500 ms, Task start]')
+    expect(text({ startEvent: 'Question', startOccurrence: 2, endEvent: 'Answer', endOccurrence: 2 })).toBe(
+      't ∈ [2nd Question, 2nd following Answer]'
+    )
+    expect(text({ startEvent: 'Question', startOccurrence: -1, endEvent: 'GIS visible', endPoint: 'end', endOccurrence: -1 })).toBe(
+      't ∈ [last Question, last GIS visible offset]'
+    )
+    expect(text({ start: 500, endEvent: 'Response' })).toBe('t ∈ [500 ms, next Response]')
+    expect(text({ endEvent: 'Response' })).toBe('t ≤ next Response')
+    expect(text({ startEvent: 'Task start', end: 5000 })).toBe('t ∈ [Task start, 5000 ms]')
+    expect(text({ start: 100, end: 200 })).toBeNull()
     expect(occurrenceWord(11)).toBe('11th')
     expect(occurrenceWord(22)).toBe('22nd')
     expect(occurrenceWord(1)).toBe('')
@@ -182,15 +194,25 @@ describe('time windows from events', () => {
     expect(isDuring({ ...during, startPoint: 'end' })).toBe(false)
     expect(isDuring({ ...during, endPoint: 'onset' })).toBe(false)
     expect(isDuring({ ...during, endEvent: 'Response' })).toBe(false)
-    expect(eventRangeText(during)).toBe('t during GIS visible')
-    expect(eventRangeText({ ...during, startOccurrence: 2 })).toBe('t during 2nd GIS visible')
-    expect(eventRangeText({ ...during, end: 100 })).toBe('t ∈ [GIS visible, GIS visible (end) +100 ms]')
+    // One occurrence, onset to offset, is the interval itself.
+    expect(eventRangeText(during)).toBe('t ∈ GIS visible')
+    expect(eventRangeText({ ...during, startOccurrence: 2 })).toBe('t ∈ 2nd GIS visible')
+    expect(eventRangeText({ ...during, end: 100 })).toBe('t ∈ [GIS visible onset, GIS visible offset + 100 ms]')
     // The resolver is unchanged: the same window as before.
     expect(window(during)).toEqual({ ok: true, timeStart: 50, timeEnd: 150 })
     // The locked axis names the onset; a plain range keeps the event's name.
     const settings = { timelineStartEvent: 'GIS visible', timelineEndEvent: 'GIS visible', timelineEndPoint: 'end' as const }
     expect(timeAxisQuantity(settings)).toBe('Time from GIS visible onset / ms')
-    expect(timeAxisQuantity({ ...settings, timelineEnd: 100 })).toBe('Time from GIS visible / ms')
+    expect(timeAxisQuantity({ timelineStartEvent: 'Task start' })).toBe('Time from Task start / ms')
+    // On a locked axis t is the time from the anchor, so the window is said in that t.
+    expect(axisRangeQualifierOf(settings)).toBe('t ∈ [onset, offset]')
+    const locked = (over: object) => axisRangeQualifierOf({ timelineStartEvent: 'Task start', ...over })
+    expect(locked({})).toBeNull()
+    expect(locked({ timelineEndEvent: 'Response' })).toBe('t ∈ [0, next Response]')
+    expect(locked({ timelineEndEvent: 'Task start', timelineEnd: 2000 })).toBe('t ∈ [0, 2000] ms')
+    expect(locked({ timelineStart: -500, timelineEndEvent: 'Task start' })).toBe('t ∈ [−500, 0] ms')
+    expect(locked({ timelineStart: 200 })).toBe('t ≥ 200 ms')
+    expect(locked({ timelineStart: 200, timelineEndEvent: 'Response' })).toBe('t ∈ [200 ms, next Response]')
   })
 
   it('offers "End of" the start event in End at when that event lasts', () => {
@@ -229,6 +251,6 @@ describe('time windows from events', () => {
     // P0 from 120 to 350: fixations 130–200 and 220–350 → 70 + 130 ms.
     expect(result.dataContent).toMatch(/,Dwell,ms,200(\r?\n|$)/)
     expect(result.leftOut).toEqual([{ participant: expect.any(String), stimulus: expect.any(String), reason: 'no Task start' }])
-    expect(result.codebookContent).toContain('t ∈ [Task start, Response]')
+    expect(result.codebookContent).toContain('t ∈ [Task start, next Response]')
   })
 })

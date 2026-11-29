@@ -1,3 +1,4 @@
+import { stimulusParticipantsSubtitle } from '../src/lib/plots/shared/subtitles'
 /**
  * Plots over a time range anchored on an event: every participant is cut to
  * their own window (the event's first onset in their trial, plus the offset),
@@ -111,7 +112,12 @@ describe('Scarf over an event range', () => {
     expect(Array.from(data.gazeSource!.projClipMin)).toEqual([100, 300])
     // To the furthest row end from its onset: P0 500 − 100, P1 600 − 300.
     expect([data.timeline.minValue, data.timeline.maxValue]).toEqual([0, 400])
-    expect(getXAxisLabel(scarfSettings(), data.leftOut)).toBe('Time from Go / ms · t ∈ [Go, end] · 1 left out: no Go')
+    expect(getXAxisLabel(scarfSettings())).toBe('Time from Go / ms')
+    // Who it left out is a fact about the sample: in the subtitle, beside the participants.
+    expect(stimulusParticipantsSubtitle({ item: { settings: scarfSettings() }, engine: engine() })).toContainEqual({
+      label: 'Left out by the time range',
+      value: '1 without Go',
+    })
     // Time from each own onset is shared by no recording ms: no cursor, no sync.
     expect(absoluteTimeScope(scarfSettings())).toBeNull()
     expect(isAutoRange(scarfSettings())).toBe(false)
@@ -159,7 +165,7 @@ describe('AOI Timeline over an event range', () => {
     // P1's recording is 300 ms past Go, so the last window is P0's alone.
     expect(Array.from(data.series[0].values)).toEqual([0, 50, 100, 100])
     expect(Array.from(data.series[1].values)).toEqual([100, 50, 0, 0])
-    expect(data.timeAxisTitle).toBe('Time from Go / ms · 100 ms window · t ∈ [Go, end] · 1 left out: no Go')
+    expect(data.timeAxisTitle).toBe('Time from Go / ms (100 ms window)')
   })
 
   it('keeps the grid when an offset reaches before time 0, skipping the windows it would need there', () => {
@@ -181,7 +187,7 @@ describe('AOI Timeline over an event range', () => {
     const data = aoiStreamInput(engine(), streamSettings({ timelineStartEvent: undefined })).data
     expect(data.participants).toBe(3)
     expect(data.leftOut).toBeUndefined()
-    expect(data.timeAxisTitle).toBe('Elapsed time / ms · 100 ms window')
+    expect(data.timeAxisTitle).toBe('Elapsed time / ms (100 ms window)')
     // [0, 100): everyone on AOI 1.
     expect(data.series[0].values[0]).toBe(100)
   })
@@ -204,7 +210,7 @@ describe('Metric Timeline over an event range', () => {
     }
     expect(data.participants[0].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200, 300])
     expect(data.participants[1].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200])
-    expect(data.xAxisLabel).toBe('Time from Go / ms · 100 ms window · t ∈ [Go, end] · 1 left out: no Go')
+    expect(data.xAxisLabel).toBe('Time from Go / ms (100 ms window)')
   })
 
   it('says why when nobody has the event', () => {
@@ -250,7 +256,7 @@ describe('Fixation Heatmap over an event range', () => {
     expect(d.participants.map(p => p.id)).toEqual([0, 1])
     expect(d.leftOut).toEqual({ count: 1, reason: 'no Go' })
     const input = fixationHeatmapInput(engine(), heatmapSettings())
-    expect(input.legendTitle).toContain('t ∈ [Go, Go +150 ms] · 1 left out: no Go')
+    expect(input.legendTitle).toContain('Fixation duration / ms (R = 30; N = 2; t ∈ [Go, Go + 150 ms])')
     // Their windows start at different moments: no playback (no bar), and the notes say why.
     expect(input.playbackOff).toBe('No playback: the windows start at different moments')
     expect(input.notes[0]).toBe(input.playbackOff)

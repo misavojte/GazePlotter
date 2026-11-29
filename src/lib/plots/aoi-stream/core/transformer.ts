@@ -3,8 +3,8 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
 import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel, withQualifiers } from '$lib/plots/shared/labels'
-import { hasEventBound, lockEventOf, rangeQualifierOf, timeAxisQuantity, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import { leftOutQualifier, type LeftOut } from '$lib/data/engine/timeWindow'
+import { axisRangeQualifierOf, hasEventBound, lockEventOf, timeAxisQuantity, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
   asShape,
@@ -268,8 +268,7 @@ export function getAoiStreamPlotData(
     timeAxisTitle: withQualifiers(
       timeAxisQuantity(settings),
       windowDesc,
-      hasEventBound(settings) ? rangeQualifierOf(settings) : null,
-      leftOutQualifier(locked?.leftOut)
+      hasEventBound(settings) ? axisRangeQualifierOf(settings) : null
     ),
     ...(locked?.leftOut ? { leftOut: locked.leftOut } : {}),
   }

@@ -167,7 +167,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
 
   chrome: (input, size) => {
     const { data, settings } = input
-    const xAxisLabel = getXAxisLabel(settings, data.leftOut)
+    const xAxisLabel = getXAxisLabel(settings)
     const legendWidth = Math.max(0, size.width - 2 * size.margin)
     const legendHeight = calculateLegendStructuralHeight(data.legendData?.groups ?? [], legendWidth)
     const legendSpace = legendHeight > 0 ? LEGEND_GAP + legendHeight : 0

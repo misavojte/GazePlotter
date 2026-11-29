@@ -379,14 +379,14 @@ describe('labels', () => {
   it('titles the colour: quantity, R, N, time range', () => {
     const data = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ timelineStart: 1000 })))
     expect(heatmapLegendTitle(settings({ timelineStart: 1000 }), data)).toBe(
-      'Fixation duration share / % · R = 30 · N = 1 · t ≥ 1000 ms'
+      'Fixation duration share / % (R = 30; N = 1; t ≥ 1000 ms)'
     )
     const all = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ normalization: 'mean' })))
     expect(heatmapLegendTitle(settings({ normalization: 'mean', scaleMax: 5 }), all)).toBe(
-      'Fixation duration / ms · R = 30 · N = 2'
+      'Fixation duration / ms (R = 30; N = 2)'
     )
     const auto = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ radius: 0 })))
-    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ · R = [\d.]+ · N = 2$/)
+    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ \(R = [\d.]+; N = 2\)$/)
   })
 
   it('notes only what the map leaves out', () => {

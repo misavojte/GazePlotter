@@ -1,5 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipantsSelections } from '$lib/data/engine'
+import { getParticipantsIds, getParticipantsSelections } from '$lib/data/engine'
+import { leftOutLabel, resolveWindows } from '$lib/data/engine/timeWindow'
+import { hasEventBound, timeRangeOf, type TimelineRangeSettings } from './timeRange'
 import { ALL_SELECTION_LABEL, type ParticipantScope } from '$lib/data/types'
 import type { PlotSubtitleParts } from '$lib/plots/definePlot'
 import { getStimuliOptions, getParticipantOptions } from './selectOptionsGetters'
@@ -31,14 +33,22 @@ export function participantScopeLabel(engine: DataEngine, scope: ParticipantScop
  * `getSubtitle: stimulusParticipantsSubtitle`.
  */
 export function stimulusParticipantsSubtitle(params: {
-  item: { settings: ParticipantScope & { stimulusId: number } }
+  item: { settings: ParticipantScope & TimelineRangeSettings & { stimulusId: number } }
   engine: DataEngine
 }): PlotSubtitleParts | undefined {
   const { settings } = params.item
   return subtitleParts(
     ['Active stimulus', optionLabel(getStimuliOptions(params.engine), settings.stimulusId)],
-    ['Active participant selection', participantScopeLabel(params.engine, settings)]
+    ['Active participant selection', participantScopeLabel(params.engine, settings)],
+    ['Left out by the time range', leftOutOf(params.engine, settings)]
   )
+}
+
+/** Who the plot's event range leaves out on its stimulus ("2 without Task start"), a fact about the sample. */
+function leftOutOf(engine: DataEngine, settings: ParticipantScope & TimelineRangeSettings & { stimulusId: number }) {
+  if (!hasEventBound(settings)) return undefined
+  const ids = getParticipantsIds(engine, settings, settings.stimulusId)
+  return leftOutLabel(resolveWindows(engine, settings.stimulusId, ids, timeRangeOf(settings)).leftOut)
 }
 
 export function stimulusParticipantSubtitle(params: {

@@ -4,8 +4,7 @@ import { participantIndexAxisWidth, rowLabelColumn } from '$lib/plots/shared/axi
 import { PLOT_BORDER_PX, PLOT_EDGE_PAD_TOP } from '$lib/plots/shared/const'
 import type { FrameGutters } from '$lib/plots/shared/frame'
 import { rangeQualifier, withQualifiers } from '$lib/plots/shared/labels'
-import { rangeQualifierOf, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import { leftOutQualifier, type LeftOut } from '$lib/data/engine/timeWindow'
+import { axisRangeQualifierOf, rangeQualifierOf, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import { computeGroupedLegendGeometry, LEGEND_CONFIG } from '$lib/plots/shared/legendRendering'
 import { SCARF_LAYOUT } from '../const'
 import type { ScarfPlotSettings, ScarfStyling } from '../types'
@@ -277,14 +276,14 @@ export function calculateOverlayMinRowPitch(concurrency: number): number {
  * ms"`), and participants an event range left out are said last.
  */
 export function getXAxisLabel(
-  settings: TimelineRangeSettings & Pick<ScarfPlotSettings, 'timeline' | 'ordinalStart' | 'ordinalEnd'>,
-  leftOut?: LeftOut
+  settings: TimelineRangeSettings & Pick<ScarfPlotSettings, 'timeline' | 'ordinalStart' | 'ordinalEnd'>
 ): string {
   if (settings.timeline === 'ordinal') {
     return withQualifiers('Order index', rangeQualifier('i', settings.ordinalStart ?? 0, settings.ordinalEnd ?? 0))
   }
-  const quantity = settings.timeline === 'absolute' ? timeAxisQuantity(settings) : 'Elapsed time / %'
-  return withQualifiers(quantity, rangeQualifierOf(settings), leftOutQualifier(leftOut))
+  const absolute = settings.timeline === 'absolute'
+  const quantity = absolute ? timeAxisQuantity(settings) : 'Elapsed time / %'
+  return withQualifiers(quantity, absolute ? axisRangeQualifierOf(settings) : rangeQualifierOf(settings))
 }
 /**
  * Creates a unified identifier mapping system for Scarf Plots, indexed in

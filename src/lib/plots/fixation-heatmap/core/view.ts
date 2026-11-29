@@ -4,7 +4,6 @@ import { formatGaze, formatQuantity, withQualifiers } from '$lib/plots/shared/la
 import { hasEventBound, noWindowPlaceholder, rangeQualifierOf, timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveWindows } from '$lib/data/engine/timeWindow'
 import { getParticipantsIds } from '$lib/data/engine'
-import { leftOutQualifier } from '$lib/data/engine/timeWindow'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
 import { fixationHeatmapKit } from './kit'
@@ -90,15 +89,15 @@ export function niceCeil(v: number): number {
   return Number((Math.ceil(v / step - 1e-9) * step).toPrecision(12))
 }
 
-/** Colorbar title without its time qualifier: the quantity, then R and N in math notation. */
-export function heatmapLegendTitleBase(settings: FixationHeatmapPlotSettings, data: FixationHeatmapData): string {
+/** Colorbar title parts without its time qualifier: the quantity, then R and N in math notation. */
+export function heatmapLegendTitleParts(settings: FixationHeatmapPlotSettings, data: FixationHeatmapData): string[] {
   const quantity = settings.accumulate === 'duration' ? 'Fixation duration' : 'Fixation count'
   const share = settings.normalization === 'share'
-  return withQualifiers(
+  return [
     formatQuantity(share ? `${quantity} share` : quantity, heatmapUnit(settings)),
     `R = ${formatGaze(data.radius)}`,
-    `N = ${data.participants.length}`
-  )
+    `N = ${data.participants.length}`,
+  ]
 }
 
 /**
@@ -106,11 +105,8 @@ export function heatmapLegendTitleBase(settings: FixationHeatmapPlotSettings, da
  * out; a playback frame swaps the time qualifier for its window.
  */
 export function heatmapLegendTitle(settings: FixationHeatmapPlotSettings, data: FixationHeatmapData): string {
-  return withQualifiers(
-    heatmapLegendTitleBase(settings, data),
-    rangeQualifierOf(settings),
-    leftOutQualifier(data.leftOut)
-  )
+  const [quantity, ...qualifiers] = heatmapLegendTitleParts(settings, data)
+  return withQualifiers(quantity, ...qualifiers, rangeQualifierOf(settings))
 }
 
 /**
@@ -157,8 +153,8 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
     /** Value at the top colour: a set Scale max, else the rounded peak (the color sync may raise it). */
     scaleTop: settings.scaleMax > 0 ? settings.scaleMax : autoTop,
     legendTitle: data ? heatmapLegendTitle(settings, data) : '',
-    /** The title without its time qualifier; a playback frame appends its window's. */
-    legendTitleBase: data ? heatmapLegendTitleBase(settings, data) : '',
+    /** The title's parts without its time qualifier; a playback frame adds its window's. */
+    legendTitleParts: data ? heatmapLegendTitleParts(settings, data) : [],
     /** What the map leaves out; shown on hovering the legend title. */
     notes: data ? [...(playbackOff ? [playbackOff] : []), ...heatmapNotes(data, drawn?.kind === 'video')] : [],
   }

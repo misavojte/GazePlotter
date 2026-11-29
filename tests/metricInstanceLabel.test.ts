@@ -180,12 +180,12 @@ describe('summary statistic disclosure', () => {
   })
   it('buildMetricLabel puts the statistic on every plot, projection printed or not', () => {
     expect(buildMetricLabel(pick('fixationDuration', 'mean')))
-      .toBe('Fixation duration / ms · mean')
+      .toBe('Fixation duration / ms (mean)')
     expect(buildMetricLabel(pick('fixationDuration', 'median')))
-      .toBe('Fixation duration / ms · median')
+      .toBe('Fixation duration / ms (median)')
     // With the projection printed, the statistic is still stated ONCE.
     expect(buildMetricLabel(pick('fixationDuration', 'median'), { projection: 'full' }))
-      .toBe('Fixation duration / ms · median · AOI "Logo"')
+      .toBe('Fixation duration / ms (median; AOI "Logo")')
   })
 })
 
@@ -194,21 +194,21 @@ describe('summary statistic disclosure', () => {
 describe('buildMetricLabel (unified plot/colorbar label)', () => {
   it('composes quantity / unit · param qualifiers (mean reduction needs no chip)', () => {
     expect(buildMetricLabel(inst('transitionProbability', { mode: 'visit', step: 2 })))
-      .toBe('Transition probability / % · Visit changes · Step 2')
+      .toBe('Transition probability / % (Visit changes; Step 2)')
   })
   it('unit:false drops the unit (correlation rows/cols carry differing units)', () => {
     expect(buildMetricLabel(inst('transitionProbability', { mode: 'visit', step: 2 }), { unit: false }))
-      .toBe('Transition probability · Visit changes · Step 2')
+      .toBe('Transition probability (Visit changes; Step 2)')
   })
   it('extra qualifiers append after the reduction, dropping falsy entries', () => {
     // transitionCount defaults to sum → "summed" chip is present.
     expect(buildMetricLabel(inst('transitionCount', { mode: 'fixation' }), {
       extra: [false, null, undefined, 'No-AOI excluded', 't ∈ [100, 5000] ms'],
-    })).toBe('Transitions / count · Fixation pairs · summed · No-AOI excluded · t ∈ [100, 5000] ms')
+    })).toBe('Transitions / count (Fixation pairs; summed; No-AOI excluded; t ∈ [100, 5000] ms)')
   })
   it('includeReduction:false suppresses the chip (bar plot opt-out)', () => {
     expect(buildMetricLabel(inst('transitionCount', { mode: 'fixation' }), { includeReduction: false }))
-      .toBe('Transitions / count · Fixation pairs')
+      .toBe('Transitions / count (Fixation pairs)')
   })
   it('null instance → the fallback name, never blank', () => {
     expect(buildMetricLabel(null)).toBe('Value')
@@ -221,7 +221,7 @@ describe('buildMetricLabel (unified plot/colorbar label)', () => {
     // is the conventional default and needs no disclosure).
     const summed = testInstance('absoluteTime', { kind: 'identity-aoi-vector' }, { id: 'i', reduction: 'sum' })
     expect(buildMetricLabel(summed))
-      .toBe('Absolute dwell time / ms · summed')
+      .toBe('Absolute dwell time / ms (summed)')
 
     const plain: MetricInstance = { ...summed, reduction: undefined }
     expect(buildMetricLabel(plain))
@@ -233,11 +233,11 @@ describe('buildMetricLabel (unified plot/colorbar label)', () => {
     // qualifier — the same words that gated the projection in the configure UI.
     const peak = testInstance('absoluteTime', { kind: 'aggregate-aoi', reducer: 'max' }, { id: 'i' })
     expect(buildMetricLabel(peak, { projection: 'full' }))
-      .toBe('Absolute dwell time / ms · most-dwelled AOI')
+      .toBe('Absolute dwell time / ms (most-dwelled AOI)')
 
     const firstHit = testInstance('timeToFirstFixation', { kind: 'aggregate-aoi', reducer: 'min' }, { id: 'i' })
     expect(buildMetricLabel(firstHit, { projection: 'full' }))
-      .toBe('Time to first fixation / ms · first-reached AOI')
+      .toBe('Time to first fixation / ms (first-reached AOI)')
   })
 })
 
@@ -252,14 +252,14 @@ describe('projection readout: the slice and the window are separable', () => {
 
   it("'full' states both; 'leaf' drops only the window", () => {
     expect(buildMetricLabel(windowedPick('Logo'), { projection: 'full' }))
-      .toBe('Fixation duration / ms · mean · AOI "Logo" · 1000 ms window, 100 ms step')
+      .toBe('Fixation duration / ms (mean; AOI "Logo"; 1000 ms window, 100 ms step)')
     expect(buildMetricLabel(windowedPick('Logo'), { projection: 'leaf' }))
-      .toBe('Fixation duration / ms · mean · AOI "Logo"')
+      .toBe('Fixation duration / ms (mean; AOI "Logo")')
   })
 
   it('two AOIs on a time-axis plot no longer share one label', () => {
     // The regression this option exists for: with the projection omitted
-    // wholesale, both of these read 'Fixation duration / ms · mean' and an
+    // wholesale, both of these read 'Fixation duration / ms (mean)' and an
     // exported figure could not say which AOI it plotted.
     const logo = buildMetricLabel(windowedPick('Logo'), { projection: 'leaf' })
     const price = buildMetricLabel(windowedPick('Price'), { projection: 'leaf' })

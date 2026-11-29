@@ -32,7 +32,7 @@
     timeRangeOf,
     type TimelineRangeSettings,
   } from '../timeRange'
-  import { anchorText, duringText, isDuring } from '$lib/data/engine/timeWindow'
+  import { anchorTerm, isDuring } from '$lib/data/engine/timeWindow'
 
   interface Props {
     item: PlotItemContract<TType, TSettings>
@@ -140,13 +140,16 @@
   const boundText = (s: typeof start, open: string) => {
     const v = s.ms.value ?? 0
     if (!s.event.value) return v ? String(v) : open
-    const name = anchorText(s.event.value, Number(s.occurrence.value), s.point.value)
+    const name = anchorTerm(s.event.value, Number(s.occurrence.value), s.point.value)
     return v ? `${name} ${v > 0 ? '+' : '−'}${Math.abs(v)}` : name
   }
   const rangeSummary = $derived.by(() => {
     const parts = [start, end].flatMap(s => [s.ms, s.event, s.occurrence, s.point])
     if (parts.some(c => c.mixed)) return 'Mixed'
-    if (end.during.value) return duringText(timeRangeOf(settings), 'During')
+    if (end.during.value) {
+      const r = timeRangeOf(settings)
+      return `During ${anchorTerm(r.startEvent ?? '', r.startOccurrence)}`
+    }
     if (!start.event.value && !end.event.value)
       return !start.ms.value && !end.ms.value ? 'Full' : `${start.ms.value ?? 0}-${end.ms.value || 'Auto'}`
     return `${boundText(start, '0')} → ${boundText(end, 'Auto')}`

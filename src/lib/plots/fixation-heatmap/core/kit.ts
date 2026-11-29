@@ -252,7 +252,7 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
       valueRange: [0, fixedMax ? scaleTop : 0],
       effectiveMaxValue: scaleTop,
       title: window
-        ? withQualifiers(input.legendTitleBase, timeRangeQualifier(window.start, window.end))
+        ? withQualifiers(input.legendTitleParts[0] ?? '', ...input.legendTitleParts.slice(1), timeRangeQualifier(window.start, window.end))
         : input.legendTitle,
       aboveMaxColor: fixedMax ? ramp[ramp.length - 1] : null,
     }

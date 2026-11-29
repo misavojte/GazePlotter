@@ -56,15 +56,15 @@ describe('withQualifiers (mid-dot grammar)', () => {
   })
   it('appends one qualifier after a mid-dot', () => {
     expect(withQualifiers('Transition probability / %', 'No-AOI excluded'))
-      .toBe('Transition probability / % · No-AOI excluded')
+      .toBe('Transition probability / % (No-AOI excluded)')
   })
   it('joins several qualifiers with mid-dots', () => {
     expect(withQualifiers('Fixation count / count', 'mean ± 95% CI', 't ∈ [100, 5000] ms'))
-      .toBe('Fixation count / count · mean ± 95% CI · t ∈ [100, 5000] ms')
+      .toBe('Fixation count / count (mean ± 95% CI; t ∈ [100, 5000] ms)')
   })
   it('drops falsy and blank qualifiers (so callers can inline conditionals)', () => {
     expect(withQualifiers('Q', false, null, undefined, '', '   ', 'kept'))
-      .toBe('Q · kept')
+      .toBe('Q (kept)')
   })
 })
 
@@ -110,6 +110,6 @@ describe('composed plot labels (the unified grammar)', () => {
   // the order-index composition, which no buildMetricLabel path produces.
   it('scarf ordinal x-axis: order-index range qualifier', () => {
     expect(withQualifiers('Order index', rangeQualifier('i', 5, 20)))
-      .toBe('Order index · i ∈ [5, 20]')
+      .toBe('Order index (i ∈ [5, 20])')
   })
 })

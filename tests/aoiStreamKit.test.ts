@@ -46,7 +46,7 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
     yAxisLabel: 'Dwell time / ms',
     unit: 'ms',
     windowLabel: '100 ms window',
-    timeAxisTitle: 'Elapsed time / ms · 100 ms window',
+    timeAxisTitle: 'Elapsed time / ms (100 ms window)',
     ...over,
   }
 }
@@ -138,7 +138,7 @@ describe('AOI Timeline kit', () => {
     expect(heat.legendHeight).toBe(0)
     // Auto max: the colorbar ends at the data max, like the cells.
     expect(heat.gradientLegend?.effectiveMaxValue).toBe(40)
-    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms · 100 ms window')
+    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms (100 ms window)')
   })
 
   it('spans the stream across the frame and reuses its buffers across sizes', () => {

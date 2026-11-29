@@ -108,13 +108,13 @@ describe('cli', () => {
     expect(fromEvent.notes).toContain('note: 1 trials have no time window (no Task start), so the table leaves them out')
     const record = JSON.parse(await readFile(join(dir, 'ev.run.json'), 'utf8'))
     expect(record.noWindow).toEqual([{ participant: 'P2', stimulus: 'S', reason: 'no Task start' }])
-    expect(record.window).toBe('t ∈ [Task start, end]')
+    expect(record.window).toBe('t ≥ Task start')
     // An offset moves the start: 5 ms before the event is 20 ms, so Region_2 is 10 ms away.
     expect((await ttff('--start', 'Task start-5')).out).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,10\n')
     // "#2" picks the second occurrence (45–55 ms), ":end" its end; the run record words the window.
     const second = await ttff('--start', 'Task start#2:end-5', '--out', join(dir, 'ev2.csv'))
     expect(second.code).toBe(0)
-    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).window).toBe('t ∈ [2nd Task start (end) −5 ms, end]')
+    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).window).toBe('t ≥ 2nd Task start offset − 5 ms')
     expect((await ttff('--start', 'Task start#0')).err).toContain('--start is ms from time 0 or an event')
     // Names are checked against the files' event channels.
     const typo = await ttff('--start', 'Task strat')

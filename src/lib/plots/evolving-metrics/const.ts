@@ -1,6 +1,5 @@
 import { withQualifiers } from '$lib/plots/shared/labels'
-import { hasEventBound, rangeQualifierOf, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import { leftOutQualifier, type LeftOut } from '$lib/data/engine/timeWindow'
+import { axisRangeQualifierOf, hasEventBound, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 // Time is the main axis here, so the binning window trails as a mid-dot
 // qualifier (e.g. "Elapsed time / ms · 1000 ms window / 100 ms step"); no ms
@@ -9,13 +8,11 @@ import { leftOutQualifier, type LeftOut } from '$lib/data/engine/timeWindow'
 // out said.
 export function getEvolvingMetricsXAxisLabel(
   windowDesc: string,
-  range: TimelineRangeSettings = {},
-  leftOut?: LeftOut
+  range: TimelineRangeSettings = {}
 ): string {
   return withQualifiers(
     timeAxisQuantity(range),
     windowDesc,
-    hasEventBound(range) ? rangeQualifierOf(range) : null,
-    leftOutQualifier(leftOut)
+    hasEventBound(range) ? axisRangeQualifierOf(range) : null
   )
 }

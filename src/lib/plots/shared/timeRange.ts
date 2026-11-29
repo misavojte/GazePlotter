@@ -4,7 +4,8 @@ import { getNumberOfFixations, getParticipantsIds } from '$lib/data/engine'
 import { getStimulus } from '$lib/data/engine/selectors/entitySelectors'
 import type { SelectOption } from '$lib/shared/components/select'
 import {
-  anchorText,
+  anchorTerm,
+  endIsSameOccurrence,
   eventRangeText,
   eventOccurrences,
   isDuring,
@@ -40,7 +41,7 @@ export type TimelineRangeSettings = {
 /** Onset or end of the occurrence: the end makes an interval event a window of its own. */
 export const POINT_OPTIONS = [
   { value: 'onset', label: 'Onset', detail: 'When it began' },
-  { value: 'end', label: 'End', detail: 'When it ended' },
+  { value: 'end', label: 'Offset', detail: 'When it ended' },
 ]
 
 /** More than this many occurrences of one event in a trial are reached as "Last". */
@@ -118,7 +119,7 @@ export function rangeSources(
     ...[...counts.entries()].map(([name, n]) => ({
       label: name,
       value: name,
-      detail: n < stimulusIds.length ? `Event on ${n} of ${stimulusIds.length} stimuli` : 'Event, per trial',
+      ...(n < stimulusIds.length ? { detail: `On ${n} of ${stimulusIds.length} stimuli` } : {}),
     })),
   ]
   for (const name of new Set(boundEvents.filter(e => e && !counts.has(e))))
@@ -128,7 +129,7 @@ export function rangeSources(
   const note =
     counts.size > 0
       ? null
-      : `${engine.capabilities.event ? `No events on ${where}.` : 'No event data.'} Events can also start or end the range: a stimulus onset, a response, or a physiological moment such as galvanic skin response crossing a threshold or a change in HRV.`
+      : `${engine.capabilities.event ? `No events on ${where}.` : 'No event data.'} An event (stimulus onset, a response, a GSR or HRV threshold) can start or end the range.`
   return { options, hasEvents: counts.size > 0, note }
 }
 
@@ -217,17 +218,45 @@ export const noWindowPlaceholder = (reason: string): PlotPlaceholderContent => (
 })
 
 /**
- * The time axis of a timeline plot: elapsed recording time, or, locked on a
- * start event, the time from it (`Time from Task start / ms`, `Time from 2nd
- * Task start (end) / ms`). Over a "during" range (`isDuring`) it names the
- * onset, since the subtitle names the whole occurrence (`Time from GIS visible
- * onset / ms · t during GIS visible`).
+ * The quantity of a time axis: elapsed time, or on an event-locked axis the
+ * time from its anchor (`Time from Task start / ms`, `Time from GIS visible
+ * onset / ms` where the window ends at that occurrence's offset).
  */
 export function timeAxisQuantity(s: TimelineRangeSettings): string {
   const event = lockEventOf(s)
   if (!event) return 'Elapsed time / ms'
-  const anchor = anchorText(event, s.timelineStartOccurrence, s.timelineStartPoint)
-  return `Time from ${anchor}${isDuring(timeRangeOf(s)) ? ' onset' : ''} / ms`
+  const range = timeRangeOf(s)
+  const paired = endIsSameOccurrence(range) && range.endPoint === 'end'
+  return `Time from ${anchorTerm(event, s.timelineStartOccurrence, s.timelineStartPoint, { onset: paired })} / ms`
+}
+
+/** A relative time in figure text: `0`, `200`, `−500` (the unit follows the interval). */
+const relMs = (v: number) => (v < 0 ? `−${Math.abs(Math.round(v))}` : `${Math.round(v)}`)
+
+/**
+ * The range qualifier beside a time axis. On an event-locked axis t is the
+ * time from the anchor the quantity names, so the window is said in that t:
+ * `t ∈ [0, next Response]`, `t ∈ [onset, offset]`, `t ∈ [−500, 0] ms`,
+ * `t ≥ 200 ms`, and nothing for an open window from the anchor itself.
+ * Elsewhere, the range on recording time (`rangeQualifierOf`).
+ */
+export function axisRangeQualifierOf(s: TimelineRangeSettings): string | null {
+  if (!lockEventOf(s)) return rangeQualifierOf(s)
+  const range = timeRangeOf(s)
+  const start = range.start ?? 0
+  if (isDuring(range)) return 't ∈ [onset, offset]'
+  if (range.endEvent) {
+    if (endIsSameOccurrence(range) && (range.endPoint ?? 'onset') === (range.startPoint ?? 'onset'))
+      return `t ∈ [${relMs(start)}, ${relMs(range.end ?? 0)}] ms`
+    const term = endIsSameOccurrence(range)
+      ? 'offset'
+      : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true })
+    const end = range.end ? `${term} ${range.end > 0 ? '+' : '−'} ${Math.abs(Math.round(range.end))} ms` : term
+    return `t ∈ [${start ? `${relMs(start)} ms` : '0'}, ${end}]`
+  }
+  // An end in recording ms has no place on a time-from-event axis: said as such.
+  const recordingEnd = range.end ? `, recording t ≤ ${Math.round(range.end)} ms` : ''
+  return start || recordingEnd ? `t ≥ ${relMs(start)} ms${recordingEnd}` : null
 }
 
 /** The rows of an EVENT-LOCKED timeline plot. */

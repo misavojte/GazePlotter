@@ -23,7 +23,7 @@ Eye-movement Comparison puts one metric side by side for every eye-movement type
 - **Rows**: one per eye-movement type (columns in *Vertical* orientation), in the order of the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) by default. See [The Type Axis](#the-type-axis).
 - **Dots**: what a single dot is depends on the metric. Metrics measured per event, such as *Eye-movement duration*, plot every segment as its own dot, so a type's spread is the spread of its segment lengths. The rest plot one dot per participant.
 - **Overlay**: the black tick is the mean, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
-- **Value axis**: the metric and its unit, followed by the statistic of the overlay, for example *Eye-movement duration / ms · mean ± 95% CI*. A time range set in the pane is noted there too.
+- **Value axis**: the metric and its unit, followed by the statistic of the overlay, for example *Eye-movement duration / ms (mean ± 95% CI)*. A time range set in the pane is noted there too.
 
 ## Add an Eye-movement Comparison
 
@@ -72,9 +72,9 @@ Configure the layout and the statistical summary.
 
 ### Time range
 Filter the temporal range from which segments are fetched.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *End* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t during GIS visible*, and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
 - **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the value axis says how many and why, for example *2 left out: no Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
 
 ### Eye-movement Types
 Filters which eye-movement types are drawn.

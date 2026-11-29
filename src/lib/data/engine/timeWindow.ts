@@ -83,10 +83,38 @@ export function occurrenceWord(n: number | undefined): string {
   return `${n}${suffix}`
 }
 
-/** A bound's event in words: `Question`, `2nd Question`, `GIS visible (end)`. */
-export function anchorText(event: string, occurrence?: number, point?: EventPoint): string {
-  const word = occurrenceWord(occurrence)
-  return `${word ? `${word} ` : ''}${event.trim()}${point === 'end' ? ' (end)' : ''}`
+/**
+ * A bound's anchor as figure text, in the eye-tracking terms: `Task start`,
+ * `2nd Question`, `last Answer`; the end of an occurrence is its `offset`
+ * (`GIS visible offset`), and `onset` is named where an offset of the same
+ * occurrence pairs with it. An end bound counts after the start, so its first
+ * is the `next` and its n-th the `2nd following`.
+ */
+export function anchorTerm(
+  event: string,
+  occurrence?: number,
+  point?: EventPoint,
+  opts: { following?: boolean; onset?: boolean } = {}
+): string {
+  const n = occurrence ?? 1
+  const word = opts.following ? (n === -1 ? 'last' : n === 1 ? 'next' : `${occurrenceWord(n)} following`) : occurrenceWord(n)
+  const suffix = point === 'end' ? ' offset' : opts.onset ? ' onset' : ''
+  return `${word ? `${word} ` : ''}${event.trim()}${suffix}`
+}
+
+/**
+ * Whether the end resolves to the start's own occurrence: the same event, its
+ * first occurrence after the start, at the offset of it, or at the same point
+ * later. Then the end is named as that occurrence (`GIS visible offset`,
+ * `Task start + 2000 ms`), never as a "next" one.
+ */
+export function endIsSameOccurrence(range: TimeRange): boolean {
+  const start = range.startEvent?.trim()
+  if (!start || start !== range.endEvent?.trim() || (range.endOccurrence ?? 1) !== 1) return false
+  const startPoint = range.startPoint ?? 'onset'
+  const endPoint = range.endPoint ?? 'onset'
+  if (startPoint === 'onset' && endPoint === 'end') return true
+  return startPoint === endPoint && (range.end ?? 0) > (range.start ?? 0)
 }
 
 /**
@@ -109,9 +137,6 @@ export function isDuring(range: TimeRange): boolean {
   )
 }
 
-/** A "during" range in words, from `prefix`: `t during GIS visible`, `During 2nd GIS visible`. */
-export const duringText = (range: TimeRange, prefix = 't during'): string =>
-  `${prefix} ${anchorText(range.startEvent ?? '', range.startOccurrence)}`
 
 /**
  * The window of one trial. A window that would start before time 0 starts at
@@ -131,7 +156,7 @@ export function resolveTimeWindow(
   if (range.startEvent) {
     const all = eventOccurrences(engine, stimulusId, participantId, range.startEvent)
     const occurrence = pick(all, range.startOccurrence)
-    if (!occurrence) return { ok: false, reason: `no ${anchorText(range.startEvent, range.startOccurrence)}` }
+    if (!occurrence) return { ok: false, reason: `no ${anchorTerm(range.startEvent, range.startOccurrence)}` }
     timeStart = at(occurrence, range.startPoint) + (range.start ?? 0)
   }
   timeStart = Math.max(0, timeStart)
@@ -144,7 +169,7 @@ export function resolveTimeWindow(
       o => at(o, range.endPoint) + offset > timeStart
     )
     const occurrence = pick(after, range.endOccurrence)
-    if (!occurrence) return { ok: false, reason: `no ${anchorText(range.endEvent, range.endOccurrence, range.endPoint)} after the start` }
+    if (!occurrence) return { ok: false, reason: `no ${anchorTerm(range.endEvent, range.endOccurrence, range.endPoint)} after the start` }
     timeEnd = at(occurrence, range.endPoint) + offset
   } else if (timeEnd > 0 && !(timeEnd > timeStart)) {
     return { ok: false, reason: 'the end before the start' }
@@ -182,25 +207,49 @@ export function resolveWindows(
   return { participantIds: kept, windows, ...(leftOut ? { leftOut } : {}) }
 }
 
-/** The qualifier saying who was left out, or `null`. */
-export const leftOutQualifier = (leftOut: LeftOut | undefined): string | null =>
-  leftOut ? `${leftOut.count} left out: ${leftOut.reason}` : null
+/**
+ * Who a time range left out, as a fact about the sample (the plot's subtitle,
+ * beside its participants; never in an axis title): "2 without Task start",
+ * or for any other reason "2 left out (the end before the start)".
+ */
+export const leftOutLabel = (leftOut: LeftOut | undefined): string | undefined => {
+  if (!leftOut) return undefined
+  const missing = /^no (.+)$/.exec(leftOut.reason)
+  return missing ? `${leftOut.count} without ${missing[1]}` : `${leftOut.count} left out (${leftOut.reason})`
+}
+
+/** Signed ms in figure text: `+ 200 ms`, `− 500 ms`. */
+const signedMs = (v: number) => `${v > 0 ? '+' : '−'} ${Math.abs(Math.round(v))} ms`
 
 /**
- * A range with an event bound, in words: `t ∈ [2nd Task start +200 ms,
- * Response]`, or `t during GIS visible` for one occurrence's own span
- * (`isDuring`). `null` for a range without events (each view words those its
- * own way). The one wording of event ranges, for plot subtitles and the
- * codebook alike.
+ * A range with an event bound as figure text, in interval notation on recording
+ * time: `t ≥ Task start`, `t ∈ [Task start, next Response]`, `t ∈ GIS visible`
+ * (one occurrence, onset to offset), `t ∈ [Task start − 500 ms, Task start]`.
+ * `null` for a range without events (plain ms ranges keep their own wording).
+ * The one wording of event ranges, for plot titles, the codebook and the CLI.
  */
 export function eventRangeText(range: TimeRange): string | null {
   if (!usesEvents(range)) return null
-  if (isDuring(range)) return duringText(range)
-  const bound = (event: string | undefined, occurrence: number | undefined, point: EventPoint | undefined, ms: number, open: string) => {
-    const v = Math.round(ms)
-    if (!event) return v ? `${v} ms` : open
-    const name = anchorText(event, occurrence, point)
-    return v ? `${name} ${v > 0 ? '+' : '−'}${Math.abs(v)} ms` : name
-  }
-  return `t ∈ [${bound(range.startEvent, range.startOccurrence, range.startPoint, range.start ?? 0, '0')}, ${bound(range.endEvent, range.endOccurrence, range.endPoint, range.end ?? 0, 'end')}]`
+  if (isDuring(range)) return `t ∈ ${anchorTerm(range.startEvent!, range.startOccurrence)}`
+  const same = endIsSameOccurrence(range)
+  const paired = same && range.endPoint === 'end'
+  const withOffset = (term: string, ms: number | undefined) => (ms ? `${term} ${signedMs(ms)}` : term)
+  const start = range.startEvent
+    ? withOffset(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
+    : range.start
+      ? `${Math.round(range.start)} ms`
+      : null
+  const end = range.endEvent
+    ? withOffset(
+        same
+          ? anchorTerm(range.endEvent, range.startOccurrence, range.endPoint)
+          : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true }),
+        range.end
+      )
+    : range.end
+      ? `${Math.round(range.end)} ms`
+      : null
+  if (!end) return `t ≥ ${start}`
+  if (!start) return `t ≤ ${end}`
+  return `t ∈ [${start}, ${end}]`
 }

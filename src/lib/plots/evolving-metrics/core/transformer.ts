@@ -249,7 +249,7 @@ export function getEvolvingMetricsData(
 
   const timeline = locked ? eventLockedDomain(timelineMin, timelineMax) : timelineDomain(timelineMin, timelineMax)
 
-  const xAxisLabel = getEvolvingMetricsXAxisLabel(windowLabel(window, windowUnit), settings, locked?.leftOut)
+  const xAxisLabel = getEvolvingMetricsXAxisLabel(windowLabel(window, windowUnit), settings)
   // Time-axis plot: the window is on x, so the y label takes the projection's
   // SLICE only — which AOI / type / matrix cell this series is. Dropping the
   // projection wholesale (the old behaviour) left two plots of different AOIs

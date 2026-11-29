@@ -29,8 +29,7 @@ export function buildBeeswarmInput(
     axisLabel: getDistributionAxisLabel(
       resolvedInstance,
       settings,
-      result.proportion ? 'none' : settings.statisticalOverlay,
-      result.leftOut
+      result.proportion ? 'none' : settings.statisticalOverlay
     ),
     orientation: settings.orientation,
     statisticalOverlay: settings.statisticalOverlay,

@@ -12,28 +12,26 @@ import {
  *
  * A label is a **quantity** optionally followed by **shaping qualifiers**:
  *
- *     <Quantity> / <unit> · <qualifier> · <qualifier> · …
+ *     <Quantity> / <unit> (<qualifier>; <qualifier>; …)
  *
  *   - The quantity + unit use the IUPAC quantity/unit convention
  *     (`"Absolute dwell time / ms"`, `"Transition probability / %"`); the
  *     `/ unit` is dropped when the quantity is dimensionless.
  *   - Shaping qualifiers (window/step, "No-AOI excluded", a statistic, a
- *     correlation N, a sub-stimulus time range, …) trail behind, each joined
- *     by a mid-dot. This is the same separator the metrics layer already uses
- *     for projection/window readouts (`projectionToLabel`, `windowLabel`,
- *     `defaultInstanceLabel`), so a metric instance label and a plot label
- *     read as one continuous grammar.
+ *     correlation N, a sub-stimulus time range, …) follow in ONE parenthetical,
+ *     separated by semicolons (commas belong to the interval notation inside,
+ *     `t ∈ [100, 5000] ms`), as figure labels in publications are written.
+ *     Names (a metric instance's label) are kept as they are, whatever they hold.
  *
- * NEVER use brackets `[unit]`, parentheticals `(qualifier)`, or ad-hoc
- * comma/semicolon clauses — those were the inconsistencies this module
- * replaces. Every plot routes its axis/legend/colorbar text through here so
+ * NEVER use brackets `[unit]`, separators of other kinds, or ad-hoc clauses
+ * outside the one parenthetical. Every plot routes its axis/legend/colorbar text through here so
  * the format is identical everywhere; only the inputs differ to reflect a
  * plot's real semantics (a time-series plot puts its binning window on the
  * time axis; an aggregate plot puts the metric's projection in the quantity).
  */
 
-/** The mid-dot qualifier separator. Shared with the metrics-layer readouts. */
-const QUALIFIER_SEPARATOR = ' · '
+/** Between qualifiers inside the parenthetical. */
+const QUALIFIER_SEPARATOR = '; '
 
 /**
  * IUPAC quantity/unit: `"<quantity> / <unit>"`, or just `"<quantity>"` when the
@@ -73,7 +71,7 @@ function metricOf(instance: MetricInstance | null | undefined): Metric | undefin
 }
 
 /**
- * Append shaping qualifiers to a primary label with the mid-dot grammar.
+ * Append shaping qualifiers to a primary label: `Quantity / unit (q1; q2)`.
  * Falsy / blank qualifiers are dropped, so callers can pass conditionals
  * inline (`hideNoAoi && 'No-AOI excluded'`, `timeRangeQualifier(a, b)`).
  */
@@ -81,11 +79,13 @@ export function withQualifiers(
   primary: string,
   ...qualifiers: Array<string | null | undefined | false>
 ): string {
-  const present = qualifiers.filter(
-    (q): q is string => typeof q === 'string' && q.trim().length > 0
-  )
+  // A metrics-layer readout joins its own parts with a mid-dot ("AOI · 500 ms
+  // window"); in a figure label each part is a qualifier of its own.
+  const present = qualifiers
+    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    .flatMap(q => q.split(' · '))
   return present.length
-    ? `${primary}${QUALIFIER_SEPARATOR}${present.join(QUALIFIER_SEPARATOR)}`
+    ? `${primary} (${present.join(QUALIFIER_SEPARATOR)})`
     : primary
 }
 
