@@ -90,8 +90,8 @@ Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
 Table (long): Participant_ID, Participant, Stimulus, Metric, Unit, Value, plus the columns a metric
 needs: AOI, From_AOI and To_AOI, Window_Start and Window_End, Participant_B. Wide: a column per metric
 and cell. Metric is the name you asked by; with all or an Analysis, the instance id. AOI also has
-No_AOI (outside every AOI) and Any_Fixation (all fixations): leave both out before summing. An empty
-Value is undefined (catalog <metric> says when). A trial with no fixation has no rows (the run record lists it).
+No_AOI (outside every AOI) and Any_Fixation (all, where a metric has it): leave both out before summing. An
+empty Value is undefined (catalog <metric> says when). A trial with no fixation has no rows (the run record lists it).
 
 --metrics, alone or with an Analysis, computes an instance as defined, a base metric in its default form.
 Any other form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an

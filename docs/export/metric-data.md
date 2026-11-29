@@ -32,7 +32,7 @@ Fields are quoted only when they contain the delimiter, quotes, or line breaks.
 Best suited for case-per-row analysis in traditional software like IBM SPSS. Emits one row per participant × stimulus case. Values are expanded into separate columns:
 
 - Scalar metrics → `<Label>` column.
-- AOI-vector metrics → `<Label>_<AOI>` column per slot (including `No_AOI` and `Any_Fixation`).
+- AOI-vector metrics → `<Label>_<AOI>` column per slot, including `No_AOI`, and `Any_Fixation` where the metric has a whole-stimulus value (not *Was fixated* or *Relative dwell time*).
 - AOI-pair-matrix metrics → `<Label>_<From>_to_<To>` column per cell.
 - Participant-pair metrics (e.g. scanpath similarity) → `<Label>_<Participant>` column per participant in the group. Each row holds participant A's line of the similarity matrix, so the wide file IS the full matrix grid, diagonal included.
 

@@ -226,9 +226,10 @@ AOI, a count of switches), write the instance into an Analysis.
 
 Reading the table:
 
-- Per-AOI metrics have one row per AOI plus two more: `No_AOI` for fixations
-  outside every AOI and `Any_Fixation` for all fixations together. Leave them
-  out before summing over AOIs. Transition matrices have a `No_AOI` row and
+- Per-AOI metrics have one row per AOI plus `No_AOI` for fixations outside
+  every AOI, and `Any_Fixation` for all fixations together where the metric has
+  a whole-stimulus value (counts, durations, latencies; not *Was fixated* or
+  *Relative dwell time*). Leave them out before summing over AOIs. Transition matrices have a `No_AOI` row and
   column, and a matrix summary counts those cells too.
 - A participant with no fixation on a stimulus was not recorded there and
   has no rows for it, for any metric, event metrics included. A zero in the

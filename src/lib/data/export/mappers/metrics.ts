@@ -190,17 +190,31 @@ interface ExportCell {
   value: number
 }
 
+/**
+ * Whether a metric fills the Any_Fixation slot with a stimulus-level value.
+ * The same flag that admits `pick-any-fixation`; for any other metric the slot
+ * holds nothing meaningful (`fixated` left it 0, `relativeTime` 100 %), so the
+ * export writes no Any_Fixation row or column for it.
+ */
+function providesAnyFixation(inst: MetricInstance): boolean {
+  return getMetric(inst.baseId)?.meta.providesAnyFixation ?? false
+}
+
 function* resultCells(
   result: MetricResult,
-  windowSize: number,
+  inst: MetricInstance,
   aoiNames: readonly string[]
 ): Generator<ExportCell> {
+  const windowSize = windowSizeOf(inst)
+  const skipSlot = (s: number, slots: AoiSlotInfo) =>
+    s === slots.anyFixationSlot && !providesAnyFixation(inst)
   switch (result.shape) {
     case 'scalar':
       yield { value: result.value }
       return
     case 'aoi-vector':
       for (let s = 0; s < result.slots.totalSlots; s++) {
+        if (skipSlot(s, result.slots)) continue
         yield { aoi: vectorSlotRef(s, result.slots, aoiNames), value: result.values[s] }
       }
       return
@@ -228,6 +242,7 @@ function* resultCells(
         const start = result.timeline[w]
         const vector = result.vectors[w] ?? []
         for (let s = 0; s < result.slots.totalSlots; s++) {
+          if (skipSlot(s, result.slots)) continue
           yield {
             window: { start, end: start + windowSize },
             aoi: vectorSlotRef(s, result.slots, aoiNames),
@@ -448,7 +463,7 @@ export async function exportMetrics(
               const result = batchResult.get(inst.id)
               if (!result) continue
               if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
-              for (const cell of resultCells(result, windowSizeOf(inst), aoiNames)) {
+              for (const cell of resultCells(result, inst, aoiNames)) {
                 if (!keepCell(cell)) continue
                 const key = `${wideColId(inst.id, cell)}|${cell.window?.start ?? ''}`
                 const entry = cells.get(key) ?? { inst, unit: result.unit, cell, values: [] }
@@ -519,7 +534,7 @@ export async function exportMetrics(
           if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
 
           const label = resolvedLabels.get(inst.id) ?? inst.label
-          for (const cell of resultCells(result, windowSizeOf(inst), aoiNames)) {
+          for (const cell of resultCells(result, inst, aoiNames)) {
             if (keepCell(cell)) {
               pushRow(participantId, participantName, stimulusName, label, result.unit, cell)
             }
@@ -628,7 +643,7 @@ export async function exportMetrics(
         const refs: SlotRef[] = [
           ...unionAoiNames.map(name => ({ kind: 'name', name }) as const),
           ...(hideNoAoi ? [] : [{ kind: 'noAoi' } as const]),
-          { kind: 'anyFixation' },
+          ...(providesAnyFixation(inst) ? [{ kind: 'anyFixation' } as const] : []),
         ]
         for (const aoi of refs) {
           rawColumns.push({
@@ -757,7 +772,7 @@ export async function exportMetrics(
           const result = batchResult.get(inst.id)
           if (!result) continue
           if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
-          for (const cell of resultCells(result, 0, aoiNames)) {
+          for (const cell of resultCells(result, inst, aoiNames)) {
             cellByCol.set(wideColId(inst.id, cell), cell.value)
           }
         }

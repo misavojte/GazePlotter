@@ -180,6 +180,27 @@ describe('Metric Data Export Mapping', () => {
     expect(lines).toContain('1,ParticipantTwo,StimulusOne,CTA,Absolute Dwell Time,ms,0')
   })
 
+  it('writes Any_Fixation only for metrics with a whole-stimulus value', async () => {
+    // `fixated` never fills the slot (it printed 0 for a participant with
+    // fixations), `relativeTime` fills it with its own denominator (100 %).
+    const data = createTestData()
+    data.metricInstances.push(
+      { id: 'fixated-inst', baseId: 'fixated', params: {}, label: 'Fixated', projection: { kind: 'identity-aoi-vector' } },
+      { id: 'share-inst', baseId: 'relativeTime', params: {}, label: 'Share', projection: { kind: 'identity-aoi-vector' } }
+    )
+    const ids = ['absoluteTime-inst', 'fixated-inst', 'share-inst']
+
+    const long = (await exportWith(loadedEngine(data), { metricInstanceIds: ids })).dataContent.split('\n')
+    const anyFixation = long.filter(l => l.split(',')[3] === 'Any_Fixation').map(l => l.split(',')[4])
+    expect(new Set(anyFixation)).toEqual(new Set(['Absolute Dwell Time']))
+    expect(long).toContain('0,ParticipantOne,StimulusOne,Nav,Fixated,%,100')
+
+    const wide = (await exportWith(loadedEngine(data), { metricInstanceIds: ids, format: 'wide' })).dataContent
+    const header = wide.split('\n')[0].split(',')
+    expect(header.filter(h => h.endsWith('_Any_Fixation'))).toEqual(['Absolute_Dwell_Time_Any_Fixation'])
+    expect(header).toContain('Fixated_No_AOI')
+  })
+
   it('exports long format with windowed instances, adding Window_Start and Window_End columns', async () => {
     const engine = loadedEngine()
 

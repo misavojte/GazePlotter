@@ -193,7 +193,8 @@ describe('cli', () => {
     const again = await run(JSON.parse(await readFile(join(dir, 'loose.run.json'), 'utf8')).rerun)
     expect(again.code).toBe(0)
     expect(again.out).toBe(await readFile(loose, 'utf8'))
-    expect(again.out).toContain('0,P1,Map_A,100,0,0,100\n')
+    // No Any_Fixation column: a share of the whole is 100 % by definition.
+    expect(again.out).toContain('0,P1,Map_A,100,0,0\n')
     // With `all`, a metric is named by its instance id, never by a label that others share.
     const every = await run(['metrics', rec, '--metrics', 'all'])
     const all = every.out
