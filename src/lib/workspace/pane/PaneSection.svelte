@@ -166,7 +166,11 @@ import { getContext, untrack } from 'svelte'
     font-family: var(--font-small);
     font-weight: 400;
     line-height: 1;
-    margin-top: 1px;
+    /* Room for descenders (g, p, y) that line-height 1 and overflow hidden
+       would clip, taken back by the margins so the heading keeps its height. */
+    padding-block: 0.2em;
+    margin-top: calc(1px - 0.2em);
+    margin-bottom: -0.2em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

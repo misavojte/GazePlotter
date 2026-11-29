@@ -179,7 +179,12 @@
 
 <style>
   .pane {
-    flex: 0 0 400px;
+    --pane-width: 400px;
+    flex: 0 0 var(--pane-width);
+    /* A flex item never narrower than its content's min-content would grow
+       with a long nowrap text (a section summary naming two long events);
+       0 keeps the pane at its width, and its content truncates instead. */
+    min-width: 0;
     align-self: stretch;
     background-color: var(--c-white);
     z-index: 2;
@@ -196,8 +201,9 @@
     flex-direction: column;
     box-sizing: border-box;
     /* Keep content at natural width so the animated outer container clips
-       it rather than squishing it — gives a true slide feel. */
-    min-width: 400px;
+       it rather than squishing it — gives a true slide feel. The pane's
+       width less its 1px left border. */
+    min-width: calc(var(--pane-width) - 1px);
   }
 
   .body {

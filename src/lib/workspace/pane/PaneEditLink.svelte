@@ -6,12 +6,14 @@
     children: Snippet
     /** Hover text: what the link opens, when the label alone can't say. */
     title?: string
+    /** Id of the text that explains what the action is for (aria-describedby). */
+    describedby?: string
   }
 
-  const { onclick, children, title }: Props = $props()
+  const { onclick, children, title, describedby }: Props = $props()
 </script>
 
-<button type="button" class="pane-edit-link" {onclick} {title}>
+<button type="button" class="pane-edit-link" {onclick} {title} aria-describedby={describedby}>
   {@render children()}
 </button>
 
