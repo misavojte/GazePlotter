@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, openAsBlob, readdirSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
 import {
@@ -75,7 +75,7 @@ Examples, in the order a first look takes:
   gazeplotter inspect study.gazeplotter
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
-import takes eye-tracker exports with their CSV event files, or a study to change; several of a kind combine:
+import takes eye-tracker exports with their CSV event files, or a study to change (--out may be the same file):
   --out <study.gazeplotter>  The study file (required)
   --design <kind=pattern>  Conditions from names, a column each: stimulus="{task} k{k}" reads "Map k4" as Map, 4 (text outside {} is literal)
   --analysis <file|json>   One Analysis applied to the study: renames, selections, metrics, design (a study's own works too)
@@ -340,7 +340,10 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
   async import(paths, values, io) {
     if (!values.out) throw new Error('import needs --out <study.gazeplotter>: the file the other commands read.')
     const out = values.out.toLowerCase().endsWith('.gazeplotter') ? values.out : `${values.out}.gazeplotter`
-    if (paths.some(source => resolve(source).toLowerCase() === resolve(out).toLowerCase()))
+    // A study may be changed in place (it is the only input); anything else never overwrites what it reads.
+    const sameFile = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+    const inPlace = paths.length === 1 && isStudy(paths[0]) && sameFile(paths[0], out)
+    if (!inPlace && paths.some(source => sameFile(source, out)))
       throw new Error(`--out ${values.out} would overwrite ${out}, which this run reads; choose another name.`)
     const { engine, files, unmatched } = await load(paths, values, io)
     // The design: the flag, else the Analysis's. Said back, to confirm how the names were read.
@@ -363,9 +366,13 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     }
     // The parsed segments and the Analysis, as the app saves them; no layout, and no media (the files carry none).
     const { content } = await buildWorkspace(data, [], null, { getBlob: () => null })
-    await writeFile(out, Buffer.from(await content.arrayBuffer())).catch(error => {
-      throw new Error(`${out}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
-    })
+    // Written beside, then moved over: a study changed in place is never left half written.
+    const temporary = `${out}.writing`
+    await writeFile(temporary, Buffer.from(await content.arrayBuffer()))
+      .then(() => rename(temporary, out))
+      .catch(error => {
+        throw new Error(`${out}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
+      })
     io.stderr(`Wrote ${out}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
   },
   async inspect(paths, values, io) {

@@ -712,6 +712,14 @@ describe('cli', () => {
     expect(JSON.parse((await run(['inspect', out])).out).stimuli.length).toBe(2)
     // It needs somewhere to write, and never overwrites what it reads.
     expect((await run(['import', rec])).err).toContain('import needs --out')
-    expect((await run(['import', out, '--out', out])).err).toContain('would overwrite')
+    // A study is changed in place: the design is set after looking at the names, and inspect shows it.
+    expect(JSON.parse((await run(['inspect', out])).out).design).toBeUndefined()
+    const inPlace = await run(['import', out, '--design', 'stimulus={map}_{part}', '--out', out])
+    expect(inPlace.code).toBe(0)
+    expect(inPlace.notes).toContain('map = Map; part = A, B')
+    expect(JSON.parse((await run(['inspect', out])).out).design).toEqual({ stimulus: '{map}_{part}' })
+    expect((await run(['run', out, '--metrics', 'visitCount-any'])).out.split('\n')[0]).toContain(',map,part,')
+    // Anything else never overwrites what it reads.
+    expect((await run(['import', rec, out, '--out', out])).err).toContain('would overwrite')
   })
 })

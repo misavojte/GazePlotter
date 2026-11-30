@@ -178,7 +178,7 @@ npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 
 | Command | Output |
 | --- | --- |
-| `import <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change; `--analysis`, `--design` and `--prompt` apply there |
+| `import <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change, in place if `--out` is that study: look with `inspect`, then set the design or renames. `--analysis`, `--design` and `--prompt` apply there |
 | `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
 | `run <study>` | The metrics table as CSV, to stdout or to `--out` |
 | `catalog` | Every base metric in the library, a line each: id, unit, shape, description |
