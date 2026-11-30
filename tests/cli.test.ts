@@ -98,6 +98,14 @@ describe('cli', () => {
         '0,P2,S,Region_2\n10,P2,S,Region_2\n20,P2,S,Region_1\n30,P2,S,Region_1\n'
     )
     const events = await file('events.csv', 'stimulus,participant,eventName,start,duration\nS,P1,Task start,25,0\nS,P1,Task start,45,10\n')
+    // Event rows of a participant with no gaze rows: one warning for them, not one per row.
+    const strays = await file(
+      'strays.csv',
+      'stimulus,participant,eventName,start,duration\nS,P9,Task start,1,0\nS,P9,Task start,2,0\nS,P9,Task start,3,0\n'
+    )
+    const stray = await run(['metrics', rec, strays, '--metrics', 'timeToFirstFixation'])
+    expect(stray.err.match(/Participant "P9"/g)).toHaveLength(1)
+    expect(stray.err).toContain('Participant "P9" not found, 3 event rows skipped')
     const ttff = (...range: string[]) => run(['metrics', rec, events, '--metrics', 'timeToFirstFixation', ...range])
     const fromEvent = await ttff('--start', 'Task start', '--out', join(dir, 'ev.csv'))
     expect(fromEvent.code).toBe(0)
@@ -105,16 +113,18 @@ describe('cli', () => {
     // Counted from 25 ms: Region_2 at 30 ms is 5 ms away. P2 has no window, so no rows.
     expect(table).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,5\n')
     expect(table).not.toContain(',P2,')
-    expect(fromEvent.notes).toContain('note: 1 trials have no time window (no Task start), so the table leaves them out')
+    // The console says a range was applied, and to how many trials, without the run record.
+    expect(fromEvent.notes).toContain('note: time range t ≥ Task start applied to 1 of 2 trials')
+    expect(fromEvent.notes).toContain('note: 1 trials lack an event the time range needs (no Task start), so the table leaves them out')
     const record = JSON.parse(await readFile(join(dir, 'ev.run.json'), 'utf8'))
-    expect(record.noWindow).toEqual([{ participant: 'P2', stimulus: 'S', reason: 'no Task start' }])
-    expect(record.window).toBe('t ≥ Task start')
+    expect(record.noTimeRange).toEqual([{ participant: 'P2', stimulus: 'S', reason: 'no Task start' }])
+    expect(record.timeRange).toBe('t ≥ Task start')
     // An offset moves the start: 5 ms before the event is 20 ms, so Region_2 is 10 ms away.
     expect((await ttff('--start', 'Task start-5')).out).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,10\n')
     // "#2" picks the second occurrence (45–55 ms), ":end" its end; the run record words the window.
     const second = await ttff('--start', 'Task start#2:end-5', '--out', join(dir, 'ev2.csv'))
     expect(second.code).toBe(0)
-    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).window).toBe('t ≥ 2nd Task start offset − 5 ms')
+    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).timeRange).toBe('t ≥ 2nd Task start offset − 5 ms')
     expect((await ttff('--start', 'Task start#0')).err).toContain('--start is ms from time 0 or an event')
     // Names are checked against the files' event channels.
     const typo = await ttff('--start', 'Task strat')

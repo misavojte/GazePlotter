@@ -320,6 +320,23 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     // Seconds given for milliseconds compute over next to nothing: said, since the table would not.
     if (!endBound.event && timeEnd > 0 && timeEnd < 100)
       io.stderr(`warning: --end ${timeEnd} is ${timeEnd} milliseconds; for ${timeEnd} seconds write ${timeEnd * 1000}\n`)
+    // The range in words, for the console and the run record: event ranges as the codebook words them.
+    const rangeText =
+      eventRangeText({
+        start: timeStart,
+        end: timeEnd,
+        startEvent: startBound.event,
+        endEvent: endBound.event,
+        startOccurrence: startBound.occurrence,
+        endOccurrence: endBound.occurrence,
+        startPoint: startBound.point,
+        endPoint: endBound.point,
+      }) ??
+      (timeStart || timeEnd
+        ? timeEnd
+          ? `t ∈ [${timeStart}, ${timeEnd}] ms`
+          : `t ≥ ${timeStart} ms`
+        : null)
     const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
     const stem = out?.slice(0, -4)
     // What the run reads is never what it writes.
@@ -470,11 +487,20 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     }
     for (const id of result.refMissing)
       io.stderr(`warning: ${id} names an AOI, type, or channel that some stimuli do not have (empty there)\n`)
-    // Trials whose event the range starts or ends at is missing have no window, so no rows.
+    // Say that a range was applied, and how many trials it covers: the table alone does not show it.
+    if (rangeText) {
+      const trials = participantIds.length * stimulusIds.length
+      io.stderr(
+        `note: time range ${rangeText}` +
+          (result.leftOut.length > 0 ? ` applied to ${trials - result.leftOut.length} of ${trials} trials` : ' applied to every trial') +
+          (out ? `; ${stem}.run.json records it as timeRange\n` : '\n')
+      )
+    }
+    // Trials missing the event the range starts or ends at have no time range, so no rows. (Not a windowed metric's windows.)
     if (result.leftOut.length > 0)
       io.stderr(
-        `note: ${result.leftOut.length} trials have no time window (${result.leftOut[0].reason}), so the table leaves them out; ` +
-          (out ? `${stem}.run.json lists them as noWindow\n` : `e.g. ${result.leftOut[0].participant} on ${result.leftOut[0].stimulus}\n`)
+        `note: ${result.leftOut.length} trials lack an event the time range needs (${result.leftOut[0].reason}), so the table leaves them out; ` +
+          (out ? `${stem}.run.json lists them as noTimeRange\n` : `e.g. ${result.leftOut[0].participant} on ${result.leftOut[0].stimulus}\n`)
       )
     // Trials a participant did not record have no rows: easy to miss when counting rows per trial.
     const emptyTrials = stimulusIds.flatMap(s =>
@@ -524,27 +550,14 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
         timeStart,
         timeEnd,
-        // The window in words, as the codebook gives it.
-        ...(startBound.event || endBound.event
-          ? {
-              window: eventRangeText({
-                start: timeStart,
-                end: timeEnd,
-                startEvent: startBound.event,
-                endEvent: endBound.event,
-                startOccurrence: startBound.occurrence,
-                endOccurrence: endBound.occurrence,
-                startPoint: startBound.point,
-                endPoint: endBound.point,
-              }),
-            }
-          : {}),
+        // The time range in words, as the codebook gives it.
+        ...(rangeText && (startBound.event || endBound.event) ? { timeRange: rangeText } : {}),
         format,
         per: values.per,
         decimal,
         rows: result.rows,
         emptyTrials,
-        noWindow: result.leftOut,
+        noTimeRange: result.leftOut,
         notApplied,
         rerun: [
           'metrics',

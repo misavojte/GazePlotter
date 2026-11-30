@@ -259,11 +259,13 @@ Reading the table:
   duration: `--start "GIS visible" --end "GIS visible:end"` is exactly while
   it was visible, `--start "Question#2"` the second question. The start counts
   occurrences from time 0, the end only those after the start. The run record
-  gives the window in words (`window`), as the codebook does. An
+  gives the time range in words (`timeRange`), as the codebook does. An
   event name the files do not have is refused with the nearest names, or,
   without event data, with a pointer to adding the event files to the same
-  command. A trial without the event has no window and no rows; the run says
-  how many, and the run record lists them as `noWindow`.
+  command. A trial without the event has no time range and no rows; the run
+  says how many, and the run record lists them as `noTimeRange`. (Not to be
+  mixed up with the time windows of a windowed metric, `Window_Start` and
+  `Window_End`.)
 - A transition matrix has a row for every pair of AOIs. With many AOIs,
   group them first or ask for a summary projection.
 
