@@ -1,8 +1,8 @@
 /**
- * Conditions written into names: `STEP k4 1pt` is task STEP, k 4, step 1.
+ * Conditions written into names: `Map_easy` is task Map, difficulty easy.
  *
  * A pattern is the name with each varying part replaced by `{factor}`:
- * `{task} k{k} {step}pt`. Everything else in it is literal text, matched
+ * `{task}_{difficulty}`. Everything else in it is literal text, matched
  * exactly (case included) from the first character to the last. One module
  * for the command line and, later, the app's "split names into factors"
  * table, so both read a name the same way.
@@ -42,7 +42,7 @@ export function parseNamePattern(source: string, reserved: readonly string[] = [
   const literals = parts.filter((_, i) => i % 2 === 0)
   if (literals.some(text => /[{}]/.test(text))) throw new Error(`${source}: a { or } with no partner.`)
   if (factors.length === 0)
-    throw new Error(`${source}: no {factor} in it; write the varying parts as {name}, e.g. "{task} k{k}".`)
+    throw new Error(`${source}: no {factor} in it; write the varying parts as {name}, e.g. "{task}_{difficulty}".`)
   for (const name of factors)
     if (!FACTOR_NAME.test(name))
       throw new Error(`${source}: {${name}} is not a factor name (letters, digits and _, starting with a letter).`)

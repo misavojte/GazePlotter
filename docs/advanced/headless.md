@@ -277,7 +277,7 @@ Options for `metrics`:
 | `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required unless the Analysis lists metrics. A label shared by several instances cannot be applied; use the id |
 | `--participants <names>` | Comma-separated: participant names, saved selections, or patterns where `*` matches any characters (`P0*`). A selection comes before a participant of the same name. Default: all |
 | `--stimuli <names>` | The same for stimuli. Default: all |
-| `--by <pattern>` | Conditions written into the stimulus names, as a column each after `Stimulus`: `"{task} k{k} {step}pt"` turns `STEP k4 1pt` into task `STEP`, k `4`, step `1`. See [Conditions from names](#conditions-from-names) |
+| `--by <pattern>` | Conditions written into stimulus names, as a column each after `Stimulus`: `"{task}_{difficulty}"` reads `Map_easy` as task `Map`, difficulty `easy`. See [Conditions from names](#conditions-from-names) |
 | `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
@@ -289,32 +289,27 @@ Options for `metrics`:
 
 ### Conditions from names
 
-Studies put their conditions into stimulus names (`STEP k4 1pt`), and every
-analysis then starts by cutting them out again. `--by` does it once: write
-the name with each varying part as `{factor}`, and a column for each factor
-follows `Stimulus` in every layout (long, wide, and `--per selection`).
+If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--by` turns the
+name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter metrics rec.tsv --metrics scalar --by "{task} k{k} {step}pt" --out trials.csv
+gazeplotter metrics rec.tsv --metrics scalar --by "{task}_{difficulty}" --out trials.csv
 ```
 
-- Everything outside the braces is literal text, matched exactly, case
-  included, over the whole name. A factor takes one or more characters, so
-  `{task}` can be `Map A`.
-- A factor name is letters, digits and `_`, starts with a letter, appears
-  once, and is not a column of the table (`Stimulus`, `AOI`, `Value`, ...).
-  Two factors need text between them.
-- The names read are those after renames in an Analysis.
-- A name that does not fit, or fits in more than one way (`{a} {b}` on
-  `x y z`: where does `a` end?), is listed once and nothing is computed;
-  `--lenient` goes on and leaves that stimulus's factor cells empty.
-- A note shows how the names were read: each factor's levels, and how many of
-  the combinations of levels the stimuli fill, so a design that is not a full
-  grid is seen before it is analysed. With `--out`, `<stem>.run.json` keeps the
-  pattern and the levels (`by`) and the rerun arguments keep `--by`.
+`Map_easy` becomes `task = Map`, `difficulty = easy`. The columns follow `Stimulus` in every layout
+(long, wide, `--per selection`); rows are still one per participant and stimulus.
 
-The columns are labels: the table still has a row per participant and
-stimulus. Summaries per condition are for the script that reads it.
+- The text outside the braces (here `_`) must match exactly, case included, over the whole name. It is
+  how the tool finds where one part ends. A part takes one or more characters.
+- A factor name is letters, digits and `_`, starting with a letter, used once, and not a column of the table
+  (`Stimulus`, `AOI`, `Value`, ...). Two `{factors}` need text between them.
+- A name that does not fit, or fits in more than one way, is listed once and nothing is computed;
+  `--lenient` goes on with empty cells for it. `Map_easy_2` fits `{task}_{difficulty}` two ways (is `2` part
+  of the difficulty?): write `{task}_{difficulty}_{trial}`.
+- Names are read after renames in an Analysis.
+- A note shows how the names were read: each factor's levels, and how many of their combinations the
+  stimuli fill, so a design that is not a full grid shows before it is analysed. `<stem>.run.json` keeps
+  the pattern and the levels (`by`).
 
 ### Summaries across participants
 

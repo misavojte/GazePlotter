@@ -627,31 +627,31 @@ describe('cli', () => {
   it('reads conditions out of stimulus names with --by', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-'))
     const rec = join(dir, 'rec.csv')
-    const names = ['STEP k4 1pt', 'STEP k4 2pt', 'MAP k4 1pt', 'MAP k8 2pt']
+    const names = ['Map_easy', 'Map_hard', 'Text_easy', 'Photo_hard']
     const rows = names.flatMap((n, i) => [`${i * 10},P1,${n},A`, `${i * 10 + 1},P1,${n},B`, `${i * 10},P2,${n},A`])
     await writeFile(rec, `Time,Participant,Stimulus,AOI\n${rows.join('\n')}\n`)
-    const by = ['--by', '{task} k{k} {step}pt']
+    const by = ['--by', '{task}_{difficulty}']
     const metric = ['metrics', rec, '--metrics', 'visitCount-any']
 
     const long = await run([...metric, ...by])
     expect(long.code).toBe(0)
     const [header, ...body] = long.out.trim().split('\n')
-    expect(header.startsWith('Participant_ID,Participant,Stimulus,task,k,step,')).toBe(true)
-    expect(body.find(r => r.includes(',MAP k8 2pt,'))).toContain(',MAP k8 2pt,MAP,8,2,')
+    expect(header.startsWith('Participant_ID,Participant,Stimulus,task,difficulty,')).toBe(true)
+    expect(body.find(r => r.includes(',Photo_hard,'))).toContain(',Photo_hard,Photo,hard,')
     // Said for the person to confirm: the levels, and that the grid is not full.
-    expect(long.notes).toContain('task = MAP, STEP; k = 4, 8; step = 1, 2 (4 of 8 combinations)')
+    expect(long.notes).toContain('task = Map, Photo, Text; difficulty = easy, hard (4 of 6 combinations)')
 
     // Wide, and a summary per selection: the same columns after Stimulus.
-    expect((await run(['metrics', rec, '--metrics', 'scalar', '--format', 'wide', ...by])).out).toMatch(/^Participant_ID,Participant,Stimulus,task,k,step,/)
-    expect((await run([...metric, '--per', 'selection', ...by])).out).toMatch(/^Selection,Stimulus,task,k,step,/)
+    expect((await run(['metrics', rec, '--metrics', 'scalar', '--format', 'wide', ...by])).out).toMatch(/^Participant_ID,Participant,Stimulus,task,difficulty,/)
+    expect((await run([...metric, '--per', 'selection', ...by])).out).toMatch(/^Selection,Stimulus,task,difficulty,/)
 
     // Names that do not fit stop the run, said once; --lenient leaves their cells empty.
-    const odd = await run([...metric, '--by', '{task} k{k} 1pt'])
+    const odd = await run([...metric, '--by', '{task}_easy'])
     expect(odd.code).toBe(2)
-    expect(odd.err).toContain('--by "{task} k{k} 1pt" does not fit 2 of 4 stimuli: MAP k8 2pt, STEP k4 2pt')
-    const lenient = await run([...metric, '--by', '{task} k{k} 1pt', '--lenient'])
+    expect(odd.err).toContain('--by "{task}_easy" does not fit 2 of 4 stimuli: Map_hard, Photo_hard')
+    const lenient = await run([...metric, '--by', '{task}_easy', '--lenient'])
     expect(lenient.code).toBe(0)
-    expect(lenient.out).toContain(',STEP k4 2pt,,,')
+    expect(lenient.out).toContain(',Map_hard,,visitCount-any,')
 
     // A wrong pattern is refused before the data are read.
     const wrong = await run([...metric, '--by', '{stimulus} x'])
@@ -661,7 +661,7 @@ describe('cli', () => {
     // The run record keeps the pattern and its levels; the rerun keeps the option.
     await run([...metric, ...by, '--out', join(dir, 'm.csv')])
     const record = JSON.parse(await readFile(join(dir, 'm.run.json'), 'utf8'))
-    expect(record.by).toEqual({ pattern: '{task} k{k} {step}pt', factors: { task: ['MAP', 'STEP'], k: ['4', '8'], step: ['1', '2'] } })
-    expect(record.rerun).toContain('--by={task} k{k} {step}pt')
+    expect(record.by).toEqual({ pattern: '{task}_{difficulty}', factors: { task: ['Map', 'Photo', 'Text'], difficulty: ['easy', 'hard'] } })
+    expect(record.rerun).toContain('--by={task}_{difficulty}')
   })
 })

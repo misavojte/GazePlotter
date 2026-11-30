@@ -79,7 +79,7 @@ Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
   --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
-  --by <pattern>           Conditions from stimulus names, a column each: "{task} k{k} {step}pt" gives task, k, step
+  --by <pattern>           Conditions from stimulus names, a column each: "{task}_{difficulty}" reads Map_easy as Map, easy
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)

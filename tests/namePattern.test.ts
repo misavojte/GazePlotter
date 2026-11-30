@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { factorLevels, parseNamePattern } from '../src/lib/shared/namePattern'
 
 describe('name pattern', () => {
-  const pattern = parseNamePattern('{task} k{k} {step}pt')
+  const pattern = parseNamePattern('{task}_{difficulty}_{trial}')
 
   it('reads the factors out of a name, literal text exact and case included', () => {
-    expect(pattern.factors).toEqual(['task', 'k', 'step'])
-    expect(pattern.match('STEP k4 1pt')).toEqual(['STEP', '4', '1'])
+    expect(pattern.factors).toEqual(['task', 'difficulty', 'trial'])
+    expect(pattern.match('Map_easy_1')).toEqual(['Map', 'easy', '1'])
     // A factor may hold what the literals do not: a task of two words.
-    expect(pattern.match('Map A k8 3pt')).toEqual(['Map A', '8', '3'])
-    expect(pattern.match('STEP K4 1pt')).toBe('none')
-    expect(pattern.match('STEP k4 1pt ')).toBe('none')
-    expect(pattern.match('k4 1pt')).toBe('none')
+    expect(pattern.match('Map A_hard_3')).toEqual(['Map A', 'hard', '3'])
+    expect(pattern.match('Map_easy')).toBe('none')
+    expect(pattern.match('Map-easy-1')).toBe('none')
+    // Literal text is exact, case included.
+    expect(parseNamePattern('{task}_easy').match('Map_Easy')).toBe('none')
   })
 
   it('treats the characters of a regular expression in the literals as text', () => {
