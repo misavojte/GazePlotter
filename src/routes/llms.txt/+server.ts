@@ -13,7 +13,7 @@ Analyse a user's eye-tracking export directly, no install (Node.js 20+). Files a
 - \`npx gazeplotter catalog [study.gazeplotter]\`: the metrics, a line each (with a study: those it can feed, and the instance ids \`--metrics\` takes); \`catalog <word>\` prints one in full.
 - \`npx gazeplotter --help\`: all options and exit codes.
 
-Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`--prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.
+Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`import --prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.
 
 `
 
