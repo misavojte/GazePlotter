@@ -720,6 +720,9 @@ describe('cli', () => {
     const inPlace = await run(['set', out, '--analysis', design])
     expect(inPlace.code).toBe(0)
     expect(inPlace.notes).toContain('map: Map; part: A, B')
+    // The first look is said when the study is made, not again at each change.
+    expect(inPlace.notes).not.toContain('participants:')
+    expect(inPlace.notes).not.toContain('per-trial metrics')
     expect(JSON.parse((await run(['inspect', out])).out).design).toEqual({ stimulus: '{map}_{part}' })
     expect((await run(['run', out, '--metrics', 'visitCount-any'])).out.split('\n')[0]).toContain(',map,part,')
 

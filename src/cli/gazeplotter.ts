@@ -205,7 +205,14 @@ function bound(text: string): { event?: string; occurrence?: number; point?: 'on
 /** Exit 2: something asked for could not be applied. */
 class Unmatched extends Error {}
 
+/** The same line is said once in a run: a repeat only costs the reader tokens. */
+function once(io: Io): Io {
+  const said = new Set<string>()
+  return { stdout: io.stdout, stderr: text => (said.has(text) ? undefined : (said.add(text), io.stderr(text))) }
+}
+
 export async function main(argv: string[], io: Io): Promise<number> {
+  io = once(io)
   try {
     // Not strict: an unknown option is ours to report, with every other one.
     const { values, positionals, tokens } = parseArgs({
@@ -353,7 +360,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         throw new Error(`${study}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
       })
     io.stderr(`Wrote ${study}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
-    // What a first look would ask for, so no inspect is needed before the next step.
+    // What a first look would ask for, said once: when the study is made, not at each change of it.
+    if (exists) return
     const seen = inspect(engine)
     const list = (names: string[]) => `${names.slice(0, 6).join(', ')}${names.length > 6 ? `, … ${names.length}` : ''}`
     io.stderr(`note: ${seen.participants.length} participants: ${list(seen.participants)}; ${seen.stimuli.length} stimuli: ${list(seen.stimuli.map(s => s.name))}\n`)
