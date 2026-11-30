@@ -42,7 +42,7 @@ import {
 import { buildWorkspace } from '$lib/data/export/controller'
 import { ingest } from '$lib/data/ingest/ingest'
 import { eventRangeText } from '$lib/data/engine/timeWindow'
-import type { DataCapabilities } from '$lib/data/types'
+import type { DataCapabilities, DatasetHistoryEntry } from '$lib/data/types'
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { soundReductions } from '$lib/metrics/core/measurement'
 import { leafOf, projectionOutputShape } from '$lib/metrics/core/projection'
@@ -60,7 +60,7 @@ import {
 import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-const COMMAND_LINES = `  gazeplotter import  <files...>    Recordings into one study file (--out): the only command that reads them
+const COMMAND_LINES = `  gazeplotter set     <files...>    Recordings into a study file (--out), or changes a study: the only command that reads recordings
   gazeplotter inspect <study>       Participants, stimuli, AOIs, events in the study (JSON)
   gazeplotter catalog [study|word]  The metrics, a line each; with a study, those it can feed and its instances; a word: in full
   gazeplotter run     <study>       The metrics table (CSV)
@@ -71,15 +71,15 @@ const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from rec
 Usage:
 ${COMMAND_LINES}
 Examples, in the order a first look takes:
-  gazeplotter import rec.tsv --out study.gazeplotter
+  gazeplotter set rec.tsv --out study.gazeplotter
   gazeplotter inspect study.gazeplotter
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
-import takes eye-tracker exports with their CSV event files, or a study to change (--out may be the same file):
-  --out <study.gazeplotter>  The study file (required)
+set takes recordings with their CSV event files, or a study to change; every call is logged in the study:
+  --out <study.gazeplotter>  The study to write (required; the study itself to change it in place)
   --design <kind=pattern>  Conditions from names, a column each: stimulus="{task} k{k}" reads "Map k4" as Map, 4 (text outside {} is literal)
   --analysis <file|json>   One Analysis applied to the study: renames, selections, metrics, design (a study's own works too)
-  --prompt <id=value>      Answer an import question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
+  --prompt <id=value>      Answer a format question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
 Options for run:
   --metrics <ids>|all|scalar  Ids from catalog, comma-separated; all (but windowed); scalar (one number per trial)
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
@@ -99,11 +99,11 @@ empty Value is undefined (catalog <metric> says when). A trial with no fixation 
 
 --metrics computes an instance of the study as defined, or a base metric in its default form. Any other
 form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an Analysis
-for import: catalog <metric> prints the default, the parameters and projections a metric takes, and an
+for set: catalog <metric> prints the default, the parameters and projections a metric takes, and an
 entry to copy. Projections: pick-any-fixation (the whole stimulus), pick-aoi, pick-category, pick-event,
 aggregate-aoi, matrix-cell, matrix-row, matrix-col, matrix-diagonal, matrix-aggregate, and for most, windowed.
 
-Analysis (import --analysis): every field is optional, and what it leaves out stays as it is.
+Analysis (set --analysis): every field is optional, and what it leaves out stays as it is.
   {"design": {"stimulus": "{task}_{difficulty}"},
    "renames": {"aois": {"*": [{"from": "Logo *", "to": "Logo"}]}},
    "selections": {"participants": [{"name": "Experts", "members": ["P03", "P07"]}]},
@@ -154,7 +154,7 @@ type Values = {
 
 /** The options each command reads; any other is refused, never ignored. */
 const TAKES: Record<string, string[]> = {
-  import: ['analysis', 'design', 'prompt', 'lenient', 'out'],
+  set: ['analysis', 'design', 'prompt', 'lenient', 'out'],
   inspect: [],
   catalog: [],
   run: Object.keys(OPTIONS).filter(name => !['analysis', 'design', 'prompt'].includes(name)),
@@ -272,15 +272,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
     else {
       problems.push(...valueProblems(clean))
       if (rest.length === 0 && command !== 'catalog')
-        problems.push(`${command} needs ${command === 'import' ? 'at least one file' : 'a study file'}.`)
-      // Only import reads recordings; the others read what it made.
+        problems.push(`${command} needs ${command === 'set' ? 'at least one file' : 'a study file'}.`)
+      // Only set reads recordings; the others read what it made.
       else if (
         problems.length === 0 &&
         (command === 'inspect' || command === 'run'
           ? rest.length !== 1 || !isStudy(rest[0])
           : command === 'catalog' && rest.some(arg => !isStudy(arg) && existsSync(arg)))
       )
-        problems.push(`${command} reads one study file (.gazeplotter): make it with import <files> --out study.gazeplotter`)
+        problems.push(`${command} reads one study file (.gazeplotter): make it with set <files> --out study.gazeplotter`)
     }
     if (problems.length > 0) throw new Error(`${problems.join('\n')} See --help.`)
     await COMMANDS[command](command === 'catalog' ? rest : expand(rest), clean, io)
@@ -337,15 +337,15 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         '\n\ncatalog <word> prints a metric in full: parameters, projections, and an entry to copy.\n'
     )
   },
-  async import(paths, values, io) {
-    if (!values.out) throw new Error('import needs --out <study.gazeplotter>: the file the other commands read.')
+  async set(paths, values, io) {
+    if (!values.out) throw new Error('set needs --out <study.gazeplotter>: the file the other commands read.')
     const out = values.out.toLowerCase().endsWith('.gazeplotter') ? values.out : `${values.out}.gazeplotter`
     // A study may be changed in place (it is the only input); anything else never overwrites what it reads.
     const sameFile = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
     const inPlace = paths.length === 1 && isStudy(paths[0]) && sameFile(paths[0], out)
     if (!inPlace && paths.some(source => sameFile(source, out)))
       throw new Error(`--out ${values.out} would overwrite ${out}, which this run reads; choose another name.`)
-    const { engine, files, unmatched } = await load(paths, values, io)
+    const { engine, files, unmatched, analysis, designBefore } = await load(paths, values, io)
     // The design: the flag, else the Analysis's. Said back, to confirm how the names were read.
     const pattern = values.design === undefined ? engine.metadata!.design?.stimulus : designFlag(values.design)
     const by = pattern === undefined ? null : factorsFromNames(engine, getStimuli(engine).map(s => s.id), pattern, unmatched)
@@ -359,10 +359,32 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         sha256: await sha256(path),
       }))
     )
+    // The audit trail: this call, with what it was given and what it changed.
+    const input = analysis?.analysis
+    const count = (lists: unknown): number =>
+      Object.values((lists ?? {}) as Record<string, unknown>).reduce<number>(
+        (sum, list) => sum + (Array.isArray(list) ? list.length : typeof list === 'object' && list ? count(list) : 0),
+        0
+      )
+    const designAfter = by?.pattern ?? designBefore
+    const entry: DatasetHistoryEntry = {
+      when: new Date().toISOString(),
+      gazeplotter: GAZEPLOTTER_VERSION,
+      inputs: paths.map(path => basename(path)),
+      options: [
+        ...(values.design !== undefined ? [`--design=${values.design}`] : []),
+        ...(analysis ? [`--analysis=${analysis.file}`] : []),
+        ...values.prompt.map(pair => `--prompt=${pair}`),
+        ...(values.lenient ? ['--lenient'] : []),
+      ],
+      ...(designAfter !== designBefore ? { design: [designBefore ?? null, designAfter ?? null] as [string | null, string | null] } : {}),
+      ...(input ? { analysis: { renames: count(input.renames), selections: count(input.selections), metrics: input.metrics?.length ?? 0 } } : {}),
+    }
     const data = {
       ...engine.toDataType()!,
       ...(by ? { design: { ...engine.metadata!.design, stimulus: by.pattern } } : {}),
       source: { gazeplotter: GAZEPLOTTER_VERSION, inputs: [...(engine.metadata!.source?.inputs ?? []), ...recordings] },
+      history: [...(engine.metadata!.history ?? []), entry],
     }
     // The parsed segments and the Analysis, as the app saves them; no layout, and no media (the files carry none).
     const { content } = await buildWorkspace(data, [], null, { getBlob: () => null })
@@ -708,7 +730,7 @@ function formsNote(chosen: MetricInstance[]): string {
   return (
     'note: each metric is computed in one form. catalog <metric> lists the others it takes (' +
     (perCell ? 'a value per AOI or AOI pair summed, averaged, or picked to one number per trial; ' : 'one AOI; ') +
-    'a median; time windows), its parameters, and an entry to copy into an Analysis for import --analysis.\n'
+    'a median; time windows), its parameters, and an entry to copy into an Analysis for set --analysis.\n'
   )
 }
 
@@ -861,12 +883,14 @@ async function load(paths: string[], values: Values, io: Io) {
   })
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
   let unmatched: string[] = []
+  // The design the data came with, before an Analysis may set it.
+  const designBefore = loaded.engine.metadata?.design?.stimulus
   if (analysis) {
     const applied = applyAnalysis(loaded.engine.toDataType()!, analysis.analysis)
     unmatched = applied.unmatched
     loaded.engine.loadDataset(applied.data)
   }
-  return { engine: loaded.engine, files, unmatched }
+  return { engine: loaded.engine, files, unmatched, analysis, designBefore }
 }
 
 /** The text of a file as an editor or a shell redirect may have written it:

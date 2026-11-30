@@ -265,6 +265,21 @@ export interface DatasetSource {
   inputs: { name: string; bytes: number; sha256: string }[]
 }
 
+/**
+ * One call of `set` on a dataset: when, by which version, with what (the inputs
+ * by name, the options as given), and what it changed.
+ */
+export interface DatasetHistoryEntry {
+  when: string
+  gazeplotter: string
+  inputs: string[]
+  options: string[]
+  /** The design before and after, when it changed (`null`: none). */
+  design?: [string | null, string | null]
+  /** What an Analysis applied: the counts of its renames, selections, and metrics. */
+  analysis?: { renames: number; selections: number; metrics: number }
+}
+
 export interface DatasetExclusionNotice {
   stimulus: string
   participant: string
@@ -406,6 +421,8 @@ export interface DataType {
   design?: StudyDesign
   /** The recordings this dataset was imported from, for the run record. Absent in files made elsewhere. */
   source?: DatasetSource
+  /** Every `set` that made or changed this dataset, oldest first: the audit trail. Absent in files made elsewhere. */
+  history?: DatasetHistoryEntry[]
   dataExclusions?: DatasetExclusionNotice[]
   /**
    * Append-only log of entity merges (see PLANMERGE.md). Absent when nothing was
@@ -515,6 +532,7 @@ export interface RawIngestPayload {
   spatialData?: unknown
   design?: StudyDesign
   source?: DatasetSource
+  history?: DatasetHistoryEntry[]
   dataExclusions?: DatasetExclusionNotice[]
   merges?: MergeLogEntry[]
   stimuliMedia?: Record<number, StimulusMedia>

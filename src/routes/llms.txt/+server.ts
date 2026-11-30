@@ -7,13 +7,13 @@ const CLI_SECTION = `## Command line (for agents with a shell)
 
 Analyse a user's eye-tracking export directly, no install (Node.js 20+). Files are eye-tracker exports, CSV event files, or .gazeplotter workspaces; several files combine into one dataset. Data never leaves the machine.
 
-- \`npx gazeplotter import <files...> --out study.gazeplotter\`: the only command that reads recordings; every command below takes the study it writes. \`--design "stimulus={task}_{difficulty}"\` turns conditions written in stimulus names (Map_easy) into columns of every table; \`--analysis\` applies renames, selections and metrics; \`--prompt\` answers a format question.
+- \`npx gazeplotter set <files...> --out study.gazeplotter\`: the only command that reads recordings, and the one verb that changes a study (give it the study to change it in place; every call is logged in the study, which \`inspect\` shows). Every command below takes the study. \`--design "stimulus={task}_{difficulty}"\` turns conditions written in stimulus names (Map_easy) into columns of every table; \`--analysis\` applies renames, selections and metrics; \`--prompt\` answers a format question.
 - \`npx gazeplotter inspect study.gazeplotter\`: participants, stimuli, AOIs and events, as JSON. Start here.
 - \`npx gazeplotter run study.gazeplotter --metrics <ids>|all|scalar\`: the metrics table as CSV (one row per participant, stimulus, AOI and metric; \`--format wide\` gives one row per participant and stimulus, one column per metric and AOI). Narrow with \`--participants\`, \`--stimuli\`, \`--start\`/\`--end\` (ms); \`--out <file.csv> --codebook\` also writes a codebook explaining every column.
 - \`npx gazeplotter catalog [study.gazeplotter]\`: the metrics, a line each (with a study: those it can feed, and the instance ids \`--metrics\` takes); \`catalog <word>\` prints one in full.
 - \`npx gazeplotter --help\`: all options and exit codes.
 
-Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`import --prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.
+Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`set --prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.
 
 `
 

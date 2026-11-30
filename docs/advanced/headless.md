@@ -21,7 +21,7 @@ There are two ways to work, and they mix:
 ## Quick start
 
 ```bash
-npx gazeplotter import rec.tsv --out study.gazeplotter   # the only step that reads recordings
+npx gazeplotter set rec.tsv --out study.gazeplotter   # the only step that reads recordings
 npx gazeplotter inspect study.gazeplotter                # participants, stimuli, AOIs, events
 npx gazeplotter catalog study.gazeplotter                # metrics it can feed, and the instances to name
 npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
@@ -141,7 +141,7 @@ a workspace), without `selections` the saved selections.
 
 - **Export** then **Analysis (JSON)** in the app.
 - The ZIP of a [Metric Data export](/docs/export/metric-data/#sidecar-codebook) with the codebook enabled, beside the codebook.
-- A study: `import new.tsv --analysis study.gazeplotter` replays its Analysis (renames, selections, metrics, design) onto new recordings. A study you import with `--analysis` changes what it holds.
+- A study: `set new.tsv --analysis study.gazeplotter --out new.gazeplotter` replays its Analysis (renames, selections, metrics, design) onto new recordings. `set study.gazeplotter --analysis ... --out study.gazeplotter` changes a study.
 
 Replaying an Analysis renames by source name, joins what the renames gave
 one name, selects by displayed name, then installs the metric library through the same
@@ -171,14 +171,14 @@ plot settings; the metrics table always ranges over every AOI, with
 Requires Node 20 or later. Pin the version you cite:
 
 ```bash
-npx gazeplotter@1.11.0 import recordings/*.tsv --out study.gazeplotter
+npx gazeplotter@1.11.0 set recordings/*.tsv --out study.gazeplotter
 npx gazeplotter@1.11.0 inspect study.gazeplotter
 npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 ```
 
 | Command | Output |
 | --- | --- |
-| `import <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change, in place if `--out` is that study: look with `inspect`, then set the design or renames. `--analysis`, `--design` and `--prompt` apply there |
+| `set <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change, in place if `--out` is that study: look with `inspect`, then set the design or renames. `--analysis`, `--design` and `--prompt` apply there. Every call is logged in the study (when, version, inputs, options as given, the design before and after, the counts an Analysis applied), and `inspect` shows that history: an audit trail that can be replayed on the recordings |
 | `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
 | `run <study>` | The metrics table as CSV, to stdout or to `--out` |
 | `catalog` | Every base metric in the library, a line each: id, unit, shape, description |
@@ -268,7 +268,7 @@ Reading the table:
 - A transition matrix has a row for every pair of AOIs. With many AOIs,
   group them first or ask for a summary projection.
 
-Options for `import`:
+Options for `set`:
 
 | Option | Meaning |
 | --- | --- |
@@ -295,11 +295,11 @@ Options for `run`:
 
 ### Conditions from names
 
-If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` (at import) turns the
+If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` (with `set`) turns the
 name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter import rec.tsv --design "stimulus={task}_{difficulty}" --out study.gazeplotter
+gazeplotter set rec.tsv --design "stimulus={task}_{difficulty}" --out study.gazeplotter
 gazeplotter run study.gazeplotter --metrics scalar --out trials.csv
 ```
 
@@ -379,7 +379,7 @@ Exit codes:
 | 1 | An error: a file could not be read or parsed, a command or option is unknown, repeated, or invalid, no metrics were chosen, an Analysis has a value of the wrong type |
 | 2 | Nothing was computed, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows |
 
-The Tobii prompt (an `import` option) takes a JSON parsing configuration, matching the app's
+The Tobii prompt (a `set` option) takes a JSON parsing configuration, matching the app's
 options: an empty value (`--prompt tobii-parsing-input=`) for Media Column,
 `{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}`
 for Interval Events, the same keys with your own suffixes (such as `_start`
