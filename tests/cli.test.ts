@@ -97,15 +97,12 @@ describe('cli', () => {
     expect(count.emptyWhen).toBe('Never: what was not observed counts as 0.')
   })
 
-  it('points to the other forms of a metric where the next step is taken', async () => {
+  it('names the per-trial metrics when the study is made, and computes them as one table', async () => {
     const { rec } = await study()
+    // The first look has the ids, so no inspect is needed to ask for a table of one number per trial.
     const looked = (await run(['inspect', rec])).notes
-    expect(looked).toContain('run <study> --metrics scalar --format wide')
-    // Worded for any table; a value per AOI pair suggests one number per trial first.
-    const pairs = await run(['run', rec, '--metrics', 'transitionCount'])
-    expect(pairs.notes).toContain('note: each metric is computed in one form. help metrics <metric> lists the others it takes')
-    expect(pairs.notes).toContain('summed, averaged, or picked to one number per trial')
-    expect((await run(['run', rec, '--metrics', 'rqaRec'])).notes).not.toContain('per AOI pair')
+    expect(looked).toContain('note: per-trial metrics: ')
+    expect(looked).toContain('trialDuration')
     // `scalar`: one number per trial, the starter totals and trial duration among them, with no ids to look up.
     const trials = await run(['run', rec, '--metrics', 'scalar', '--format', 'wide'])
     expect(trials.code).toBe(0)
@@ -114,7 +111,7 @@ describe('cli', () => {
     expect(header).toContain(',transitionCount-visit-total,returnCount-visit-total,')
     expect(header).not.toContain('Region_1')
     expect(header).not.toContain('windowed')
-    expect(trials.notes).toMatch(/note: scalar takes the \d+ instances giving one number per trial and leaves out \d+ /)
+    expect(trials.notes).toMatch(/note: scalar: \d+ per-trial instances, \d+ of other shape left out/)
     const column = (name: string) => p1a.split(',')[header.split(',').indexOf(name)]
     // P1 on Map_A: samples at 0-3 ms; visits Region_1, Region_2, then off every AOI: 2 switches, no return.
     expect(column('trialDuration')).toBe('3')
@@ -150,8 +147,8 @@ describe('cli', () => {
     expect(table).toContain('0,P1,S,Region_2,timeToFirstFixation,ms,5\n')
     expect(table).not.toContain(',P2,')
     // The console says a range was applied, and to how many trials, without the run record.
-    expect(fromEvent.notes).toContain('note: time range t ≥ Task start applied to 1 of 2 trials')
-    expect(fromEvent.notes).toContain('note: 1 trials lack an event the time range needs (no Task start), so the table leaves them out')
+    expect(fromEvent.notes).toContain('note: 1/2 trials in table (range t ≥ Task start; 1 lack event: no Task start)')
+    expect(fromEvent.notes).toContain('ev.run.json lists the rest')
     const record = JSON.parse(await readFile(join(dir, 'ev.run.json'), 'utf8'))
     expect(record.noTimeRange).toEqual([{ participant: 'P2', stimulus: 'S', reason: 'no Task start' }])
     expect(record.timeRange).toBe('t ≥ Task start')
@@ -201,7 +198,7 @@ describe('cli', () => {
     const out = join(dir, 'metrics.csv')
     const wrote = await run(['run', rec, '--metrics', 'all', '--out', out, '--codebook', '--format', 'wide', '--participants', 'P1,P2'])
     expect(wrote.code).toBe(0)
-    expect(wrote.err).toMatch(/^warning: left out \d+ instances this table cannot hold: .*\nWrote \d+ rows/)
+    expect(wrote.err).toMatch(/^warning: not table-shaped, left out: .*\nWrote \d+ rows/)
     const table = await readFile(out, 'utf8')
     expect(table.startsWith('Participant_ID')).toBe(true)
     expect(table.endsWith('\n') && !table.endsWith('\n\n')).toBe(true)
@@ -214,8 +211,8 @@ describe('cli', () => {
     expect(record.notApplied).toEqual([])
     // A trial with no fixation has no rows: said, and listed in the run record.
     expect(record.emptyTrials).toEqual([{ participant: 'P2', stimulus: 'Map_B' }])
-    expect(wrote.notes).toContain('note: 1 of 4 trials (participant × stimulus) have no fixation, so the table leaves them out; ')
-    expect(wrote.notes).toContain('metrics.run.json lists them as emptyTrials')
+    expect(wrote.notes).toContain('note: 3/4 trials in table (1 no fixation)')
+    expect(wrote.notes).toContain('metrics.run.json lists the rest')
 
     const unchosen = await run(['run', rec])
     expect(unchosen.code).toBe(1)
@@ -244,7 +241,7 @@ describe('cli', () => {
     expect(all).not.toContain('Fixation count')
     // `all` leaves the time series out, as the app's export does, and says so; by name they come.
     expect(all).not.toContain('Window_Start')
-    expect(every.notes).toMatch(/note: all leaves out \d+ windowed instances .*fixationCount-any-windowed.*Name them in --metrics/)
+    expect(every.notes).toMatch(/note: windowed left out \(name to include\): .*fixationCount-any-windowed/)
     // No partial window is ever computed, so a recording longer than one (500 ms).
     const long = join(dir, 'long.csv')
     await writeFile(long, GAZE.replace(/^(\d+),/gm, (_, t) => `${Number(t) * 500},`))
@@ -294,7 +291,7 @@ describe('cli', () => {
     expect(await error('set', 'x.gazeplotter', rec, '--prompt', 'x')).toBe('gazeplotter: --prompt is id=value, not x. See --help.\n')
     const seconds = await call(['run', made, '--metrics', 'visitCount', '--end', '8'])
     expect(seconds.code).toBe(0)
-    expect(seconds.err).toBe('warning: --end 8 is 8 milliseconds; for 8 seconds write 8000\n')
+    expect(seconds.err).toBe('warning: --end 8 is 8 ms (8 s = 8000)\n')
     // An option left without its value at the end of the line is said once.
     expect(await error('set', 'x.gazeplotter', rec, '--prompt')).toBe('gazeplotter: --prompt needs a value. See --help.\n')
     expect(await error('run', made, '--metrics', 'all', '--format=', '--out', '.csv', '--start')).toBe(
@@ -416,10 +413,10 @@ describe('cli', () => {
 
     const none = await run(['run', rec, '--metrics', 'all', '--participants', 'P2', '--stimuli', 'Map_B'])
     expect(none.code).toBe(2)
-    expect(none.err).toMatch(/^warning: left out .*\ngazeplotter: the table has no rows\n$/)
+    expect(none.err).toMatch(/^warning: not table-shaped, left out: .*\ngazeplotter: the table has no rows\n$/)
     const empty = await run(['run', rec, '--metrics', 'visitCount', '--participants', 'P2', '--stimuli', 'Map_B', '--lenient'])
     expect(empty.code).toBe(0)
-    expect(empty.err).toBe('warning: the table has no rows\n')
+    expect(empty.err).toBe('warning: no rows\n')
     // A selection without members is said to be one, and a missing stimulus brings no false report with it.
     const hollow = await file('hollow.json', {
       schema: 1,
@@ -522,7 +519,7 @@ describe('cli', () => {
     const lenient = await run(['run', rec, '--metrics', 'all', '--analysis', flawed, '--out', out, '--lenient', '--stimuli', 'Map_A'])
     expect(lenient.code).toBe(0)
     expect(lenient.err).toContain('warning: went on without:\n  unknown field selection\n')
-    expect(lenient.err).toContain('warning: left out 1 instances this table cannot hold: types')
+    expect(lenient.err).toContain('warning: not table-shaped, left out: types')
     expect(lenient.err).toContain('  metric gone: no AOI Region_9. Did you mean Region_1, Region_2?\n')
     const record = JSON.parse(await readFile(join(dir, 'flawed.run.json'), 'utf8'))
     expect(record.metrics).toEqual(['ok', 'partly'])
@@ -533,7 +530,7 @@ describe('cli', () => {
     const face = '{"schema": 1, "renames": {"aois": {"Map_A": [{"from": "Region_2", "to": "Face"}]}}, "metrics": [{"id": "face", "baseId": "visitCount", "projection": {"kind": "pick-aoi", "aoiRef": {"by": "name", "name": "Face"}}}]}'
     const other = await run(['run', rec, '--metrics', 'all', '--analysis', face, '--stimuli', 'Map_B'])
     expect(other.code).toBe(0)
-    expect(other.err).toContain('warning: face names an AOI')
+    expect(other.err).toContain('warning: face: AOI, type or channel missing')
     expect(other.out).toContain('0,P1,Map_B,face,count,\n')
     expect((await run(['run', rec, '--metrics', 'all,visitCount'])).err).toContain('  all stands alone: it is a set of instances, not one of a list')
     expect((await run(['run', rec, '--metrics', 'ALL,'])).code).toBe(0)
@@ -595,7 +592,7 @@ describe('cli', () => {
     expect(table(twiceAsked.out).filter(r => r[0] === 'Pair' && r[1] === stimulus && r[2] === 'n').length).toBe(1)
     const every = await run(['run', rec, '--metrics', 'all', '--per', 'selection'])
     expect(every.code).toBe(0)
-    expect(every.err).toMatch(/warning: left out \d+ instances this table cannot hold: .*participantPairSimilarity/)
+    expect(every.err).toMatch(/warning: not table-shaped, left out: .*participantPairSimilarity/)
     // It is a long table, and a metric between participants has no value for one selection.
     expect((await run(['run', rec, '--metrics', 'visitCount', '--per', 'selection', '--format', 'wide'])).err).toContain(
       '--per selection needs --format long'
@@ -667,7 +664,7 @@ describe('cli', () => {
     expect(header.startsWith('Participant_ID,Participant,Stimulus,task,difficulty,')).toBe(true)
     expect(body.find(r => r.includes(',Photo_hard,'))).toContain(',Photo_hard,Photo,hard,')
     // Said for the person to confirm: the levels, and that the grid is not full.
-    expect(long.notes).toContain('task = Map, Photo, Text; difficulty = easy, hard (4 of 6 combinations)')
+    expect(long.notes).toContain('task: Map, Photo, Text; difficulty: easy, hard; 4/6 combinations')
 
     // Wide, and a summary per selection: the same columns after Stimulus.
     expect((await run(['run', rec, '--metrics', 'scalar', '--format', 'wide', ...by])).out).toMatch(/^Participant_ID,Participant,Stimulus,task,difficulty,/)
@@ -676,7 +673,7 @@ describe('cli', () => {
     // Names that do not fit stop the study from being made, each said once; --lenient leaves their cells empty.
     const odd = await run([...metric, ...design('{task}_easy')])
     expect(odd.code).toBe(2)
-    expect(odd.err).toContain('design stimulus={task}_easy does not fit 2 of 4 stimuli: Map_hard, Photo_hard')
+    expect(odd.err).toContain('design {task}_easy: 2/4 stimuli do not fit: Map_hard, Photo_hard')
     const lenient = await run([...metric, ...design('{task}_easy'), '--lenient'])
     expect(lenient.code).toBe(0)
     expect(lenient.out).toContain(',Map_hard,,visitCount-any,')
@@ -700,9 +697,10 @@ describe('cli', () => {
     expect(made.code).toBe(0)
     expect(made.err).toContain('Wrote ' + out + ': 2 participants, 2 stimuli')
     // A first look comes with it, so no inspect is needed: the names, what is shared, and the trials left out.
-    expect(made.notes).toContain('note: participants P1, P2; stimuli Map_A, Map_B')
-    expect(made.notes).toContain('note: AOIs Region_1, Region_2, the same on every stimulus')
-    expect(made.notes).toContain('note: 1 of 4 trials (participant × stimulus) have no fixation, so tables leave them out')
+    expect(made.notes).toContain('note: 2 participants: P1, P2; 2 stimuli: Map_A, Map_B')
+    expect(made.notes).toContain('note: AOIs: Region_1, Region_2 (every stimulus)')
+    expect(made.notes).toContain('note: 1/4 trials no fixation')
+    expect(made.notes).toContain('note: per-trial metrics: ')
     expect(JSON.parse((await run(['inspect', out])).out).trials).toEqual({ total: 4, withoutFixation: 1 })
     // Reading the study gives what the recordings give.
     const metric = ['--metrics', 'scalar', '--format', 'wide']
@@ -721,7 +719,7 @@ describe('cli', () => {
     const design = '{"design": {"stimulus": "{map}_{part}"}}'
     const inPlace = await run(['set', out, '--analysis', design])
     expect(inPlace.code).toBe(0)
-    expect(inPlace.notes).toContain('map = Map; part = A, B')
+    expect(inPlace.notes).toContain('map: Map; part: A, B')
     expect(JSON.parse((await run(['inspect', out])).out).design).toEqual({ stimulus: '{map}_{part}' })
     expect((await run(['run', out, '--metrics', 'visitCount-any'])).out.split('\n')[0]).toContain(',map,part,')
 

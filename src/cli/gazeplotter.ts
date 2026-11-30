@@ -88,19 +88,17 @@ Options for run:
   --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .)
 Both: --lenient goes on without what could not be applied, and exits 0. --help, --version
 
-Table (long): Participant_ID, Participant, Stimulus, Metric, Unit, Value, plus the columns a metric
-needs: AOI, From_AOI and To_AOI, Window_Start and Window_End, Participant_B. Wide: a column per metric
-and cell. Metric is the name you asked by; with all, the instance id. AOI also has
-No_AOI (outside every AOI) and Any_Fixation (all, where a metric has it): leave both out before summing. An
-empty Value is undefined (help metrics <metric> says when). A trial with no fixation has no rows (the run record lists it).
+Long table: Participant_ID, Participant, Stimulus, design columns, Metric, Unit, Value, plus as needed AOI, From_AOI,
+To_AOI, Window_Start, Window_End, Participant_B. Wide: column per metric and cell. Metric = name asked by (all: instance id).
+AOI rows include No_AOI and Any_Fixation: drop before summing. Empty Value = undefined (help metrics <metric> says when).
+Trial without fixation: no rows (run record lists it).
 
---metrics computes an instance of the study as defined, or a base metric in its default form. Any other
-form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an Analysis
-for set: help metrics <metric> prints the default, the parameters and projections a metric takes, and an
-entry to copy. Projections: pick-any-fixation (the whole stimulus), pick-aoi, pick-category, pick-event,
-aggregate-aoi, matrix-cell, matrix-row, matrix-col, matrix-diagonal, matrix-aggregate, and for most, windowed.
+--metrics: study instance as defined, else base metric in default form. Other forms (number per trial, median, one AOI,
+switch count) = metrics entry in an Analysis for set; help metrics <metric> gives parameters, projections, example.
+Projections: pick-any-fixation, pick-aoi, pick-category, pick-event, aggregate-aoi, matrix-cell, matrix-row, matrix-col,
+matrix-diagonal, matrix-aggregate; most also windowed.
 
-Analysis (set --analysis): every field is optional, and what it leaves out stays as it is.
+Analysis (set --analysis): all fields optional; omitted stays as is.
   {"design": {"stimulus": "{task}_{difficulty}"},
    "renames": {"aois": {"*": [{"from": "Logo *", "to": "Logo"}]}},
    "selections": {"participants": [{"name": "Experts", "members": ["P03", "P07"]}]},
@@ -108,11 +106,11 @@ Analysis (set --analysis): every field is optional, and what it leaves out stays
                 "projection": {"kind": "pick-any-fixation", "statistic": "median"}},
                {"id": "switches", "baseId": "transitionCount", "params": {"mode": "visit"},
                 "projection": {"kind": "matrix-aggregate", "reducer": "sum", "exclude": "diagonal"}}]}
-  "design" reads conditions from stimulus names, a column each: {task}_{difficulty} reads "Map_easy" as Map, easy; text outside {} is literal ("{task} k{k}" reads "Map k4" as Map, 4).
-  "from" is the name in the file; elsewhere a name is the one after renames. Those renamed to one name become one: AOIs, and stimuli or participants split across files.
-  * matches any characters, in "from" and in the stimulus key: "*" is every stimulus, "Map *" those so named.
+  design: conditions from stimulus names, a column each. {task}_{difficulty} reads "Map_easy" as Map, easy. Text outside {} is literal: "{task} k{k}" reads "Map k4" as Map, 4.
+  from = name in the file; later names are post-rename. Names renamed alike become one (AOIs; stimuli, participants split across files).
+  * = any characters; stimulus key "*" = all, "Map *" = those.
 
-Exit: 0 done. 1 error. 2 nothing computed: something could not be applied (all listed on stderr), or no rows.
+Exit: 0 done. 1 error. 2 nothing computed: something not applied (all listed on stderr), or no rows.
 `
 
 export interface Io {
@@ -357,20 +355,16 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     io.stderr(`Wrote ${study}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
     // What a first look would ask for, so no inspect is needed before the next step.
     const seen = inspect(engine)
-    const list = (names: string[]) => `${names.slice(0, 6).join(', ')}${names.length > 6 ? `, … (${names.length})` : ''}`
-    io.stderr(`note: participants ${list(seen.participants)}; stimuli ${list(seen.stimuli.map(s => s.name))}\n`)
-    const shared = [seen.aois && `AOIs ${list(seen.aois)}`, seen.events && `events ${list(seen.events)}`].filter(Boolean)
-    if (shared.length > 0) io.stderr(`note: ${shared.join('; ')}, the same on every stimulus\n`)
-    if (seen.trials.withoutFixation > 0)
-      io.stderr(
-        `note: ${seen.trials.withoutFixation} of ${seen.trials.total} trials (participant × stimulus) have no fixation, so tables leave them out\n`
-      )
-    io.stderr(`note: inspect ${study} has the rest; run ${study} --metrics scalar --format wide gives one number per trial\n`)
+    const list = (names: string[]) => `${names.slice(0, 6).join(', ')}${names.length > 6 ? `, … ${names.length}` : ''}`
+    io.stderr(`note: ${seen.participants.length} participants: ${list(seen.participants)}; ${seen.stimuli.length} stimuli: ${list(seen.stimuli.map(s => s.name))}\n`)
+    const shared = [seen.aois && `AOIs: ${list(seen.aois)}`, seen.events && `events: ${list(seen.events)}`].filter(Boolean)
+    if (shared.length > 0) io.stderr(`note: ${shared.join('; ')} (every stimulus)\n`)
+    if (seen.trials.withoutFixation > 0) io.stderr(`note: ${seen.trials.withoutFixation}/${seen.trials.total} trials no fixation\n`)
+    io.stderr(`note: per-trial metrics: ${seen.metrics.filter(m => m.shape === 'scalar' && m.table !== false).map(m => m.id).join(', ')}\n`)
   },
   async inspect(paths, values, io) {
     const { engine } = await load(paths, values, io)
     io.stdout(json(inspect(engine)))
-    io.stderr('note: one number per trial for every metric that has one: run <study> --metrics scalar --format wide.\n')
   },
   async run(paths, values, io) {
     const format = values.format as 'long' | 'wide'
@@ -381,7 +375,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const timeEnd = endBound.ms
     // Seconds given for milliseconds compute over next to nothing: said, since the table would not.
     if (!endBound.event && timeEnd > 0 && timeEnd < 100)
-      io.stderr(`warning: --end ${timeEnd} is ${timeEnd} milliseconds; for ${timeEnd} seconds write ${timeEnd * 1000}\n`)
+      io.stderr(`warning: --end ${timeEnd} is ${timeEnd} ms (${timeEnd} s = ${timeEnd * 1000})\n`)
     // The range in words, for the console and the run record: event ranges as the codebook words them.
     const rangeText =
       eventRangeText({
@@ -504,18 +498,12 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     // Said, never silent.
     if (leftOut.length > 0)
       io.stderr(
-        `warning: left out ${leftOut.length} instances this table cannot hold: ${leftOut.map(i => i.id).join(', ')}\n`
+        `warning: not table-shaped, left out: ${leftOut.map(i => i.id).join(', ')}\n`
       )
     if (series.length > 0)
-      io.stderr(
-        `note: all leaves out ${series.length} windowed instances (a row per time window each): ` +
-          `${series.map(i => i.id).join(', ')}. Name them in --metrics to compute them.\n`
-      )
+      io.stderr(`note: windowed left out (name to include): ${series.map(i => i.id).join(', ')}\n`)
     if (shaped.length > 0)
-      io.stderr(
-        `note: scalar takes the ${chosen.length} instances giving one number per trial and leaves out ` +
-          `${shaped.length} giving a value per AOI, AOI pair, participant pair, or time window.\n`
-      )
+      io.stderr(`note: scalar: ${chosen.length} per-trial instances, ${shaped.length} of other shape left out\n`)
     engine.setMetricInstances(chosen)
 
     const result = await exportMetrics(engine, {
@@ -546,41 +534,32 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     })
     if (result.rows === 0) {
       if (!values.lenient) throw new Unmatched('the table has no rows')
-      io.stderr('warning: the table has no rows\n')
+      io.stderr('warning: no rows\n')
     }
     for (const id of result.refMissing)
-      io.stderr(`warning: ${id} names an AOI, type, or channel that some stimuli do not have (empty there)\n`)
-    // Say that a range was applied, and how many trials it covers: the table alone does not show it.
-    if (rangeText) {
-      const trials = participantIds.length * stimulusIds.length
-      io.stderr(
-        `note: time range ${rangeText}` +
-          (result.leftOut.length > 0 ? ` applied to ${trials - result.leftOut.length} of ${trials} trials` : ' applied to every trial') +
-          (out ? `; ${stem}.run.json records it as timeRange\n` : '\n')
-      )
-    }
-    // Trials missing the event the range starts or ends at have no time range, so no rows. (Not a windowed metric's windows.)
-    if (result.leftOut.length > 0)
-      io.stderr(
-        `note: ${result.leftOut.length} trials lack an event the time range needs (${result.leftOut[0].reason}), so the table leaves them out; ` +
-          (out ? `${stem}.run.json lists them as noTimeRange\n` : `e.g. ${result.leftOut[0].participant} on ${result.leftOut[0].stimulus}\n`)
-      )
+      io.stderr(`warning: ${id}: AOI, type or channel missing on some stimuli (empty there)\n`)
     // Trials a participant did not record have no rows: easy to miss when counting rows per trial.
     const emptyTrials = stimulusIds.flatMap(s =>
       participantIds
         .filter(p => getNumberOfFixations(engine, s, p) === 0)
         .map(p => ({ participant: getParticipant(engine, p).displayedName, stimulus: getStimulus(engine, s).displayedName }))
     )
-    if (emptyTrials.length > 0)
-      io.stderr(
-        `note: ${emptyTrials.length} of ${participantIds.length * stimulusIds.length} trials (participant × stimulus) ` +
-          'have no fixation, so the table leaves them out; ' +
-          (out ? `${stem}.run.json lists them as emptyTrials\n` : 'inspect lists them per stimulus as missing\n')
-      )
-    // Shown for the person to confirm: how the names were read.
+    // What happened to the data last: a reader who keeps the tail of the output keeps the facts that change the table.
     if (by) io.stderr(by.note)
-    // Metrics named on the command line come in one form each: say that there are others, and where.
-    if (values.metrics) io.stderr(formsNote(chosen))
+    // One line for the trials: how many are in the table, the time range, and why the others are not. A trial
+    // missing the event the range starts or ends at has no time range, so no rows (not a windowed metric's windows).
+    const trials = participantIds.length * stimulusIds.length
+    const left = result.leftOut[0]
+    const why = [
+      ...(rangeText ? [`range ${rangeText}`] : []),
+      ...(left ? [`${result.leftOut.length} lack event: ${left.reason}${out ? '' : ` (${left.participant} on ${left.stimulus})`}`] : []),
+      ...(emptyTrials.length > 0 ? [`${emptyTrials.length} no fixation`] : []),
+    ]
+    if (why.length > 0)
+      io.stderr(
+        `note: ${trials - result.leftOut.length - emptyTrials.length}/${trials} trials in table (${why.join('; ')})` +
+          (out ? `; ${stem}.run.json lists the rest\n` : '\n')
+      )
 
     // A text file ends with a newline; the app's download has none to add.
     const lines = (text: string) => (text.endsWith('\n') ? text : `${text}\n`)
@@ -654,10 +633,10 @@ function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: str
   }
   const some = (names: string[]) => `${names.slice(0, 4).join(', ')}${names.length > 4 ? `, … (${names.length})` : ''}`
   if (none.length > 0)
-    unmatched.push(`design stimulus=${source} does not fit ${none.length} of ${stimulusIds.length} stimuli: ${some(none)}`)
+    unmatched.push(`design ${source}: ${none.length}/${stimulusIds.length} stimuli do not fit: ${some(none)}`)
   if (unclear.length > 0)
     unmatched.push(
-      `design stimulus=${source} fits ${unclear.length} stimuli in more than one way: ${some(unclear)}. ` +
+      `design ${source}: ${unclear.length} stimuli fit it more than one way: ${some(unclear)}. ` +
         'Put text between the factors that only one place has.'
     )
   const rows = [...read.values()]
@@ -665,10 +644,9 @@ function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: str
   const combinations = new Set(rows.map(row => row.join('\u0000'))).size
   const grid = levels.reduce((product, list) => product * list.length, 1)
   const note =
-    `note: design stimulus=${source} read ${rows.length} of ${stimulusIds.length} stimuli: ` +
-    pattern.factors.map((name, i) => `${name} = ${levels[i].join(', ')}`).join('; ') +
-    ` (${combinations === grid ? `all ${grid} combinations` : `${combinations} of ${grid} combinations`}` +
-    `${rows.length > combinations ? `, ${rows.length - combinations} stimuli repeating one` : ''})\n`
+    `note: design ${source}: ${rows.length}/${stimulusIds.length} stimuli; ` +
+    pattern.factors.map((name, i) => `${name}: ${levels[i].join(', ')}`).join('; ') +
+    `; ${combinations}/${grid} combinations${rows.length > combinations ? `, ${rows.length - combinations} repeat` : ''}\n`
   return {
     pattern: source,
     names: pattern.factors,
@@ -676,22 +654,6 @@ function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: str
     note,
     of: (stimulusId: number) => read.get(stimulusId) ?? pattern.factors.map(() => ''),
   }
-}
-
-/**
- * That a metric is one form of a base metric, and where the others are:
- * printed after a table asked for with `--metrics`, the call an exploration
- * starts with, so the next step is in sight. Worded for any study; the forms
- * named first are those the table in hand suggests.
- */
-function formsNote(chosen: MetricInstance[]): string {
-  const shapes = new Set(chosen.map(i => projectionOutputShape(i.projection)))
-  const perCell = shapes.has('aoi-vector') || shapes.has('aoi-pair-matrix')
-  return (
-    'note: each metric is computed in one form. help metrics <metric> lists the others it takes (' +
-    (perCell ? 'a value per AOI or AOI pair summed, averaged, or picked to one number per trial; ' : 'one AOI; ') +
-    'a median; time windows), its parameters, and an entry to copy into an Analysis for set --analysis.\n'
-  )
 }
 
 /** JSON indented by two spaces; a value that fits the line stays on it, and
