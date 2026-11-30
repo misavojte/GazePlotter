@@ -23,8 +23,8 @@ There are two ways to work, and they mix:
 ```bash
 npx gazeplotter inspect rec.tsv                    # participants, stimuli, AOIs, metric instances
 npx gazeplotter catalog dwell                      # metrics with "dwell" in the name, in full
-npx gazeplotter metrics rec.tsv --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
-npx gazeplotter metrics rec.tsv --analysis study.json --out metrics.csv
+npx gazeplotter run rec.tsv --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
+npx gazeplotter run rec.tsv --analysis study.json --out metrics.csv
 ```
 
 ## The Analysis
@@ -36,13 +36,14 @@ it the analysis specification.
 
 | Field | What it holds |
 | --- | --- |
-| `gazeplotter`, `schema` | The version that wrote it and the schema version (currently 1) |
+| `gazeplotter`, `schema` | The version that wrote it and the schema version (currently 1); a hand-written Analysis may leave both out |
+| `design` | What names say: `{"stimulus": "{task}_{difficulty}"}` reads conditions out of stimulus names. See [Conditions from names](#conditions-from-names) |
 | `renames` | Source name to displayed name, for stimuli, participants, eye-movement types, and per stimulus for AOIs and event channels |
 | `selections` | Named selections and their members, for every library |
 | `noAoi` | The name and colour of the No AOI treatment, as shown in the app: `displayedName` and `color` |
 | `metrics` | The metric library: every instance with its parameters, projection, window, and label |
 
-Every field but `schema` is optional, so an Analysis written by hand states
+Every field is optional, so an Analysis written by hand states
 only what it changes. This one groups AOIs, saves a group of participants,
 and defines one metric:
 
@@ -181,7 +182,7 @@ npx gazeplotter@1.11.0 catalog
 | Command | Output |
 | --- | --- |
 | `inspect <files...>` | What the files contain, as JSON: participants, stimuli with their AOIs, event channels, the participants `missing` on each (no fixation there) and its time span, selections, and the metric instances these files can feed, with their ids, parameters, and projections |
-| `metrics <files...>` | The metrics table as CSV, to stdout or to `--out` |
+| `run <files...>` | The metrics table as CSV, to stdout or to `--out` |
 | `catalog` | Every base metric in the library, as JSON: id, unit, shape, description |
 | `catalog <metric...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
 | `analysis <files...>` | The Analysis of a workspace or of recordings, as JSON |
@@ -203,7 +204,7 @@ workspace opens with its merges applied, as in the app.
 A metric in the table is a configured instance: a base metric from the
 library, its parameter values, and a projection that picks the output shape
 (per AOI, one AOI, a summary, a window). Two instances of one base can
-differ entirely, so `metrics` never assumes which ones you want. Name them
+differ entirely, so `run` never assumes which ones you want. Name them
 with `--metrics`, take every instance with `--metrics all`, or pass an
 Analysis that lists them. `all` leaves out the windowed instances (time
 series), as the app's export does when it opens: a row per window, they
@@ -269,7 +270,7 @@ Reading the table:
 - A transition matrix has a row for every pair of AOIs. With many AOIs,
   group them first or ask for a summary projection.
 
-Options for `metrics`:
+Options for `run`:
 
 | Option | Meaning |
 | --- | --- |
@@ -277,7 +278,7 @@ Options for `metrics`:
 | `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required unless the Analysis lists metrics. A label shared by several instances cannot be applied; use the id |
 | `--participants <names>` | Comma-separated: participant names, saved selections, or patterns where `*` matches any characters (`P0*`). A selection comes before a participant of the same name. Default: all |
 | `--stimuli <names>` | The same for stimuli. Default: all |
-| `--by <pattern>` | Conditions written into stimulus names, as a column each after `Stimulus`: `"{task}_{difficulty}"` reads `Map_easy` as task `Map`, difficulty `easy`. See [Conditions from names](#conditions-from-names) |
+| `--design stimulus=<pattern>` | Conditions written into stimulus names, as a column each after `Stimulus`: `stimulus={task}_{difficulty}` reads `Map_easy` as task `Map`, difficulty `easy`. The same as `design` in an Analysis; the flag wins. See [Conditions from names](#conditions-from-names) |
 | `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
@@ -289,12 +290,14 @@ Options for `metrics`:
 
 ### Conditions from names
 
-If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--by` turns the
+If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` turns the
 name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter metrics rec.tsv --metrics scalar --by "{task}_{difficulty}" --out trials.csv
+gazeplotter run rec.tsv --metrics scalar --design "stimulus={task}_{difficulty}" --out trials.csv
 ```
+
+Or in the Analysis, where it stays with the study: `{"design": {"stimulus": "{task}_{difficulty}"}}`.
 
 `Map_easy` becomes `task = Map`, `difficulty = easy`. The columns follow `Stimulus` in every layout
 (long, wide, `--per selection`); rows are still one per participant and stimulus.
@@ -309,7 +312,7 @@ gazeplotter metrics rec.tsv --metrics scalar --by "{task}_{difficulty}" --out tr
 - Names are read after renames in an Analysis.
 - A note shows how the names were read: each factor's levels, and how many of their combinations the
   stimuli fill, so a design that is not a full grid shows before it is analysed. `<stem>.run.json` keeps
-  the pattern and the levels (`by`).
+  the pattern and the levels (`design`), and `<stem>.analysis.json` holds the design.
 
 ### Summaries across participants
 
@@ -319,7 +322,7 @@ selection, a name, or a pattern, and without `--participants` all
 participants are one row named `All`.
 
 ```sh
-gazeplotter metrics rec.tsv --analysis study.json --participants Experts,Novices --per selection --out groups.csv
+gazeplotter run rec.tsv --analysis study.json --participants Experts,Novices --per selection --out groups.csv
 ```
 
 The `Selection` column takes the place of the participant columns, and each

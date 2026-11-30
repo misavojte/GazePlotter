@@ -312,7 +312,7 @@ export class ExportService {
   }
 
   /** The workspace's Analysis (renames, merges, selections, metrics) as the
-   *  JSON that `gazeplotter metrics --analysis` replays onto new recordings. */
+   *  JSON that `gazeplotter run --analysis` replays onto new recordings. */
   private analysisJson(): string {
     const data = this.deps.engine.toDataType()
     if (!data) throw new Error('No data to describe')

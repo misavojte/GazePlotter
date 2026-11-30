@@ -39,6 +39,14 @@ export interface Members {
   members: string[]
 }
 
+/** What the names of one kind of thing say; only stimulus names can be read so far. */
+export interface Design {
+  stimulus?: string
+}
+
+/** The top-level fields of an Analysis: a JSON object with any of them is read as one. */
+export const ANALYSIS_FIELDS = ['schema', 'gazeplotter', 'design', 'renames', 'selections', 'noAoi', 'metrics']
+
 export interface Analysis {
   gazeplotter: string
   schema: typeof ANALYSIS_SCHEMA
@@ -62,14 +70,17 @@ export interface Analysis {
 }
 
 /**
- * What `applyAnalysis` reads: an Analysis with any field but `schema` left
- * out, so one written by hand states only what it changes. A metric needs its
+ * What `applyAnalysis` reads: an Analysis with any field left out (the
+ * `schema` too: it is taken to be this build's), so one written by hand
+ * states only what it changes. A metric needs its
  * `baseId` alone: the id defaults to the base id, the label to the id. A field
  * left out keeps what the dataset has (its metric library, its selections).
  */
 export interface AnalysisInput {
   gazeplotter?: string
-  schema: typeof ANALYSIS_SCHEMA
+  schema?: typeof ANALYSIS_SCHEMA
+  /** Conditions read out of names, such as `stimulus: "{task}_{difficulty}"`. */
+  design?: Design
   renames?: Partial<Analysis['renames']>
   selections?: Partial<Analysis['selections']>
   noAoi?: Partial<Analysis['noAoi']>
@@ -100,6 +111,7 @@ type Shape = string | Shape[] | { [key: string]: Shape }
 const SHAPE: Shape = {
   gazeplotter: 'string',
   schema: 'number',
+  design: { stimulus: 'name' },
   renames: {
     stimuli: [RENAME],
     participants: [RENAME],

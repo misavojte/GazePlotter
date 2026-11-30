@@ -8,6 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
 import {
+  ANALYSIS_FIELDS,
   ANALYSIS_SCHEMA,
   applyAnalysis,
   didYouMean,
@@ -59,7 +60,7 @@ import { GAZEPLOTTER_VERSION } from '$lib/version'
 
 const COMMAND_LINES = `  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
   gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)
-  gazeplotter metrics  <files...>   The metrics table (CSV)
+  gazeplotter run      <files...>   The metrics table (CSV)
   gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)
 `
 
@@ -69,17 +70,17 @@ Usage:
 ${COMMAND_LINES}
 Examples, in the order a first look takes:
   gazeplotter inspect rec.tsv
-  gazeplotter metrics rec.tsv --metrics scalar --format wide --stimuli "Map *" --out trials.csv
+  gazeplotter run rec.tsv --metrics scalar --format wide --stimuli "Map *" --out trials.csv
   gazeplotter catalog dwell
-  gazeplotter metrics rec.tsv --analysis study.json --out m.csv
+  gazeplotter run rec.tsv --analysis study.json --out m.csv
 
 Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
-Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
+Options for run (inspect and analysis take --analysis, --prompt, --lenient):
   --metrics <ids>|all|scalar  Ids from inspect or catalog, comma-separated; all (but windowed); scalar (one number per trial)
   --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
-  --by <pattern>           Conditions from stimulus names, a column each: "{task}_{difficulty}" reads Map_easy as Map, easy
+  --design <kind=pattern>  Conditions from names, a column each: stimulus={task}_{difficulty} reads Map_easy as Map, easy
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
@@ -126,7 +127,7 @@ const OPTIONS = {
   metrics: { type: 'string' },
   participants: { type: 'string' },
   stimuli: { type: 'string' },
-  by: { type: 'string' },
+  design: { type: 'string' },
   per: { type: 'string', default: 'participant' },
   format: { type: 'string', default: 'long' },
   start: { type: 'string' },
@@ -156,7 +157,7 @@ const TAKES: Record<string, string[]> = {
   inspect: ['analysis', 'prompt', 'lenient'],
   analysis: ['analysis', 'prompt', 'lenient'],
   catalog: [],
-  metrics: Object.keys(OPTIONS),
+  run: Object.keys(OPTIONS),
 }
 /** The options whose value is a comma-separated list. */
 const LISTS = ['metrics', 'participants', 'stimuli']
@@ -167,13 +168,13 @@ const hasValue = (value: string | undefined, inline: boolean | undefined, list: 
   !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
 
 /** What is wrong with the values of the options, all of it. */
-function valueProblems({ format, per, decimal, start, end, codebook, out, prompt, by }: Values): string[] {
+function valueProblems({ format, per, decimal, start, end, codebook, out, prompt, design }: Values): string[] {
   const problems: string[] = []
-  if (by !== undefined)
+  if (design !== undefined)
     try {
-      parseNamePattern(by, TABLE_COLUMNS)
+      parseNamePattern(designFlag(design), TABLE_COLUMNS)
     } catch (error) {
-      problems.push(`--by ${(error as Error).message}`)
+      problems.push(`--design ${(error as Error).message}`)
     }
   if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
   if (per !== 'participant' && per !== 'selection') problems.push(`--per is participant or selection, not ${per}.`)
@@ -314,12 +315,12 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     settle(unmatched, values, io)
     io.stdout(json(inspect(engine)))
     io.stderr(
-      'note: one number per trial for every metric that has one: metrics <files> --metrics scalar --format wide. ' +
+      'note: one number per trial for every metric that has one: run <files> --metrics scalar --format wide. ' +
         'Each metric above is one form of a base metric (baseId); catalog <baseId> lists the others, ' +
         'when its value is empty, and an entry to copy into an Analysis.\n'
     )
   },
-  async metrics(paths, values, io) {
+  async run(paths, values, io) {
     const format = values.format as 'long' | 'wide'
     const { decimal } = values
     const startBound = values.start === undefined ? { ms: 0 } : bound(values.start)!
@@ -373,7 +374,9 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const groups = entityGroups(engine, 'participants', values.participants, unmatched)
     const participantIds = [...new Set(groups.flatMap(g => g.ids))]
     const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
-    const by = values.by === undefined ? null : factorsFromNames(engine, stimulusIds, values.by, unmatched)
+    // The flag, else the Analysis's design: what the stimulus names say.
+    const pattern = values.design === undefined ? analysis?.analysis.design?.stimulus : designFlag(values.design)
+    const by = pattern === undefined ? null : factorsFromNames(engine, stimulusIds, pattern, unmatched)
     // An event bound names a channel of these files (by displayed name, trimmed).
     const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
     for (const [name, b] of [['start', startBound], ['end', endBound]] as const) {
@@ -545,8 +548,10 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     // The Analysis beside the table: everything that was applied, resolved,
     // with the metrics that were computed. `rerun` is the arguments that
     // repeat the run from it: the files, that Analysis, and the options.
-    await write(`${stem}.analysis.json`, json(exportAnalysis(engine.toDataType()!, base)))
-    const kept = (['participants', 'stimuli', 'by', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+    // The design goes in too, so that the file alone repeats the run.
+    const { gazeplotter, schema, ...resolved } = exportAnalysis(engine.toDataType()!, base)
+    await write(`${stem}.analysis.json`, json({ gazeplotter, schema, ...(by ? { design: { stimulus: by.pattern } } : {}), ...resolved }))
+    const kept = (['participants', 'stimuli', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
       values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
         ? [`--${name}=${values[name]}`]
         : []
@@ -560,7 +565,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         participants: participantIds.map(id => getParticipant(engine, id).displayedName),
         stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
         // The pattern and what it made of the names, level by level.
-        ...(by ? { by: { pattern: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
+        ...(by ? { design: { stimulus: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
         metrics: chosen.map(i => i.id),
         leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
         timeStart,
@@ -575,7 +580,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         noTimeRange: result.leftOut,
         notApplied,
         rerun: [
-          'metrics',
+          'run',
           ...paths,
           `--analysis=${stem}.analysis.json`,
           ...kept,
@@ -588,8 +593,15 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
   },
 }
 
+/** `--design`: what the names say, `stimulus={task}_{difficulty}`; the pattern. Only stimulus names so far. */
+function designFlag(text: string): string {
+  const match = /^stimulus=(.+)$/s.exec(text)
+  if (!match) throw new Error(`is stimulus=<pattern>, e.g. stimulus={task}_{difficulty}, not ${text}.`)
+  return match[1]
+}
+
 /**
- * `--by`: the conditions written into the stimuli's displayed names (after
+ * `--design`: the conditions written into the stimuli's displayed names (after
  * renames) as factors. A name that does not fit the pattern, or fits it in
  * more than one way, cannot be applied: reported once for all of them, and
  * under `--lenient` its factor cells stay empty. `note` is how the names were
@@ -609,10 +621,10 @@ function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: str
   }
   const some = (names: string[]) => `${names.slice(0, 4).join(', ')}${names.length > 4 ? `, … (${names.length})` : ''}`
   if (none.length > 0)
-    unmatched.push(`--by "${source}" does not fit ${none.length} of ${stimulusIds.length} stimuli: ${some(none)}`)
+    unmatched.push(`design stimulus=${source} does not fit ${none.length} of ${stimulusIds.length} stimuli: ${some(none)}`)
   if (unclear.length > 0)
     unmatched.push(
-      `--by "${source}" fits ${unclear.length} stimuli in more than one way: ${some(unclear)}. ` +
+      `design stimulus=${source} fits ${unclear.length} stimuli in more than one way: ${some(unclear)}. ` +
         'Put text between the factors that only one place has.'
     )
   const rows = [...read.values()]
@@ -620,7 +632,7 @@ function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: str
   const combinations = new Set(rows.map(row => row.join('\u0000'))).size
   const grid = levels.reduce((product, list) => product * list.length, 1)
   const note =
-    `note: --by "${source}" read ${rows.length} of ${stimulusIds.length} stimuli: ` +
+    `note: design stimulus=${source} read ${rows.length} of ${stimulusIds.length} stimuli: ` +
     pattern.factors.map((name, i) => `${name} = ${levels[i].join(', ')}`).join('; ') +
     ` (${combinations === grid ? `all ${grid} combinations` : `${combinations} of ${grid} combinations`}` +
     `${rows.length > combinations ? `, ${rows.length - combinations} stimuli repeating one` : ''})\n`
@@ -834,13 +846,14 @@ async function loadAnalysis(
   } catch (error) {
     jsonError = error instanceof Error ? error.message : String(error)
   }
-  if (parsed && typeof parsed === 'object' && 'schema' in parsed) {
-    const { schema } = parsed as { schema: unknown }
+  // An object with any field of an Analysis is one: `schema` may be left out, and is this build's then.
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).some(key => ANALYSIS_FIELDS.includes(key))) {
+    const { schema = ANALYSIS_SCHEMA } = parsed as { schema?: unknown }
     if (schema !== ANALYSIS_SCHEMA)
       throw new Error(`${file}: Analysis schema ${JSON.stringify(schema)}; this build reads ${ANALYSIS_SCHEMA}`)
     return { analysis: parsed as AnalysisInput, file, sha256: digest(bytes ?? source) }
   }
-  const neither = `${file} is neither an Analysis (JSON with "schema": ${ANALYSIS_SCHEMA}) nor a workspace`
+  const neither = `${file} is neither an Analysis (JSON with ${ANALYSIS_FIELDS.slice(2).join(', ')}) nor a workspace`
   // PowerShell hands a native program its argument without the double quotes
   // inside, and in pieces where it holds a space.
   const shell = '; a shell may have taken its quotes out or split it at a space: pass a file, or write \\" for each "'
