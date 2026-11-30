@@ -91,6 +91,13 @@ export type MetricDataExportOptions = {
    */
   groups?: { name: string; participantIds: number[] }[]
   stimulusIds: number[]
+  /**
+   * Conditions of each stimulus as columns right after `Stimulus`, in every
+   * layout: the factor names, and for a stimulus their values (empty where it
+   * has none). A column is never a metric: its name must not be a table's own
+   * (`TABLE_COLUMNS`).
+   */
+  factors?: { names: string[]; of: (stimulusId: number) => string[] }
   metricInstanceIds: string[]
   format: 'long' | 'wide'
   csvOptions?: CsvFormatOptions
@@ -276,13 +283,20 @@ export function deduplicateMetricLabels(
   return resolved
 }
 
+/** Every column a table can have besides one per metric: a factor may not be named like one. */
+export const TABLE_COLUMNS = [
+  'Participant_ID', 'Participant', 'Stimulus', 'Window_Start', 'Window_End', 'AOI', 'From_AOI', 'To_AOI',
+  'Participant_B', 'Metric', 'Unit', 'Value', 'Selection', 'Reduction', 'N', 'SD',
+] as const
+
 /**
  * Column layout of the long-format export, derived from the selected
  * instances' projection shapes. Shared by the mapper and the modal's format
  * preview so the previewed column list always equals the exported one.
  */
 export function longFormatMetricColumns(
-  instances: readonly MetricInstance[]
+  instances: readonly MetricInstance[],
+  factorNames: readonly string[] = []
 ): {
   header: string[]
   needWindow: boolean
@@ -296,7 +310,7 @@ export function longFormatMetricColumns(
   const needMatrix = shapes.some(s => s === 'aoi-pair-matrix')
   const needParticipantB = shapes.some(s => s === 'participant-pair-matrix')
 
-  const header = ['Participant_ID', 'Participant', 'Stimulus']
+  const header = ['Participant_ID', 'Participant', 'Stimulus', ...factorNames]
   if (needWindow) header.push('Window_Start', 'Window_End')
   if (needAoi) header.push('AOI')
   if (needMatrix) header.push('From_AOI', 'To_AOI')
@@ -403,20 +417,25 @@ export async function exportMetrics(
   const total = options.stimulusIds.length * options.participantIds.length
 
   if (options.format === 'long') {
-    const cols = longFormatMetricColumns(selectedInstances)
+    const cols = longFormatMetricColumns(selectedInstances, options.factors?.names)
     const { header } = cols
+    // The stimulus's own columns: its name, then its factors.
+    const stimulusCells = (stimulusId: number) => [
+      getStimulus(engine, stimulusId).displayedName,
+      ...(options.factors?.of(stimulusId) ?? []),
+    ]
 
     // One row builder for every shape: the fixed key columns, then only the
     // coordinate columns this export reserves, then the metric/unit/value tail.
     const pushRow = (
       participantId: number,
       participantName: string,
-      stimulusName: string,
+      stimulus: string[],
       label: string,
       unit: string,
       cell: ExportCell
     ) => {
-      const row = [participantId.toString(), participantName, stimulusName]
+      const row = [participantId.toString(), participantName, ...stimulus]
       if (cols.needWindow) {
         row.push(
           cell.window ? cell.window.start.toString() : '',
@@ -439,7 +458,6 @@ export async function exportMetrics(
       // Which reduction a value is goes beside it: a metric's own default may be the sum.
       const groupHeader = ['Selection', ...header.slice(2, -1), 'Reduction', 'Value', 'N', 'SD']
       for (const stimulusId of options.stimulusIds) {
-        const stimulusName = getStimulus(engine, stimulusId).displayedName
         const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
         for (const group of options.groups) {
           const participantIds = options.recordedOnly
@@ -478,7 +496,7 @@ export async function exportMetrics(
             const value = reduceFinite(values, reduction)
             const mean = n > 0 ? values.reduce((a, b) => a + b, 0) / n : Number.NaN
             const sd = n > 1 ? Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : Number.NaN
-            const row = [group.name, stimulusName]
+            const row = [group.name, ...stimulusCells(stimulusId)]
             if (cols.needWindow)
               row.push(cell.window ? cell.window.start.toString() : '', cell.window ? cell.window.end.toString() : '')
             if (cols.needAoi) row.push(cell.aoi ? slotText(cell.aoi) : '')
@@ -536,7 +554,7 @@ export async function exportMetrics(
           const label = resolvedLabels.get(inst.id) ?? inst.label
           for (const cell of resultCells(result, inst, aoiNames)) {
             if (keepCell(cell)) {
-              pushRow(participantId, participantName, stimulusName, label, result.unit, cell)
+              pushRow(participantId, participantName, stimulusCells(stimulusId), label, result.unit, cell)
             }
           }
         }
@@ -567,7 +585,7 @@ export async function exportMetrics(
 
           for (let i = 0; i < size; i++) {
             for (let j = i + 1; j < size; j++) {
-              pushRow(result.participantIds[i], names[i], stimulusName, label, result.unit, {
+              pushRow(result.participantIds[i], names[i], stimulusCells(stimulusId), label, result.unit, {
                 participantB: names[j],
                 value: result.matrix[i * size + j],
               })
@@ -692,7 +710,7 @@ export async function exportMetrics(
     // Collision-proof header dedup: every suffixed candidate is re-checked
     // against ALL names already taken (including the fixed key columns), so a
     // base that itself ends in `_2` can never yield a duplicate header.
-    const usedHeaders = new Set<string>(['Participant_ID', 'Participant', 'Stimulus'])
+    const usedHeaders = new Set<string>(['Participant_ID', 'Participant', 'Stimulus', ...(options.factors?.names ?? [])])
     const colIdToHeader = new Map<string, string>()
     for (const col of rawColumns) {
       const base = sanitizeColumnName(col.header)
@@ -702,7 +720,7 @@ export async function exportMetrics(
       colIdToHeader.set(col.id, candidate)
     }
 
-    const wideHeader = ['Participant_ID', 'Participant', 'Stimulus']
+    const wideHeader = ['Participant_ID', 'Participant', 'Stimulus', ...(options.factors?.names ?? [])]
     for (const col of rawColumns) {
       wideHeader.push(colIdToHeader.get(col.id)!)
     }
@@ -777,7 +795,12 @@ export async function exportMetrics(
           }
         }
 
-        const rowValues = [participantId.toString(), participantName, stimulusName]
+        const rowValues = [
+          participantId.toString(),
+          participantName,
+          stimulusName,
+          ...(options.factors?.of(stimulusId) ?? []),
+        ]
         for (const col of rawColumns) {
           if (col.type === 'participant-pair') {
             const rel = relationalResults.get(col.metricId)

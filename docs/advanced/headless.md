@@ -277,6 +277,7 @@ Options for `metrics`:
 | `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required unless the Analysis lists metrics. A label shared by several instances cannot be applied; use the id |
 | `--participants <names>` | Comma-separated: participant names, saved selections, or patterns where `*` matches any characters (`P0*`). A selection comes before a participant of the same name. Default: all |
 | `--stimuli <names>` | The same for stimuli. Default: all |
+| `--by <pattern>` | Conditions written into the stimulus names, as a column each after `Stimulus`: `"{task} k{k} {step}pt"` turns `STEP k4 1pt` into task `STEP`, k `4`, step `1`. See [Conditions from names](#conditions-from-names) |
 | `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
@@ -285,6 +286,35 @@ Options for `metrics`:
 | `--out <file.csv>` | Write to that file (a name, not a folder); the Analysis that reproduces the table goes beside it as `<stem>.analysis.json`, and `<stem>.run.json` records the run |
 | `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
 | `--lenient` | Go on without what could not be applied, and exit 0 (also for an empty table) |
+
+### Conditions from names
+
+Studies put their conditions into stimulus names (`STEP k4 1pt`), and every
+analysis then starts by cutting them out again. `--by` does it once: write
+the name with each varying part as `{factor}`, and a column for each factor
+follows `Stimulus` in every layout (long, wide, and `--per selection`).
+
+```sh
+gazeplotter metrics rec.tsv --metrics scalar --by "{task} k{k} {step}pt" --out trials.csv
+```
+
+- Everything outside the braces is literal text, matched exactly, case
+  included, over the whole name. A factor takes one or more characters, so
+  `{task}` can be `Map A`.
+- A factor name is letters, digits and `_`, starts with a letter, appears
+  once, and is not a column of the table (`Stimulus`, `AOI`, `Value`, ...).
+  Two factors need text between them.
+- The names read are those after renames in an Analysis.
+- A name that does not fit, or fits in more than one way (`{a} {b}` on
+  `x y z`: where does `a` end?), is listed once and nothing is computed;
+  `--lenient` goes on and leaves that stimulus's factor cells empty.
+- A note shows how the names were read: each factor's levels, and how many of
+  the combinations of levels the stimuli fill, so a design that is not a full
+  grid is seen before it is analysed. With `--out`, `<stem>.run.json` keeps the
+  pattern and the levels (`by`) and the rerun arguments keep `--by`.
+
+The columns are labels: the table still has a row per participant and
+stimulus. Summaries per condition are for the script that reads it.
 
 ### Summaries across participants
 

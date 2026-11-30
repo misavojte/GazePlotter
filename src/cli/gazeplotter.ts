@@ -33,6 +33,7 @@ import {
 import {
   METRIC_EXPORT_CONTRACT_LONG,
   METRIC_EXPORT_CONTRACT_WIDE,
+  TABLE_COLUMNS,
   exportMetrics,
   inDefaultExport,
 } from '$lib/data/export/mappers/metrics'
@@ -53,6 +54,7 @@ import {
   createMetricInstance,
   type MetricInstance,
 } from '$lib/metrics/instances'
+import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
 const COMMAND_LINES = `  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
@@ -72,12 +74,12 @@ Examples, in the order a first look takes:
   gazeplotter metrics rec.tsv --analysis study.json --out m.csv
 
 Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
-
 Options for metrics (inspect and analysis take --analysis, --prompt, --lenient):
   --metrics <ids>|all|scalar  Ids from inspect or catalog, comma-separated; all (but windowed); scalar (one number per trial)
   --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
+  --by <pattern>           Conditions from stimulus names, a column each: "{task} k{k} {step}pt" gives task, k, step
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
@@ -124,6 +126,7 @@ const OPTIONS = {
   metrics: { type: 'string' },
   participants: { type: 'string' },
   stimuli: { type: 'string' },
+  by: { type: 'string' },
   per: { type: 'string', default: 'participant' },
   format: { type: 'string', default: 'long' },
   start: { type: 'string' },
@@ -164,8 +167,14 @@ const hasValue = (value: string | undefined, inline: boolean | undefined, list: 
   !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
 
 /** What is wrong with the values of the options, all of it. */
-function valueProblems({ format, per, decimal, start, end, codebook, out, prompt }: Values): string[] {
+function valueProblems({ format, per, decimal, start, end, codebook, out, prompt, by }: Values): string[] {
   const problems: string[] = []
+  if (by !== undefined)
+    try {
+      parseNamePattern(by, TABLE_COLUMNS)
+    } catch (error) {
+      problems.push(`--by ${(error as Error).message}`)
+    }
   if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
   if (per !== 'participant' && per !== 'selection') problems.push(`--per is participant or selection, not ${per}.`)
   else if (per === 'selection' && format === 'wide')
@@ -364,6 +373,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const groups = entityGroups(engine, 'participants', values.participants, unmatched)
     const participantIds = [...new Set(groups.flatMap(g => g.ids))]
     const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
+    const by = values.by === undefined ? null : factorsFromNames(engine, stimulusIds, values.by, unmatched)
     // An event bound names a channel of these files (by displayed name, trimmed).
     const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
     for (const [name, b] of [['start', startBound], ['end', endBound]] as const) {
@@ -461,6 +471,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       participantIds,
       ...(perSelection ? { groups: groups.map(g => ({ name: g.name, participantIds: g.ids })) } : {}),
       stimulusIds,
+      ...(by ? { factors: by } : {}),
       metricInstanceIds: chosen.map(i => i.id),
       format,
       csvOptions: { decimalSeparator: decimal as '.' | ',' },
@@ -514,6 +525,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
           'have no fixation, so the table leaves them out; ' +
           (out ? `${stem}.run.json lists them as emptyTrials\n` : 'inspect lists them per stimulus as missing\n')
       )
+    // Shown for the person to confirm: how the names were read.
+    if (by) io.stderr(by.note)
     // Metrics named on the command line come in one form each: say that there are others, and where.
     if (values.metrics) io.stderr(formsNote(chosen))
 
@@ -533,7 +546,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     // with the metrics that were computed. `rerun` is the arguments that
     // repeat the run from it: the files, that Analysis, and the options.
     await write(`${stem}.analysis.json`, json(exportAnalysis(engine.toDataType()!, base)))
-    const kept = (['participants', 'stimuli', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+    const kept = (['participants', 'stimuli', 'by', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
       values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
         ? [`--${name}=${values[name]}`]
         : []
@@ -546,6 +559,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         analysis: analysis ? { file: analysis.file, sha256: analysis.sha256 } : null,
         participants: participantIds.map(id => getParticipant(engine, id).displayedName),
         stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
+        // The pattern and what it made of the names, level by level.
+        ...(by ? { by: { pattern: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
         metrics: chosen.map(i => i.id),
         leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
         timeStart,
@@ -571,6 +586,51 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     )
     io.stderr(`Wrote ${result.rows} rows to ${out}\n`)
   },
+}
+
+/**
+ * `--by`: the conditions written into the stimuli's displayed names (after
+ * renames) as factors. A name that does not fit the pattern, or fits it in
+ * more than one way, cannot be applied: reported once for all of them, and
+ * under `--lenient` its factor cells stay empty. `note` is how the names were
+ * read, to confirm: each factor's levels, and whether they make a full grid.
+ */
+function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: string, unmatched: string[]) {
+  const pattern = parseNamePattern(source, TABLE_COLUMNS)
+  const none: string[] = []
+  const unclear: string[] = []
+  const read = new Map<number, string[]>()
+  for (const id of stimulusIds) {
+    const name = getStimulus(engine, id).displayedName
+    const hit = pattern.match(name)
+    if (hit === 'none') none.push(name)
+    else if (hit === 'ambiguous') unclear.push(name)
+    else read.set(id, hit)
+  }
+  const some = (names: string[]) => `${names.slice(0, 4).join(', ')}${names.length > 4 ? `, … (${names.length})` : ''}`
+  if (none.length > 0)
+    unmatched.push(`--by "${source}" does not fit ${none.length} of ${stimulusIds.length} stimuli: ${some(none)}`)
+  if (unclear.length > 0)
+    unmatched.push(
+      `--by "${source}" fits ${unclear.length} stimuli in more than one way: ${some(unclear)}. ` +
+        'Put text between the factors that only one place has.'
+    )
+  const rows = [...read.values()]
+  const levels = factorLevels(rows, pattern.factors.length)
+  const combinations = new Set(rows.map(row => row.join('\u0000'))).size
+  const grid = levels.reduce((product, list) => product * list.length, 1)
+  const note =
+    `note: --by "${source}" read ${rows.length} of ${stimulusIds.length} stimuli: ` +
+    pattern.factors.map((name, i) => `${name} = ${levels[i].join(', ')}`).join('; ') +
+    ` (${combinations === grid ? `all ${grid} combinations` : `${combinations} of ${grid} combinations`}` +
+    `${rows.length > combinations ? `, ${rows.length - combinations} stimuli repeating one` : ''})\n`
+  return {
+    pattern: source,
+    names: pattern.factors,
+    levels,
+    note,
+    of: (stimulusId: number) => read.get(stimulusId) ?? pattern.factors.map(() => ''),
+  }
 }
 
 /**
