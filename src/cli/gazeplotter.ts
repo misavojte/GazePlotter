@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, openAsBlob, readdirSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs, type ParseArgsConfig } from 'node:util'
 import {
@@ -60,11 +60,10 @@ import {
 import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-const COMMAND_LINES = `  gazeplotter import   <files...>   Parse once into one .gazeplotter file (--out) to share; the others read it fast, without re-parsing
-  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, events in the files (JSON)
-  gazeplotter catalog  [file|word]  The metrics, a line each; with a file, those it can feed and its instances; a word: in full
-  gazeplotter run      <files...>   The metrics table (CSV)
-  gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)
+const COMMAND_LINES = `  gazeplotter import  <files...>    Recordings into one study file (--out): the only command that reads them
+  gazeplotter inspect <study>       Participants, stimuli, AOIs, events in the study (JSON)
+  gazeplotter catalog [study|word]  The metrics, a line each; with a study, those it can feed and its instances; a word: in full
+  gazeplotter run     <study>       The metrics table (CSV)
 `
 
 const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from recordings. Docs: https://gazeplotter.com/docs/advanced/headless
@@ -76,44 +75,43 @@ Examples, in the order a first look takes:
   gazeplotter inspect study.gazeplotter
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
-Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
-Options for run (inspect and analysis take --analysis, --prompt, --lenient):
+import takes eye-tracker exports with their CSV event files, or a study to change; several of a kind combine:
+  --out <study.gazeplotter>  The study file (required)
+  --design <kind=pattern>  Conditions from names, a column each: stimulus="{task} k{k}" reads "Map k4" as Map, 4 (text outside {} is literal)
+  --analysis <file|json>   One Analysis applied to the study: renames, selections, metrics, design (a study's own works too)
+  --prompt <id=value>      Answer an import question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
+Options for run:
   --metrics <ids>|all|scalar  Ids from catalog, comma-separated; all (but windowed); scalar (one number per trial)
-  --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
-  --design <kind=pattern>  Conditions from names, a column each: stimulus="{task} k{k}" reads "Map k4" as Map, 4 (text outside {} is literal)
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
-  --out <file.csv>         Write there, with <stem>.analysis.json and <stem>.run.json (how to rerun) beside it
+  --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
   --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .)
-  --prompt <id=value>      Answer an import question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
-  --lenient                Go on without what could not be applied, and exit 0
-  --help, --version
+Both: --lenient goes on without what could not be applied, and exits 0. --help, --version
 
 Table (long): Participant_ID, Participant, Stimulus, Metric, Unit, Value, plus the columns a metric
 needs: AOI, From_AOI and To_AOI, Window_Start and Window_End, Participant_B. Wide: a column per metric
-and cell. Metric is the name you asked by; with all or an Analysis, the instance id. AOI also has
+and cell. Metric is the name you asked by; with all, the instance id. AOI also has
 No_AOI (outside every AOI) and Any_Fixation (all, where a metric has it): leave both out before summing. An
 empty Value is undefined (catalog <metric> says when). A trial with no fixation has no rows (the run record lists it).
 
---metrics, alone or with an Analysis, computes an instance as defined, a base metric in its default form.
-Any other form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an
-Analysis: catalog <metric> prints the default, the parameters and projections a metric takes, and an entry
-to copy. Projections: pick-any-fixation (the whole stimulus), pick-aoi, pick-category, pick-event,
+--metrics computes an instance of the study as defined, or a base metric in its default form. Any other
+form (one number per trial, a median, one AOI, a count of switches) is a metrics entry in an Analysis
+for import: catalog <metric> prints the default, the parameters and projections a metric takes, and an
+entry to copy. Projections: pick-any-fixation (the whole stimulus), pick-aoi, pick-category, pick-event,
 aggregate-aoi, matrix-cell, matrix-row, matrix-col, matrix-diagonal, matrix-aggregate, and for most, windowed.
 
-Analysis: every field but schema is optional, and it holds for the whole run.
-  {"schema": 1,
+Analysis (import --analysis): every field is optional, and what it leaves out stays as it is.
+  {"design": {"stimulus": "{task}_{difficulty}"},
    "renames": {"aois": {"*": [{"from": "Logo *", "to": "Logo"}]}},
    "selections": {"participants": [{"name": "Experts", "members": ["P03", "P07"]}]},
    "metrics": [{"id": "medianFixation", "baseId": "fixationDuration",
                 "projection": {"kind": "pick-any-fixation", "statistic": "median"}},
                {"id": "switches", "baseId": "transitionCount", "params": {"mode": "visit"},
                 "projection": {"kind": "matrix-aggregate", "reducer": "sum", "exclude": "diagonal"}}]}
-  "from" is the name in the file (analysis <files> prints a workspace's renames); elsewhere a name is the one
-  after renames. Those renamed to one name become one: AOIs, and stimuli or participants split across files.
+  "from" is the name in the file; elsewhere a name is the one after renames. Those renamed to one name become one: AOIs, and stimuli or participants split across files.
   * matches any characters, in "from" and in the stimulus key: "*" is every stimulus, "Map *" those so named.
 
 Exit: 0 done. 1 error. 2 nothing computed: something could not be applied (all listed on stderr), or no rows.
@@ -156,11 +154,10 @@ type Values = {
 
 /** The options each command reads; any other is refused, never ignored. */
 const TAKES: Record<string, string[]> = {
-  import: ['analysis', 'prompt', 'lenient', 'out'],
-  inspect: ['analysis', 'prompt', 'lenient'],
-  analysis: ['analysis', 'prompt', 'lenient'],
+  import: ['analysis', 'design', 'prompt', 'lenient', 'out'],
+  inspect: [],
   catalog: [],
-  run: Object.keys(OPTIONS),
+  run: Object.keys(OPTIONS).filter(name => !['analysis', 'design', 'prompt'].includes(name)),
 }
 /** The options whose value is a comma-separated list. */
 const LISTS = ['metrics', 'participants', 'stimuli']
@@ -274,7 +271,16 @@ export async function main(argv: string[], io: Io): Promise<number> {
       problems.unshift(`Unknown command ${command}.${didYouMean(command, Object.keys(COMMANDS))}\n${COMMAND_LINES.trimEnd()}`)
     else {
       problems.push(...valueProblems(clean))
-      if (rest.length === 0 && command !== 'catalog') problems.push(`${command} needs at least one file.`)
+      if (rest.length === 0 && command !== 'catalog')
+        problems.push(`${command} needs ${command === 'import' ? 'at least one file' : 'a study file'}.`)
+      // Only import reads recordings; the others read what it made.
+      else if (
+        problems.length === 0 &&
+        (command === 'inspect' || command === 'run'
+          ? rest.length !== 1 || !isStudy(rest[0])
+          : command === 'catalog' && rest.some(arg => !isStudy(arg) && existsSync(arg)))
+      )
+        problems.push(`${command} reads one study file (.gazeplotter): make it with import <files> --out study.gazeplotter`)
     }
     if (problems.length > 0) throw new Error(`${problems.join('\n')} See --help.`)
     await COMMANDS[command](command === 'catalog' ? rest : expand(rest), clean, io)
@@ -285,12 +291,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 }
 
+const isStudy = (path: string) => /\.gazeplotter$/i.test(path)
+
 const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Promise<void>> = {
   async catalog(args, values, io) {
     // A file among the arguments is the data: the metrics it can feed, and its instances. The rest are words.
-    const isFile = (arg: string) => /\.gazeplotter$/i.test(arg) || existsSync(arg)
-    const files = expand(args.filter(isFile))
-    const words = args.filter(arg => !isFile(arg))
+    const files = expand(args.filter(isStudy))
+    const words = args.filter(arg => !isStudy(arg))
     const engine = files.length > 0 ? (await load(files, values, io)).engine : null
     const all = metricCatalog()
     // A word is a metric id, or else part of an id or a label; failing those,
@@ -330,19 +337,30 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         '\n\ncatalog <word> prints a metric in full: parameters, projections, and an entry to copy.\n'
     )
   },
-  async analysis(paths, values, io) {
-    const { engine, unmatched, base } = await load(paths, values, io)
-    settle(unmatched, values, io)
-    io.stdout(json(exportAnalysis(engine.toDataType()!, base)))
-  },
   async import(paths, values, io) {
     if (!values.out) throw new Error('import needs --out <study.gazeplotter>: the file the other commands read.')
     const out = values.out.toLowerCase().endsWith('.gazeplotter') ? values.out : `${values.out}.gazeplotter`
     if (paths.some(source => resolve(source).toLowerCase() === resolve(out).toLowerCase()))
       throw new Error(`--out ${values.out} would overwrite ${out}, which this run reads; choose another name.`)
-    const { engine, unmatched } = await load(paths, values, io, false)
+    const { engine, files, unmatched } = await load(paths, values, io)
+    // The design: the flag, else the Analysis's. Said back, to confirm how the names were read.
+    const pattern = values.design === undefined ? engine.metadata!.design?.stimulus : designFlag(values.design)
+    const by = pattern === undefined ? null : factorsFromNames(engine, getStimuli(engine).map(s => s.id), pattern, unmatched)
     settle(unmatched, values, io)
-    const data = engine.toDataType()!
+    if (by) io.stderr(by.note)
+    // Where it came from: each recording by name, size and hash (what a study made from a study already has stays).
+    const recordings = await Promise.all(
+      paths.flatMap((path, i) => (isStudy(path) ? [] : [{ path, file: files[i] }])).map(async ({ path, file }) => ({
+        name: file.name,
+        bytes: file.size,
+        sha256: await sha256(path),
+      }))
+    )
+    const data = {
+      ...engine.toDataType()!,
+      ...(by ? { design: { ...engine.metadata!.design, stimulus: by.pattern } } : {}),
+      source: { gazeplotter: GAZEPLOTTER_VERSION, inputs: [...(engine.metadata!.source?.inputs ?? []), ...recordings] },
+    }
     // The parsed segments and the Analysis, as the app saves them; no layout, and no media (the files carry none).
     const { content } = await buildWorkspace(data, [], null, { getBlob: () => null })
     await writeFile(out, Buffer.from(await content.arrayBuffer())).catch(error => {
@@ -351,12 +369,11 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     io.stderr(`Wrote ${out}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
   },
   async inspect(paths, values, io) {
-    const { engine, unmatched } = await load(paths, values, io)
-    settle(unmatched, values, io)
+    const { engine } = await load(paths, values, io)
     io.stdout(json(inspect(engine)))
     io.stderr(
-      'note: catalog <file> lists the metrics these data can feed. One number per trial for every metric that has one: ' +
-        'run <files> --metrics scalar --format wide.\n'
+      'note: catalog <study> lists the metrics these data can feed. One number per trial for every metric that has one: ' +
+        'run <study> --metrics scalar --format wide.\n'
     )
   },
   async run(paths, values, io) {
@@ -390,16 +407,15 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const stem = out?.slice(0, -4)
     // What the run reads is never what it writes.
     const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
-    const read = [...paths, ...(values.analysis ? [values.analysis] : [])]
-    const written = out
-      ? [out, `${stem}.analysis.json`, `${stem}.run.json`, ...(values.codebook ? [`${stem}-codebook.csv`] : [])]
-      : []
-    const clash = written.find(target => read.some(source => same(source, target)))
+    const written = out ? [out, `${stem}.run.json`, ...(values.codebook ? [`${stem}-codebook.csv`] : [])] : []
+    const clash = written.find(target => paths.some(source => same(source, target)))
     if (clash) throw new Error(`--out ${values.out} would overwrite ${clash}, which this run reads; choose another name.`)
 
-    const { engine, analysis, files, unmatched, base } = await load(paths, values, io)
+    const { engine, unmatched } = await load(paths, values, io)
+    // The recordings are not read here, but they are what the study came from: never written over.
+    const made = out && engine.metadata!.source?.inputs.find(i => i.name.toLowerCase() === basename(out).toLowerCase())
+    if (made) throw new Error(`--out ${values.out} is named like ${made.name}, a recording this study was made from; choose another name.`)
     const instances = engine.metadata!.metricInstances
-    const listed = analysis?.analysis.metrics !== undefined
     const perSelection = values.per === 'selection'
     // A metric between participants has no value for one of them, so none to reduce across a selection.
     const whyNot = (inst: MetricInstance) =>
@@ -413,8 +429,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const groups = entityGroups(engine, 'participants', values.participants, unmatched)
     const participantIds = [...new Set(groups.flatMap(g => g.ids))]
     const stimulusIds = entityIds(engine, 'stimuli', values.stimuli, unmatched)
-    // The flag, else the Analysis's design: what the stimulus names say.
-    const pattern = values.design === undefined ? analysis?.analysis.design?.stimulus : designFlag(values.design)
+    // The study's design: what the stimulus names say.
+    const pattern = engine.metadata!.design?.stimulus
     const by = pattern === undefined ? null : factorsFromNames(engine, stimulusIds, pattern, unmatched)
     // An event bound names a channel of these files (by displayed name, trimmed).
     const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
@@ -426,11 +442,11 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
           : `--${name}: no event ${b.event}.${nearOrAll(b.event, channels)}`
       )
     }
-    if (!values.metrics && !listed) {
+    if (!values.metrics) {
       settle(unmatched, values, io)
       const library = fit.map(i => `  ${i.id}  ${i.label}`)
       throw new Error(
-        `Say which metrics to compute: --metrics <ids>, --metrics all, --metrics scalar, or an Analysis that lists metrics.\n` +
+        `Say which metrics to compute: --metrics <ids>, --metrics all, or --metrics scalar.\n` +
           `Instances in this dataset (catalog lists the base metrics):\n${library.join('\n')}`
       )
     }
@@ -470,12 +486,11 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       chosen = resolved.filter(r => typeof r !== 'string')
     } else {
       // Every instance the table holds, each named by its id: labels repeat.
-      // `all` leaves time series out, as the app's export does; instances an
-      // Analysis lists were each written on purpose and all stay.
+      // `all` leaves time series out, as the app's export does.
       // `scalar` takes only those giving one number per trial, a table row each.
       const wanted = (i: MetricInstance) => !scalarOnly || projectionOutputShape(i.projection) === 'scalar'
       shaped = fit.filter(i => !wanted(i))
-      series = values.metrics ? fit.filter(i => wanted(i) && !inDefaultExport(i)) : []
+      series = fit.filter(i => wanted(i) && !inDefaultExport(i))
       chosen = fit.filter(i => wanted(i) && !series.includes(i)).map(inst => ({ ...inst, label: inst.id }))
       leftOut = instances.filter(i => !fit.includes(i) && wanted(i))
     }
@@ -490,9 +505,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       unmatched.push(`metric ${inst.id}: reduction ${inst.reduction} does not apply to ${inst.baseId}, which can only be averaged`)
     chosen = chosen.filter(inst => !unsound.includes(inst))
     const notApplied = settle(unmatched, values, io)
-    // Said, never silent: with the reason where an Analysis listed the instance.
-    if (listed) for (const inst of leftOut) io.stderr(`warning: left out ${inst.id}, which ${whyNot(inst)}\n`)
-    else if (leftOut.length > 0)
+    // Said, never silent.
+    if (leftOut.length > 0)
       io.stderr(
         `warning: left out ${leftOut.length} instances this table cannot hold: ${leftOut.map(i => i.id).join(', ')}\n`
       )
@@ -575,22 +589,14 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     // A text file ends with a newline; the app's download has none to add.
     const lines = (text: string) => (text.endsWith('\n') ? text : `${text}\n`)
     if (!out) return io.stdout(lines(result.dataContent))
-    const inputs = await Promise.all(
-      paths.map(async (path, i) => ({ name: files[i].name, bytes: files[i].size, sha256: await sha256(path) }))
-    )
     const write = (path: string, text: string) =>
       writeFile(path, text).catch(error => {
         throw new Error(`${path}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
       })
     await write(out, lines(result.dataContent))
     if (result.codebookContent !== null) await write(`${stem}-codebook.csv`, lines(result.codebookContent))
-    // The Analysis beside the table: everything that was applied, resolved,
-    // with the metrics that were computed. `rerun` is the arguments that
-    // repeat the run from it: the files, that Analysis, and the options.
-    // The design goes in too, so that the file alone repeats the run.
-    const { gazeplotter, schema, ...resolved } = exportAnalysis(engine.toDataType()!, base)
-    await write(`${stem}.analysis.json`, json({ gazeplotter, schema, ...(by ? { design: { stimulus: by.pattern } } : {}), ...resolved }))
-    const kept = (['participants', 'stimuli', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+    // `rerun` is the arguments that repeat the run: the study, and the options.
+    const kept = (['metrics', 'participants', 'stimuli', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
       values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
         ? [`--${name}=${values[name]}`]
         : []
@@ -599,8 +605,9 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       `${stem}.run.json`,
       json({
         gazeplotter: GAZEPLOTTER_VERSION,
-        inputs,
-        analysis: analysis ? { file: analysis.file, sha256: analysis.sha256 } : null,
+        // The study this read, and the recordings it was made from.
+        study: { name: basename(paths[0]), bytes: (await stat(paths[0])).size, sha256: await sha256(paths[0]) },
+        inputs: engine.metadata!.source?.inputs ?? [],
         participants: participantIds.map(id => getParticipant(engine, id).displayedName),
         stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
         // The pattern and what it made of the names, level by level.
@@ -621,9 +628,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         rerun: [
           'run',
           ...paths,
-          `--analysis=${stem}.analysis.json`,
           ...kept,
-          ...values.prompt.map(pair => `--prompt=${pair}`),
           ...(values.lenient ? ['--lenient'] : []),
         ],
       })
@@ -696,7 +701,7 @@ function formsNote(chosen: MetricInstance[]): string {
   return (
     'note: each metric is computed in one form. catalog <metric> lists the others it takes (' +
     (perCell ? 'a value per AOI or AOI pair summed, averaged, or picked to one number per trial; ' : 'one AOI; ') +
-    'a median; time windows), its parameters, and an entry to copy into an Analysis for --analysis.\n'
+    'a median; time windows), its parameters, and an entry to copy into an Analysis for import --analysis.\n'
   )
 }
 
@@ -832,17 +837,13 @@ function sha256(path: string): Promise<string> {
 
 /** Ingests the files and replays `--analysis` when given; `unmatched` is
  *  what of the Analysis could not be applied, for the command to settle. */
-/** Parsing recordings that takes this long is worth saying how to do once. */
-const SLOW_PARSE_SECONDS = 3
-
-async function load(paths: string[], values: Values, io: Io, hint = true) {
+async function load(paths: string[], values: Values, io: Io) {
   const prompts = Object.fromEntries(
     values.prompt.map(pair => pair.split(/=(.*)/s).slice(0, 2) as [string, string])
   )
   // The Analysis first: inline JSON that a shell split at a space leaves a stray "file" behind.
   const analysis = values.analysis ? await loadAnalysis(values.analysis) : null
   const files = await open(paths)
-  const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
     // The engine words its prompt hint for a caller in code.
     const message = (error instanceof Error ? error.message : String(error)).replace(
@@ -852,19 +853,13 @@ async function load(paths: string[], values: Values, io: Io, hint = true) {
     throw new Error(`${paths.join(', ')}: ${message}`)
   })
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
-  // Only recordings are parsed; a saved workspace is already what the engine reads.
-  const seconds = (performance.now() - started) / 1000
-  if (hint && loaded.kind === 'dataset' && seconds >= SLOW_PARSE_SECONDS)
-    io.stderr(`note: parsing took ${Math.round(seconds)} s; import once and the other commands skip it: import <files> --out study.gazeplotter\n`)
   let unmatched: string[] = []
-  // The files as they came: what the Analysis written beside a table is to be replayed onto.
-  const base = analysis ? loaded.engine.toDataType()! : undefined
   if (analysis) {
-    const applied = applyAnalysis(base!, analysis.analysis)
+    const applied = applyAnalysis(loaded.engine.toDataType()!, analysis.analysis)
     unmatched = applied.unmatched
     loaded.engine.loadDataset(applied.data)
   }
-  return { engine: loaded.engine, analysis, files, unmatched, base }
+  return { engine: loaded.engine, files, unmatched }
 }
 
 /** The text of a file as an editor or a shell redirect may have written it:

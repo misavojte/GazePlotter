@@ -7,7 +7,7 @@
  */
 import { mergeParticipants } from '../merge/mergeParticipants'
 import { mergeStimuli } from '../merge/mergeStimuli'
-import type { DataType, EntitySelection, NameSelection } from '../types'
+import type { DataType, EntitySelection, NameSelection, StudyDesign } from '../types'
 import { getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import {
@@ -39,17 +39,14 @@ export interface Members {
   members: string[]
 }
 
-/** What the names of one kind of thing say; only stimulus names can be read so far. */
-export interface Design {
-  stimulus?: string
-}
-
 /** The top-level fields of an Analysis: a JSON object with any of them is read as one. */
 export const ANALYSIS_FIELDS = ['schema', 'gazeplotter', 'design', 'renames', 'selections', 'noAoi', 'metrics']
 
 export interface Analysis {
   gazeplotter: string
   schema: typeof ANALYSIS_SCHEMA
+  /** Conditions read out of names; absent when none is set. */
+  design?: StudyDesign
   /** Per-stimulus tables (AOIs, event channels) are keyed by stimulus name. */
   renames: {
     stimuli: Rename[]
@@ -80,7 +77,7 @@ export interface AnalysisInput {
   gazeplotter?: string
   schema?: typeof ANALYSIS_SCHEMA
   /** Conditions read out of names, such as `stimulus: "{task}_{difficulty}"`. */
-  design?: Design
+  design?: StudyDesign
   renames?: Partial<Analysis['renames']>
   selections?: Partial<Analysis['selections']>
   noAoi?: Partial<Analysis['noAoi']>
@@ -523,6 +520,7 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
       aois: nameMembers(data.aois.selections, data.aois.data),
       events: nameMembers(data.eventsSelections, data.eventData.data),
     },
+    ...(data.design ? { design: { ...data.design } } : {}),
     noAoi: { ...data.noAoiTreatment },
     metrics: clone(data.metricInstances),
   }
@@ -864,6 +862,7 @@ export function applyAnalysis(
         : next.eventsSelections,
       noAoiTreatment: { ...data.noAoiTreatment, ...analysis.noAoi },
       metricInstances: metrics,
+      ...(analysis.design || data.design ? { design: { ...data.design, ...analysis.design } } : {}),
     },
     unmatched,
   }

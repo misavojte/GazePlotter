@@ -60,8 +60,7 @@ Ask for metrics by name, or configure a study once (in the app, or in a short JS
 ```bash
 npx gazeplotter import   recordings/*.tsv --out study.gazeplotter   # parse once
 npx gazeplotter inspect  study.gazeplotter
-npx gazeplotter run      recordings/*.tsv --metrics absoluteTime,transitionCount --out metrics.csv
-npx gazeplotter run      recordings/*.tsv --analysis study.analysis.json --out metrics.csv
+npx gazeplotter run      study.gazeplotter --metrics absoluteTime,transitionCount --out metrics.csv
 npx gazeplotter --help
 ```
 

@@ -15,17 +15,16 @@ There are two ways to work, and they mix:
   it on every further recording from a script or a pipeline.
 - Without the app: ask for metrics by name, and write a short Analysis by
   hand for whatever goes beyond the defaults. The command line tells you what
-  the files contain (`inspect`), what can be computed (`catalog`), and what
+  the study contains (`inspect`), what can be computed (`catalog`), and what
   of your request it could not apply, with the reason.
 
 ## Quick start
 
 ```bash
-npx gazeplotter import rec.tsv --out study.gazeplotter   # parse once; every command below takes study.gazeplotter too
-npx gazeplotter inspect rec.tsv                    # participants, stimuli, AOIs, metric instances
-npx gazeplotter catalog dwell                      # metrics with "dwell" in the name, in full
-npx gazeplotter run rec.tsv --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
-npx gazeplotter run rec.tsv --analysis study.json --out metrics.csv
+npx gazeplotter import rec.tsv --out study.gazeplotter   # the only step that reads recordings
+npx gazeplotter inspect study.gazeplotter                # participants, stimuli, AOIs, events
+npx gazeplotter catalog study.gazeplotter                # metrics it can feed, and the instances to name
+npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
 ```
 
 ## The Analysis
@@ -71,8 +70,7 @@ and defines one metric:
 ### Renaming and grouping
 
 A rename gives a source name (`from`, the name in the file, which is not
-the name `inspect` shows once a workspace has renamed it; `analysis <files>`
-prints both) the name the analysis uses (`to`).
+the name `inspect` shows once a workspace has renamed it) the name the analysis uses (`to`).
 **AOIs that share a name are one AOI**, in every metric, so renaming several
 AOIs to one name groups them; this is the app's *Merge* in the
 [AOI Library](/docs/workspace/aoi-library/). AOI and event-channel renames
@@ -143,8 +141,7 @@ a workspace), without `selections` the saved selections.
 
 - **Export** then **Analysis (JSON)** in the app.
 - The ZIP of a [Metric Data export](/docs/export/metric-data/#sidecar-codebook) with the codebook enabled, beside the codebook.
-- `gazeplotter analysis <files...>` prints the full Analysis of a workspace or of plain recordings: every field, with the starter metric library. Add `--analysis` to see a hand-written one resolved.
-- The command line writes one beside every table it exports (with `--out`): everything that was applied, resolved, with the metrics that were computed. Replaying it with the same options gives the same table; the run record holds the arguments for that as `rerun`, to run from the same directory (add `--out` to write a file).
+- A study: `import new.tsv --analysis study.gazeplotter` replays its Analysis (renames, selections, metrics, design) onto new recordings. A study you import with `--analysis` changes what it holds.
 
 Replaying an Analysis renames by source name, joins what the renames gave
 one name, selects by displayed name, then installs the metric library through the same
@@ -174,21 +171,19 @@ plot settings; the metrics table always ranges over every AOI, with
 Requires Node 20 or later. Pin the version you cite:
 
 ```bash
-npx gazeplotter@1.11.0 inspect  recordings/*.tsv
-npx gazeplotter@1.11.0 analysis study.gazeplotter > study.analysis.json
-npx gazeplotter@1.11.0 metrics  recordings/*.tsv --analysis study.analysis.json --out metrics.csv
-npx gazeplotter@1.11.0 catalog
+npx gazeplotter@1.11.0 import recordings/*.tsv --out study.gazeplotter
+npx gazeplotter@1.11.0 inspect study.gazeplotter
+npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 ```
 
 | Command | Output |
 | --- | --- |
-| `import <files...>` | Parses the recordings once into a `.gazeplotter` file (`--out`, required). `inspect`, `run` and `analysis` read that file instead of the recordings, which are not parsed again, and it opens in the app |
-| `inspect <files...>` | What the files contain, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
-| `run <files...>` | The metrics table as CSV, to stdout or to `--out` |
+| `import <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change; `--analysis`, `--design` and `--prompt` apply there |
+| `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
+| `run <study>` | The metrics table as CSV, to stdout or to `--out` |
 | `catalog` | Every base metric in the library, a line each: id, unit, shape, description |
-| `catalog <files...>` | The same for the metrics these files can feed (the rest are named), then the metric instances in them with their ids: what `--metrics` takes |
+| `catalog <study>` | The same for the metrics the study can feed (the rest are named), then the metric instances in it with their ids: what `--metrics` takes |
 | `catalog <metric...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
-| `analysis <files...>` | The Analysis of a workspace or of recordings, as JSON |
 
 `gazeplotter --help` prints all of this in short, with an example Analysis;
 `--version` prints the version. An option a command does not read is an
@@ -273,34 +268,42 @@ Reading the table:
 - A transition matrix has a row for every pair of AOIs. With many AOIs,
   group them first or ask for a summary projection.
 
+Options for `import`:
+
+| Option | Meaning |
+| --- | --- |
+| `--out <study.gazeplotter>` | The study to write (required). It never overwrites a file the command reads |
+| `--analysis <file>` | An Analysis: a JSON file, the JSON itself (inline, for a one-off), or a study or workspace whose Analysis is replayed first. `schema` may be left out |
+| `--design stimulus=<pattern>` | Conditions written into stimulus names, a column each after `Stimulus` in every table: `stimulus={task}_{difficulty}` reads `Map_easy` as task `Map`, difficulty `easy`. The same as `design` in an Analysis; the flag wins. Stored in the study. See [Conditions from names](#conditions-from-names) |
+| `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
+| `--lenient` | Go on without what could not be applied, and exit 0 |
+
 Options for `run`:
 
 | Option | Meaning |
 | --- | --- |
-| `--analysis <file>` | An Analysis: a JSON file, the JSON itself (inline, for a one-off), or a workspace whose Analysis is replayed first |
-| `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required unless the Analysis lists metrics. A label shared by several instances cannot be applied; use the id |
+| `--metrics <ids>` or `all` | The metrics to compute, comma-separated: instance ids or labels, or base metric ids. `all` is every instance the layout can hold. Required. A label shared by several instances cannot be applied; use the id |
 | `--participants <names>` | Comma-separated: participant names, saved selections, or patterns where `*` matches any characters (`P0*`). A selection comes before a participant of the same name. Default: all |
 | `--stimuli <names>` | The same for stimuli. Default: all |
-| `--design stimulus=<pattern>` | Conditions written into stimulus names, as a column each after `Stimulus`: `stimulus={task}_{difficulty}` reads `Map_easy` as task `Map`, difficulty `easy`. The same as `design` in an Analysis; the flag wins. See [Conditions from names](#conditions-from-names) |
 | `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
 | `--codebook` | Also write the codebook beside the table. Needs `--out` |
 | `--decimal ,` | Decimal comma instead of point |
-| `--out <file.csv>` | Write to that file (a name, not a folder); the Analysis that reproduces the table goes beside it as `<stem>.analysis.json`, and `<stem>.run.json` records the run |
-| `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
+| `--out <file.csv>` | Write to that file (a name, not a folder); `<stem>.run.json` records the run |
 | `--lenient` | Go on without what could not be applied, and exit 0 (also for an empty table) |
 
 ### Conditions from names
 
-If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` turns the
+If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` (at import) turns the
 name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter run rec.tsv --metrics scalar --design "stimulus={task}_{difficulty}" --out trials.csv
+gazeplotter import rec.tsv --design "stimulus={task}_{difficulty}" --out study.gazeplotter
+gazeplotter run study.gazeplotter --metrics scalar --out trials.csv
 ```
 
-Or in the Analysis, where it stays with the study: `{"design": {"stimulus": "{task}_{difficulty}"}}`.
+The design is stored in the study, so `run` needs nothing more. It can also be set in an Analysis: `{"design": {"stimulus": "{task}_{difficulty}"}}`.
 
 `Map_easy` becomes `task = Map`, `difficulty = easy`. The columns follow `Stimulus` in every layout
 (long, wide, `--per selection`); rows are still one per participant and stimulus.
@@ -315,7 +318,7 @@ Or in the Analysis, where it stays with the study: `{"design": {"stimulus": "{ta
 - Names are read after renames in an Analysis.
 - A note shows how the names were read: each factor's levels, and how many of their combinations the
   stimuli fill, so a design that is not a full grid shows before it is analysed. `<stem>.run.json` keeps
-  the pattern and the levels (`design`), and `<stem>.analysis.json` holds the design.
+  the pattern and the levels (`design`).
 
 ### Summaries across participants
 
@@ -325,7 +328,7 @@ selection, a name, or a pattern, and without `--participants` all
 participants are one row named `All`.
 
 ```sh
-gazeplotter run rec.tsv --analysis study.json --participants Experts,Novices --per selection --out groups.csv
+gazeplotter run study.gazeplotter --metrics all --participants Experts,Novices --per selection --out groups.csv
 ```
 
 The `Selection` column takes the place of the participant columns, and each
@@ -347,14 +350,13 @@ an Analysis that lists metrics it is left out with a warning. A member of a
 selection may be a pattern (`"members": ["P0*"]`). For a median, an interval,
 or a model, take the table per participant.
 
-The run record lists the input files with their size and SHA-256, the
-Analysis file and its SHA-256, the participants, stimuli, and metric ids
+The run record lists the study with its SHA-256, the recordings it was
+made from with their size and SHA-256, the participants, stimuli, and metric ids
 used, the instances of the library the table could not hold (`leftOut`), the
 time range, the layout, the row count, the trials (participant and
 stimulus) with no fixation and so no rows (`emptyTrials`), what `--lenient` went on without
-(`notApplied`), and the arguments that repeat the run (`rerun`: the files,
-the Analysis beside the table, and the options, `--lenient` and `--prompt`
-included). Attach it with the table.
+(`notApplied`), and the arguments that repeat the run (`rerun`: the study
+and the options). Attach it with the table.
 
 Messages go to stderr. A `warning:` does not change the exit code: an import
 warning, a metric that names an AOI only some stimuli have (its value is
@@ -377,7 +379,7 @@ Exit codes:
 | 1 | An error: a file could not be read or parsed, a command or option is unknown, repeated, or invalid, no metrics were chosen, an Analysis has a value of the wrong type |
 | 2 | Nothing was computed, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows |
 
-The Tobii prompt takes a JSON parsing configuration, matching the app's
+The Tobii prompt (an `import` option) takes a JSON parsing configuration, matching the app's
 options: an empty value (`--prompt tobii-parsing-input=`) for Media Column,
 `{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}`
 for Interval Events, the same keys with your own suffixes (such as `_start`
@@ -389,14 +391,14 @@ From R or Python, call the command and read the table (on Windows the
 executable is `npx.cmd`):
 
 ```r
-status <- system2("npx", c("gazeplotter@1.11.0", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"))
+status <- system2("npx", c("gazeplotter@1.11.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"))
 stopifnot(status == 0)
 metrics <- read.csv("metrics.csv")
 ```
 
 ```python
 import subprocess, pandas as pd
-subprocess.run(["npx", "gazeplotter@1.11.0", "metrics", "rec.tsv", "--analysis", "study.analysis.json", "--out", "metrics.csv"], check=True)
+subprocess.run(["npx", "gazeplotter@1.11.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"], check=True)
 metrics = pd.read_csv("metrics.csv")
 ```
 

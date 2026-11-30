@@ -7,11 +7,10 @@ const CLI_SECTION = `## Command line (for agents with a shell)
 
 Analyse a user's eye-tracking export directly, no install (Node.js 20+). Files are eye-tracker exports, CSV event files, or .gazeplotter workspaces; several files combine into one dataset. Data never leaves the machine.
 
-- \`npx gazeplotter import <files...> --out study.gazeplotter\`: parse the recordings once; every command below takes \`study.gazeplotter\` in place of the files, with no re-parsing.
-- \`npx gazeplotter inspect <files...>\`: participants, stimuli, AOIs and events, as JSON. Start here.
-- \`npx gazeplotter run <files...> --metrics <ids>|all\`: the metrics table as CSV (one row per participant, stimulus, AOI and metric; \`--format wide\` gives one row per participant and stimulus, one column per metric and AOI). Narrow with \`--participants\`, \`--stimuli\`, \`--start\`/\`--end\` (ms); \`--design "stimulus={task}_{difficulty}"\` turns conditions written in stimulus names (Map_easy) into columns; \`--out <file.csv> --codebook\` also writes a codebook explaining every column.
-- \`npx gazeplotter catalog [files...]\`: the metrics, a line each (with files: those they can feed, and the instance ids \`--metrics\` takes); \`catalog <word>\` prints one in full.
-- \`npx gazeplotter analysis <workspace>\`: a saved workspace's analysis (renames, merges, selections, metrics) as JSON; pass it back with \`--analysis\` to replay it on new data.
+- \`npx gazeplotter import <files...> --out study.gazeplotter\`: the only command that reads recordings; every command below takes the study it writes. \`--design "stimulus={task}_{difficulty}"\` turns conditions written in stimulus names (Map_easy) into columns of every table; \`--analysis\` applies renames, selections and metrics; \`--prompt\` answers a format question.
+- \`npx gazeplotter inspect study.gazeplotter\`: participants, stimuli, AOIs and events, as JSON. Start here.
+- \`npx gazeplotter run study.gazeplotter --metrics <ids>|all|scalar\`: the metrics table as CSV (one row per participant, stimulus, AOI and metric; \`--format wide\` gives one row per participant and stimulus, one column per metric and AOI). Narrow with \`--participants\`, \`--stimuli\`, \`--start\`/\`--end\` (ms); \`--out <file.csv> --codebook\` also writes a codebook explaining every column.
+- \`npx gazeplotter catalog [study.gazeplotter]\`: the metrics, a line each (with a study: those it can feed, and the instance ids \`--metrics\` takes); \`catalog <word>\` prints one in full.
 - \`npx gazeplotter --help\`: all options and exit codes.
 
 Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`--prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.

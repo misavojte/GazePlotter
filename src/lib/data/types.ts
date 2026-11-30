@@ -254,6 +254,17 @@ export interface DatasetExclusionIssue {
  * none open, or a start that never ends). Persisted with the dataset so the
  * reason survives workspace save/load and can be reviewed in the metadata view.
  */
+/** What the names of one kind of thing say; only stimulus names can be read so far. */
+export interface StudyDesign {
+  stimulus?: string
+}
+
+/** Where a dataset came from: the version that imported it and each file, by name, size and SHA-256. */
+export interface DatasetSource {
+  gazeplotter: string
+  inputs: { name: string; bytes: number; sha256: string }[]
+}
+
 export interface DatasetExclusionNotice {
   stimulus: string
   participant: string
@@ -388,6 +399,13 @@ export interface DataType {
   noAoiTreatment: NoAoiTreatmentType
   eventData: EventDataType
   /** Groups dropped at import time, with why. Absent when nothing was dropped. */
+  /**
+   * What the names say: `stimulus` is a pattern such as `{task}_{difficulty}`
+   * that reads conditions out of stimulus names. Absent when none is set.
+   */
+  design?: StudyDesign
+  /** The recordings this dataset was imported from, for the run record. Absent in files made elsewhere. */
+  source?: DatasetSource
   dataExclusions?: DatasetExclusionNotice[]
   /**
    * Append-only log of entity merges (see PLANMERGE.md). Absent when nothing was
@@ -495,6 +513,8 @@ export interface RawIngestPayload {
   noAoiTreatment?: NoAoiTreatmentType
   eventData?: RawEventDataType
   spatialData?: unknown
+  design?: StudyDesign
+  source?: DatasetSource
   dataExclusions?: DatasetExclusionNotice[]
   merges?: MergeLogEntry[]
   stimuliMedia?: Record<number, StimulusMedia>
