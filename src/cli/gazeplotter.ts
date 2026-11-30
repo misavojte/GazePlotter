@@ -340,7 +340,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const out = values.out.toLowerCase().endsWith('.gazeplotter') ? values.out : `${values.out}.gazeplotter`
     if (paths.some(source => resolve(source).toLowerCase() === resolve(out).toLowerCase()))
       throw new Error(`--out ${values.out} would overwrite ${out}, which this run reads; choose another name.`)
-    const { engine, unmatched } = await load(paths, values, io)
+    const { engine, unmatched } = await load(paths, values, io, false)
     settle(unmatched, values, io)
     const data = engine.toDataType()!
     // The parsed segments and the Analysis, as the app saves them; no layout, and no media (the files carry none).
@@ -832,13 +832,17 @@ function sha256(path: string): Promise<string> {
 
 /** Ingests the files and replays `--analysis` when given; `unmatched` is
  *  what of the Analysis could not be applied, for the command to settle. */
-async function load(paths: string[], values: Values, io: Io) {
+/** Parsing recordings that takes this long is worth saying how to do once. */
+const SLOW_PARSE_SECONDS = 3
+
+async function load(paths: string[], values: Values, io: Io, hint = true) {
   const prompts = Object.fromEntries(
     values.prompt.map(pair => pair.split(/=(.*)/s).slice(0, 2) as [string, string])
   )
   // The Analysis first: inline JSON that a shell split at a space leaves a stray "file" behind.
   const analysis = values.analysis ? await loadAnalysis(values.analysis) : null
   const files = await open(paths)
+  const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
     // The engine words its prompt hint for a caller in code.
     const message = (error instanceof Error ? error.message : String(error)).replace(
@@ -848,6 +852,10 @@ async function load(paths: string[], values: Values, io: Io) {
     throw new Error(`${paths.join(', ')}: ${message}`)
   })
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
+  // Only recordings are parsed; a saved workspace is already what the engine reads.
+  const seconds = (performance.now() - started) / 1000
+  if (hint && loaded.kind === 'dataset' && seconds >= SLOW_PARSE_SECONDS)
+    io.stderr(`note: parsing took ${Math.round(seconds)} s; import once and the other commands skip it: import <files> --out study.gazeplotter\n`)
   let unmatched: string[] = []
   // The files as they came: what the Analysis written beside a table is to be replayed onto.
   const base = analysis ? loaded.engine.toDataType()! : undefined

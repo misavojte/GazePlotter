@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -689,5 +689,23 @@ describe('cli', () => {
     // It needs somewhere to write, and never overwrites what it reads.
     expect((await run(['import', rec])).err).toContain('import needs --out')
     expect((await run(['import', out, '--out', out])).err).toContain('would overwrite')
+  })
+
+  it('says to import once when parsing the recordings is slow', async () => {
+    const { dir, rec } = await study()
+    const out = join(dir, 'study.gazeplotter')
+    // A clock that runs 5 s a reading: every parse looks slow.
+    let now = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5000))
+    try {
+      expect((await run(['inspect', rec])).notes).toContain('note: parsing took ')
+      // Importing is the remedy, so it does not advise itself; a saved file is not parsed.
+      expect((await run(['import', rec, '--out', out])).notes).not.toContain('parsing took')
+      expect((await run(['inspect', out])).notes).not.toContain('parsing took')
+    } finally {
+      clock.mockRestore()
+    }
+    // At normal speed: silent.
+    expect((await run(['inspect', rec])).notes).not.toContain('parsing took')
   })
 })
