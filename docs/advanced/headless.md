@@ -21,6 +21,7 @@ There are two ways to work, and they mix:
 ## Quick start
 
 ```bash
+npx gazeplotter import rec.tsv --out study.gazeplotter   # parse once; every command below takes study.gazeplotter too
 npx gazeplotter inspect rec.tsv                    # participants, stimuli, AOIs, metric instances
 npx gazeplotter catalog dwell                      # metrics with "dwell" in the name, in full
 npx gazeplotter run rec.tsv --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
@@ -181,6 +182,7 @@ npx gazeplotter@1.11.0 catalog
 
 | Command | Output |
 | --- | --- |
+| `import <files...>` | Parses the recordings once into a `.gazeplotter` file (`--out`, required). `inspect`, `run` and `analysis` read that file instead of the recordings, which are not parsed again, and it opens in the app |
 | `inspect <files...>` | What the files contain, as JSON: participants, stimuli with their AOIs, event channels, the participants `missing` on each (no fixation there) and its time span, selections, and the metric instances these files can feed, with their ids, parameters, and projections |
 | `run <files...>` | The metrics table as CSV, to stdout or to `--out` |
 | `catalog` | Every base metric in the library, as JSON: id, unit, shape, description |

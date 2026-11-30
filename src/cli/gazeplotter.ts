@@ -38,6 +38,7 @@ import {
   exportMetrics,
   inDefaultExport,
 } from '$lib/data/export/mappers/metrics'
+import { buildWorkspace } from '$lib/data/export/controller'
 import { ingest } from '$lib/data/ingest/ingest'
 import { eventRangeText } from '$lib/data/engine/timeWindow'
 import type { DataCapabilities } from '$lib/data/types'
@@ -58,7 +59,8 @@ import {
 import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-const COMMAND_LINES = `  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
+const COMMAND_LINES = `  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too
+  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
   gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)
   gazeplotter run      <files...>   The metrics table (CSV)
   gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)
@@ -69,10 +71,9 @@ const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from rec
 Usage:
 ${COMMAND_LINES}
 Examples, in the order a first look takes:
-  gazeplotter inspect rec.tsv
-  gazeplotter run rec.tsv --metrics scalar --format wide --stimuli "Map *" --out trials.csv
-  gazeplotter catalog dwell
-  gazeplotter run rec.tsv --analysis study.json --out m.csv
+  gazeplotter import rec.tsv --out study.gazeplotter
+  gazeplotter inspect study.gazeplotter
+  gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
 Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
 Options for run (inspect and analysis take --analysis, --prompt, --lenient):
@@ -154,6 +155,7 @@ type Values = {
 
 /** The options each command reads; any other is refused, never ignored. */
 const TAKES: Record<string, string[]> = {
+  import: ['analysis', 'prompt', 'lenient', 'out'],
   inspect: ['analysis', 'prompt', 'lenient'],
   analysis: ['analysis', 'prompt', 'lenient'],
   catalog: [],
@@ -309,6 +311,21 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     const { engine, unmatched, base } = await load(paths, values, io)
     settle(unmatched, values, io)
     io.stdout(json(exportAnalysis(engine.toDataType()!, base)))
+  },
+  async import(paths, values, io) {
+    if (!values.out) throw new Error('import needs --out <study.gazeplotter>: the file the other commands read.')
+    const out = values.out.toLowerCase().endsWith('.gazeplotter') ? values.out : `${values.out}.gazeplotter`
+    if (paths.some(source => resolve(source).toLowerCase() === resolve(out).toLowerCase()))
+      throw new Error(`--out ${values.out} would overwrite ${out}, which this run reads; choose another name.`)
+    const { engine, unmatched } = await load(paths, values, io)
+    settle(unmatched, values, io)
+    const data = engine.toDataType()!
+    // The parsed segments and the Analysis, as the app saves them; no layout, and no media (the files carry none).
+    const { content } = await buildWorkspace(data, [], null, { getBlob: () => null })
+    await writeFile(out, Buffer.from(await content.arrayBuffer())).catch(error => {
+      throw new Error(`${out}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
+    })
+    io.stderr(`Wrote ${out}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
   },
   async inspect(paths, values, io) {
     const { engine, unmatched } = await load(paths, values, io)

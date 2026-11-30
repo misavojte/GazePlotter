@@ -276,6 +276,7 @@ describe('cli', () => {
     )
     expect(await error('runn', rec, '--bogus')).toBe(
       'gazeplotter: Unknown command runn. Did you mean run?\n' +
+        '  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too\n' +
         '  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)\n' +
         '  gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)\n' +
         '  gazeplotter run      <files...>   The metrics table (CSV)\n' +
@@ -671,5 +672,20 @@ describe('cli', () => {
     expect(record.design).toEqual({ stimulus: '{task}_{difficulty}', factors: { task: ['Map', 'Photo', 'Text'], difficulty: ['easy', 'hard'] } })
     expect(JSON.parse(await readFile(join(dir, 'm.analysis.json'), 'utf8')).design).toEqual({ stimulus: '{task}_{difficulty}' })
     expect(record.rerun).not.toContain('--design={task}_{difficulty}')
+  })
+
+  it('imports recordings once into a file the other commands read', async () => {
+    const { dir, rec } = await study()
+    const out = join(dir, 'study.gazeplotter')
+    const imported = await run(['import', rec, '--out', out])
+    expect(imported.code).toBe(0)
+    expect(imported.err).toContain('Wrote ' + out + ': 2 participants, 2 stimuli')
+    // Reading the import gives what reading the recordings gives.
+    const metric = ['--metrics', 'scalar', '--format', 'wide']
+    expect((await run(['run', out, ...metric])).out).toBe((await run(['run', rec, ...metric])).out)
+    expect(JSON.parse((await run(['inspect', out])).out).stimuli.length).toBe(2)
+    // It needs somewhere to write, and never overwrites what it reads.
+    expect((await run(['import', rec])).err).toContain('import needs --out')
+    expect((await run(['import', out, '--out', out])).err).toContain('would overwrite')
   })
 })
