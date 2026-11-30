@@ -179,8 +179,8 @@ npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 
 | Command | Output |
 | --- | --- |
-| `set <study> [files...]` | The only command that writes, and the only one that reads recordings. The study comes first and is made if it is not there; recordings follow, with their CSV event files. Given an existing study, it changes it in place (written beside, then moved over): `--analysis` applies renames, selections, metrics and the design. Every call is logged in the study: when, version, the recordings by name, and the Analysis as given. |
-| `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections, the metric instances it can feed (to name in `--metrics`), its design, and its `history` |
+| `set <study> [files...]` | The only command that writes, and the only one that reads recordings. The study comes first and is made if it is not there; recordings follow, with their CSV event files. Given an existing study, it changes it in place (written beside, then moved over): `--analysis` applies renames, selections, metrics and the design. Every call is logged in the study: when, version, the recordings by name, and the Analysis as given. It prints a short first look (names, what is shared, trials with no fixation), so no `inspect` is needed before the next step. |
+| `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections, the metric instances it can feed (to name in `--metrics`), its design, its `history`, and `trials`: how many of participants × stimuli have no fixation, which is why a table has fewer rows |
 | `run <study>` | The metrics table as CSV, to stdout or to `--out` |
 | `help` | The commands and options, in short |
 | `help metrics` | Every base metric in the library, a line each: id, unit, shape, description |

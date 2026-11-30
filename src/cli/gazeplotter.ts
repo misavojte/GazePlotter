@@ -69,7 +69,7 @@ const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from rec
 Usage:
 ${COMMAND_LINES}
 Examples, in the order a first look takes:
-  gazeplotter set study.gazeplotter rec.tsv
+  gazeplotter set study.gazeplotter rec.tsv events.csv
   gazeplotter inspect study.gazeplotter
   gazeplotter set study.gazeplotter --analysis '{"design": {"stimulus": "{task}_{difficulty}"}}'
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
@@ -355,6 +355,17 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         throw new Error(`${study}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
       })
     io.stderr(`Wrote ${study}: ${getAllParticipants(engine).length} participants, ${getStimuli(engine).length} stimuli\n`)
+    // What a first look would ask for, so no inspect is needed before the next step.
+    const seen = inspect(engine)
+    const list = (names: string[]) => `${names.slice(0, 6).join(', ')}${names.length > 6 ? `, … (${names.length})` : ''}`
+    io.stderr(`note: participants ${list(seen.participants)}; stimuli ${list(seen.stimuli.map(s => s.name))}\n`)
+    const shared = [seen.aois && `AOIs ${list(seen.aois)}`, seen.events && `events ${list(seen.events)}`].filter(Boolean)
+    if (shared.length > 0) io.stderr(`note: ${shared.join('; ')}, the same on every stimulus\n`)
+    if (seen.trials.withoutFixation > 0)
+      io.stderr(
+        `note: ${seen.trials.withoutFixation} of ${seen.trials.total} trials (participant × stimulus) have no fixation, so tables leave them out\n`
+      )
+    io.stderr(`note: inspect ${study} has the rest; run ${study} --metrics scalar --format wide gives one number per trial\n`)
   },
   async inspect(paths, values, io) {
     const { engine } = await load(paths, values, io)

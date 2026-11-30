@@ -16,7 +16,7 @@ defineMetric({
     "Stimulus-level: time (ms) from time 0 to the end of the participant's last record on the stimulus, within the time range. " +
     "Time 0 is the participant's first record for most formats, the trial onset where the export gives trial time (BeGaze). " +
     'Saccades, blinks, and gaps count, unlike in fixation time; time after the last record does not. ' +
-    'With an end bound it is the length of the range only where the recording reaches the bound; a recording that ends sooner is cut at its end.',
+    'It is the span of the recording, not the time of an event: with an end bound (an event, say) it is the length of the range only where the recording reaches the bound, and a recording that ends sooner stops at its own end.',
   unit: 'ms',
   category: 'duration',
   rawShape: 'scalar',

@@ -699,6 +699,11 @@ describe('cli', () => {
     const made = await run(['set', out, rec])
     expect(made.code).toBe(0)
     expect(made.err).toContain('Wrote ' + out + ': 2 participants, 2 stimuli')
+    // A first look comes with it, so no inspect is needed: the names, what is shared, and the trials left out.
+    expect(made.notes).toContain('note: participants P1, P2; stimuli Map_A, Map_B')
+    expect(made.notes).toContain('note: AOIs Region_1, Region_2, the same on every stimulus')
+    expect(made.notes).toContain('note: 1 of 4 trials (participant × stimulus) have no fixation, so tables leave them out')
+    expect(JSON.parse((await run(['inspect', out])).out).trials).toEqual({ total: 4, withoutFixation: 1 })
     // Reading the study gives what the recordings give.
     const metric = ['--metrics', 'scalar', '--format', 'wide']
     expect((await run(['run', out, ...metric])).out).toBe((await run(['run', rec, ...metric])).out)
