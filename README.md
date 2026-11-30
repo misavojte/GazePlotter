@@ -58,7 +58,7 @@ Requires Svelte 5 and a Vite build. See [Embedding GazePlotter](https://gazeplot
 Ask for metrics by name, or configure a study once (in the app, or in a short JSON file) and replay it on every new recording. Requires Node 20 or later.
 
 ```bash
-npx gazeplotter set      recordings/*.tsv --out study.gazeplotter   # parse once
+npx gazeplotter set      study.gazeplotter recordings/*.tsv   # parse once; the study comes first
 npx gazeplotter inspect  study.gazeplotter
 npx gazeplotter run      study.gazeplotter --metrics absoluteTime,transitionCount --out metrics.csv
 npx gazeplotter --help

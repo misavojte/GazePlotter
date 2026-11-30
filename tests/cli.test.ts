@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../src/cli/gazeplotter'
@@ -36,7 +36,7 @@ const call = async (argv: string[]) => {
 const run = async (argv: string[]) => {
   const [command, ...rest] = argv
   const isRaw = (arg: string) => !arg.startsWith('--') && !/\.gazeplotter$/i.test(arg) && existsSync(arg)
-  if (!['inspect', 'run', 'catalog'].includes(command) || !rest.some(isRaw)) return call(argv)
+  if (!['inspect', 'run'].includes(command) || !rest.some(isRaw)) return call(argv)
   const files: string[] = []
   const toImport: string[] = []
   const toCommand: string[] = []
@@ -44,7 +44,7 @@ const run = async (argv: string[]) => {
     const arg = rest[i]
     const name = arg.split('=')[0]
     const takesValue = arg.startsWith('--') && !arg.includes('=') && !['--lenient', '--codebook', '--help', '--version'].includes(arg)
-    if (['--analysis', '--design', '--prompt'].includes(name)) {
+    if (['--analysis', '--prompt'].includes(name)) {
       toImport.push(arg)
       if (takesValue) toImport.push(rest[++i])
     } else if (isRaw(arg)) files.push(arg)
@@ -55,7 +55,7 @@ const run = async (argv: string[]) => {
     }
   }
   const study = join(await mkdtemp(join(tmpdir(), 'gazeplotter-study-')), 'study.gazeplotter')
-  const imported = await call(['set', ...files, ...toImport, '--out', study])
+  const imported = await call(['set', study, ...files, ...toImport])
   if (imported.code !== 0) return imported
   const result = await call([command, study, ...toCommand])
   // What import says about the files (warnings, the design as read) comes first; that it wrote a file is the helper's.
@@ -72,7 +72,7 @@ const study = async () => {
   }
   const rec = await file('rec.csv', GAZE)
   const made = join(dir, 'made.gazeplotter')
-  await call(['set', rec, '--out', made])
+  await call(['set', made, rec])
   return { dir, rec, made, file }
 }
 
@@ -86,13 +86,13 @@ describe('cli', () => {
     expect(help.out.split('\n').length).toBeLessThanOrEqual(56)
     expect((await run(['--version'])).out).toMatch(/^\S+\n$/)
 
-    const catalog = await run(['catalog'])
+    const catalog = await run(['help', 'metrics'])
     expect(catalog.code).toBe(0)
     // A line a metric, not a JSON dump: the id, its unit and shape, a short description.
     expect(catalog.out).toMatch(/^absoluteTime +\S+ +\S+ +\S/m)
     expect(catalog.out.split('\n').length).toBeLessThan(60)
     // A metric in full says when its value is empty, or that it never is.
-    const [det, count] = JSON.parse((await run(['catalog', 'rqaDet', 'fixationCount'])).out)
+    const [det, count] = JSON.parse((await run(['help', 'metrics', 'rqaDet', 'fixationCount'])).out)
     expect(det.emptyWhen).toMatch(/^The sequence has fewer than 2 fixations .*, or no AOI recurs in it at all/)
     expect(count.emptyWhen).toBe('Never: what was not observed counts as 0.')
   })
@@ -101,10 +101,9 @@ describe('cli', () => {
     const { rec } = await study()
     const looked = (await run(['inspect', rec])).notes
     expect(looked).toContain('run <study> --metrics scalar --format wide')
-    expect(looked).toContain('catalog <study> lists the metrics these data can feed')
     // Worded for any table; a value per AOI pair suggests one number per trial first.
     const pairs = await run(['run', rec, '--metrics', 'transitionCount'])
-    expect(pairs.notes).toContain('note: each metric is computed in one form. catalog <metric> lists the others it takes')
+    expect(pairs.notes).toContain('note: each metric is computed in one form. help metrics <metric> lists the others it takes')
     expect(pairs.notes).toContain('summed, averaged, or picked to one number per trial')
     expect((await run(['run', rec, '--metrics', 'rqaRec'])).notes).not.toContain('per AOI pair')
     // `scalar`: one number per trial, the starter totals and trial duration among them, with no ids to look up.
@@ -190,14 +189,14 @@ describe('cli', () => {
 
     // A `*` in a file name is expanded here, for shells that do not.
     const made = join(dir, 'star.gazeplotter')
-    expect((await run(['set', join(dir, 're*.csv'), '--out', made])).code).toBe(0)
+    expect((await run(['set', made, join(dir, 're*.csv')])).code).toBe(0)
     const seen = await run(['inspect', made])
     expect(seen.code).toBe(0)
     expect(JSON.parse(seen.out).participants).toEqual(['P1', 'P2'])
     // An instance the table cannot hold as it is says so.
-    const instances = (await run(['catalog', rec])).out
-    expect(instances).toMatch(/^movementCount\S* +\S+ +\(not in a table\)$/m)
-    expect(instances).toMatch(/^visitCount-any +\S+$/m)
+    const instances = JSON.parse((await run(['inspect', rec])).out).metrics as { id: string; table?: false }[]
+    expect(instances.find(m => m.id === 'movementCount')?.table).toBe(false)
+    expect(instances.find(m => m.id === 'visitCount-any')).toEqual({ id: 'visitCount-any', shape: 'scalar' })
 
     const out = join(dir, 'metrics.csv')
     const wrote = await run(['run', rec, '--metrics', 'all', '--out', out, '--codebook', '--format', 'wide', '--participants', 'P1,P2'])
@@ -292,21 +291,21 @@ describe('cli', () => {
         '--format is long or wide, not csv.\n' +
         '--end 3 is not after --start 5. See --help.\n'
     )
-    expect(await error('set', rec, '--prompt', 'x', '--out', 'x')).toBe('gazeplotter: --prompt is id=value, not x. See --help.\n')
+    expect(await error('set', 'x.gazeplotter', rec, '--prompt', 'x')).toBe('gazeplotter: --prompt is id=value, not x. See --help.\n')
     const seconds = await call(['run', made, '--metrics', 'visitCount', '--end', '8'])
     expect(seconds.code).toBe(0)
     expect(seconds.err).toBe('warning: --end 8 is 8 milliseconds; for 8 seconds write 8000\n')
     // An option left without its value at the end of the line is said once.
-    expect(await error('set', rec, '--prompt')).toBe('gazeplotter: --prompt needs a value. See --help.\n')
+    expect(await error('set', 'x.gazeplotter', rec, '--prompt')).toBe('gazeplotter: --prompt needs a value. See --help.\n')
     expect(await error('run', made, '--metrics', 'all', '--format=', '--out', '.csv', '--start')).toBe(
       'gazeplotter: --format needs a value.\n--start needs a value.\n--out is a file name, not .csv. See --help.\n'
     )
     expect(await error('runn', made, '--bogus')).toBe(
       'gazeplotter: Unknown command runn. Did you mean run?\n' +
-        '  gazeplotter set     <files...>    Recordings into a study file (--out), or changes a study: the only command that reads recordings\n' +
-        '  gazeplotter inspect <study>       Participants, stimuli, AOIs, events in the study (JSON)\n' +
-        '  gazeplotter catalog [study|word]  The metrics, a line each; with a study, those it can feed and its instances; a word: in full\n' +
-        '  gazeplotter run     <study>       The metrics table (CSV)\n' +
+        '  gazeplotter set     <study> [files...]  Make the study from recordings, or change it: the one command that writes and reads recordings\n' +
+        '  gazeplotter inspect <study>             Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)\n' +
+        '  gazeplotter run     <study>             The metrics table (CSV)\n' +
+        '  gazeplotter help    [metrics [word]]    This text; the metric library, a line each, or the metrics of a word in full\n' +
         'Unknown option --bogus. See --help.\n'
     )
     for (const member of ['constructor', 'toString', '__proto__'])
@@ -320,35 +319,35 @@ describe('cli', () => {
     expect(await error('inspect', made, '--metrics', 'all')).toBe(
       'gazeplotter: inspect does not take --metrics. See --help.\n'
     )
-    expect(await error('catalog', '--format', 'wide')).toBe('gazeplotter: catalog does not take --format. See --help.\n')
+    expect(await error('help', '--format', 'wide')).toBe('gazeplotter: help does not take --format. See --help.\n')
     expect(await error('run', made, '--metrics', 'all', '--codebook')).toContain('--codebook needs --out')
-    expect(await error('inspect')).toBe('gazeplotter: inspect needs a study file. See --help.\n')
-    // Only import reads recordings; the others say so, and how to make a study.
-    expect(await error('inspect', rec)).toContain('inspect reads one study file (.gazeplotter): make it with set <files> --out study.gazeplotter')
-    expect(await error('run', rec, '--metrics', 'all')).toContain('run reads one study file')
-    expect(await error('catalog', rec)).toContain('catalog reads one study file')
-    expect(await error('set', 'nowhere.csv', '--out', 'x')).toBe('gazeplotter: nowhere.csv: no such file, or it cannot be read\n')
-    expect(await error('set', 'nowhere*.csv', '--out', 'x')).toBe('gazeplotter: nowhere*.csv: no file matches\n')
+    expect(await error('inspect')).toBe('gazeplotter: inspect takes the study first: inspect study.gazeplotter. See --help.\n')
+    // Only set reads recordings; the others say so, and how to make a study.
+    expect(await error('inspect', rec)).toContain('inspect takes the study first: inspect study.gazeplotter')
+    expect(await error('run', rec, '--metrics', 'all')).toContain('run takes the study first')
+    expect(await error('inspect', made, rec)).toContain('inspect takes one study file and nothing after it')
+    expect(await error('set', 'x.gazeplotter', 'nowhere.csv')).toBe('gazeplotter: nowhere.csv: no such file, or it cannot be read\n')
+    expect(await error('set', 'x.gazeplotter', 'nowhere*.csv')).toBe('gazeplotter: nowhere*.csv: no file matches\n')
     // A pattern that matches no file does not hide what else is wrong.
-    expect(await error('set', 'nowhere*.csv', '--out', 'x', '--bogus')).toBe('gazeplotter: Unknown option --bogus. See --help.\n')
-    expect(await error('catalog', 'nope1', 'nope2')).toBe('gazeplotter: No base metric like nope1.\nNo base metric like nope2.\n')
+    expect(await error('set', 'x.gazeplotter', 'nowhere*.csv', '--bogus')).toBe('gazeplotter: Unknown option --bogus. See --help.\n')
+    expect(await error('help', 'metrics', 'nope1', 'nope2')).toBe('gazeplotter: No base metric like nope1.\nNo base metric like nope2.\n')
     // PowerShell also splits such JSON at a space: the hint comes before the stray "file" is looked for.
-    expect(await error('set', rec, '--out', 'x', '--analysis', '{schema:1,renames:{stimuli:[{from:S1,to:T', '1}]}}')).toContain(
+    expect(await error('set', 'x.gazeplotter', rec, '--analysis', '{schema:1,renames:{stimuli:[{from:S1,to:T', '1}]}}')).toContain(
       'a shell may have taken its quotes out or split it at a space'
     )
     // Also when the piece left behind holds a `*`, and when the quotes were escaped.
-    expect(await error('set', rec, '--out', 'x', '--analysis', '{schema:1,renames:{aois:{*:[{from:Logo', '*,to:Logo}]}}}')).toContain(
+    expect(await error('set', 'x.gazeplotter', rec, '--analysis', '{schema:1,renames:{aois:{*:[{from:Logo', '*,to:Logo}]}}}')).toContain(
       'a shell may have taken its quotes out or split it at a space'
     )
-    expect(await error('set', rec, '--out', 'x', '--analysis', '{"schema":1,"renames":{"stimuli":[{"from":"S1","to":"T', '1"}]}}')).toContain(
+    expect(await error('set', 'x.gazeplotter', rec, '--analysis', '{"schema":1,"renames":{"stimuli":[{"from":"S1","to":"T', '1"}]}}')).toContain(
       'a shell may have taken its quotes out or split it at a space'
     )
     // As PowerShell passes inline JSON: without its quotes.
-    expect(await error('set', rec, '--out', 'x', '--analysis', '{schema: 1}')).toMatch(
+    expect(await error('set', 'x.gazeplotter', rec, '--analysis', '{schema: 1}')).toMatch(
       /^gazeplotter: --analysis: .*; a shell may have taken its quotes out or split it at a space: pass a file, or write \\" for each "\n$/
     )
     expect(await error('run', made, '--metrics', 'all', '--out', 'sub/')).toContain('--out is a file name, not sub/.')
-    expect(await error('set', rec, '--out', 'x', '--analysis', '{"schema": 1,')).toContain('--analysis: ')
+    expect(await error('set', 'x.gazeplotter', rec, '--analysis', '{"schema": 1,')).toContain('--analysis: ')
   })
 
   it('computes a base metric by its catalog id, and says why a metric does not fit', async () => {
@@ -370,10 +369,10 @@ describe('cli', () => {
     expect(wrong.err).toBe(
       'gazeplotter: could not apply, so nothing was computed:\n' +
         '  no participant P9. Did you mean P1, P2?\n' +
-        '  no metric nope. catalog <file> lists the instances; catalog <word> finds base metrics by a word of their name.\n' +
+        '  no metric nope. inspect lists the instances; help metrics <word> finds base metrics by a word of their name.\n' +
         '  no metric transitonCount. Did you mean transitionCount?\n' +
         '  metric label Visit count is ambiguous: visitCount, visitCount-any\n' +
-        '  metric movementCount gives category-vector, which the table does not hold; catalog movementCount lists its projections\n' +
+        '  metric movementCount gives category-vector, which the table does not hold; help metrics movementCount lists its projections\n' +
         '  metric eventCount needs event data, which these files do not have\n' +
         '  metric fixationCount-any-windowed is cut into time windows, which only --format long holds\n' +
         '  metric Recurrence rate is rqaRec again\n' +
@@ -434,14 +433,14 @@ describe('cli', () => {
     )
   })
 
-  it('details catalog metrics by id or by a word', async () => {
-    const detail = await run(['catalog', 'transitionProbability', 'fixated'])
+  it('details metrics by id or by a word with help metrics', async () => {
+    const detail = await run(['help', 'metrics', 'transitionProbability', 'fixated'])
     expect(detail.code).toBe(0)
     const [probability, fixated] = JSON.parse(detail.out)
     expect(probability.params.map((p: { id: string }) => p.id)).toEqual(['mode', 'step', 'skip_no_aoi'])
     expect(probability.example.baseId).toBe('transitionProbability')
     // A word that is in no id or label is looked for in parameters, search tags and descriptions.
-    const ids = async (word: string) => (JSON.parse((await run(['catalog', word])).out) as { id: string }[]).map(m => m.id)
+    const ids = async (word: string) => (JSON.parse((await run(['help', 'metrics', word])).out) as { id: string }[]).map(m => m.id)
     expect(await ids('coverage')).toEqual(['fixatedAoiCount'])
     expect(await ids('skip_no')).toContain('returnCount')
     expect(await ids('skip_no')).toContain('transitionCount')
@@ -453,11 +452,11 @@ describe('cli', () => {
     // A list of plain values stays on one line, whatever its length.
     expect(detail.out).toContain('"options": ["fixation", "visit"]')
 
-    const dwell = JSON.parse((await run(['catalog', 'dwell'])).out).map((m: { id: string }) => m.id)
+    const dwell = JSON.parse((await run(['help', 'metrics', 'dwell'])).out).map((m: { id: string }) => m.id)
     expect(dwell).toContain('absoluteTime')
     expect(dwell).toContain('relativeTime')
 
-    const unknown = await run(['catalog', 'fixatedd'])
+    const unknown = await run(['help', 'metrics', 'fixatedd'])
     expect(unknown.code).toBe(1)
     expect(unknown.err).toContain('No base metric like fixatedd. Did you mean fixated?')
   })
@@ -477,12 +476,12 @@ describe('cli', () => {
     expect([...aois].sort()).toEqual(['Any_Fixation', 'No_AOI', 'Region'])
     expect(merged.out).toContain('0,P1,Map_A,Region,dwell,ms,1')
 
-    // A study's own Analysis replays onto recordings: what was set up once (in the app, or here) holds for the next.
+    // The study logs the Analysis as it was given: the history alone repeats the change.
     const first = join(dir, 'first.gazeplotter')
-    expect((await run(['set', rec, '--analysis', grouped, '--out', first])).code).toBe(0)
-    const second = join(dir, 'second.gazeplotter')
-    expect((await run(['set', rec, '--analysis', first, '--out', second])).code).toBe(0)
-    expect((await run(['run', second, '--metrics', 'all'])).out).toBe(merged.out)
+    expect((await run(['set', first, rec, '--analysis', grouped])).code).toBe(0)
+    const history = JSON.parse((await run(['inspect', first])).out).history
+    expect(history).toHaveLength(1)
+    expect(history[0].analysis.renames).toEqual({ aois: { '*': [{ from: 'Region_*', to: 'Region' }] } })
 
     // Without `metrics` in the Analysis, the choice is still asked for.
     const renamesOnly = await file('renames.json', { schema: 1, renames: { stimuli: [{ from: 'Map_A', to: 'A' }] } })
@@ -544,10 +543,15 @@ describe('cli', () => {
     expect(ghost.err).toContain('  no participant Ghost.')
     // A rename is written from the name in the file; the name a workspace gives is pointed back to it.
     const demo = join(__dirname, '../static/data/demo.gazeplotter')
-    const renamed = await run(['set', demo, '--out', join(dir, 'renamed.gazeplotter'), '--analysis', '{"schema": 1, "renames": {"stimuli": [{"from": "Promo video", "to": "Promo"}]}}'])
+    const copyDemo = async (name: string) => {
+      const copy = join(dir, name + '.gazeplotter')
+      await copyFile(demo, copy)
+      return copy
+    }
+    const renamed = await run(['set', await copyDemo('renamed'), '--analysis', '{"schema": 1, "renames": {"stimuli": [{"from": "Promo video", "to": "Promo"}]}}'])
     expect(renamed.err).toContain('  no stimulus Promo video: that is the new name of Video; rename from Video\n')
     // A group of AOIs is told all its sources, also for a pattern.
-    const group = await run(['set', demo, '--out', join(dir, 'group.gazeplotter'), '--analysis', '{"schema": 1, "renames": {"aois": {"Yarbus Free viewing": [{"from": "Women f*", "to": "W"}]}}}'])
+    const group = await run(['set', await copyDemo('group'), '--analysis', '{"schema": 1, "renames": {"aois": {"Yarbus Free viewing": [{"from": "Women f*", "to": "W"}]}}}'])
     expect(group.err).toMatch(/no AOI Women f\* in Yarbus Free viewing: that is the new name of Maid-head, .*; rename from each of them\n/)
 
     // An AOI is found by its name as written.
@@ -608,7 +612,7 @@ describe('cli', () => {
     const notes = await file('notes.json', { notes: [] })
     const neither = await run(['run', rec, '--analysis', notes])
     expect(neither.code).toBe(1)
-    expect(neither.err).toContain('notes.json is neither an Analysis (JSON with design, renames, selections, noAoi, metrics) nor a workspace')
+    expect(neither.err).toContain('notes.json is not an Analysis (JSON with design, renames, selections, noAoi, metrics)')
     const broken = await file('broken.json', '{"schema": 1,')
     expect((await run(['run', rec, '--analysis', broken])).err).toMatch(/^gazeplotter: broken\.json: .*JSON/)
     // Every value of the wrong type at once, each with its place.
@@ -628,7 +632,7 @@ describe('cli', () => {
     expect(typo.code).toBe(2)
     expect(typo.err).toContain('  unknown field metric\n')
     expect((await run(['inspect', rec, '--analysis', '{"schema": 1, "metric": []}'])).code).toBe(2)
-    expect((await run(['set', rec, '--analysis', '{"schema": 1, "metric": []}', '--lenient', '--out', join(dir, 'typo.gazeplotter')])).code).toBe(0)
+    expect((await run(['set', join(dir, 'typo.gazeplotter'), rec, '--analysis', '{"schema": 1, "metric": []}', '--lenient'])).code).toBe(0)
     // An entry with a field the schema lacks is not computed, even leniently.
     const stray = await run(['run', rec, '--metrics', 'all', '--lenient', '--analysis', '{"schema": 1, "metrics": [{"baseId": "visitCount", "param": {}}, {"baseId": "fixationCount"}]}'])
     expect(stray.code).toBe(0)
@@ -645,20 +649,16 @@ describe('cli', () => {
       expect((await run(['run', rec, '--metrics', 'all', '--analysis', join(dir, name)])).code).toBe(0)
     }
     const workspace = join(__dirname, '../static/data/demo.gazeplotter')
-    // A workspace's own Analysis, replayed onto it, changes nothing.
-    const replayed = join(dir, 'replayed.gazeplotter')
-    expect((await run(['set', workspace, '--analysis', workspace, '--out', replayed])).code).toBe(0)
-    const wide = ['--metrics', 'visitCount-any', '--format', 'wide']
-    expect((await run(['run', replayed, ...wide])).out).toBe((await run(['run', workspace, ...wide])).out)
   })
 
-  it('reads conditions out of stimulus names with --design', async () => {
+  it('reads conditions out of stimulus names with the design of an Analysis', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-'))
     const rec = join(dir, 'rec.csv')
     const names = ['Map_easy', 'Map_hard', 'Text_easy', 'Photo_hard']
     const rows = names.flatMap((n, i) => [`${i * 10},P1,${n},A`, `${i * 10 + 1},P1,${n},B`, `${i * 10},P2,${n},A`])
     await writeFile(rec, `Time,Participant,Stimulus,AOI\n${rows.join('\n')}\n`)
-    const by = ['--design', 'stimulus={task}_{difficulty}']
+    const design = (pattern: string) => ['--analysis', JSON.stringify({ design: { stimulus: pattern } })]
+    const by = design('{task}_{difficulty}')
     const metric = ['run', rec, '--metrics', 'visitCount-any']
 
     const long = await run([...metric, ...by])
@@ -673,63 +673,68 @@ describe('cli', () => {
     expect((await run(['run', rec, '--metrics', 'scalar', '--format', 'wide', ...by])).out).toMatch(/^Participant_ID,Participant,Stimulus,task,difficulty,/)
     expect((await run([...metric, '--per', 'selection', ...by])).out).toMatch(/^Selection,Stimulus,task,difficulty,/)
 
-    // Names that do not fit stop the run, said once; --lenient leaves their cells empty.
-    const odd = await run([...metric, '--design', 'stimulus={task}_easy'])
+    // Names that do not fit stop the study from being made, each said once; --lenient leaves their cells empty.
+    const odd = await run([...metric, ...design('{task}_easy')])
     expect(odd.code).toBe(2)
     expect(odd.err).toContain('design stimulus={task}_easy does not fit 2 of 4 stimuli: Map_hard, Photo_hard')
-    const lenient = await run([...metric, '--design', 'stimulus={task}_easy', '--lenient'])
+    const lenient = await run([...metric, ...design('{task}_easy'), '--lenient'])
     expect(lenient.code).toBe(0)
     expect(lenient.out).toContain(',Map_hard,,visitCount-any,')
 
-    // A wrong pattern is refused before the data are read.
-    const wrong = await run([...metric, '--design', 'stimulus={stimulus} x'])
+    // A pattern with a factor named like a column of the table is refused.
+    const wrong = await run([...metric, ...design('{stimulus} x')])
     expect(wrong.code).toBe(1)
-    expect(wrong.err).toContain('--design {stimulus} x: {stimulus} is a column of the table already')
-
-    // The same design in an Analysis, which needs no "schema": flag and file give one table.
-    const inFile = await run([...metric, '--analysis', '{"design": {"stimulus": "{task}_{difficulty}"}}'])
-    expect(inFile.out).toBe(long.out)
-    // The flag wins over the file's design.
-    const overridden = await run([...metric, '--design', 'stimulus={task}_{kind}', '--analysis', '{"design": {"stimulus": "{a}_{b}"}}'])
-    expect(overridden.out.split('\n')[0]).toContain(',task,kind,')
+    expect(wrong.err).toContain('{stimulus} is a column of the table already')
 
     // The run record keeps the pattern and its levels; the design itself is in the study, not repeated in the rerun.
     await run([...metric, ...by, '--out', join(dir, 'm.csv')])
     const record = JSON.parse(await readFile(join(dir, 'm.run.json'), 'utf8'))
     expect(record.design).toEqual({ stimulus: '{task}_{difficulty}', factors: { task: ['Map', 'Photo', 'Text'], difficulty: ['easy', 'hard'] } })
-    expect(record.rerun).not.toContain('--design={task}_{difficulty}')
+    expect(record.rerun.join(' ')).not.toContain('design')
   })
 
-  it('imports recordings once into a file the other commands read', async () => {
+  it('makes a study from recordings, and changes it in place, logging every call', async () => {
     const { dir, rec } = await study()
     const out = join(dir, 'study.gazeplotter')
-    const imported = await run(['set', rec, '--out', out])
-    expect(imported.code).toBe(0)
-    expect(imported.err).toContain('Wrote ' + out + ': 2 participants, 2 stimuli')
-    // Reading the import gives what reading the recordings gives.
+    const made = await run(['set', out, rec])
+    expect(made.code).toBe(0)
+    expect(made.err).toContain('Wrote ' + out + ': 2 participants, 2 stimuli')
+    // Reading the study gives what the recordings give.
     const metric = ['--metrics', 'scalar', '--format', 'wide']
     expect((await run(['run', out, ...metric])).out).toBe((await run(['run', rec, ...metric])).out)
     expect(JSON.parse((await run(['inspect', out])).out).stimuli.length).toBe(2)
-    // It needs somewhere to write, and never overwrites what it reads.
-    expect((await run(['set', rec])).err).toContain('set needs --out')
+
+    // The study comes first; it is made when it is not there, and there is nothing to set without recordings.
+    expect((await run(['set', rec])).err).toContain('set takes the study first')
+    expect((await run(['set', join(dir, 'none.gazeplotter')])).err).toContain('is not there: make it from recordings')
+    expect((await run(['set', out])).err).toContain('nothing to set')
+    expect((await run(['set', out, out])).err).toContain('set takes one study')
+    expect((await run(['set', out, 'nowhere.csv'])).err).toContain('nowhere.csv: no such file')
+
     // A study is changed in place: the design is set after looking at the names, and inspect shows it.
     expect(JSON.parse((await run(['inspect', out])).out).design).toBeUndefined()
-    const inPlace = await run(['set', out, '--design', 'stimulus={map}_{part}', '--out', out])
+    const design = '{"design": {"stimulus": "{map}_{part}"}}'
+    const inPlace = await run(['set', out, '--analysis', design])
     expect(inPlace.code).toBe(0)
     expect(inPlace.notes).toContain('map = Map; part = A, B')
     expect(JSON.parse((await run(['inspect', out])).out).design).toEqual({ stimulus: '{map}_{part}' })
-    // Every call is logged in the study: the inputs, the options as given, and what it changed.
-    const renamed = await run(['set', out, '--analysis', '{"renames": {"aois": {"*": [{"from": "Region_*", "to": "Region"}]}}}', '--out', out])
-    expect(renamed.code).toBe(0)
-    const history = JSON.parse((await run(['inspect', out])).out).history
-    expect(history.map((h: { inputs: string[] }) => h.inputs)).toEqual([['rec.csv'], ['study.gazeplotter'], ['study.gazeplotter']])
-    expect(history[0].design).toBeUndefined()
-    expect(history[1]).toMatchObject({ options: ['--design=stimulus={map}_{part}'], design: [null, '{map}_{part}'] })
-    expect(history[2]).toMatchObject({ options: ['--analysis=(inline)'], analysis: { renames: 1, selections: 0, metrics: 0 } })
-    expect(history[2].design).toBeUndefined()
-    expect(new Date(history[2].when).getTime()).toBeGreaterThan(Date.now() - 60000)
     expect((await run(['run', out, '--metrics', 'visitCount-any'])).out.split('\n')[0]).toContain(',map,part,')
-    // Anything else never overwrites what it reads.
-    expect((await run(['set', rec, out, '--out', out])).err).toContain('would overwrite')
+
+    // Every call is logged in the study, as it was given: the history alone repeats the changes.
+    const rename = '{"renames": {"aois": {"*": [{"from": "Region_*", "to": "Region"}]}}}'
+    expect((await run(['set', out, '--analysis', rename])).code).toBe(0)
+    const history = JSON.parse((await run(['inspect', out])).out).history
+    expect(history.map((h: { recordings: string[] }) => h.recordings)).toEqual([['rec.csv'], [], []])
+    expect(history[0].analysis).toBeUndefined()
+    expect(history[1].analysis).toEqual({ design: { stimulus: '{map}_{part}' } })
+    expect(history[2].analysis).toEqual({ renames: { aois: { '*': [{ from: 'Region_*', to: 'Region' }] } } })
+    expect(new Date(history[2].when).getTime()).toBeGreaterThan(Date.now() - 60000)
+    // The recordings it was made from are in the run record, by name, size and hash.
+    await run(['run', out, '--metrics', 'visitCount-any', '--out', join(dir, 'r.csv')])
+    const record = JSON.parse(await readFile(join(dir, 'r.run.json'), 'utf8'))
+    expect(record.inputs[0].name).toBe('rec.csv')
+    expect(record.inputs[0].sha256).toHaveLength(64)
+    // The study never leaves a half-written file behind.
+    expect(existsSync(out + '.writing')).toBe(false)
   })
 })

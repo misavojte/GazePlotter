@@ -266,18 +266,19 @@ export interface DatasetSource {
 }
 
 /**
- * One call of `set` on a dataset: when, by which version, with what (the inputs
- * by name, the options as given), and what it changed.
+ * One call of `set` on a dataset: when, by which version, and what it was given:
+ * the recordings by name, and the Analysis exactly as it was passed, so the
+ * history alone repeats the changes.
  */
 export interface DatasetHistoryEntry {
   when: string
   gazeplotter: string
-  inputs: string[]
-  options: string[]
-  /** The design before and after, when it changed (`null`: none). */
-  design?: [string | null, string | null]
-  /** What an Analysis applied: the counts of its renames, selections, and metrics. */
-  analysis?: { renames: number; selections: number; metrics: number }
+  recordings: string[]
+  /** The Analysis as given (a JSON value), when one was. */
+  analysis?: unknown
+  /** The answers given to format questions (`id=value`). */
+  prompt?: string[]
+  lenient?: true
 }
 
 export interface DatasetExclusionNotice {

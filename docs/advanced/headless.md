@@ -15,15 +15,16 @@ There are two ways to work, and they mix:
   it on every further recording from a script or a pipeline.
 - Without the app: ask for metrics by name, and write a short Analysis by
   hand for whatever goes beyond the defaults. The command line tells you what
-  the study contains (`inspect`), what can be computed (`catalog`), and what
+  the study contains (`inspect`), what can be computed (`help metrics`), and what
   of your request it could not apply, with the reason.
 
 ## Quick start
 
 ```bash
-npx gazeplotter set rec.tsv --out study.gazeplotter   # the only step that reads recordings
-npx gazeplotter inspect study.gazeplotter                # participants, stimuli, AOIs, events
-npx gazeplotter catalog study.gazeplotter                # metrics it can feed, and the instances to name
+npx gazeplotter set study.gazeplotter rec.tsv       # the study first; the only step that reads recordings
+npx gazeplotter inspect study.gazeplotter           # participants, stimuli, AOIs, events, metrics, history
+npx gazeplotter help metrics dwell                  # metrics with "dwell" in the name, in full
+npx gazeplotter set study.gazeplotter --analysis '{"design": {"stimulus": "{task}_{difficulty}"}}'   # change it
 npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
 ```
 
@@ -115,10 +116,10 @@ optionally `params`, a `projection`, an `id`, and a `label`. Left-out
 parameters take their defaults, a left-out projection is the metric's
 natural shape, the id defaults to the base id, and the label to the id. The
 app also writes `reduction` (`mean` or `sum`), which its plots use and the
-table does not. `catalog <metric>` prints what a metric accepts:
+table does not. `help metrics <metric>` prints what a metric accepts:
 
 ```bash
-npx gazeplotter catalog fixationDuration
+npx gazeplotter help metrics fixationDuration
 ```
 
 It lists the parameters with their defaults and allowed values, every
@@ -128,7 +129,7 @@ projection has one, whether it can be cut into windows (as a `windowed`
 projection whose `inner` is one of the others) and what a window is counted
 in (milliseconds, or fixations for the recurrence metrics), and an
 `example` entry to copy. A projection marked `"table": false` gives a shape
-the metrics table cannot hold. `catalog <word>` also finds metrics by a part
+the metrics table cannot hold. `help metrics <word>` also finds metrics by a part
 of their id or label.
 
 `metrics` is the library `--metrics all` and a run without `--metrics`
@@ -141,7 +142,7 @@ a workspace), without `selections` the saved selections.
 
 - **Export** then **Analysis (JSON)** in the app.
 - The ZIP of a [Metric Data export](/docs/export/metric-data/#sidecar-codebook) with the codebook enabled, beside the codebook.
-- A study: `set new.tsv --analysis study.gazeplotter --out new.gazeplotter` replays its Analysis (renames, selections, metrics, design) onto new recordings. `set study.gazeplotter --analysis ... --out study.gazeplotter` changes a study.
+- The `history` of a study (`inspect` shows it) holds every Analysis it was given, as given: to repeat a study on other recordings, `set` them with those Analyses in order.
 
 Replaying an Analysis renames by source name, joins what the renames gave
 one name, selects by displayed name, then installs the metric library through the same
@@ -171,19 +172,19 @@ plot settings; the metrics table always ranges over every AOI, with
 Requires Node 20 or later. Pin the version you cite:
 
 ```bash
-npx gazeplotter@1.11.0 set recordings/*.tsv --out study.gazeplotter
+npx gazeplotter@1.11.0 set study.gazeplotter recordings/*.tsv
 npx gazeplotter@1.11.0 inspect study.gazeplotter
 npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 ```
 
 | Command | Output |
 | --- | --- |
-| `set <files...>` | The only command that reads recordings. It parses them once into a `.gazeplotter` file (`--out`, required): the study the others read, which also opens in the app. It takes the recordings with their event files, or a study to change, in place if `--out` is that study: look with `inspect`, then set the design or renames. `--analysis`, `--design` and `--prompt` apply there. Every call is logged in the study (when, version, inputs, options as given, the design before and after, the counts an Analysis applied), and `inspect` shows that history: an audit trail that can be replayed on the recordings |
-| `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
+| `set <study> [files...]` | The only command that writes, and the only one that reads recordings. The study comes first and is made if it is not there; recordings follow, with their CSV event files. Given an existing study, it changes it in place (written beside, then moved over): `--analysis` applies renames, selections, metrics and the design. Every call is logged in the study: when, version, the recordings by name, and the Analysis as given. |
+| `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections, the metric instances it can feed (to name in `--metrics`), its design, and its `history` |
 | `run <study>` | The metrics table as CSV, to stdout or to `--out` |
-| `catalog` | Every base metric in the library, a line each: id, unit, shape, description |
-| `catalog <study>` | The same for the metrics the study can feed (the rest are named), then the metric instances in it with their ids: what `--metrics` takes |
-| `catalog <metric...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
+| `help` | The commands and options, in short |
+| `help metrics` | Every base metric in the library, a line each: id, unit, shape, description |
+| `help metrics <word...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
 
 `gazeplotter --help` prints all of this in short, with an example Analysis;
 `--version` prints the version. An option a command does not read is an
@@ -217,7 +218,7 @@ return matrices (`-total`), RQA, and `trialDuration`, the denominator for a
 rate per second. `--metrics` takes, in this order of precedence,
 the ids and then the labels of the dataset's instances (`inspect` lists
 them; a fresh recording carries the app's starter library), the ids of the
-starter instances, and base metric ids (`catalog` lists them), which are
+starter instances, and base metric ids (`help metrics` lists them), which are
 computed in their default form, often one value per AOI; a metric whose
 default is one value per eye-movement type or event channel does not fit
 the table that way. For any other form (one number per trial, a median, one
@@ -235,7 +236,7 @@ Reading the table:
   table is therefore a measured zero. `inspect` lists who is `missing` on
   each stimulus.
 - A value is empty where it is undefined, such as the duration of a first
-  fixation on an AOI that was never fixated. `catalog <metric>` says when
+  fixation on an AOI that was never fixated. `help metrics <metric>` says when
   for each metric (`emptyWhen`), and so does the codebook (`Empty_When`):
   RQA, for one, is empty on a sequence of fewer than 2 fixations. A metric
   that is never empty counts what was not observed as 0. A windowed metric
@@ -272,9 +273,7 @@ Options for `set`:
 
 | Option | Meaning |
 | --- | --- |
-| `--out <study.gazeplotter>` | The study to write (required). It never overwrites a file the command reads |
-| `--analysis <file>` | An Analysis: a JSON file, the JSON itself (inline, for a one-off), or a study or workspace whose Analysis is replayed first. `schema` may be left out |
-| `--design stimulus=<pattern>` | Conditions written into stimulus names, a column each after `Stimulus` in every table: `stimulus={task}_{difficulty}` reads `Map_easy` as task `Map`, difficulty `easy`. The same as `design` in an Analysis; the flag wins. Stored in the study. See [Conditions from names](#conditions-from-names) |
+| `--analysis <file>` | An Analysis: a JSON file, or the JSON itself (inline, for a one-off). Every field is optional and `schema` may be left out; what it leaves out stays as it is |
 | `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
 | `--lenient` | Go on without what could not be applied, and exit 0 |
 
@@ -295,15 +294,15 @@ Options for `run`:
 
 ### Conditions from names
 
-If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), `--design` (with `set`) turns the
+If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_easy`), the `design` of an Analysis turns the
 name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter set rec.tsv --design "stimulus={task}_{difficulty}" --out study.gazeplotter
+gazeplotter set study.gazeplotter --analysis '{"design": {"stimulus": "{task}_{difficulty}"}}'
 gazeplotter run study.gazeplotter --metrics scalar --out trials.csv
 ```
 
-The design is stored in the study, so `run` needs nothing more. It can also be set in an Analysis: `{"design": {"stimulus": "{task}_{difficulty}"}}`.
+The design is stored in the study, so `run` needs nothing more.
 
 `Map_easy` becomes `task = Map`, `difficulty = easy`. The columns follow `Stimulus` in every layout
 (long, wide, `--per selection`); rows are still one per participant and stimulus.
@@ -335,7 +334,7 @@ The `Selection` column takes the place of the participant columns, and each
 `Value` has `Reduction`, `N` and `SD` beside it. The value reduces the
 participants' values, each computed as in the table per participant:
 `Reduction` says whether it is their `mean` or their `sum`. A metric has a
-default (`catalog <metric>` prints `reduction`, and `reductions` for what it
+default (`help metrics <metric>` prints `reduction`, and `reductions` for what it
 allows: a count can be summed, a duration only averaged), and a metric entry
 sets its own with `"reduction": "sum"` or `"mean"`.
 `N` is the number of participants with a value: one with no fixation on a
@@ -368,7 +367,7 @@ be applied, like an unknown name; the message says why and suggests the
 nearest names. Everything wrong with a request is listed at once, and so is
 everything wrong with the options. A `note:` points to a next step: after
 `inspect` and after a table asked for with `--metrics`, that
-`catalog <metric>` lists the other forms a metric takes (one number per trial from a
+`help metrics <metric>` lists the other forms a metric takes (one number per trial from a
 value per AOI or AOI pair, one AOI, a median, time windows); the trials
 left out for having no fixation; the windowed instances `all` left out.
 Exit codes:
