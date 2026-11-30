@@ -60,7 +60,7 @@ import {
 import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-const COMMAND_LINES = `  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too
+const COMMAND_LINES = `  gazeplotter import   <files...>   Parse once into one .gazeplotter file (--out) to share; the others read it fast, without re-parsing
   gazeplotter inspect  <files...>   Participants, stimuli, AOIs, events in the files (JSON)
   gazeplotter catalog  [file|word]  The metrics, a line each; with a file, those it can feed and its instances; a word: in full
   gazeplotter run      <files...>   The metrics table (CSV)
@@ -82,7 +82,7 @@ Options for run (inspect and analysis take --analysis, --prompt, --lenient):
   --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
-  --design <kind=pattern>  Conditions from names, a column each: stimulus={task}_{difficulty} reads Map_easy as Map, easy
+  --design <kind=pattern>  Conditions from names, a column each: stimulus="{task} k{k}" reads "Map k4" as Map, 4 (text outside {} is literal)
   --per <participant|selection>  Rows per participant (default) or per item of --participants: mean or sum ("reduction"), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)

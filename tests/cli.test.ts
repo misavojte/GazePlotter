@@ -278,7 +278,7 @@ describe('cli', () => {
     )
     expect(await error('runn', rec, '--bogus')).toBe(
       'gazeplotter: Unknown command runn. Did you mean run?\n' +
-        '  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too\n' +
+        '  gazeplotter import   <files...>   Parse once into one .gazeplotter file (--out) to share; the others read it fast, without re-parsing\n' +
         '  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, events in the files (JSON)\n' +
         '  gazeplotter catalog  [file|word]  The metrics, a line each; with a file, those it can feed and its instances; a word: in full\n' +
         '  gazeplotter run      <files...>   The metrics table (CSV)\n' +
