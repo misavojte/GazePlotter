@@ -134,9 +134,12 @@ export function resolveContributionsForEngine(
 ): { stimulusMap: StimulusMap; warnings: string[]; unmatched: UnmatchedEventRows } {
   const warnings: string[] = []
   const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
-  const noteUnmatched = (names: string[], name: string) => {
+  // Rows skipped per unknown name: one warning per name, not one per row.
+  const skipped = { stimulus: new Map<string, number>(), participant: new Map<string, number>() }
+  const noteUnmatched = (names: string[], name: string, kind: 'stimulus' | 'participant') => {
     unmatched.rows++
     if (!names.includes(name)) names.push(name)
+    skipped[kind].set(name, (skipped[kind].get(name) ?? 0) + 1)
   }
 
   // Build name→id lookup maps (check both original [0] and displayed [1] names)
@@ -157,10 +160,7 @@ export function resolveContributionsForEngine(
   for (const contribution of contributions) {
     const stimulusId = stimulusLookup.get(contribution.stimulus)
     if (stimulusId === undefined) {
-      warnings.push(
-        `Stimulus "${contribution.stimulus}" not found, row skipped`
-      )
-      noteUnmatched(unmatched.stimuli, contribution.stimulus)
+      noteUnmatched(unmatched.stimuli, contribution.stimulus, 'stimulus')
       continue
     }
 
@@ -169,10 +169,7 @@ export function resolveContributionsForEngine(
     if (contribution.participant !== '*') {
       const pid = participantLookup.get(contribution.participant)
       if (pid === undefined) {
-        warnings.push(
-          `Participant "${contribution.participant}" not found, row skipped`
-        )
-        noteUnmatched(unmatched.participants, contribution.participant)
+        noteUnmatched(unmatched.participants, contribution.participant, 'participant')
         continue
       }
       participantId = pid
@@ -219,6 +216,10 @@ export function resolveContributionsForEngine(
       }
     }
   }
+
+  for (const kind of ['stimulus', 'participant'] as const)
+    for (const [name, count] of skipped[kind])
+      warnings.push(`${kind === 'stimulus' ? 'Stimulus' : 'Participant'} "${name}" not found, ${count} event row${count === 1 ? '' : 's'} skipped`)
 
   return { stimulusMap, warnings, unmatched }
 }
