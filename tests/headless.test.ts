@@ -6,6 +6,7 @@ import {
   survivor,
   exportAnalysis,
   inspect,
+  metricInstances,
   metricCatalog,
   metricDetail,
 } from '$lib/data/analysis'
@@ -62,11 +63,12 @@ describe('ingest', () => {
     const seen = inspect(engine)
     expect(seen.participants).toEqual(['P1', 'P2'])
     expect(seen.stimuli.map(s => s.name)).toEqual(['Map_A', 'Map_B'])
-    expect(seen.stimuli[0].aois).toEqual(['Region_1', 'Region_2'])
+    expect(seen.aois).toEqual(['Region_1', 'Region_2'])
     expect(seen.stimuli[1].missing).toEqual(['P2'])
     // Nothing these files cannot feed: no event metric without events.
-    expect(seen.metrics.map(m => m.baseId)).not.toContain('eventCount')
-    expect(seen.metrics.length).toBeGreaterThan(0)
+    const instances = metricInstances(engine)
+    expect(instances.map(m => m.baseId)).not.toContain('eventCount')
+    expect(instances.length).toBeGreaterThan(0)
   })
 
   it('annotates the recording with a CSV event file', async () => {
@@ -102,12 +104,11 @@ describe('ingest', () => {
 
   it('exports the metrics table the app exports', async () => {
     const { engine } = await ingest([file('rec.csv', GAZE)])
-    const seen = inspect(engine)
     const result = await exportMetrics(engine, {
       fileName: 'm',
       participantIds: [0, 1],
       stimulusIds: [0, 1],
-      metricInstanceIds: seen.metrics.filter(m => m.shape === 'aoi-vector').map(m => m.id).slice(0, 1),
+      metricInstanceIds: metricInstances(engine).filter(m => m.shape === 'aoi-vector').map(m => m.id).slice(0, 1),
       format: 'long',
     })
     expect(result.rows).toBeGreaterThan(0)

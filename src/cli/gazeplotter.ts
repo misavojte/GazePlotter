@@ -18,6 +18,7 @@ import {
   survivor,
   metricCatalog,
   metricDetail,
+  metricInstances,
   type AnalysisInput,
 } from '$lib/data/analysis'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
@@ -60,8 +61,8 @@ import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
 const COMMAND_LINES = `  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too
-  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)
-  gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)
+  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, events in the files (JSON)
+  gazeplotter catalog  [file|word]  The metrics, a line each; with a file, those it can feed and its instances; a word: in full
   gazeplotter run      <files...>   The metrics table (CSV)
   gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)
 `
@@ -77,7 +78,7 @@ Examples, in the order a first look takes:
 
 Files: eye-tracker exports with their CSV event files, or .gazeplotter workspaces. Several of a kind combine.
 Options for run (inspect and analysis take --analysis, --prompt, --lenient):
-  --metrics <ids>|all|scalar  Ids from inspect or catalog, comma-separated; all (but windowed); scalar (one number per trial)
+  --metrics <ids>|all|scalar  Ids from catalog, comma-separated; all (but windowed); scalar (one number per trial)
   --analysis <file|json>   One Analysis: a JSON file, inline JSON, or a workspace. What it leaves out stays as it is
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
@@ -285,7 +286,12 @@ export async function main(argv: string[], io: Io): Promise<number> {
 }
 
 const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Promise<void>> = {
-  async catalog(words, _values, io) {
+  async catalog(args, values, io) {
+    // A file among the arguments is the data: the metrics it can feed, and its instances. The rest are words.
+    const isFile = (arg: string) => /\.gazeplotter$/i.test(arg) || existsSync(arg)
+    const files = expand(args.filter(isFile))
+    const words = args.filter(arg => !isFile(arg))
+    const engine = files.length > 0 ? (await load(files, values, io)).engine : null
     const all = metricCatalog()
     // A word is a metric id, or else part of an id or a label; failing those,
     // of a parameter, a search tag, or the description.
@@ -305,7 +311,24 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
       return hits
     })
     if (none.length > 0) throw new Error(none.join('\n'))
-    io.stdout(json(words.length > 0 ? [...new Set(found)].map(id => metricDetail(id)) : all))
+    if (words.length > 0) return io.stdout(json([...new Set(found)].map(id => metricDetail(id))))
+    // One line a metric: enough to choose from; `catalog <word>` has the rest.
+    const feedable = (m: (typeof all)[number]) =>
+      !engine ||
+      engine.capabilities[metricRequiredCapability({ rawShape: m.shape, needsCoordinates: getMetric(m.id)?.meta.needsCoordinates })]
+    const line = (m: (typeof all)[number]) =>
+      `${m.id.padEnd(30)}${m.unit.padEnd(12)}${m.shape.padEnd(24)}${m.description.slice(0, 70)}`
+    const cannot = all.filter(m => !feedable(m)).map(m => m.id)
+    const instances = engine ? metricInstances(engine) : []
+    io.stdout(
+      all.filter(feedable).map(line).join('\n') +
+        (cannot.length > 0 ? `\n\nThese files cannot feed (no event data or no coordinates): ${cannot.join(', ')}` : '') +
+        (instances.length > 0
+          ? `\n\nInstances in these files (name them in --metrics):\n` +
+            instances.map(i => `${i.id.padEnd(40)}${i.shape}${i.table === false ? ' (not in a table)' : ''}`).join('\n')
+          : '') +
+        '\n\ncatalog <word> prints a metric in full: parameters, projections, and an entry to copy.\n'
+    )
   },
   async analysis(paths, values, io) {
     const { engine, unmatched, base } = await load(paths, values, io)
@@ -332,9 +355,8 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
     settle(unmatched, values, io)
     io.stdout(json(inspect(engine)))
     io.stderr(
-      'note: one number per trial for every metric that has one: run <files> --metrics scalar --format wide. ' +
-        'Each metric above is one form of a base metric (baseId); catalog <baseId> lists the others, ' +
-        'when its value is empty, and an entry to copy into an Analysis.\n'
+      'note: catalog <file> lists the metrics these data can feed. One number per trial for every metric that has one: ' +
+        'run <files> --metrics scalar --format wide.\n'
     )
   },
   async run(paths, values, io) {
@@ -435,7 +457,7 @@ const COMMANDS: Record<string, (paths: string[], values: Values, io: Io) => Prom
         if (!inst)
           return (
             `no metric ${key}.` +
-            (didYouMean(key, known) || ' inspect lists the instances; catalog <word> finds base metrics by a word of their name.')
+            (didYouMean(key, known) || ' catalog <file> lists the instances; catalog <word> finds base metrics by a word of their name.')
           )
         if (askedBy.has(inst.id)) return `metric ${key} is ${askedBy.get(inst.id)} again`
         const why = whyNot(inst)

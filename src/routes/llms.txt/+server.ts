@@ -8,9 +8,9 @@ const CLI_SECTION = `## Command line (for agents with a shell)
 Analyse a user's eye-tracking export directly, no install (Node.js 20+). Files are eye-tracker exports, CSV event files, or .gazeplotter workspaces; several files combine into one dataset. Data never leaves the machine.
 
 - \`npx gazeplotter import <files...> --out study.gazeplotter\`: parse the recordings once; every command below takes \`study.gazeplotter\` in place of the files, with no re-parsing.
-- \`npx gazeplotter inspect <files...>\`: participants, stimuli, AOIs, events and the configured metrics, as JSON. Start here.
+- \`npx gazeplotter inspect <files...>\`: participants, stimuli, AOIs and events, as JSON. Start here.
 - \`npx gazeplotter run <files...> --metrics <ids>|all\`: the metrics table as CSV (one row per participant, stimulus, AOI and metric; \`--format wide\` gives one row per participant and stimulus, one column per metric and AOI). Narrow with \`--participants\`, \`--stimuli\`, \`--start\`/\`--end\` (ms); \`--design "stimulus={task}_{difficulty}"\` turns conditions written in stimulus names (Map_easy) into columns; \`--out <file.csv> --codebook\` also writes a codebook explaining every column.
-- \`npx gazeplotter catalog\`: every base metric in the library, as JSON.
+- \`npx gazeplotter catalog [files...]\`: the metrics, a line each (with files: those they can feed, and the instance ids \`--metrics\` takes); \`catalog <word>\` prints one in full.
 - \`npx gazeplotter analysis <workspace>\`: a saved workspace's analysis (renames, merges, selections, metrics) as JSON; pass it back with \`--analysis\` to replay it on new data.
 - \`npx gazeplotter --help\`: all options and exit codes.
 

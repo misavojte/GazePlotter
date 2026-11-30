@@ -183,9 +183,10 @@ npx gazeplotter@1.11.0 catalog
 | Command | Output |
 | --- | --- |
 | `import <files...>` | Parses the recordings once into a `.gazeplotter` file (`--out`, required). `inspect`, `run` and `analysis` read that file instead of the recordings, which are not parsed again, and it opens in the app |
-| `inspect <files...>` | What the files contain, as JSON: participants, stimuli with their AOIs, event channels, the participants `missing` on each (no fixation there) and its time span, selections, and the metric instances these files can feed, with their ids, parameters, and projections |
+| `inspect <files...>` | What the files contain, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections |
 | `run <files...>` | The metrics table as CSV, to stdout or to `--out` |
-| `catalog` | Every base metric in the library, as JSON: id, unit, shape, description |
+| `catalog` | Every base metric in the library, a line each: id, unit, shape, description |
+| `catalog <files...>` | The same for the metrics these files can feed (the rest are named), then the metric instances in them with their ids: what `--metrics` takes |
 | `catalog <metric...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, projections, and an entry to copy into an Analysis |
 | `analysis <files...>` | The Analysis of a workspace or of recordings, as JSON |
 

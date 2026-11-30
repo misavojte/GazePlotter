@@ -50,7 +50,9 @@ describe('cli', () => {
 
     const catalog = await run(['catalog'])
     expect(catalog.code).toBe(0)
-    expect(JSON.parse(catalog.out).map((m: { id: string }) => m.id)).toContain('absoluteTime')
+    // A line a metric, not a JSON dump: the id, its unit and shape, a short description.
+    expect(catalog.out).toMatch(/^absoluteTime +\S+ +\S+ +\S/m)
+    expect(catalog.out.split('\n').length).toBeLessThan(60)
     // A metric in full says when its value is empty, or that it never is.
     const [det, count] = JSON.parse((await run(['catalog', 'rqaDet', 'fixationCount'])).out)
     expect(det.emptyWhen).toMatch(/^The sequence has fewer than 2 fixations .*, or no AOI recurs in it at all/)
@@ -61,7 +63,7 @@ describe('cli', () => {
     const { rec } = await study()
     const looked = (await run(['inspect', rec])).notes
     expect(looked).toContain('run <files> --metrics scalar --format wide')
-    expect(looked).toContain('catalog <baseId> lists the others')
+    expect(looked).toContain('catalog <file> lists the metrics these data can feed')
     // Worded for any table; a value per AOI pair suggests one number per trial first.
     const pairs = await run(['run', rec, '--metrics', 'transitionCount'])
     expect(pairs.notes).toContain('note: each metric is computed in one form. catalog <metric> lists the others it takes')
@@ -156,9 +158,9 @@ describe('cli', () => {
     expect(seen.code).toBe(0)
     expect(JSON.parse(seen.out).participants).toEqual(['P1', 'P2'])
     // An instance the table cannot hold as it is says so.
-    const instance = (id: string) => JSON.parse(seen.out).metrics.find((m: { id: string }) => m.id === id)
-    expect(instance('movementCount').table).toBe(false)
-    expect('table' in instance('visitCount')).toBe(false)
+    const instances = (await run(['catalog', rec])).out
+    expect(instances).toMatch(/^movementCount\S* +\S+ +\(not in a table\)$/m)
+    expect(instances).toMatch(/^visitCount-any +\S+$/m)
 
     const out = join(dir, 'metrics.csv')
     const wrote = await run(['run', rec, '--metrics', 'all', '--out', out, '--codebook', '--format', 'wide', '--participants', 'P1,P2'])
@@ -277,8 +279,8 @@ describe('cli', () => {
     expect(await error('runn', rec, '--bogus')).toBe(
       'gazeplotter: Unknown command runn. Did you mean run?\n' +
         '  gazeplotter import   <files...>   Parse recordings once into a .gazeplotter file (--out); the other commands read it too\n' +
-        '  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, and metric instances in the files (JSON)\n' +
-        '  gazeplotter catalog  [metric...]  Every base metric; named ones in full, with an entry to copy (JSON)\n' +
+        '  gazeplotter inspect  <files...>   Participants, stimuli, AOIs, events in the files (JSON)\n' +
+        '  gazeplotter catalog  [file|word]  The metrics, a line each; with a file, those it can feed and its instances; a word: in full\n' +
         '  gazeplotter run      <files...>   The metrics table (CSV)\n' +
         '  gazeplotter analysis <files...>   The full Analysis of a workspace or of recordings (JSON)\n' +
         'Unknown option --bogus. See --help.\n'
@@ -340,7 +342,7 @@ describe('cli', () => {
     expect(wrong.err).toBe(
       'gazeplotter: could not apply, so nothing was computed:\n' +
         '  no participant P9. Did you mean P1, P2?\n' +
-        '  no metric nope. inspect lists the instances; catalog <word> finds base metrics by a word of their name.\n' +
+        '  no metric nope. catalog <file> lists the instances; catalog <word> finds base metrics by a word of their name.\n' +
         '  no metric transitonCount. Did you mean transitionCount?\n' +
         '  metric label Visit count is ambiguous: visitCount, visitCount-any\n' +
         '  metric movementCount gives category-vector, which the table does not hold; catalog movementCount lists its projections\n' +
