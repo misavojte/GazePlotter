@@ -116,7 +116,7 @@ export function endIsSameOccurrence(range: TimeRange): boolean {
   const startPoint = range.startPoint ?? 'onset'
   const endPoint = range.endPoint ?? 'onset'
   if (startPoint === 'onset' && endPoint === 'end') return true
-  return startPoint === endPoint && (range.end ?? 0) > (range.start ?? 0)
+  return startPoint === endPoint && (finiteBound(range.end) ?? 0) > (finiteBound(range.start) ?? 0)
 }
 
 /**
@@ -134,8 +134,8 @@ export function isDuring(range: TimeRange): boolean {
     (range.startPoint ?? 'onset') === 'onset' &&
     range.endPoint === 'end' &&
     (range.endOccurrence ?? 1) === 1 &&
-    !range.start &&
-    !range.end
+    !finiteBound(range.start) &&
+    !finiteBound(range.end)
   )
 }
 

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
 import {
+  endIsSameOccurrence,
   eventOnset,
   eventRangeText,
   isDuring,
@@ -229,6 +230,10 @@ describe('time windows from events', () => {
     const during = { startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end' as const }
     expect(isDuring(during)).toBe(true)
     expect(isDuring({ ...during, startPoint: 'onset', endOccurrence: 1, start: 0, end: 0 })).toBe(true)
+    // A non-finite bound is absent, as in the engine.
+    expect(isDuring({ ...during, start: Infinity, end: NaN })).toBe(true)
+    expect(endIsSameOccurrence({ startEvent: 'A', endEvent: 'A', start: 0, end: Infinity })).toBe(false)
+    expect(endIsSameOccurrence({ startEvent: 'A', endEvent: 'A', start: Infinity, end: 5 })).toBe(true)
     // Any offset, another end occurrence, the start's end, or another event is a plain range.
     expect(isDuring({ ...during, end: 100 })).toBe(false)
     expect(isDuring({ ...during, start: -50 })).toBe(false)
