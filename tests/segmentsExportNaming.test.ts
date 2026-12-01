@@ -75,6 +75,25 @@ describe('segment export AOI narrowing', () => {
   })
 })
 
+describe('individual CSV zip entry names', () => {
+  it('replaces path separators and reserved characters, leaves clean names alone', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: 'Task 1/2:a', content: 'x' },
+        { fileName: 'Plain', content: 'y' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual(['Plain_export.csv', 'Task 1 2 a_export.csv'])
+  })
+})
+
 describe('segment export round trip', () => {
   it('re-imports a multi-AOI segment as separate AOIs', async () => {
     const { ingest } = await import('../src/lib/data/ingest/ingest')

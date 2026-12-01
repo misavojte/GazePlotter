@@ -45,7 +45,10 @@ async function archiveBatch(
   for (const item of batch) {
     count++
     await reportProgress(onProgress, count, total, `Packaging ${item.fileName}`)
-    entries.push({ name: `${item.fileName}_${zipFileName}.csv`, content: item.content })
+    entries.push({
+      name: `${sanitizeFileName(`${item.fileName}_${zipFileName}`)}.csv`,
+      content: item.content,
+    })
   }
 
   await reportProgress(onProgress, total, total, 'Generating ZIP archive...')
