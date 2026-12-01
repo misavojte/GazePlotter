@@ -2,10 +2,10 @@ import { posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The engine behind the CLI is src/lib/data, src/lib/metrics,
-// src/lib/version.ts, the pure shared/math and shared/format, and the palette constants (dataset default colours).
+// src/lib/version.ts, the pure shared/math, shared/format and shared/namePattern, and the palette constants (dataset default colours).
 // It imports nothing else of ours, no component, and no DOM API, so it runs in Node.
 
-const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/format/']
+const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/format/', '/src/lib/shared/namePattern/']
 const PACKAGES = ['jszip']
 
 const sources = import.meta.glob(
