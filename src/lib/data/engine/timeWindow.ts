@@ -225,6 +225,12 @@ export const relMs = (v: number): string => {
   return rounded < 0 ? `−${-rounded}` : `${rounded}`
 }
 
+/** A recording-ms bound as `200 ms`; a bound that rounds to 0 ms (or is absent) is `null`. */
+export const recordingMsText = (v: number | undefined): string | null => {
+  const rounded = roundHalfAway(v ?? 0)
+  return rounded ? `${rounded} ms` : null
+}
+
 /** An anchor term with its ms offset: `Task start + 200 ms`; an offset that rounds to 0 ms prints none. */
 export const offsetText = (term: string, ms: number | undefined): string => {
   const signed = relMs(ms ?? 0)
@@ -246,9 +252,7 @@ export function eventRangeText(range: TimeRange): string | null {
   const paired = same && range.endPoint === 'end'
   const start = range.startEvent
     ? offsetText(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
-    : roundHalfAway(range.start ?? 0)
-      ? `${roundHalfAway(range.start!)} ms`
-      : null
+    : recordingMsText(range.start)
   const end = range.endEvent
     ? offsetText(
         same
@@ -256,9 +260,7 @@ export function eventRangeText(range: TimeRange): string | null {
           : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true }),
         range.end
       )
-    : roundHalfAway(range.end ?? 0)
-      ? `${roundHalfAway(range.end!)} ms`
-      : null
+    : recordingMsText(range.end)
   if (!end) return `t ≥ ${start}`
   if (!start) return `t ≤ ${end}`
   return `t ∈ [${start}, ${end}]`

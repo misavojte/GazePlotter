@@ -10,6 +10,7 @@ import {
   eventRangeText,
   isDuring,
   occurrenceWord,
+  recordingMsText,
   resolveTimeWindow,
   resolveWindows,
 } from '../src/lib/data/engine/timeWindow'
@@ -63,6 +64,16 @@ const engine = () =>
   })
 const window = (range: Parameters<typeof resolveTimeWindow>[3], participant = 0) =>
   resolveTimeWindow(engine(), STIM, participant, range)
+
+describe('recordingMsText', () => {
+  it('rounds once and drops a bound that rounds to 0 ms', () => {
+    expect(recordingMsText(undefined)).toBeNull()
+    expect(recordingMsText(0.4)).toBeNull()
+    expect(recordingMsText(0.5)).toBe('1 ms')
+    expect(recordingMsText(1200.4)).toBe('1200 ms')
+    expect(recordingMsText(-2.5)).toBe('-3 ms')
+  })
+})
 
 describe('time windows from events', () => {
   it('anchors on the first onset of the channel, in each trial', () => {
