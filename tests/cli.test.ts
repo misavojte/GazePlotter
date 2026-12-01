@@ -8,6 +8,7 @@ import { main } from '../src/cli/gazeplotter'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { heapToRaise } from '../src/cli/memory'
 import { sha256 } from '../src/cli/load'
+import { testMobileTsvData } from './TobiiRowParser.test.data'
 
 // Runs the program in process, in this Node environment, which has no DOM.
 expect(typeof document).toBe('undefined')
@@ -892,6 +893,28 @@ describe('what the reviewers found, in the command', () => {
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('no AOI Region_9. Did you mean Region_1, Region_2?')
     expect(existsSync(join(dir, 'ref.gazeplotter'))).toBe(false)
+  })
+})
+
+describe('the Tobii question, in words', () => {
+  it('takes media, intervals, web or markers, and says so for anything else', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-tobii-'))
+    const tsv = join(dir, 'tobii.tsv')
+    await writeFile(tsv, testMobileTsvData)
+    const asked = await call(['set', join(dir, 'a.gazeplotter'), tsv])
+    expect(asked.code).toBe(1)
+    expect(asked.err).toContain('pass --prompt tobii-parsing-input=<answer>: media, intervals, web, or "markers <start> <end>"')
+    const intervals = await call(['set', join(dir, 'b.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    expect(intervals.code).toBe(0)
+    expect(JSON.parse((await call(['inspect', join(dir, 'b.gazeplotter')])).out).source.read.prompt).toBe(
+      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
+    )
+    // The same as the suffixes written out; JSON is not taken, as PowerShell 5.1 drops its quotes.
+    const markers = await call(['set', join(dir, 'c.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input=markers IntervalStart IntervalEnd'])
+    expect(markers.code).toBe(0)
+    expect((await call(['set', join(dir, 'd.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input={stimulusWeb:true}'])).err).toContain(
+      '--prompt tobii-parsing-input= takes media, intervals, web, or "markers <start> <end>", not {stimulusWeb:true}.'
+    )
   })
 })
 

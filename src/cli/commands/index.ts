@@ -34,7 +34,7 @@ export const COMMANDS = {
     synopsis: ['<study> [files...]', 'Make the study from recordings, or change it: the one command that writes and reads recordings'],
     help: `  The study comes first and is made when it is not there; recordings follow with their CSV event files. Every call is logged in the study.
   --do <operation|file>    An operation (help operations), or a file of them, one a line; repeatable, applied in order, each reported
-  --prompt <id=value>      Answer a format question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
+  --prompt <id=value>      Answer a format question. Tobii with an Event column: tobii-parsing-input=media|intervals|web, or "...=markers <start> <end>"
   --lenient                Go on without what could not be applied (each listed), and exit 0
 `,
     example: "gazeplotter set study.gazeplotter rec.tsv events.csv",
