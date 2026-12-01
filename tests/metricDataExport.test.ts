@@ -421,6 +421,35 @@ describe('Metric Data Export Mapping', () => {
     expect(wideHeader).not.toContain('Levenshtein_similarity_ParticipantOne')
   })
 
+  it('gives a participant with no fixation on a stimulus no rows, and lists the trial', async () => {
+    // The same rule for the app and the CLI: unrecorded is not zero.
+    const data = makeDataType([[[[0, 1000, 0, 1]], []]], {
+      stimuli: { data: [['S1', 'StimulusTwo']], orderVector: [0] },
+      participants: {
+        data: [
+          ['P1', 'ParticipantOne'],
+          ['P2', 'ParticipantTwo'],
+        ],
+        orderVector: [0, 1],
+      },
+      metricInstances: [
+        {
+          id: 'absoluteTime-inst',
+          baseId: 'absoluteTime',
+          params: {},
+          label: 'Absolute Dwell Time',
+          projection: { kind: 'identity-aoi-vector' as const },
+        },
+      ],
+      aois: { data: [[['dummy', 'dummy', 'gray'], ['Logo', 'Logo', 'green']]], orderVector: [[1]] },
+    })
+    const res = await exportWith(loadedEngine(data), { metricInstanceIds: ['absoluteTime-inst'] })
+    const lines = res.dataContent.split('\n')
+    expect(lines.some(l => l.includes(',ParticipantOne,StimulusTwo,'))).toBe(true)
+    expect(lines.some(l => l.includes(',ParticipantTwo,'))).toBe(false)
+    expect(res.noFixation).toEqual([{ participant: 'ParticipantTwo', stimulus: 'StimulusTwo' }])
+  })
+
   it('rejects a non-finite or inverted time range', async () => {
     const engine = loadedEngine()
 

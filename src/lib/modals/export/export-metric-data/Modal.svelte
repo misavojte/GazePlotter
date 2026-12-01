@@ -587,7 +587,7 @@
       <div class="checkbox-row">
         <InputCheck
           label="Include metric codebook"
-          sublabel="Creates a ZIP with the data CSV, a codebook CSV describing each column, and the Analysis JSON with the workspace's renames, merges, selections, and metrics."
+          sublabel="Creates a ZIP with the data CSV, a codebook CSV describing each column, and the operations text with the workspace's renames, merges, selections, and metrics. A participant with no fixation on a stimulus has no rows there."
           bind:checked={includeCodebook}
         />
       </div>

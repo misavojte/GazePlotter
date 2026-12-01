@@ -119,9 +119,6 @@ export type MetricDataExportOptions = {
    *  does; no other value changes. */
   hideNoAoi?: boolean
   includeCodebook?: boolean
-  /** Leave out a participant on every stimulus they have no fixation on:
-   *  they were not recorded there, and their zeros would read as data. */
-  recordedOnly?: boolean
 }
 
 /**
@@ -320,6 +317,10 @@ export function longFormatMetricColumns(
   return { header, needWindow, needAoi, needMatrix, needParticipantB }
 }
 
+/** The trials the table leaves out for want of a fixation, in words: the app's toast and the CLI's note say it alike. */
+export const noFixationText = (count: number) =>
+  `${count} ${count === 1 ? 'trial' : 'trials'} with no fixation (not recorded)`
+
 export async function exportMetrics(
   engine: DataEngine,
   options: MetricDataExportOptions,
@@ -334,6 +335,8 @@ export async function exportMetrics(
   refMissing: string[]
   /** Trials left out for having no time window (an event they lack). */
   leftOut: { participant: string; stimulus: string; reason: string }[]
+  /** Trials with no fixation: the participant was not recorded there, so they have no rows. */
+  noFixation: { participant: string; stimulus: string }[]
 }> {
   const { decimalSeparator } = resolveCsvFormatOptions(options.csvOptions)
   const timeStart = options.timeStart ?? 0
@@ -362,6 +365,18 @@ export async function exportMetrics(
   }
   // Trials with no window (an event they lack), each said once.
   const leftOut = new Map<string, { participant: string; stimulus: string; reason: string }>()
+  // A participant with no fixation on a stimulus was not recorded there: no rows, since their zeros would read as
+  // data. Said once per trial, in the result.
+  const noFixation = new Map<string, { participant: string; stimulus: string }>()
+  const recorded = (stimulusId: number, participantIds: number[]) =>
+    participantIds.filter(id => {
+      if (getNumberOfFixations(engine, stimulusId, id) > 0) return true
+      noFixation.set(`${stimulusId}|${id}`, {
+        participant: getParticipant(engine, id).displayedName,
+        stimulus: getStimulus(engine, stimulusId).displayedName,
+      })
+      return false
+    })
   /** The trial's scope window, clamped to the participant's own recording end
    *  (so windowed timelines stay ragged per participant), or null without one. */
   const windowOf = (stimulusId: number, participantId: number) => {
@@ -460,9 +475,7 @@ export async function exportMetrics(
       for (const stimulusId of options.stimulusIds) {
         const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
         for (const group of options.groups) {
-          const participantIds = options.recordedOnly
-            ? group.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
-            : group.participantIds
+          const participantIds = recorded(stimulusId, group.participantIds)
           // Each participant's cells first, as in the table per participant;
           // then one row per cell, reduced across those who have a value there.
           const cells = new Map<string, { inst: MetricInstance; unit: string; cell: ExportCell; values: number[] }>()
@@ -518,9 +531,7 @@ export async function exportMetrics(
 
     for (const stimulusId of options.stimulusIds) {
       const stimulusName = getStimulus(engine, stimulusId).displayedName
-      const participantIds = options.recordedOnly
-        ? options.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
-        : options.participantIds
+      const participantIds = recorded(stimulusId, options.participantIds)
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
 
       // Per-participant metrics: each result flattens to cells via resultCells.
@@ -728,9 +739,7 @@ export async function exportMetrics(
     for (const stimulusId of options.stimulusIds) {
       const stimulus = getStimulus(engine, stimulusId)
       const stimulusName = stimulus.displayedName
-      const participantIds = options.recordedOnly
-        ? options.participantIds.filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
-        : options.participantIds
+      const participantIds = recorded(stimulusId, options.participantIds)
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
 
       // Relational results are group-level: computed ONCE per stimulus, then
@@ -907,6 +916,7 @@ export async function exportMetrics(
       stimulusCount: options.stimulusIds.length,
       refMissing: [...refMissingMap.keys()],
       leftOut: [...leftOut.values()],
+      noFixation: [...noFixation.values()],
     }
   }
 }

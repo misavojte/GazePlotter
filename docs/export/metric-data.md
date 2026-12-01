@@ -16,6 +16,8 @@ Best suited for analysis in modern statistical languages (R, Python Pandas, Juli
 - Windowed metrics: adds the `Window_Start` and `Window_End` columns (stimulus × participant × window). Windows cover each participant's own recording, so a participant who stopped recording early has fewer window rows, never padded zeros.
 - Participant-pair-matrix metrics: adds the `Participant_B` column (stimulus × unordered pair).
 
+A participant with no fixation on a stimulus was not recorded there and has no rows for it (a zero would read as data). The app's export message and the CLI's run note say how many such trials there were.
+
 #### Example CSV Output
 
 ```csv
@@ -59,14 +61,14 @@ Missing values (for example, a participant who never fixated on an AOI when comp
 Checking the **Include metric codebook** option downloads the export as a ZIP archive containing three files, named after the loaded data file (`data` below; `GazePlotter` when there is none):
 1. `data-MetricData.csv`: the dataset itself.
 2. `data-MetricData-codebook.csv`: a sidecar table detailing the operational parameters and provenance of every exported column.
-3. `data-MetricData.analysis.json`: the workspace's [Analysis](/docs/advanced/headless/#the-analysis): the renames, merges, selections, and metric definitions behind the table, which the command line replays on other recordings.
+3. `data-MetricData.analysis.txt`: the workspace's [operations](/docs/advanced/headless/#operations): the renames, merges, selections, and metric definitions behind the table, one a line, which the command line replays on other recordings.
 
 The codebook contains the following columns:
 
 | Column | Description |
 | :--- | :--- |
 | `Metric` | The column label used in the data CSV |
-| `Metric_ID` | The metric instance's id, as it appears in the Analysis JSON |
+| `Metric_ID` | The metric instance's id, as it appears in the operations |
 | `Base_Metric` | The metric's original registry name |
 | `Base_Id` | The unique recipe identifier |
 | `Unit` | Measurement units (e.g. `ms`, `%`, or empty for dimensionless) |

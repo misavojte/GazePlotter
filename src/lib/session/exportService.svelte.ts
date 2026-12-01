@@ -20,10 +20,12 @@ import type { ExportNaming } from '$lib/data/export/types'
 import {
   type MetricDataExportOptions,
   exportMetrics,
+  noFixationText,
 } from '$lib/data/export/mappers/metrics'
 import type { SaveFile } from './download'
 import type { ExportProgress } from '$lib/data/export/progress'
-import { exportAnalysis } from '$lib/data/analysis'
+import { analysisToOperations, exportAnalysis } from '$lib/data/analysis'
+import { GAZEPLOTTER_VERSION } from '$lib/version'
 
 type ExportServiceDeps = {
   engine: DataEngine
@@ -311,12 +313,14 @@ export class ExportService {
     )
   }
 
-  /** The workspace's Analysis (renames, merges, selections, metrics) as the
-   *  JSON that `gazeplotter run --analysis` replays onto new recordings. */
-  private analysisJson(): string {
+  /** The workspace's analysis (renames, merges, selections, metrics) as
+   *  operations, one a line: what `gazeplotter set study --do <file>` replays
+   *  onto new recordings, and the app's own words for each change. */
+  private operationsText(): string {
     const data = this.deps.engine.toDataType()
     if (!data) throw new Error('No data to describe')
-    return JSON.stringify(exportAnalysis(data), null, 2)
+    const header = `# GazePlotter ${GAZEPLOTTER_VERSION}: gazeplotter set <study> <recordings> --do <this file>`
+    return [header, ...analysisToOperations(exportAnalysis(data)), ''].join('\n')
   }
 
   async exportAnalysis(fileName: string): Promise<boolean> {
@@ -324,8 +328,8 @@ export class ExportService {
     return this.runExport(
       () => {
         const name = this.resolveFileName(fileName)
-        this.deliver({ content: this.analysisJson(), extension: '.json' }, name)
-        delivered = name.endsWith('.json') ? name : `${name}.json`
+        this.deliver({ content: this.operationsText(), extension: '.txt' }, name)
+        delivered = name.endsWith('.txt') ? name : `${name}.txt`
       },
       () => `Exported ${delivered}`,
       { exportType: 'analysis', fileName }
@@ -354,6 +358,7 @@ export class ExportService {
   ): Promise<boolean> {
     let exportedRows = 0
     let leftOutTrials: { reason: string }[] = []
+    let unrecorded = 0
     return this.runExport(async () => {
       if (options.metricInstanceIds.length === 0) {
         throw new Error('Select at least one metric to export')
@@ -376,14 +381,15 @@ export class ExportService {
       )
       exportedRows = result.rows
       leftOutTrials = result.leftOut
+      unrecorded = result.noFixation.length
 
       if (options.includeCodebook && result.codebookContent !== null) {
-        // The codebook documents the table; the Analysis replays it (CLI),
+        // The codebook documents the table; the operations replay it (CLI),
         // so the two travel together.
         const { blob } = await writeBlobZip([
           { name: `${fileName}.csv`, content: result.dataContent },
           { name: `${fileName}-codebook.csv`, content: result.codebookContent },
-          { name: `${fileName}.analysis.json`, content: this.analysisJson() },
+          { name: `${fileName}.analysis.txt`, content: this.operationsText() },
         ])
         this.deliver({ content: blob, extension: '.zip' }, fileName)
       } else {
@@ -397,7 +403,9 @@ export class ExportService {
         const left = leftOutTrials.length
           ? `; ${leftOutTrials.length} ${leftOutTrials.length === 1 ? 'trial' : 'trials'} left out (${leftOutTrials[0].reason})`
           : ''
-        return `Exported ${exportedRows} rows (${metricCount} ${metricCount === 1 ? 'metric' : 'metrics'} across ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'})${left}`
+        // Trials with no fixation (not recorded) have no rows, as in the CLI.
+        const none = unrecorded ? `; ${noFixationText(unrecorded)} left out` : ''
+        return `Exported ${exportedRows} rows (${metricCount} ${metricCount === 1 ? 'metric' : 'metrics'} across ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'})${left}${none}`
       },
       {
         exportType: 'metric-data',

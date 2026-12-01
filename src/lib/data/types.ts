@@ -267,15 +267,17 @@ export interface DatasetSource {
 
 /**
  * One call of `set` on a dataset: when, by which version, and what it was given:
- * the recordings by name, and the Analysis exactly as it was passed, so the
+ * the recordings by name, and the operations as they were typed, so the
  * history alone repeats the changes.
  */
 export interface DatasetHistoryEntry {
   when: string
   gazeplotter: string
   recordings: string[]
-  /** The Analysis as given (a JSON value), when one was. */
-  analysis?: unknown
+  /** The operations done, in order, each written out in full (defaults, units, quoting): replaying them repeats the changes. */
+  do?: string[]
+  /** The lines as typed, when they differ from `do` (a shorter form, or a line that could not be done and was skipped). */
+  typed?: string[]
   /** The answers given to format questions (`id=value`). */
   prompt?: string[]
   lenient?: true

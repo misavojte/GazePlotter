@@ -10,6 +10,7 @@ import {
   metricCatalog,
   metricDetail,
 } from '$lib/data/analysis'
+import { applyOperation } from '$lib/data/analysis/operations'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { exportMetrics } from '$lib/data/export/mappers/metrics'
 import { ingest } from '$lib/data/ingest/ingest'
@@ -123,23 +124,26 @@ describe('ingest', () => {
     expect(metricDetail('noSuchMetric')).toBeUndefined()
     for (const { id } of metricCatalog()) {
       const detail = metricDetail(id)!
-      const fitting = detail.projections.find(p => !('table' in p)) ?? detail.projections[0]
-      expect(fitting.projection).toEqual(detail.example.projection)
-      // Every listed projection, and the example, replay without a complaint.
-      const metrics = [
-        detail.example,
-        ...detail.projections.map((p, i) => ({ baseId: id, id: `p${i}`, projection: p.projection })),
-      ]
-      expect(applyAnalysis(named(), { schema: 1, metrics }).unmatched).toEqual([])
+      // The example is a line that applies as written, and is said back as it is.
+      const applied = applyOperation(named(), detail.example)
+      expect(applied.unmatched, detail.example).toEqual([])
+      expect(applied.normal).toBe(detail.example)
+      // Every listed scope, its placeholders filled and its first alternative taken, reads.
+      for (const scope of detail.scopes) {
+        const words = scope.of
+          .split(' | ')[0]
+          .replace(/<aoi>|<name>/g, 'A')
+          .replace(/(\w+)(?:\|\w+)+/, '$1')
+        // It reads; a name it points at (the placeholder A) may be absent from these data, which is said and is not a misreading.
+        const unmatched = applyOperation(named(), `metric p = ${id} of ${words}`).unmatched
+        expect(unmatched.filter(why => !/^no (AOI|eye-movement type|event channel) A\./.test(why)), `${id} of ${words}`).toEqual([])
+      }
     }
     const duration = metricDetail('fixationDuration')!
     expect(duration.statistics).toEqual(['mean', 'median', 'max', 'min'])
-    expect(duration.projections.map(p => p.projection.kind)).toEqual([
-      'identity-aoi-vector',
-      'pick-aoi',
-      'pick-any-fixation',
-    ])
+    expect(duration.scopes.map(s => s.of)).toEqual(['aoi <aoi>', 'any fixation'])
     expect(metricDetail('timeToFirstFixation')!.windowed).toBe(false)
+    expect(metricDetail('fixationCount')!.windowed).toBe('window 1000ms [step 500ms]')
     expect(metricDetail('transitionProbability')!.params[1]).toEqual({
       id: 'step',
       label: 'Step',

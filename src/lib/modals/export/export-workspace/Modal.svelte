@@ -200,10 +200,10 @@
             exportService.exportAnalysis(`${workspaceFile.suggestedName}.analysis`)}
         >
           <div class="export-option-content">
-            <h4 class="export-option-title">Analysis (JSON)</h4>
+            <h4 class="export-option-title">Operations (text)</h4>
             <p class="export-option-subtitle">
-              Renames, merges, selections and metrics by name, for the command
-              line to replay on other recordings
+              Renames, merges, selections and metrics as one line each, for the
+              command line to replay on other recordings
             </p>
           </div>
         </button>

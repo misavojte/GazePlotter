@@ -39,9 +39,6 @@ export interface Members {
   members: string[]
 }
 
-/** The top-level fields of an Analysis: a JSON object with any of them is read as one. */
-export const ANALYSIS_FIELDS = ['schema', 'gazeplotter', 'design', 'renames', 'selections', 'noAoi', 'metrics']
-
 export interface Analysis {
   gazeplotter: string
   schema: typeof ANALYSIS_SCHEMA

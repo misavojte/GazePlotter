@@ -22,6 +22,7 @@ import { FORMAT_REGISTRY, detectEnrichmentFormat } from './formats/registry'
 import type { EnrichmentFormatDefinition } from './kernel/format'
 import { IngestJob } from './kernel/job'
 import type { IngestResult } from './kernel/result'
+import type { FileMetadataType, ParseSettings } from './types'
 import type { EventContribution } from './kernel/sink'
 import { blobSource, probeFromText } from './kernel/source'
 
@@ -208,6 +209,14 @@ export interface Ingested {
   warnings: string[]
   /** The saved plot layout of a workspace file. */
   gridItems?: WorkspaceLayoutItem[]
+  /**
+   * Recordings: how they were read. `files` are the gaze recordings, with the
+   * sizes their `File`s report; `bytesRead` is counted by the parser as it
+   * took bytes in, so it is the sum of those sizes when all was read.
+   */
+  parsed?: { settings: ParseSettings; bytesRead: number; files: { name: string; bytes: number }[] }
+  /** A workspace file: the record of the files it was made from, as saved in it. */
+  fileMetadata?: FileMetadataType | null
 }
 
 /** The whole upload, headless: no worker, no dialogs, no media decoding. */
@@ -233,6 +242,7 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     return { engine, kind: 'dataset', warnings }
   }
 
+  let bytesRead = 0
   const job = new IngestJob(
     eyeFiles.map(f => f.name),
     FORMAT_REGISTRY,
@@ -245,7 +255,9 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
           throw new Error(`The files need an answer to prompt '${id}'; pass prompts: { '${id}': value }`)
         return answer
       },
-      reportBytes: () => {},
+      reportBytes: n => {
+        bytesRead += n
+      },
     }
   )
   let result: IngestResult | null = null
@@ -270,5 +282,8 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     kind: result.kind,
     warnings,
     gridItems: result.kind === 'workspace' ? result.gridItems : undefined,
+    ...(result.kind === 'dataset'
+      ? { parsed: { settings: result.settings, bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
+      : { fileMetadata: result.fileMetadata }),
   }
 }
