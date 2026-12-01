@@ -16,8 +16,10 @@ export interface Command {
   args: 'study' | 'study, files' | 'topic'
   /** Its row in the command list: arguments, then what it does. */
   synopsis: [string, string]
-  /** Its options, as `--help` lists them; empty for none. */
+  /** What `<command> --help` says under its synopsis: notes, then its options, a line each. */
   help: string
+  /** A line to copy, shown in its help. */
+  example: string
   /** The options it takes; any other is refused, not ignored. */
   options: readonly Option[]
   /** Every problem with its option values, at once. */
@@ -29,10 +31,12 @@ export const COMMANDS = {
   set: {
     args: 'study, files',
     synopsis: ['<study> [files...]', 'Make the study from recordings, or change it: the one command that writes and reads recordings'],
-    help: `set: the study comes first and is made when it is not there; recordings follow with their CSV event files. Every call is logged in the study.
+    help: `  The study comes first and is made when it is not there; recordings follow with their CSV event files. Every call is logged in the study.
   --do <operation|file>    An operation (help operations), or a file of them, one a line; repeatable, applied in order, each reported
   --prompt <id=value>      Answer a format question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
+  --lenient                Go on without what could not be applied (each listed), and exit 0
 `,
+    example: "gazeplotter set study.gazeplotter rec.tsv events.csv",
     options: ['do', 'prompt', 'lenient'],
     check: promptProblems,
     run: setCommand,
@@ -41,14 +45,14 @@ export const COMMANDS = {
     args: 'study',
     synopsis: ['<study>', 'Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)'],
     help: '',
+    example: 'gazeplotter inspect study.gazeplotter',
     options: [],
     run: inspectCommand,
   },
   run: {
     args: 'study',
     synopsis: ['<study>', 'The metrics table (CSV)'],
-    help: `Options for run:
-  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per trial)
+    help: `  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per trial)
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
   --aois <names>           AOI selections or AOI names (or patterns), comma-separated: the other AOIs count as No_AOI (default: all)
@@ -57,7 +61,9 @@ export const COMMANDS = {
   --format <long|wide>     Table layout (default: long)
   --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
   --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .); , writes Excel's CSV: ; and a BOM
+  --lenient                Go on without what could not be applied (each listed), and exit 0
 `,
+    example: 'gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv',
     options: ['metrics', 'participants', 'stimuli', 'aois', 'hide-no-aoi', 'start', 'end', 'format', 'out', 'codebook', 'decimal', 'lenient'],
     check: runProblems,
     run: runCommand,
@@ -66,12 +72,24 @@ export const COMMANDS = {
     args: 'topic',
     synopsis: ['[topic]', 'This text; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
     help: '',
+    example: 'gazeplotter help metrics dwell',
     options: [],
     run: async (args, _values, io): Promise<void> => (args.length === 0 ? io.stdout(usage()) : helpTopic(args, io)),
   },
 } satisfies Record<string, Command>
 
 export type CommandName = keyof typeof COMMANDS
+
+/** `<command> --help`: that command alone. */
+export function commandHelp(name: CommandName): string {
+  const c: Command = COMMANDS[name]
+  const [args, does] = c.synopsis
+  return (
+    `gazeplotter ${name} ${args}: ${does}\n${c.help}` +
+    `Example:\n  ${c.example}\n` +
+    'gazeplotter --help: every command, how to read the table, the operations, the exit codes.\n'
+  )
+}
 
 /** The command list: one row per command. */
 export const commandLines = (): string =>
@@ -90,9 +108,10 @@ Examples, in the order a first look takes:
   gazeplotter set study.gazeplotter --do 'design stimulus {task}_{difficulty}' --do 'select participants Experts P03 P07'
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
-${Object.values(COMMANDS)
-  .map(c => c.help)
-  .join('')}Both: --lenient goes on without what could not be applied, and exits 0. --help, --version
+${Object.entries(COMMANDS)
+  .filter(([, c]) => c.help)
+  .map(([name, c]) => `${name}:\n${c.help}`)
+  .join('')}Any command: --help says what it takes (gazeplotter run --help); --version
 
 Long table: Participant_ID, Participant, Stimulus, design columns, Metric, Unit, Value, plus as needed AOI, From_AOI,
 To_AOI, Window_Start, Window_End, Participant_B. Wide: column per metric and cell. Metric = name asked by (all: instance id).

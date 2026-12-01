@@ -86,8 +86,16 @@ describe('cli', () => {
     expect(err).toContain('Usage:')
     const help = await run(['--help'])
     expect(help.code).toBe(0)
-    expect(help.out.split('\n').length).toBeLessThanOrEqual(56)
+    expect(help.out.split('\n').length).toBeLessThanOrEqual(58)
     expect((await run(['--version'])).out).toMatch(/^\S+\n$/)
+    // After a command, --help says what that command takes, and nothing else.
+    const runHelp = await run(['run', '--help'])
+    expect(runHelp.code).toBe(0)
+    expect(runHelp.out).toMatch(/^gazeplotter run <study>: /)
+    expect(runHelp.out).toContain('  --metrics ')
+    expect(runHelp.out).not.toContain('--do')
+    expect((await run(['set', 'x.gazeplotter', '--help'])).out).toMatch(/^gazeplotter set <study> \[files\.\.\.\]: [^]*--do [^]*Example:/)
+    expect((await run(['help', '--help'])).out).toContain('Usage:')
 
     const catalog = await run(['help', 'metrics'])
     expect(catalog.code).toBe(0)

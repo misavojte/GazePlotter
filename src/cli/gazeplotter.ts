@@ -11,7 +11,7 @@
 import { parseArgs } from 'node:util'
 import { didYouMean } from '$lib/data/analysis'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
-import { COMMANDS, commandLines, usage, type Command } from './commands'
+import { COMMANDS, commandHelp, commandLines, usage, type Command, type CommandName } from './commands'
 import { once, Unmatched, type Io } from './io'
 import { expand } from './load'
 import { LISTS, OPTIONS, hasValue, type Option, type Values } from './options'
@@ -32,9 +32,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
       strict: false,
       options: OPTIONS,
     })
-    if (values.help) return io.stdout(usage()), 0
-    if (values.version) return io.stdout(`${GAZEPLOTTER_VERSION}\n`), 0
     const [command, ...rest] = positionals
+    // `run --help` says what run takes; alone, or after help, everything.
+    if (values.help)
+      return io.stdout(command && command !== 'help' && Object.hasOwn(COMMANDS, command) ? commandHelp(command as CommandName) : usage()), 0
+    if (values.version) return io.stdout(`${GAZEPLOTTER_VERSION}\n`), 0
     if (!command) return io.stderr(usage()), 1
 
     // All problems at once, so one retry fixes them.
