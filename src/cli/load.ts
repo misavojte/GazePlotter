@@ -93,7 +93,7 @@ async function operationsOf(
       lines.push(...operationLines(decode(Buffer.from(piped))))
     } else if (await isZip(source)) {
       const study = await readStudy(source)
-      const replayed = analysisToOperations(exportAnalysis(study))
+      const replayed = analysisToOperations(exportAnalysis(study), study)
       lines.push(...replayed)
       writers.push(...writersOf(study))
       from.push({ name: basename(source), sha256: await sha256(source) })

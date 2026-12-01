@@ -238,13 +238,16 @@ describe('analysisToOperations, a swap', () => {
     const lines = analysisToOperations(analysis)
     // One steps aside to a spare name, so none is joined or refused on the way.
     expect(lines.filter(l => l.startsWith('rename participants'))).toEqual([
-      "rename participants file:P1 P1~",
+      "rename participants file:P1 'P1 (swap)'",
       'rename participants P2 P1',
       'rename participants file:P1 P2',
     ])
     const replay = await play(lines)
     expect(replay.failed).toEqual([])
     expect(exportAnalysis(replay.data)).toEqual(analysis)
+    // A spare never takes a name a row of the study has, shown or in the file.
+    const taken = { ...swapped.data, participants: { ...swapped.data.participants, data: [...swapped.data.participants.data, ['P1 (swap)']] } }
+    expect(analysisToOperations(analysis, taken).find(l => l.startsWith('rename participants'))).toBe("rename participants file:P1 'P1 (swap)~'")
   })
 })
 

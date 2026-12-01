@@ -461,9 +461,11 @@ export function applyOperation(data: DataType, line: string, reserved?: Reserved
  * the way: one name is one stimulus (participant), so a passing clash would
  * join two of them, or be refused. A rename waits until no other pending one
  * still shows its new name; in a cycle (a swap) one steps aside to a spare name
- * first. Each line says `file:` where another row shows its name by then.
+ * first, under a name no row of the study has (`names`: every name of the
+ * table, in the file and shown), so it joins none. Each line says `file:`
+ * where another row shows its name by then.
  */
-function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: { from: string; to: string }[]): string[] {
+function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: { from: string; to: string }[], names: readonly string[]): string[] {
   const shownNow = new Map(list.map(r => [r.from, r.from]))
   const pending = [...list]
   const out: string[] = []
@@ -481,8 +483,8 @@ function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: {
     }
     // Every one waits on another: one whose name another wants steps aside.
     const aside = pending.find(r => pending.some(o => o !== r && o.to === shownNow.get(r.from)))!
-    let spare = `${aside.from}~`
-    while (showing(spare, '') || list.some(r => r.from === spare || r.to === spare)) spare += '~'
+    let spare = `${aside.from} (swap)`
+    while (showing(spare, '') || names.includes(spare) || list.some(r => r.from === spare || r.to === spare)) spare += '~'
     out.push(`rename ${axis} ${quote(`file:${aside.from}`)} ${quote(spare)}`)
     shownNow.set(aside.from, spare)
   }
@@ -490,14 +492,16 @@ function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: {
 }
 
 /** The operations that make `analysis`, in the order that replays it. */
-export function analysisToOperations(analysis: Analysis): string[] {
+export function analysisToOperations(analysis: Analysis, data?: DataType): string[] {
   const out: string[] = []
   if (analysis.design?.stimulus) out.push(designLine(analysis.design.stimulus))
   const { renames, selections } = analysis
   // An Analysis renames by name in the file. A line takes a name shown first, so where a
   // `from` is also a name some rename gives (a swap), it says `file:`.
   const fromWord = (from: string, all: { to: string }[]) => quote(all.some(r => matcher(from)(r.to)) ? `file:${from}` : from)
-  for (const axis of ['stimuli', 'participants', 'categories'] as const) out.push(...renamesInOrder(axis, renames[axis]))
+  // The names a spare must not take: every name of the table in `data`, the study the analysis is of.
+  const namesOf = (axis: 'stimuli' | 'participants' | 'categories') => (data ? data[axis].data.flatMap(row => row ?? []) : [])
+  for (const axis of ['stimuli', 'participants', 'categories'] as const) out.push(...renamesInOrder(axis, renames[axis], namesOf(axis)))
   for (const axis of ['aois', 'events'] as const) {
     const all = Object.values(renames[axis]).flat()
     for (const [stimulus, list] of Object.entries(renames[axis]))

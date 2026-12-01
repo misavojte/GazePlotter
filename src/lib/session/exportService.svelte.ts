@@ -321,7 +321,7 @@ export class ExportService {
     const data = this.deps.engine.toDataType()
     if (!data) throw new Error('No data to describe')
     const header = `# GazePlotter ${GAZEPLOTTER_VERSION}: gazeplotter set <study> <recordings> --do <this file>`
-    return [header, ...analysisToOperations(exportAnalysis(data)), ''].join('\n')
+    return [header, ...analysisToOperations(exportAnalysis(data), data), ''].join('\n')
   }
 
   async exportAnalysis(fileName: string): Promise<boolean> {
