@@ -221,7 +221,7 @@ export const gazePositionRow = (x: number, y: number) => ({
 })
 
 /** A tooltip millisecond value: whole ms, ties away from zero (finer is false precision at eye-tracker rates). */
-export const msText = (ms: number) => typographicMinus(`${roundHalfAway(ms)} ms`)
+export const msText = (ms: number) => `${typographicMinus(String(roundHalfAway(ms)))} ms`
 
 /** The Start / End / Duration tooltip rows, shared so every plot words them the same. */
 export const timeSpanRows = (start: number, end: number): TooltipRow[] => [

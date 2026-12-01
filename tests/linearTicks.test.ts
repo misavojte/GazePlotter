@@ -20,4 +20,10 @@ describe('linearTicksFor labels share one precision per axis', () => {
     expect(labels!.every(l => decimals(l) === 0)).toBe(true)
     expect(labels).toContain('0')
   })
+
+  it('writes a negative tick with the typographic minus', () => {
+    expect(linearTicksFor(-500, 500, 400).labels).toContain('−500')
+    expect(linearTicksFor(-1, 1, 400).labels).toContain('−0.5')
+    expect(linearTicksFor(-3, -3, 400).labels).toEqual(['−3'])
+  })
 })

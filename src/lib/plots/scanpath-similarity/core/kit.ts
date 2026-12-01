@@ -5,6 +5,7 @@
  * (clicked nodes) and the selected clique are emphasised in the data layer; the
  * hover and the PLOT CURSOR mark a node's neighbourhood in the overlay.
  */
+import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
@@ -219,7 +220,7 @@ function getConnectionItems(
   const items: TooltipRow[] = []
   const shown = Math.min(connections.length, MAX_TOOLTIP_CONNECTIONS)
   for (let i = 0; i < shown; i++) {
-    items.push({ key: '', value: `${connections[i].value.toFixed(3)} ${clipLabel(connections[i].label)}` })
+    items.push({ key: '', value: `${toFixedMinus(connections[i].value, 3)} ${clipLabel(connections[i].label)}` })
   }
   const remaining = connections.length - shown
   if (remaining > 0) {
@@ -491,7 +492,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     return {
       content: [
         { key: 'Participants', value: `${clipLabel(s.label)} ↔ ${clipLabel(t.label)}` },
-        { key: 'Similarity', value: link.value.toFixed(3) },
+        { key: 'Similarity', value: toFixedMinus(link.value, 3) },
       ],
       anchorX: (s.x + t.x) / 2,
       anchorY: (s.y + t.y) / 2,

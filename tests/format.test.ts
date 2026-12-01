@@ -7,7 +7,23 @@ import {
   formatSecondsAt,
   formatSizeProgress,
   sumFileSizes,
+  toFixedMinus,
+  typographicMinus,
 } from '$lib/shared/format'
+
+describe('typographicMinus', () => {
+  it('replaces only a leading ASCII hyphen', () => {
+    expect(typographicMinus('-5 ms')).toBe('−5 ms')
+    expect(typographicMinus('5')).toBe('5')
+    expect(typographicMinus('1e-7')).toBe('1e-7')
+    expect(typographicMinus('-1e-7')).toBe('−1e-7')
+  })
+
+  it('toFixedMinus fixes the decimals, then signs', () => {
+    expect(toFixedMinus(-0.5, 2)).toBe('−0.50')
+    expect(toFixedMinus(0.5, 1)).toBe('0.5')
+  })
+})
 
 describe('formatPlaybackTime', () => {
   it.each([

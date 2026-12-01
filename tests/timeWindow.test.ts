@@ -71,7 +71,7 @@ describe('recordingMsText', () => {
     expect(recordingMsText(0.4)).toBeNull()
     expect(recordingMsText(0.5)).toBe('1 ms')
     expect(recordingMsText(1200.4)).toBe('1200 ms')
-    expect(recordingMsText(-2.5)).toBe('-3 ms')
+    expect(recordingMsText(-2.5)).toBe('−3 ms')
   })
 })
 

@@ -23,7 +23,10 @@ export function formatDecimal(
 /** A plotted number's sign as the typographic minus (U+2212), which matches the plus sign's width and sits at the digits' mid-height. */
 export const typographicMinus = (text: string): string => text.replace(/^-/, '−')
 
-const SIZE_UNITS =['Bytes', 'KiB', 'MiB', 'GiB']
+/** `value` at a fixed number of decimals, with the typographic minus (display only; exports keep ASCII). */
+export const toFixedMinus = (value: number, decimals: number): string => typographicMinus(value.toFixed(decimals))
+
+const SIZE_UNITS = ['Bytes', 'KiB', 'MiB', 'GiB']
 
 /** The unit a size reads best in. */
 function sizeUnit(bytes: number): { divisor: number; label: string } {

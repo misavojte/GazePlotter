@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
+import { toFixedMinus } from '$lib/shared/format'
 import {
   buildMetricLabel,
   formatInstanceLabel,
@@ -94,7 +95,7 @@ export function deriveScanpathSimilarityView(
       aboveMaxColor: settings.aboveMaxColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
-      formatCellValue: (v: number) => v.toFixed(2),
+      formatCellValue: (v: number) => toFixedMinus(v, 2),
       // Self-similarity is 1 by definition: no information, and it would take
       // the darkest colour away from the pairs that differ.
       maskDiagonal: true,
@@ -121,7 +122,7 @@ export function deriveScanpathSimilarityView(
           { key: 'Row', value: labels[row] },
           { key: 'Column', value: labels[col] },
           // NaN = no data to compare (both scanpaths empty, or no located fixation), not a score.
-          { key: valueLabel, value: Number.isFinite(v) ? v.toFixed(3) : 'No data to compare' },
+          { key: valueLabel, value: Number.isFinite(v) ? toFixedMinus(v, 3) : 'No data to compare' },
         ]
       },
     },

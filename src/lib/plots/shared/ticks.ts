@@ -8,6 +8,7 @@
  * 1 = right/bottom). `labels` align with `positions`.
  */
 import type { PlotAreaTicks } from './plotArea'
+import { toFixedMinus, typographicMinus } from '$lib/shared/format'
 import { formatTimelineLabel, type TimelineDomain } from './timelineUtils'
 import { extendedTicks } from './extendedTicks'
 import { FONT_PRIMARY } from './const'
@@ -71,7 +72,7 @@ export function linearTicksFor(
   orientation: Orientation = 'horizontal'
 ): PlotAreaTicks {
   if (!(max > min)) {
-    return { positions: [0.5], labels: [Number.isFinite(min) ? String(Number(min.toPrecision(3))) : ''] }
+    return { positions: [0.5], labels: [Number.isFinite(min) ? typographicMinus(String(Number(min.toPrecision(3)))) : ''] }
   }
   const { values } = extendedTicks(min, max, {
     lengthPx,
@@ -83,7 +84,7 @@ export function linearTicksFor(
   const decimals = stepDecimals(step)
   return {
     positions: values.map(v => (v - min) / (max - min)),
-    labels: values.map(v => (Math.abs(v) < step * 1e-6 ? 0 : v).toFixed(decimals)),
+    labels: values.map(v => toFixedMinus(Math.abs(v) < step * 1e-6 ? 0 : v, decimals)),
   }
 }
 

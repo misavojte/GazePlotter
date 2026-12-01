@@ -2,6 +2,7 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { INACTIVE_COLOR } from '$lib/color'
 import { withQualifiers } from '$lib/plots/shared/labels'
+import { toFixedMinus } from '$lib/shared/format'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
@@ -67,7 +68,7 @@ export function deriveMetricCorrelationView(
           // r is undefined for two reasons with different remedies.
           value:
             cell.r !== null
-              ? cell.r.toFixed(4)
+              ? toFixedMinus(cell.r, 4)
               : cell.n < MIN_CORRELATION_SAMPLES
                 ? `Too few pairs (n < ${MIN_CORRELATION_SAMPLES})`
                 : 'Undefined: a metric is constant',

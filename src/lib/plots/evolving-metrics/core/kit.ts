@@ -13,6 +13,7 @@ import { samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { percentileSorted } from '$lib/metrics/core/numeric'
 import { msText, windowRow } from '$lib/plots/shared/labels'
+import { toFixedMinus } from '$lib/shared/format'
 import {
   AXIS_CONFIG,
   drawParticipantRowAxis,
@@ -388,7 +389,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
         // the paint span is narrower than the measurement and reading it as the
         // measurement understates it by up to windowSize/stepSize.
         w ? windowRow(w.windowStartMs, w.windowEndMs) : { key: 'Time', value: msText(t) },
-        { key: data.yAxisLabel, value: w ? w.value.toFixed(2) : 'No data' },
+        { key: data.yAxisLabel, value: w ? toFixedMinus(w.value, 2) : 'No data' },
       ],
       anchorX: mx,
       anchorY: my,

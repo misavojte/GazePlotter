@@ -1,3 +1,4 @@
+import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
 import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
@@ -160,7 +161,7 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
 
         if (row < col) {
           // Upper triangle: r value
-          const label = cell.r === null ? '—' : cell.r.toFixed(2)
+          const label = cell.r === null ? '—' : toFixedMinus(cell.r, 2)
           if (!fitCellFont(ctx, label, 600, rFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = cell.r === null ? UI_COLORS.TEXT_SECONDARY : rColor(cell.r)
           ctx.textAlign = 'center'

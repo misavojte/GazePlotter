@@ -71,6 +71,11 @@ describe('matrix kit', () => {
     expect(scene.render.formatCellValue(Number.NaN)).toBe('—')
   })
 
+  it('prints a negative cell (a correlation r) with the typographic minus', () => {
+    const { scene } = sceneOf(input())
+    expect(scene.render.formatCellValue(-0.5)).toBe('−0.50')
+  })
+
   it('guards a cell too small to read', () => {
     const big = sceneOf(input())
     expect(matrixKit.fit!(big.scene, big.ctx)).toBeNull()

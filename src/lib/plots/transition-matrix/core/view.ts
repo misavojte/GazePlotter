@@ -1,5 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { formatCompact } from '$lib/plots/shared/labels'
+import { typographicMinus } from '$lib/shared/format'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
@@ -83,7 +84,7 @@ export function deriveTransitionMatrixView(
       getCellTooltip: (row, col) => {
         const value = matrix[row * aoiLabels.length + col] ?? 0
         // Six significant digits: no float noise, and a tiny probability never reads 0.
-        const shown = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6)))
+        const shown = typographicMinus(Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6))))
         return [
           { key: 'From', value: aoiLabels[row] },
           { key: 'To', value: aoiLabels[col] },

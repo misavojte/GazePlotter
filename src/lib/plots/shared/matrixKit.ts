@@ -10,6 +10,7 @@
  * draws its labels outside the cell grid, so its frame is scaffold-only.
  */
 import { getColorForValue } from '$lib/color'
+import { toFixedMinus } from '$lib/shared/format'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { cursorRows, type CursorRead } from './cursorMarks'
 import {
@@ -119,7 +120,7 @@ export interface MatrixInput {
 type Cell = { row: number; col: number }
 type Hover = Cell | { label: number }
 
-const defaultFormat = (v: number) => v.toFixed(2)
+const defaultFormat = (v: number) => toFixedMinus(v, 2)
 
 /** The cursor's participants as this matrix's row and column positions. */
 function cursorStrips(input: MatrixInput, cursor: CursorRead) {

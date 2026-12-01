@@ -108,6 +108,8 @@ describe('gradient legend out-of-bounds caps', () => {
       expect(cap).toMatchObject({ y: g.gradientRect.y, height: g.gradientRect.height })
     }
     expect(g.labels?.min).toMatchObject({ text: '2', x: g.gradientRect.x })
+    const negative = computeGradientLegendGeometry({ ...MINIMAL, availableHeight: 80, valueRange: [-0.5, 7], effectiveMaxValue: 7 })
+    expect(negative.labels?.min?.text).toBe('−0.5')
     expect(g.labels?.max).toMatchObject({
       text: '7',
       x: g.gradientRect.x + g.gradientRect.width,

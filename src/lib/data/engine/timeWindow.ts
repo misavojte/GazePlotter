@@ -22,6 +22,7 @@
  */
 import type { DataEngine } from './dataEngine.svelte'
 import { roundHalfAway } from '$lib/shared/math'
+import { typographicMinus } from '$lib/shared/format'
 import { getEventChannels } from './selectors/eventDataSelectors'
 
 /** Which point of an occurrence a bound is at. */
@@ -221,14 +222,13 @@ export const leftOutLabel = (leftOut: LeftOut | undefined): string | undefined =
 
 /** A relative time in figure text: `0`, `200`, `−500` (the unit follows the interval). */
 export const relMs = (v: number): string => {
-  const rounded = roundHalfAway(v)
-  return rounded < 0 ? `−${-rounded}` : `${rounded}`
+  return typographicMinus(String(roundHalfAway(v)))
 }
 
 /** A recording-ms bound as `200 ms`; a bound that rounds to 0 ms (or is absent) is `null`. */
 export const recordingMsText = (v: number | undefined): string | null => {
-  const rounded = roundHalfAway(v ?? 0)
-  return rounded ? `${rounded} ms` : null
+  const rounded = relMs(v ?? 0)
+  return rounded === '0' ? null : `${rounded} ms`
 }
 
 /** An anchor term with its ms offset: `Task start + 200 ms`; an offset that rounds to 0 ms prints none. */
