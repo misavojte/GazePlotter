@@ -6,7 +6,7 @@ import { getRecipe } from '$lib/metrics/core/defineMetric'
 import { namedReferences, projectionOutputShape } from '$lib/metrics/core/projection'
 import { datasetCanFeed, instanceMatchesContract, metricRequiredCapability } from '$lib/metrics/filters'
 import { type MetricInstance } from '$lib/metrics/instances'
-import { nearOrAll } from './entities'
+import { nearOrAll } from '$lib/data/analysis'
 
 /** Why the table cannot hold this instance, or `null`. `instanceMatchesContract` decides; the last reason stands for any other gate. */
 export function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataCapabilities): string | null {

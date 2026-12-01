@@ -196,6 +196,14 @@ export function didYouMean(key: string, known: string[]): string {
   return near.length > 0 ? ` Did you mean ${near.slice(0, 6).join(', ')}?` : ''
 }
 
+/** Nearest known names (case-only misses for a pattern), or all when few. */
+export function nearOrAll(name: string, known: string[]): string {
+  const covers = matcher(name.toLowerCase())
+  const cased = name.includes('*') ? known.filter(k => covers(k.toLowerCase())).slice(0, 6) : []
+  if (cased.length > 0) return ` Names are case-sensitive: ${cased.join(', ')}.`
+  return didYouMean(name, known) || (known.length > 0 && known.length <= 12 ? ` There is ${known.join(', ')}.` : '')
+}
+
 /** One of each leaf, with placeholder names: the candidates `recipeSupports` judges. */
 const LEAVES: LeafProjection[] = [
   { kind: 'identity-scalar' },

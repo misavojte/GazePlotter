@@ -178,6 +178,7 @@ describe('metric operations: what the reviewers found', () => {
     expect((await play(['metric m = transitionCount of from Region_1 to Nowhere'])).failed[0]).toMatch(/^no AOI Nowhere\./)
     expect((await play(['metric m = movementCount of type Saccadee across mean'])).failed[0]).toMatch(/^no eye-movement type Saccadee\./)
     expect((await play(['metric m = eventCount of channel Ghost across mean'])).failed[0]).toMatch(/^no event channel Ghost\./)
+    expect((await play(['metric m = movementCount of type Zzzzzzzz across mean'])).failed[0]).toMatch(/^no eye-movement type Zzzzzzzz\. There is /)
     // A name that is there is fine, after a rename too.
     expect((await play(['metric a = visitCount of aoi Region_1 across mean'])).failed).toEqual([])
     expect((await play(['rename aois Region_1 Face', 'metric a = visitCount of aoi Face across mean'])).failed).toEqual([])

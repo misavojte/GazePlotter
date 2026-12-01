@@ -1,15 +1,7 @@
-import { didYouMean, matcher, survivor } from '$lib/data/analysis'
+import { matcher, nearOrAll, survivor } from '$lib/data/analysis'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getAllParticipants, getAois, getStimuli } from '$lib/data/engine/selectors'
 import { ALL_SELECTION_LABEL } from '$lib/data/types'
-
-/** Nearest known names (case-only misses for a pattern), or all when few. */
-export function nearOrAll(name: string, known: string[]): string {
-  const covers = matcher(name.toLowerCase())
-  const cased = name.includes('*') ? known.filter(k => covers(k.toLowerCase())).slice(0, 6) : []
-  if (cased.length > 0) return ` Names are case-sensitive: ${cased.join(', ')}.`
-  return didYouMean(name, known) || (known.length > 0 && known.length <= 12 ? ` There is ${known.join(', ')}.` : '')
-}
 
 /**
  * Items are saved selections, names, or `*` patterns, matched against keys (ids; names for AOIs).

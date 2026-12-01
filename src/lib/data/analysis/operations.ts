@@ -20,6 +20,7 @@ import {
   applyAnalysis,
   didYouMean,
   exportAnalysis,
+  nearOrAll,
   type Analysis,
   type AnalysisInput,
   type Members,
@@ -171,7 +172,7 @@ function unknownReference(data: DataType, entry: NonNullable<AnalysisInput['metr
     const trim = what !== 'AOI'
     const known = [...new Set(tables[what].filter((n): n is string => !!n).map(n => (trim ? n.trim() : n)))]
     if (known.includes(trim ? name.trim() : name)) continue
-    return `no ${what} ${name}.${didYouMean(name, known) || (known.length > 0 && known.length <= 12 ? ` There is ${known.join(', ')}.` : '')}`
+    return `no ${what} ${name}.${nearOrAll(name, known)}`
   }
   return undefined
 }
