@@ -116,6 +116,17 @@ export function isStrandedAoiAggregate(inst: any): boolean {
   return !((extreme === 'max' || extreme === 'min') && !!recipe.aoiAggregate?.[extreme])
 }
 
+/** Does this serialized instance pick a type or channel without a text name? `namedReferences` trusts the types, so a session file must not pass one on. */
+export function picksUnnamed(inst: any): boolean {
+  const proj = inst?.projection
+  const leaf = proj && leafOf(proj)
+  if (!leaf) return false
+  return (
+    (leaf.kind === 'pick-category' && typeof leaf.categoryName !== 'string') ||
+    (leaf.kind === 'pick-event' && typeof leaf.eventName !== 'string')
+  )
+}
+
 /**
  * Load-time normalization: carry a serialized `params.statistic` onto the
  * instance's SUMMARY leaf. The choice moved from a recipe param to the

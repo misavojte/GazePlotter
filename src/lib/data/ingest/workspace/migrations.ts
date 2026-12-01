@@ -5,6 +5,7 @@ import {
   createDefaultMetricInstances,
   createMetricInstance,
   isStrandedAoiAggregate,
+  picksUnnamed,
   type MetricInstance,
 } from '$lib/metrics/instances'
 import {
@@ -912,7 +913,7 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
       .map(carryReduction)
       .map(carrySummaryStatistic)
       .map(migrateLegacyParticipantPairSimilarity)
-      .filter((inst: any) => !isStrandedAoiAggregate(inst))
+      .filter((inst: any) => !isStrandedAoiAggregate(inst) && !picksUnnamed(inst))
   }
 
   // Version-independent normalization: the participant selection field was

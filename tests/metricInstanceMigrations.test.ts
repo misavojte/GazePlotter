@@ -671,6 +671,26 @@ describe('version-independent: unnamed aggregate-aoi extremes are pruned', () =>
   })
 })
 
+describe('version-independent: a type or channel pick without a text name is dropped', () => {
+  const file = (instances: unknown[]) => ({ version: 5, data: { metricInstances: instances }, gridItems: [], fileMetadata: null })
+  const inst = (id: string, projection: unknown) => ({ id, baseId: 'fixationDuration', params: {}, label: id, projection })
+
+  it('drops non-string and missing names, also inside a window, and keeps named picks', () => {
+    const m = runMigrations(file([
+      inst('num-type', { kind: 'pick-category', categoryName: 5 }),
+      inst('no-channel', { kind: 'pick-event' }),
+      inst('win-type', {
+        kind: 'windowed',
+        window: { windowSize: 1000, stepSize: 1000 },
+        inner: { kind: 'pick-category', categoryName: null },
+      }),
+      inst('type', { kind: 'pick-category', categoryName: 'Fixation' }),
+      inst('channel', { kind: 'pick-event', eventName: 'click' }),
+    ]))
+    expect((m.data.metricInstances as MetricInstance[]).map(i => i.id)).toEqual(['type', 'channel'])
+  })
+})
+
 describe('resolveInstance — direct lookup, no fallback', () => {
   const library: MetricInstance[] = [
     { id: 'transitionCount-fix',   baseId: 'transitionCount', params: { mode: 'fixation' }, label: 'TC fix',   projection: { kind: 'identity-aoi-pair-matrix' } },
