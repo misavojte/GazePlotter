@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from 'node:path'
 import { didYouMean } from '$lib/data/analysis'
 import { getParticipant, getStimulus } from '$lib/data/engine/selectors'
 import { exportMetrics, inDefaultExport, noFixationText } from '$lib/data/export/mappers/metrics'
+import { printMetric } from '$lib/data/analysis/metricWords'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { projectionOutputShape } from '$lib/metrics/core/projection'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
@@ -166,7 +167,8 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
       stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
     ...(aois ? { aois: [...aois] } : {}),
       ...(by ? { design: { stimulus: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
-      metrics: chosen.map(i => i.id),
+      // Each as its full line, defaults written out: the numbers are defined here, not only in the study, which a later set changes.
+      metrics: chosen.map(inst => printMetric(inst)),
       leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
       timeStart,
       timeEnd,

@@ -526,8 +526,10 @@ describe('cli', () => {
     expect(lenient.err).toContain('  metric gone = visitCount of aoi Region_9 across mean: no AOI Region_9. Did you mean Region_1, Region_2?\n')
     const record = JSON.parse(await readFile(join(dir, 'flawed.run.json'), 'utf8'))
     // The library still holds the starter instances: the new ones are among them.
-    expect(record.metrics).toEqual(expect.arrayContaining(['ok', 'partly']))
-    expect(record.metrics).not.toContain('gone')
+    // Each metric as its full line, so the record defines the numbers without the study.
+    expect(record.metrics.map((line: string) => line.split(' ')[1])).toEqual(expect.arrayContaining(['ok', 'partly']))
+    expect(record.metrics.some((line: string) => line.startsWith('metric gone '))).toBe(false)
+    expect(record.metrics.find((line: string) => line.startsWith('metric ok = '))).toMatch(/^metric ok = \w+\b.* across (mean|sum)$/)
     expect(record.leftOut).toContain('types')
     expect(record.notApplied).toEqual([])
 
