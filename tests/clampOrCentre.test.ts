@@ -55,4 +55,21 @@ describe('computeForceLayout in a frame narrower than its margins', () => {
       expect(node.y).toBeLessThanOrEqual(384)
     }
   })
+
+  it('keeps the axis that has room finite when only the height is degenerate', () => {
+    const data = {
+      nodes: [
+        { id: 0, label: 'A', group: 0 },
+        { id: 1, label: 'B', group: 0 },
+      ],
+      links: [],
+    } as unknown as ScangraphData
+    // 400x20: mirror of the case above, usable height is negative and usable width is positive
+    const { nodes } = computeForceLayout(data, 400, 20, 20)
+    for (const node of nodes) {
+      expect(node.y).toBe(10)
+      expect(node.x).toBeGreaterThanOrEqual(16)
+      expect(node.x).toBeLessThanOrEqual(384)
+    }
+  })
 })
