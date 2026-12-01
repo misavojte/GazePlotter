@@ -360,7 +360,7 @@ parse `warnings` (events dropped, media not loaded). `inspect` prints it first, 
   "files": ["DP-2024 export.tsv: 8401636338 bytes"],
   "sha256": ["79f7f7fe..."],
   "read": {"bytes": 8401636338, "of": 8401636338, "complete": true, "format": "tobii-with-event", "encoding": "utf-8"},
-  "parsed": {"at": "2026-11-30T22:38:33.334Z", "seconds": 10.6, "by": "gazeplotter-cli/1.11.0 node/22.19.0 win32"},
+  "parsed": {"at": "2026-11-30T22:38:33.334Z", "ms": 10571, "by": "gazeplotter-cli/1.11.0 node/22.19.0 win32"},
   "excluded": {"trialsWithoutFixation": 305, "warnings": ["109 event(s) occurred outside any stimulus and were dropped"]}
 }
 ```

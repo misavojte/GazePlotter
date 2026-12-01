@@ -15,7 +15,7 @@ export function fileMetadata(parsed: {
   files: { name: string; bytes: number }[]
   settings: ParseSettings
   bytesRead: number
-  seconds: number
+  ms: number
   warnings: string[]
 }): FileMetadataSuccessType {
   return {
@@ -24,7 +24,7 @@ export function fileMetadata(parsed: {
     fileSizes: parsed.files.map(f => f.bytes),
     parseSettings: parsed.settings,
     parseDate: new Date().toISOString(),
-    parseDuration: parsed.seconds,
+    parseDuration: parsed.ms,
     bytesRead: parsed.bytesRead,
     ...(parsed.warnings.length > 0 ? { warnings: parsed.warnings } : {}),
     gazePlotterVersion: GAZEPLOTTER_VERSION,
@@ -68,7 +68,7 @@ export function sourceBlock(
       : {}),
     parsed: {
       at: meta.parseDate,
-      ...(read ? { seconds: Math.round(read.parseDuration * 1000) / 1000 } : {}),
+      ...(read ? { ms: Math.round(read.parseDuration) } : {}),
       by: meta.clientUserAgent,
     },
     excluded: {

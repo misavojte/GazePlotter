@@ -54,7 +54,7 @@ export interface FileInputType {
 export interface FileMetadataSuccessType extends FileInputType {
   status: 'success'
   parseSettings: ParseSettings
-  parseDuration: number // seconds
+  parseDuration: number // ms
   /**
    * Bytes the parser took in, counted as it read. Set by the command line:
    * a read that stopped short of `fileSizes` shows as the two differing,

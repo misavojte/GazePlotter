@@ -83,7 +83,7 @@ export async function load(paths: string[], values: Values, io: Io) {
     )
     throw new Error(`${paths.join(', ')}: ${message}`)
   })
-  const seconds = (performance.now() - started) / 1000
+  const ms = performance.now() - started
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
   const unmatched: string[] = []
   const said: string[] = []
@@ -99,7 +99,7 @@ export async function load(paths: string[], values: Values, io: Io) {
     }
     loaded.engine.loadDataset(data)
   }
-  const parsed = loaded.parsed ? { ...loaded.parsed, seconds, warnings: loaded.warnings } : null
+  const parsed = loaded.parsed ? { ...loaded.parsed, ms, warnings: loaded.warnings } : null
   return {
     engine: loaded.engine,
     files,
