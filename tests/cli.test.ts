@@ -7,6 +7,7 @@ import { DiskFile } from '../src/cli/diskFile'
 import { main } from '../src/cli/gazeplotter'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { heapToRaise } from '../src/cli/memory'
+import { sha256 } from '../src/cli/load'
 
 // Runs the program in process, in this Node environment, which has no DOM.
 expect(typeof document).toBe('undefined')
@@ -557,7 +558,8 @@ describe('cli', () => {
     // A group of AOIs is told all its sources, also for a pattern.
     const group = await run(['set', await copyDemo('group'), '--do', 'rename aois "Women f*" W in "Yarbus Free viewing"'])
     expect(group.code).toBe(0)
-    expect(group.err).toMatch(/rename aois "Women f\*" W in "Yarbus Free viewing": \d+ AOIs in 1 stimulus, merged into W\n/)
+    // The four in the file were one AOI already: renamed, not merged.
+    expect(group.err).toContain('rename aois "Women f*" W in "Yarbus Free viewing": 4 AOIs in 1 stimulus\n')
 
     // An AOI is found by its name as written.
     const padded = ops('metric p = visitCount of aoi " Region_1 " across mean')
@@ -890,6 +892,45 @@ describe('what the reviewers found, in the command', () => {
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('no AOI Region_9. Did you mean Region_1, Region_2?')
     expect(existsSync(join(dir, 'ref.gazeplotter'))).toBe(false)
+  })
+})
+
+describe('where operations come from', () => {
+  const piped = async (argv: string[], input: string | null) => {
+    const err: string[] = []
+    const code = await main(argv, { stdout: () => {}, stderr: s => err.push(s), stdin: async () => (input === null ? null : new TextEncoder().encode(input)) })
+    return { code, err: err.join('') }
+  }
+
+  it('reads them piped in with --do -, as a file is read', async () => {
+    const { dir, rec } = await study()
+    const made = join(dir, 'piped.gazeplotter')
+    const done = await piped(['set', made, rec, '--do', '-'], "﻿rename aois Region_1 Face\r\nselection participants Two = P1 P2 # both\r\n")
+    expect(done.code).toBe(0)
+    expect(done.err).toContain('rename aois Region_1 Face: 2 AOIs in 2 stimuli\n')
+    expect(JSON.parse((await call(['inspect', made])).out).history[0].do).toEqual(['rename aois Region_1 Face', 'selection participants Two = P1 P2'])
+    // A terminal pipes nothing in: said, not waited on.
+    expect((await piped(['set', join(dir, 'none.gazeplotter'), rec, '--do', '-'], null)).err).toContain('--do - reads operations piped in, and nothing is')
+  })
+
+  it('replays the analysis of another study onto new recordings, and says where it came from', async () => {
+    const { dir, rec, file } = await study()
+    const first = join(dir, 'first.gazeplotter')
+    expect((await call(['set', first, rec, '--do', 'rename aois Region_1 Face', '--do', 'selection participants Two = P1 P2'])).code).toBe(0)
+    const again = join(dir, 'again.gazeplotter')
+    const replayed = await call(['set', again, rec, '--do', first])
+    expect(replayed.code).toBe(0)
+    expect(replayed.notes).toMatch(/note: --do .*first\.gazeplotter: \d+ operations of its analysis; its plots and media stay in it\n/)
+    const seen = JSON.parse((await call(['inspect', again])).out)
+    expect(seen.aois).toContain('Face')
+    expect(seen.selections.participants).toEqual([{ name: 'Two', members: ['P1', 'P2'] }])
+    expect(seen.history[0].from).toEqual([{ name: 'first.gazeplotter', sha256: await sha256(first) }])
+    // Recordings are not added to a study: the message is the command that does it.
+    const wave2 = await file('wave2.csv', 'Time,Participant,Stimulus,AOI\n0,P3,Map_A,Region_1\n1,P3,Map_A,Region_2\n')
+    const refused = await call(['set', first, wave2])
+    expect(refused.code).toBe(1)
+    expect(refused.err).toContain(`gazeplotter set ${first.replace(/\.gazeplotter$/, '-all.gazeplotter')} rec.csv ${wave2} --do ${first}`)
+    expect((await call(['set', again, first])).err).toContain(`To use the analysis of ${first}: --do ${first}`)
   })
 })
 

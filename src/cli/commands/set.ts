@@ -8,7 +8,7 @@ import type { DatasetHistoryEntry } from '$lib/data/types'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { factorsFromNames } from '../design'
 import { settle, type Io } from '../io'
-import { load, sameFile, sha256 } from '../load'
+import { load, readStudy, sameFile, sha256 } from '../load'
 import { fileMetadata, shortfall } from '../source'
 import type { Values } from '../options'
 
@@ -20,11 +20,20 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   if (exists && recordings.length === 0 && values.do.length === 0)
     throw new Error(`nothing to set on ${study}: give a --do, or event files to add`)
   if (recordings.some(path => sameFile(path, study))) throw new Error(`${study} is the study, not a recording; give it once, first.`)
-  const { engine, files, unmatched, said, operations, normalised, parsed, fileMetadata: kept, gridItems, mediaBlobs } = await load(
+  const { engine, files, unmatched, said, operations, normalised, from, parsed, fileMetadata: kept, gridItems, mediaBlobs } = await load(
     exists ? [study, ...recordings] : recordings,
     values,
     io
-  )
+  ).catch(async error => {
+    // Recordings are not added to a study: a new one is made from all of them, with its analysis replayed.
+    if (!(exists && error instanceof Error && /combine only with other workspaces/.test(error.message))) throw error
+    const inputs = (await readStudy(study)).source?.inputs.map(input => input.name) ?? []
+    const next = study.replace(/(\.gazeplotter)$/i, '-all$1')
+    throw new Error(
+      `${study} is a study, and recordings are not added to one: make a new study from all the recordings, with this one's analysis:\n` +
+        `  gazeplotter set ${next} ${inputs.length > 0 ? inputs.join(' ') : '<its recordings>'} ${recordings.join(' ')} --do ${study}`
+    )
+  })
   const pattern = engine.metadata!.design?.stimulus
   const by = pattern === undefined ? null : factorsFromNames(engine, getStimuli(engine).map(s => s.id), pattern, unmatched)
   const record = parsed ? fileMetadata(parsed) : kept
@@ -45,6 +54,7 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
     recordings: recordings.map(path => basename(path)),
     ...(normalised.length > 0 ? { do: normalised } : {}),
     ...(JSON.stringify(operations) !== JSON.stringify(normalised) ? { typed: operations } : {}),
+    ...(from.length > 0 ? { from } : {}),
     ...(values.prompt.length > 0 ? { prompt: values.prompt } : {}),
     ...(values.lenient ? { lenient: true as const } : {}),
   }

@@ -2,6 +2,8 @@
 export interface Io {
   stdout(text: string): void
   stderr(text: string): void
+  /** What is piped in, whole; `null` when nothing is (a terminal). */
+  stdin?(): Promise<Uint8Array | null>
 }
 
 /** Exit 2: something asked for could not be applied. */
@@ -10,7 +12,7 @@ export class Unmatched extends Error {}
 /** A line is said once per run. */
 export function once(io: Io): Io {
   const said = new Set<string>()
-  return { stdout: io.stdout, stderr: text => (said.has(text) ? undefined : (said.add(text), io.stderr(text))) }
+  return { ...io, stderr: text => (said.has(text) ? undefined : (said.add(text), io.stderr(text))) }
 }
 
 /** JSON, two-space indent; short values and lists of plain values stay on one line. */

@@ -280,6 +280,8 @@ export interface DatasetHistoryEntry {
   do?: string[]
   /** The lines as typed, when they differ from `do` (a shorter form, or a line that could not be done and was skipped). */
   typed?: string[]
+  /** The studies whose analysis was replayed (`--do other.gazeplotter`), as they were then: their lines are in `do`. */
+  from?: { name: string; sha256: string }[]
   /** The answers given to format questions (`id=value`). */
   prompt?: string[]
   lenient?: true

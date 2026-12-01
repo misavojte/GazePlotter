@@ -17,6 +17,13 @@ process.stdout.on('error', error => {
 main(args, {
   stdout: text => process.stdout.write(text),
   stderr: text => process.stderr.write(text),
+  // A terminal pipes nothing in: waiting on it would hang.
+  stdin: async () => {
+    if (process.stdin.isTTY) return null
+    const chunks: Buffer[] = []
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
+    return Buffer.concat(chunks)
+  },
 }).then(code => {
   process.exitCode = code
 })

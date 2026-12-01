@@ -59,6 +59,8 @@ describe('applyOperation', () => {
   })
 
   it('renames a name shown, so renames chain; file: asks for the name in the file', async () => {
+    // What was one AOI before is not said to be merged again.
+    expect((await play(['rename aois "Region_*" Region', 'rename aois Region R'])).said).toEqual(['4 AOIs in 2 stimuli, merged into Region', '4 AOIs in 2 stimuli'])
     const chain = await play(['rename aois Region_1 Face', 'rename aois Face Head'])
     expect(chain.failed).toEqual([])
     expect(chain.said).toEqual(['2 AOIs in 2 stimuli', '2 AOIs in 2 stimuli'])

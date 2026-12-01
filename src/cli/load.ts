@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { open as openFile, readFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { matcher } from '$lib/data/analysis'
+import { analysisToOperations, exportAnalysis, matcher } from '$lib/data/analysis'
 import { VERBS, applyOperation, operationLines } from '$lib/data/analysis/operations'
 import { ingest } from '$lib/data/ingest/ingest'
 import { DiskFile } from './diskFile'
@@ -49,16 +49,54 @@ export function sha256(path: string): Promise<string> {
   })
 }
 
-/** `--do` operations in order; each value is a file of them, or one. */
-async function operationsOf(sources: string[]): Promise<string[]> {
-  const lines: string[] = []
-  for (const source of sources) {
-    const bytes = await readFile(source).catch(() => null)
-    // A bare word is a missing file, not an operation.
-    if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (${VERBS.join(', ')})`)
-    lines.push(...operationLines(bytes ? decode(bytes) : source))
+/** A study's data, read on its own. */
+export async function readStudy(path: string) {
+  return (await ingest([(await DiskFile.open(path, basename(path))) as unknown as File])).engine.toDataType()!
+}
+
+/** The first bytes of a zip: a study (a `.gazeplotter` file) whatever its name. */
+const isZip = async (path: string) => {
+  const handle = await open4(path)
+  if (!handle) return false
+  try {
+    const head = Buffer.alloc(4)
+    await handle.read(head, 0, 4, 0)
+    return head.equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+  } finally {
+    await handle.close()
   }
-  return lines
+}
+const open4 = (path: string) => openFile(path, 'r').catch(() => null)
+
+/**
+ * `--do` operations in order. Each value is read by its form: `-` is what is
+ * piped in; a study gives its analysis as lines (the app's Operations export),
+ * so one study's analysis replays onto other recordings; a file holds lines;
+ * anything else is one line. `from` names the studies replayed.
+ */
+async function operationsOf(sources: string[], io: Io): Promise<{ lines: string[]; from: { name: string; sha256: string }[] }> {
+  const lines: string[] = []
+  const from: { name: string; sha256: string }[] = []
+  if (sources.filter(s => s === '-').length > 1) throw new Error('--do - is given twice: what is piped in is read once')
+  for (const source of sources) {
+    if (source === '-') {
+      const piped = io.stdin ? await io.stdin() : null
+      if (piped === null) throw new Error("--do - reads operations piped in, and nothing is: printf '%s\\n' 'rename aois A B' | gazeplotter set study.gazeplotter --do -")
+      lines.push(...operationLines(decode(Buffer.from(piped))))
+    } else if (await isZip(source)) {
+      const study = await readStudy(source)
+      const replayed = analysisToOperations(exportAnalysis(study))
+      lines.push(...replayed)
+      from.push({ name: basename(source), sha256: await sha256(source) })
+      io.stderr(`note: --do ${source}: ${replayed.length} operations of its analysis; its plots and media stay in it\n`)
+    } else {
+      const bytes = await readFile(source).catch(() => null)
+      // A bare word is a missing file, not an operation.
+      if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (${VERBS.join(', ')})`)
+      lines.push(...operationLines(bytes ? decode(bytes) : source))
+    }
+  }
+  return { lines, from }
 }
 
 const brief = (line: string) => (line.length > 70 ? `${line.slice(0, 67)}...` : line)
@@ -72,7 +110,7 @@ export async function load(paths: string[], values: Values, io: Io) {
   const prompts = Object.fromEntries(
     values.prompt.map(pair => pair.split(/=(.*)/s).slice(0, 2) as [string, string])
   )
-  const operations = await operationsOf(values.do)
+  const { lines: operations, from } = await operationsOf(values.do, io)
   const files = await open(paths)
   const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
@@ -107,6 +145,7 @@ export async function load(paths: string[], values: Values, io: Io) {
     said,
     operations,
     normalised,
+    from,
     parsed,
     fileMetadata: loaded.fileMetadata ?? null,
     // A study made in the app keeps its plots and media through a change.

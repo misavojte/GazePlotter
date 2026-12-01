@@ -274,8 +274,11 @@ export const OPERATIONS: readonly Verb[] = [
         const changed = names(after, axis).filter(([, , name], at) => name !== before[at]?.[2])
         if (changed.length === 0) return ''
         const trials = new Set(changed.map(c => c[0])).size
-        // Merged: where a renamed row now shares its name with another.
-        const merged = [...new Set(changed.map(c => c[0]))].some(s => names(after, axis).filter(([at, , name]) => at === s && name === to).length > 1)
+        // Merged: where rows of different names before now share one.
+        const now = names(after, axis)
+        const merged = [...new Set(changed.map(c => c[0]))].some(
+          s => new Set(now.flatMap(([at, , name], i) => (at === s && name === to ? [before[i]?.[2]] : []))).size > 1
+        )
         return (
           `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}` +
           (merged ? `, merged into ${to}` : '')

@@ -84,7 +84,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
         if (rest.length === 0 || !isStudy(rest[0]))
           problems.push(`${command} takes the study first: ${command} study.gazeplotter${known.args === 'study, files' ? ' <recordings...>' : ''}.`)
         else if (known.args === 'study' && rest.length > 1) problems.push(`${command} takes one study file and nothing after it.`)
-        else if (rest.slice(1).some(isStudy)) problems.push('set takes one study, the first argument; recordings follow it.')
+        else if (rest.slice(1).some(isStudy)) {
+          const other = rest.slice(1).find(isStudy)!
+          problems.push(`set takes one study, the first argument; recordings follow it. To use the analysis of ${other}: --do ${other}; to copy it, copy the file.`)
+        }
       }
     }
     if (problems.length > 0) throw new Error(`${problems.join('\n')} See --help.`)
