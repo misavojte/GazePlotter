@@ -1,4 +1,4 @@
-import { percentileSorted, tMultiplier95 } from '$lib/metrics/core/numeric'
+import { medianSorted, percentileSorted, sampleSd, tMultiplier95 } from '$lib/metrics/core/numeric'
 import type { SummaryStatistics } from './types'
 
 /**
@@ -40,10 +40,7 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
   for (let i = 0; i < n; i++) sum += sorted[i]
   const mean = sum / n
 
-  const median =
-    n % 2 === 0
-      ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2
-      : sorted[Math.floor(n / 2)]
+  const median = medianSorted(sorted)
 
   const q1 = percentileSorted(sorted, 0.25)
   const q3 = percentileSorted(sorted, 0.75)
@@ -51,12 +48,7 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
   const min = sorted[0]
   const max = sorted[n - 1]
 
-  let sumSqDiff = 0
-  for (let i = 0; i < n; i++) {
-    const diff = sorted[i] - mean
-    sumSqDiff += diff * diff
-  }
-  const sd = n > 1 ? Math.sqrt(sumSqDiff / (n - 1)) : Number.NaN
+  const sd = sampleSd(sorted, mean)
 
   // Residuals summed per participant (each value its own when unnamed).
   const residualSums = new Map<string | number, number>()

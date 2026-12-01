@@ -34,11 +34,7 @@ export function reduceNumeric(values: readonly number[], method: AoiReducer): nu
     // and `Math.max(...huge)` would overflow the call stack.
     case 'max': return valid.reduce((a, b) => (b > a ? b : a))
     case 'min': return valid.reduce((a, b) => (b < a ? b : a))
-    case 'median': {
-      const s = [...valid].sort((a, b) => a - b)
-      const mid = Math.floor(s.length / 2)
-      return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid]
-    }
+    case 'median': return medianSorted([...valid].sort((a, b) => a - b))
   }
 }
 
@@ -79,6 +75,26 @@ export function percentileSorted(
   const upper = Math.ceil(index)
   if (lower === upper) return sorted[lower]
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower)
+}
+
+/** Median of an ASCENDING-sorted array; `NaN` when empty. Not `percentileSorted(…, 0.5)`: its interpolation can differ in the last bit. */
+export function medianSorted(sorted: ArrayLike<number>): number {
+  const n = sorted.length
+  if (n === 0) return Number.NaN
+  const mid = Math.floor(n / 2)
+  return n % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
+}
+
+/** Sample standard deviation (n − 1) about the given `mean`; `NaN` below two values. */
+export function sampleSd(values: ArrayLike<number>, mean: number): number {
+  const n = values.length
+  if (n < 2) return Number.NaN
+  let sumSqDiff = 0
+  for (let i = 0; i < n; i++) {
+    const diff = values[i] - mean
+    sumSqDiff += diff * diff
+  }
+  return Math.sqrt(sumSqDiff / (n - 1))
 }
 
 /** Student's t at 0.975 (a two-sided 95 % interval) for 1 to 30 degrees of
