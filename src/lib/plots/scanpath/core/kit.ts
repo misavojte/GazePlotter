@@ -3,6 +3,7 @@
  * them parked, or during playback the trail ending at the shell's moment, older
  * members fading (the stimulus space and its shell: `shared/stimulusSpace.ts`).
  */
+import { formatPlaybackTime } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { getColorForValue, interpolateColor } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
@@ -176,9 +177,6 @@ function hitFixation(scene: Scene, x: number, y: number, frame: PlotFrame): numb
   return best
 }
 
-/** Seconds with one decimal: fixation onsets are sub-second apart. */
-const formatOnset = (ms: number) => `${(ms / 1000).toFixed(1)} s`
-
 /** Time-gradient key: `Onset 0.0 s [gradient] 4.2 s`, right-aligned on the
     X-axis title row, so it costs no plot height and lands in exports.
     Skipped when the plot is too narrow to clear the title. */
@@ -194,8 +192,8 @@ function drawTimeLegend(ctx: CanvasRenderingContext2D, scene: Scene, frame: Plot
   ctx.save()
   ctx.font = `${AXIS_CONFIG.fontSize}px ${AXIS_CONFIG.fontFamily}`
   const caption = 'Onset'
-  const from = formatOnset(t0)
-  const to = formatOnset(t1)
+  const from = formatPlaybackTime(t0)
+  const to = formatPlaybackTime(t1)
   const captionW = ctx.measureText(caption).width
   const fromW = ctx.measureText(from).width
   const toW = ctx.measureText(to).width
