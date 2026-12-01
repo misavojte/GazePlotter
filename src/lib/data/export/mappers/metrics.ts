@@ -1,4 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { withFreeSuffix } from '$lib/shared/uniqueName'
 import { reportProgress, type ExportProgress } from '../progress'
 import {
   getParticipant,
@@ -272,8 +273,7 @@ export function deduplicateMetricLabels(
   const resolved = new Map<string, string>()
   for (const inst of instances) {
     const base = inst.label || defaultInstanceLabel(inst.baseId)
-    let candidate = base
-    for (let n = 2; used.has(candidate); n++) candidate = `${base} (${n})`
+    const candidate = used.has(base) ? withFreeSuffix(base, name => used.has(name)) : base
     used.add(candidate)
     resolved.set(inst.id, candidate)
   }

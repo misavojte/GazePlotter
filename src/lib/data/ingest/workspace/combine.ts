@@ -1,6 +1,7 @@
 import type { AttributeDataType, DataType, EntitySelection, NameSelection } from '$lib/data/types'
 import { binarySegmentsToJsonWithSpatial, jsonSegmentsToBinary } from '$lib/data/binary'
 import { displayedNameOf } from '$lib/data/merge/shared'
+import { withFreeSuffix } from '$lib/shared/uniqueName'
 import type { IngestResult } from '../kernel/result'
 
 type Workspace = Extract<IngestResult, { kind: 'workspace' }>
@@ -237,9 +238,7 @@ function disambiguate(target: AttributeDataType, before: number): string[] {
   for (const row of target.data.slice(before)) {
     const name = displayedNameOf(row)
     if (name === '' || !earlier.has(name)) continue
-    let n = 2
-    while (taken.has(`${name} (${n})`)) n++
-    row[1] = `${name} (${n})`
+    row[1] = withFreeSuffix(name, candidate => taken.has(candidate))
     taken.add(row[1])
     renames.push(`${name} to ${row[1]}`)
   }
@@ -264,8 +263,8 @@ function appendSelections<T extends { id: number; name: string }>(
   for (const selection of incoming ?? []) {
     const mapped = remap(selection)
     if (out.some(s => s.name === mapped.name && key(s) === key(mapped))) continue
-    let name = mapped.name
-    for (let n = 2; out.some(s => s.name === name); n++) name = `${mapped.name} (${n})`
+    const clashes = (name: string) => out.some(s => s.name === name)
+    const name = clashes(mapped.name) ? withFreeSuffix(mapped.name, clashes) : mapped.name
     out.push({ ...mapped, id: Math.max(0, ...out.map(s => s.id)) + 1, name })
   }
   return out

@@ -1,4 +1,5 @@
 import type { DataCapabilities, DataType, RawIngestPayload, BinarySegmentBuffers } from '$lib/data/types'
+import { withFreeSuffix } from '$lib/shared/uniqueName'
 import {
   jsonSegmentsToBinary,
   reservedFixationName,
@@ -128,9 +129,7 @@ export function processAndValidateData(
         if (((row[1] ?? row[0]) ?? '').trim() === reserved) {
           // Unique suffix: landing on another row's name would silently MERGE
           // two distinct types via the displayed-name fold.
-          let n = i + 1
-          while (taken.has(`${reserved} (${n})`)) n++
-          row[1] = `${reserved} (${n})`
+          row[1] = withFreeSuffix(reserved, name => taken.has(name), i + 1)
           taken.add(row[1])
         }
       }
