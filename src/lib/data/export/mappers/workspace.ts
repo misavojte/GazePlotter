@@ -15,7 +15,7 @@ import { encodeJson, wrapProjectPayload } from '../encoders/json'
  */
 export function generateWorkspaceJson(
   data: DataType,
-  gridItems: any[],
+  gridItems: readonly unknown[],
   fileMetadata: FileMetadataType | null,
   { storedSegments = false }: { storedSegments?: boolean } = {}
 ): string {
