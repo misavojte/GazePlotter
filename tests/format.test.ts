@@ -62,6 +62,7 @@ describe('formatDecimal', () => {
   it('should handle zero and negative numbers', () => {
     expect(formatDecimal(0, 2)).toBe(0)
     expect(formatDecimal(-3.14159, 2)).toBe(-3.14)
+    expect(formatDecimal(-3.5, 0)).toBe(-4) // ties round away from zero
   })
 })
 

@@ -6,6 +6,7 @@ describe('shared label formatters', () => {
     expect(formatAmount(12345.6)).toBe('12346')
     expect(formatAmount(1380)).toBe('1380')
     expect(formatAmount(-2500)).toBe('-2500')
+    expect(formatAmount(-100.5)).toBe('-101') // ties round away from zero
     expect(formatAmount(8.32)).toBe('8.3')
     expect(formatAmount(0.0123)).toBe('0.012')
   })
@@ -29,7 +30,7 @@ describe('shared label formatters', () => {
     expect(formatGaze(10.5)).toBe('11')
     expect(formatGaze(-5.5)).toBe('-5.5')
     expect(formatGaze(-9.99)).toBe('-9.99')
-    expect(formatGaze(-10.5)).toBe('-10')
+    expect(formatGaze(-10.5)).toBe('-11') // ties round away from zero
     expect(formatGaze(NaN)).toBe('NaN')
   })
 

@@ -21,6 +21,7 @@
  * never a silent fallback to the whole recording.
  */
 import type { DataEngine } from './dataEngine.svelte'
+import { roundHalfAway } from '$lib/shared/math'
 import { getEventChannels } from './selectors/eventDataSelectors'
 
 /** Which point of an occurrence a bound is at. */
@@ -219,7 +220,7 @@ export const leftOutLabel = (leftOut: LeftOut | undefined): string | undefined =
 }
 
 /** Signed ms in figure text: `+ 200 ms`, `− 500 ms`. */
-const signedMs = (v: number) => `${v > 0 ? '+' : '−'} ${Math.abs(Math.round(v))} ms`
+const signedMs = (v: number) => `${v > 0 ? '+' : '−'} ${Math.abs(roundHalfAway(v))} ms`
 
 /**
  * A range with an event bound as figure text, in interval notation on recording
@@ -237,7 +238,7 @@ export function eventRangeText(range: TimeRange): string | null {
   const start = range.startEvent
     ? withOffset(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
     : range.start
-      ? `${Math.round(range.start)} ms`
+      ? `${roundHalfAway(range.start)} ms`
       : null
   const end = range.endEvent
     ? withOffset(
@@ -247,7 +248,7 @@ export function eventRangeText(range: TimeRange): string | null {
         range.end
       )
     : range.end
-      ? `${Math.round(range.end)} ms`
+      ? `${roundHalfAway(range.end)} ms`
       : null
   if (!end) return `t ≥ ${start}`
   if (!start) return `t ≤ ${end}`

@@ -6,6 +6,7 @@ import {
   type MetricInstance,
   type ProjectionLabelPart,
 } from '$lib/metrics'
+import { roundHalfAway } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
@@ -202,11 +203,11 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
 }
 
 /** Gaze units: whole numbers at pixel scale, three significant digits for normalized data. */
-export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(Math.round(v)) : String(Number(v.toPrecision(3))))
+export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
 
 /** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below. */
 export const formatAmount = (v: number) =>
-  Math.abs(v) >= 100 ? String(Math.round(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toPrecision(2)
+  Math.abs(v) >= 100 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toPrecision(2)
 
 /** One tooltip row for a gaze point, shared so every plot words it the same. */
 export const gazePositionRow = (x: number, y: number) => ({

@@ -2,6 +2,8 @@
  * Human-readable formatting: numbers, byte sizes, durations.
  */
 
+import { roundHalfAway } from './math'
+
 /**
  * Formats a number to a specific number of decimal places
  * Uses a rounding behavior that rounds 0.5 and above up
@@ -15,7 +17,7 @@ export function formatDecimal(
   decimalPlaces: number = 1
 ): number {
   const factor = Math.pow(10, decimalPlaces)
-  return Math.round(value * factor) / factor
+  return roundHalfAway(value * factor) / factor
 }
 
 const SIZE_UNITS = ['Bytes', 'KiB', 'MiB', 'GiB']

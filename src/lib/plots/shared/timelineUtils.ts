@@ -3,7 +3,7 @@
  * here: they are chosen for the axis's real length when the frame is laid out
  * (`extendedTicks`, via `FrameAxis.ticksFor`).
  */
-import { clamp } from '$lib/shared/math'
+import { clamp, roundHalfAway } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
 export interface TimelineDomain {
@@ -39,7 +39,7 @@ export function formatTimelineLabel(value: number): string {
 
   // Large numbers: whole, and from five digits grouped by thousands with a thin
   // space (SI / ISO 80000-1), never a comma, which reads as a decimal comma.
-  if (Number.isInteger(value) || Math.abs(value) >= 1000) return groupThousands(Math.round(value))
+  if (Number.isInteger(value) || Math.abs(value) >= 1000) return groupThousands(roundHalfAway(value))
 
   // Small numbers: determine precision based on magnitude
   const magnitude = Math.floor(Math.log10(Math.abs(value)))
