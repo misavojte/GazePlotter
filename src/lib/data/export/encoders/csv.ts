@@ -38,7 +38,8 @@ export function escapeCsvField(
   const needsEscaping =
     stringValue.includes(delimiter) ||
     stringValue.includes('"') ||
-    stringValue.includes('\n')
+    stringValue.includes('\n') ||
+    stringValue.includes('\r')
   const escaped = stringValue.replace(/"/g, '""')
   return needsEscaping ? `"${escaped}"` : stringValue
 }
@@ -49,7 +50,7 @@ export function escapeCsvField(
  */
 
 function encodeCsvRow(fields: unknown[], delimiter: string): string {
-  return fields.map(f => escapeCsvField(String(f), delimiter)).join(delimiter)
+  return fields.map(f => escapeCsvField(f, delimiter)).join(delimiter)
 }
 
 export function generateCsvString(

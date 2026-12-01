@@ -33,6 +33,11 @@ describe('CSV Encoder', () => {
       expect(escapeCsvField('hello\nworld', ',')).toBe('"hello\nworld"')
     })
 
+    it('escapes fields containing carriage returns', () => {
+      expect(escapeCsvField('a\rb', ',')).toBe('"a\rb"')
+      expect(escapeCsvField('a\r\nb', ',')).toBe('"a\r\nb"')
+    })
+
     it('does not escape if not needed', () => {
       expect(escapeCsvField('hello world', ',')).toBe('hello world')
     })
@@ -47,6 +52,13 @@ describe('CSV Encoder', () => {
       ]
       const result = generateCsvString(header, rows)
       expect(result).toBe('Name,Value\nA,10\nB,20')
+    })
+
+    it('writes null cells empty and quotes CR, LF and embedded quotes', () => {
+      const result = generateCsvString(['a', 'b', 'c', 'd'], [
+        [null, 'a\rb', 'x\ny', 'say "hi"'],
+      ])
+      expect(result).toBe('a,b,c,d\n,"a\rb","x\ny","say ""hi"""')
     })
 
     it('uses custom delimiter', () => {
