@@ -343,7 +343,8 @@ export const OPERATIONS: readonly Verb[] = [
     ],
     apply(data, toks, line) {
       const parsed = parseMetric(toks)
-      if ('error' in parsed) return fail(data, `${parsed.error}${pointer('metric')}`)
+      // Said once: some errors already point to the help.
+      if ('error' in parsed) return fail(data, /help (operations|metrics)/.test(parsed.error) ? parsed.error : `${parsed.error}${pointer('metric')}`)
       const { entry, normal } = parsed
       const id = entry.id ?? entry.baseId
       const current = plainClone(data.metricInstances)

@@ -89,7 +89,9 @@ async function operationsOf(
     if (source === '-') {
       const piped = io.stdin ? await io.stdin() : null
       if (piped === null) throw new Error("--do - reads operations piped in, and nothing is: printf '%s\\n' 'rename aois A B' | gazeplotter set study.gazeplotter --do -")
-      lines.push(...operationLines(decode(Buffer.from(piped))))
+      const pipedLines = operationLines(decode(Buffer.from(piped)))
+      if (pipedLines.length === 0) throw new Error('--do - read no operation: what was piped in holds none (blank lines and # comments only)')
+      lines.push(...pipedLines)
     } else if (await isZip(source)) {
       const study = await readStudy(source)
       const replayed = analysisToOperations(exportAnalysis(study))
@@ -176,7 +178,7 @@ export async function load(paths: string[], values: Values, io: Io) {
   // A line a newer version wrote may be one this version does not know: that is the cause to say first.
   const newest = unmatched.length > 0 ? newer([...writers, ...writersOf(loaded.engine.metadata ?? {})]) : undefined
   if (newest)
-    unmatched.push(`these were written by GazePlotter ${newest}, newer than this ${GAZEPLOTTER_VERSION}: update (npx gazeplotter@latest) before reading them as mistakes`)
+    unmatched.unshift(`these were written by GazePlotter ${newest}, newer than this ${GAZEPLOTTER_VERSION}: update (npx gazeplotter@latest) before reading them as mistakes`)
   const parsed = loaded.parsed ? { ...loaded.parsed, ms, warnings: loaded.warnings } : null
   return {
     engine: loaded.engine,

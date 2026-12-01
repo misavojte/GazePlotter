@@ -946,6 +946,8 @@ describe('where operations come from', () => {
     expect(done.code).toBe(0)
     expect(done.err).toContain('rename aois Region_1 Face: 2 AOIs in 2 stimuli\n')
     expect(JSON.parse((await call(['inspect', made])).out).history[0].do).toEqual(['rename aois Region_1 Face', 'selection participants Two = P1 P2'])
+    // A pipe of no operation is not a change.
+    expect((await piped(['set', made, '--do', '-'], '# nothing\n\n')).err).toContain('--do - read no operation')
     // A terminal pipes nothing in: said, not waited on.
     expect((await piped(['set', join(dir, 'none.gazeplotter'), rec, '--do', '-'], null)).err).toContain('--do - reads operations piped in, and nothing is')
   })

@@ -11,7 +11,7 @@ const CLI_SECTION = `## Command line (for agents with a shell)
 
 Analyse a user's eye-tracking export locally, no install: \`npx gazeplotter\` (Node.js 20+; pin the version you cite, \`npx gazeplotter@<version>\`; from Python or R on Windows the program is \`npx.cmd\`). Files are exports of the formats above or CSV, with CSV event files; a \`.gazeplotter\` study is the app's workspace file. Data never leaves the machine. Prefer these numbers to recomputing metrics from raw rows: they are the values GazePlotter's plots show.
 
-- \`npx gazeplotter set study.gazeplotter <files...>\`: makes the study; the only command that reads recordings, and the only one that writes. Given an existing study, \`--do\` changes it.
+- \`npx gazeplotter set study.gazeplotter <files...>\`: makes the study; the only command that reads recordings, and the only one that writes. Given an existing study, recordings are added to it and \`--do\` changes it.
 - \`npx gazeplotter inspect study.gazeplotter\`: JSON with the names to use (participants, stimuli, AOIs, events, metric ids, design, history). Take names from here; never guess them.
 - \`npx gazeplotter run study.gazeplotter --metrics <ids>|all|scalar --out table.csv\`: the metrics table as CSV; notes on stderr say which trials were left out and why.
 - Learn the rest from the tool, not from a copy: \`gazeplotter --help\`, \`gazeplotter <command> --help\`, \`help operations [verb]\`, \`help metrics <word>\`.
