@@ -56,7 +56,12 @@
   } from '$lib/context-menu'
 
   const contextMenuAction = useContextMenuAction()
-  import { createListReorder, type ListReorderConfig } from './listReorder.action'
+  import {
+    createListReorder,
+    reorderEasing,
+    REORDER_FLIP_MS,
+    type ListReorderConfig,
+  } from './listReorder.action'
   import type { MergeCard } from './groupedEntityEditor.svelte'
   import BulkActionsFlyout, {
     type BulkActionsFlyoutProps,
@@ -277,7 +282,6 @@
   // earlier "jumps up and overlaps" glitch.
   const COLLAPSE = 200
   const EXPAND = 300
-  const REFLOW = 180
   let ready = $state(false)
   onMount(() => {
     ready = true
@@ -324,7 +328,7 @@
 
   const collapseDur = () => (ready ? COLLAPSE : 0)
   const expandDur = () => (ready ? EXPAND : 0)
-  const reflowDur = () => (ready ? REFLOW : 0)
+  const reflowDur = () => (ready ? REORDER_FLIP_MS : 0)
 
   let dragItemKey: number | null = $state(null)
 
@@ -467,7 +471,7 @@
         onpointerdown={cardPointerDown}
         onmousedown={cardMouseDown}
         onclick={e => cardClick(e, group)}
-        animate:flip={{ duration: flipDur(group.id), easing: cubicOut }}
+        animate:flip={{ duration: flipDur(group.id), easing: reorderEasing }}
       >
           <!-- Keyboard/SR path: always present while editing a SAVED selection
                (an empty one has no other keyboard way to gain its first
@@ -687,6 +691,7 @@
     overflow: hidden;
 
     &.dragging {
+      /* The slot the card will land in: a quiet outline, not a dimmed copy. */
       opacity: 0.3;
       border-style: dashed;
       border-color: var(--c-midgrey);

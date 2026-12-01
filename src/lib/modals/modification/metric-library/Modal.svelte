@@ -1,13 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { flip } from 'svelte/animate'
-  import { cubicOut } from 'svelte/easing'
   import Copy from 'lucide-svelte/icons/copy'
   import GripVertical from 'lucide-svelte/icons/grip-vertical'
   import Pencil from 'lucide-svelte/icons/pencil'
   import X from 'lucide-svelte/icons/x'
   import Plus from 'lucide-svelte/icons/plus'
-  import { createListReorder } from '../shared/listReorder.action'
+  import {
+    createListReorder,
+    reorderEasing,
+    REORDER_FLIP_MS,
+  } from '../shared/listReorder.action'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { getGazePlotterSession } from '$lib/session'
   import { listMetrics } from '$lib/metrics/core/defineMetric'
@@ -148,7 +151,7 @@
         <div
           class="metric-card"
           class:dragging={dragItemId === inst.id}
-          animate:flip={{ duration: dragItemId === inst.id ? 0 : 150, easing: cubicOut }}
+          animate:flip={{ duration: dragItemId === inst.id ? 0 : REORDER_FLIP_MS, easing: reorderEasing }}
           use:contextMenuAction={{ trigger: 'pointer', items: cardMenu(inst) }}
         >
           <div class="card-row">
