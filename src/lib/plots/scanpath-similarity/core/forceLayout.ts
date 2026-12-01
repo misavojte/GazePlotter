@@ -103,6 +103,11 @@ export type ForceLayoutMargins = {
   left: number
 }
 
+// A frame narrower than its margins has no valid range: centre rather than pin to one edge.
+export function clampOrCentre(value: number, lo: number, hi: number): number {
+  return lo > hi ? (lo + hi) / 2 : clamp(value, lo, hi)
+}
+
 export function computeForceLayout(
   data: ScangraphData,
   width: number,
@@ -261,8 +266,8 @@ export function computeForceLayout(
       nodes[i].y += (vy / mag) * clampedStep
 
       // Hard clamp to bounds
-      nodes[i].x = Math.max(xMin, Math.min(xMax, nodes[i].x))
-      nodes[i].y = Math.max(yMin, Math.min(yMax, nodes[i].y))
+      nodes[i].x = clampOrCentre(nodes[i].x, xMin, xMax)
+      nodes[i].y = clampOrCentre(nodes[i].y, yMin, yMax)
     }
   }
 

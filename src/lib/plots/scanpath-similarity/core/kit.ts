@@ -116,8 +116,8 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
 }
 
 function rectHitsCircle(rect: Rect, cx: number, cy: number, r: number): boolean {
-  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w))
-  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h))
+  const closestX = clamp(cx, rect.x, rect.x + rect.w)
+  const closestY = clamp(cy, rect.y, rect.y + rect.h)
   const dx = closestX - cx
   const dy = closestY - cy
   return dx * dx + dy * dy < r * r

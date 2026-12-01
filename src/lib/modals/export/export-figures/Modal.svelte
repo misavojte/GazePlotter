@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { clamp } from '$lib/shared/math'
   import ChevronLeft from 'lucide-svelte/icons/chevron-left'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import { InputNumber, Select, ButtonPreset } from '$lib/shared/components'
@@ -134,7 +135,7 @@
   let previewIndex = $state(0)
   const previewCount = $derived(selectedItemsInOrder.length)
   const clampedPreviewIndex = $derived(
-    Math.max(0, Math.min(previewIndex, previewCount - 1))
+    clamp(previewIndex, 0, Math.max(0, previewCount - 1))
   )
   const previewItem = $derived(
     previewCount > 0 ? selectedItemsInOrder[clampedPreviewIndex] : null
