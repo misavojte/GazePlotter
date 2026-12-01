@@ -172,7 +172,7 @@ export const CROSSHAIR_COLOR = '#007acc'
  *  step line) reuses it instead of duplicating the appearance. */
 export const CROSSHAIR_DASH = [2, 2]
 
-/** Corner radius (px) of every hover tint: the matrix tiles' and colorbar's soft corner. */
+/** Corner radius (px) of every hover tint: the matrix field's and colorbar's soft corner. */
 const STRIP_RADIUS = 3
 
 /**
@@ -263,7 +263,7 @@ export function markCrosshairStrips(
   const alpha = rects[0].alpha ?? defaultAlpha
 
   // A tonal layer, the way Material 3 marks a hovered surface: a tint with
-  // softly rounded corners (the radius the matrix tiles and colorbar use) and
+  // softly rounded corners (the radius the matrix field and colorbar use) and
   // no outline. Its own edges show where the row or column runs; a dashed
   // border around it only added noise. All rects fill in ONE path pass, so a
   // crossing does not stack alpha.

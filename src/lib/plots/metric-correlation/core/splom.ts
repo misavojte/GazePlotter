@@ -45,8 +45,7 @@ function fitCellFont(
   return true
 }
 
-function cellBackground(r: number | null): string {
-  if (r === null) return INACTIVE_COLOR
+function cellBackground(r: number): string {
   const clamped = clamp(r, -1, 1)
   const alpha = Math.abs(clamped) * 0.12
   if (clamped >= 0) return `rgba(202, 0, 32, ${alpha.toFixed(3)})`
@@ -57,6 +56,16 @@ function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
   return r > 0 ? '#a00015' : '#1a4a8a'
 }
+
+/**
+ * The white gutter (px) between SPLOM panels. Unlike a heatmap's cells, which
+ * share one colour scale and so form one field, every panel here has its own x
+ * and y scale: the gap says "a new plot starts here", and keeps neighbouring
+ * dot clouds from reading as one scatter.
+ */
+const panelGap = (cellSize: number) => (cellSize >= 40 ? 4 : 2)
+/** Panel corner radius: the matrix field's and colorbar's soft corner. */
+const PANEL_RADIUS = 3
 
 /**
  * Per-cell scatter projection — ONE geometry, shared by the dots (data pass) and
@@ -71,7 +80,8 @@ function cellProjection(
 ) {
   // The correlation matrix is square: its cells too (cellWidth = cellHeight).
   const { xOffset, yOffset, cellWidth: cellSize } = layout
-  const pad = Math.max(3, cellSize * 0.08)
+  // Inside the tile: the gutter's half first, then the plot's own padding.
+  const pad = Math.max(3, cellSize * 0.08) + panelGap(cellSize) / 2
   const inner = cellSize - pad * 2
   const xR = ranges[col]
   const yR = ranges[row]
@@ -137,6 +147,7 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
 
     const scatterFontSize = clamp(cellSize / 5, 9, 14)
     const rFontSize = clamp(cellSize / 3.2, 11, 20)
+    const gap = panelGap(cellSize)
 
     for (let row = 0; row < n; row++) {
       for (let col = 0; col < n; col++) {
@@ -145,8 +156,9 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
         const y = yOffset + row * cellSize
 
         if (row === col) {
-          ctx.fillStyle = UI_COLORS.SURFACE_SUBTLE
-          ctx.fillRect(x, y, cellSize, cellSize)
+          // No panel: a metric is not paired with itself, the same blank as
+          // the heatmap view's diagonal. Only its unit, the scale the panels
+          // in its row and column share, sits in the gap.
           const text = result.metrics[row].unit || result.metrics[row].label
           if (!fitCellFont(ctx, text, 500, scatterFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
@@ -156,8 +168,15 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
           continue
         }
 
-        ctx.fillStyle = cellBackground(cell.r)
-        ctx.fillRect(x, y, cellSize, cellSize)
+        // A panel: a neutral tile, tinted by r on top.
+        ctx.beginPath()
+        ctx.roundRect(x + gap / 2, y + gap / 2, cellSize - gap, cellSize - gap, PANEL_RADIUS)
+        ctx.fillStyle = cell.r === null ? INACTIVE_COLOR : UI_COLORS.SURFACE_SUBTLE
+        ctx.fill()
+        if (cell.r !== null) {
+          ctx.fillStyle = cellBackground(cell.r)
+          ctx.fill()
+        }
 
         if (row < col) {
           // Upper triangle: r value

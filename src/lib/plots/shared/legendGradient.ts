@@ -342,7 +342,7 @@ export function gradientCapHit(
 // ============================================================================
 
 /** The bar or an out-of-bounds end cap: a fill with the crisp legend border. */
-/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix tiles. */
+/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix field's corners. */
 const BAR_RADIUS = 3
 
 /**

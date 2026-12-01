@@ -128,17 +128,14 @@ export type MatrixLayout = {
 }
 
 /**
- * Cells as tiles: a white gutter and softly rounded corners instead of grid
- * lines. The gutter separates neighbours of similar colour without adding ink,
- * and the rounding keeps a dense matrix from reading as a spreadsheet. Both
- * shrink with the cell and vanish below a size where they would eat the data.
+ * The cells form one continuous colour field: no gutters or grid lines between
+ * them, because a heatmap is read as regions (blocks, the diagonal, clusters)
+ * and every seam cuts those regions into separate items. Only the field's four
+ * outer corners are rounded, at the colorbar's radius, and never more than a
+ * fifth of a cell so the corner cells keep their colour.
  */
-export function matrixTileShape(cellWidth: number, cellHeight: number): { gap: number; radius: number } {
-  const side = Math.min(cellWidth, cellHeight)
-  if (side >= 14) return { gap: 2, radius: Math.min(3, side * 0.1) }
-  if (side >= 8) return { gap: 1, radius: 1 }
-  return { gap: 0, radius: 0 }
-}
+export const matrixCornerRadius = (cellWidth: number, cellHeight: number) =>
+  Math.min(3, Math.min(cellWidth, cellHeight) * 0.2)
 
 /** Width (px) of `text` in the matrix label font. */
 const labelWidth = (text: string, fontSize: number) =>
@@ -450,14 +447,10 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
 
   // Cell values show at the largest size whose widest formatted value fits the
   // cell with `pad` to spare; never in ultra-compact.
-  // Measured against the TILE, not the cell: the gutter is no room for text.
-  const { gap } = matrixTileShape(cellWidth, cellHeight)
-  const tileW = cellWidth - gap
-  const tileH = cellHeight - gap
   const valueFits = (size: number, pad: number) => {
     let widest = 0
     for (const v of cellValueLabels) widest = Math.max(widest, labelWidth(v, size))
-    return tileW >= widest + pad && tileH >= size + pad - 2
+    return cellWidth >= widest + pad && cellHeight >= size + pad - 2
   }
   const defaultCellFontSize = cfg.CELL_VALUE_FONT_SIZE
   const reducedCellFontSize = defaultCellFontSize - 2
