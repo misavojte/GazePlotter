@@ -14,6 +14,14 @@ describe('naturalCompare', () => {
     expect([...input].sort(naturalCompare)).toEqual(expected)
   })
 
+  it('orders names differing only in leading zeros independent of input order', () => {
+    expect(['E1', 'E01'].sort(naturalCompare)).toEqual(['E01', 'E1'])
+    expect(['E01', 'E1'].sort(naturalCompare)).toEqual(['E01', 'E1'])
+    expect(naturalCompare('E01', 'E1')).toBeLessThan(0)
+    expect(naturalCompare('E1', 'E01')).toBeGreaterThan(0)
+    expect(naturalCompare('E1', 'E1')).toBe(0)
+  })
+
   it('breaks equal-value digit runs by later parts, independent of input order', () => {
     expect(['P01b', 'P1a'].sort(naturalCompare)).toEqual(['P1a', 'P01b'])
     expect(['P1a', 'P01b'].sort(naturalCompare)).toEqual(['P1a', 'P01b'])

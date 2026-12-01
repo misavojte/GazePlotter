@@ -12,5 +12,8 @@ export function naturalCompare(a: string, b: string): number {
       if (cmp !== 0) return cmp
     }
   }
-  return aParts.length - bParts.length
+  const lengthDiff = aParts.length - bParts.length
+  if (lengthDiff !== 0) return lengthDiff
+  // Raw code-unit order makes the result a total order (E01 vs E1 are not equal).
+  return a < b ? -1 : a > b ? 1 : 0
 }
