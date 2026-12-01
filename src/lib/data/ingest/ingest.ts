@@ -219,6 +219,8 @@ export interface Ingested {
   parsed?: { settings: ParseSettings; bytesRead: number; files: { name: string; bytes: number }[] }
   /** A workspace file: the record of the files it was made from, as saved in it. */
   fileMetadata?: FileMetadataType | null
+  /** Recordings added to a study in this upload: how they were read, as `parsed` says it for a dataset. */
+  appended?: { settings: ParseSettings; bytesRead: number; files: { name: string; bytes: number }[] }
 }
 
 /** The whole upload, headless: no worker, no dialogs, no media decoding. */
@@ -245,26 +247,55 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
   }
 
   let bytesRead = 0
-  const job = new IngestJob(
-    eyeFiles.map(f => f.name),
-    FORMAT_REGISTRY,
-    {
-      // A prompt is a parsing decision; headless, it is answered up front or
-      // the run stops, never guessed.
-      prompt: async id => {
-        const answer = options.prompts?.[id]
-        if (answer === undefined)
-          throw new Error(`The files need an answer to prompt '${id}'; pass prompts: { '${id}': value }`)
-        return answer
-      },
-      reportBytes: n => {
-        bytesRead += n
-      },
-    }
-  )
-  let result: IngestResult | null = null
-  for (const file of eyeFiles) result = await job.add(blobSource(file.name, file))
-  if (!result) throw new Error('No files to ingest')
+  /** One job over `group`: workspaces combine, recordings parse into one dataset. */
+  const read = async (group: File[]): Promise<IngestResult> => {
+    const job = new IngestJob(
+      group.map(f => f.name),
+      FORMAT_REGISTRY,
+      {
+        // A prompt is a parsing decision; headless, it is answered up front or
+        // the run stops, never guessed.
+        prompt: async id => {
+          const answer = options.prompts?.[id]
+          if (answer === undefined)
+            throw new Error(`The files need an answer to prompt '${id}'; pass prompts: { '${id}': value }`)
+          return answer
+        },
+        reportBytes: n => {
+          bytesRead += n
+        },
+      }
+    )
+    let out: IngestResult | null = null
+    for (const file of group) out = await job.add(blobSource(file.name, file))
+    if (!out) throw new Error('No files to ingest')
+    return out
+  }
+  // A study and recordings: the recordings are added to the study, as a later
+  // collection of it (`combineWorkspaces`: matched by name in the file, so the
+  // study's renames, selections, design, metrics, plots and media hold for them).
+  const studies = eyeFiles.filter(f => /\.gazeplotter$/i.test(f.name))
+  const recordings = eyeFiles.filter(f => !studies.includes(f))
+  let result: IngestResult
+  let appended: { files: File[]; settings: ParseSettings; bytesRead: number } | null = null
+  if (studies.length > 0 && recordings.length > 0) {
+    const study = await read(studies)
+    bytesRead = 0
+    const added = await read(recordings)
+    if (study.kind !== 'workspace' || added.kind !== 'dataset') throw new Error('No files to ingest')
+    appended = { files: recordings, settings: added.settings, bytesRead }
+    const { combineWorkspaces } = await import('./workspace/combine')
+    // The study is the base: its ids, layout and library stay. The recordings bring no library of
+    // their own, so a starter metric the study replaced does not come back beside it.
+    const wrapped = { kind: 'workspace' as const, version: study.version, data: { ...added.data, metricInstances: [] }, fileMetadata: null, gridItems: [] }
+    result = combineWorkspaces(
+      [
+        { name: studies.map(f => f.name).join(', '), workspace: study },
+        { name: recordings.map(f => f.name).join(', '), workspace: wrapped },
+      ],
+      { base: 'first' }
+    )
+  } else result = await read(eyeFiles)
   if (result.kind === 'dataset') seedStarterMetrics(result.data)
   warnings.push(...(result.warnings ?? []))
   for (const dropped of result.data.dataExclusions ?? []) {
@@ -287,5 +318,8 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     ...(result.kind === 'dataset'
       ? { parsed: { settings: result.settings, bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
       : { fileMetadata: result.fileMetadata }),
+    ...(appended
+      ? { appended: { settings: appended.settings, bytesRead: appended.bytesRead, files: appended.files.map(f => ({ name: f.name, bytes: f.size })) } }
+      : {}),
   }
 }

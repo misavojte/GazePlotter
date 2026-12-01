@@ -181,6 +181,8 @@ export async function load(paths: string[], values: Values, io: Io) {
     normalised,
     from,
     parsed,
+    // Recordings added to a study in this call: how they were read.
+    appended: loaded.appended ?? null,
     fileMetadata: loaded.fileMetadata ?? null,
     // A study made in the app keeps its plots and media through a change.
     gridItems: loaded.gridItems ?? [],

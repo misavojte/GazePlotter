@@ -974,12 +974,37 @@ describe('where operations come from', () => {
     expect(seen.aois).toContain('Face')
     expect(seen.selections.participants).toEqual([{ name: 'Two', members: ['P1', 'P2'] }])
     expect(seen.history[0].from).toEqual([{ name: 'first.gazeplotter', sha256: await sha256(first) }])
-    // Recordings are not added to a study: the message is the command that does it.
-    const wave2 = await file('wave2.csv', 'Time,Participant,Stimulus,AOI\n0,P3,Map_A,Region_1\n1,P3,Map_A,Region_2\n')
-    const refused = await call(['set', first, wave2])
-    expect(refused.code).toBe(1)
-    expect(refused.err).toContain(`gazeplotter set ${first.replace(/\.gazeplotter$/, '-all.gazeplotter')} rec.csv ${wave2} --do ${first}`)
     expect((await call(['set', again, first])).err).toContain(`To use the analysis of ${first}: --do ${first}`)
+  })
+
+  it('adds recordings to a study in place: its analysis holds for them', async () => {
+    const { dir, rec, file } = await study()
+    const first = join(dir, 'first.gazeplotter')
+    expect((await call(['set', first, rec, '--do', 'rename aois Region_1 Face', '--do', 'selection participants Two = P1 P2'])).code).toBe(0)
+    const had = await sha256(first)
+    const wave2 = await file('wave2.csv', 'Time,Participant,Stimulus,AOI\n0,P3,Map_A,Region_1\n1,P3,Map_A,Region_3\n')
+    const added = await call(['set', first, wave2])
+    expect(added.code).toBe(0)
+    expect(added.err).toContain('added wave2.csv: participants P3\n')
+    expect(added.err).toContain(`Wrote ${first}: 3 participants (+1), 2 stimuli\n`)
+    expect(added.notes).toContain('note: new AOI names, which no rename of the study covers: Region_3 on Map_A\n')
+    expect(added.notes).toContain('note: the new participants are in no participant selection')
+    const seen = JSON.parse((await call(['inspect', first])).out)
+    expect(seen.participants).toEqual(['P1', 'P2', 'P3'])
+    // The study's rename holds for the new recording: P3's Region_1 is Face too.
+    expect(seen.stimuli.find((s: { name: string }) => s.name === 'Map_A').aois).toEqual(['Face', 'Region_2', 'Region_3'])
+    expect(seen.history.at(-1)).toMatchObject({ recordings: ['wave2.csv'], before: had })
+    expect(seen.source.files).toEqual(['rec.csv: 182 bytes', `wave2.csv: ${(await stat(wave2)).size} bytes`])
+    expect(seen.source.read.complete).toBe(true)
+    // A recording of a participant already there on that stimulus is refused, and nothing is written.
+    const twice = await call(['set', first, rec])
+    expect(twice.code).toBe(1)
+    expect(twice.err).toContain('both hold P1 on Map_A')
+    // Another format puts time 0 elsewhere: refused.
+    const tsv = await file('tobii.tsv', testMobileTsvData)
+    const other = await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    expect(other.code).toBe(2)
+    expect(other.err).toContain('formats put time 0 in different places')
   })
 })
 

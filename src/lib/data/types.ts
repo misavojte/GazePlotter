@@ -282,6 +282,8 @@ export interface DatasetHistoryEntry {
   typed?: string[]
   /** The studies whose analysis was replayed (`--do other.gazeplotter`), as they were then: their lines are in `do`. */
   from?: { name: string; sha256: string }[]
+  /** SHA-256 of the study before this change: a run record of the study as it was names this hash. */
+  before?: string
   /** The answers given to format questions (`id=value`). */
   prompt?: string[]
   lenient?: true

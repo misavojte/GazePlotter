@@ -18,15 +18,18 @@ type Spatial = (number[] | null)[][][]
  * stimulus shown under a name an earlier file uses gets a numbered one, so
  * the combine never merges by display name; renaming them alike does.
  */
-export function combineWorkspaces(files: { name: string; workspace: IngestResult }[]): Workspace {
-  const [first, ...rest] = files
-    .map(({ name, workspace }) => {
-      if (workspace.kind !== 'workspace') throw new Error(`${name} is not a GazePlotter workspace`)
-      if (workspace.data.merges?.length)
-        throw new Error(`${name} has merged stimuli or participants. Unmerge them and save it before combining.`)
-      return { name, workspace }
-    })
-    .sort((a, b) => compareParseDates(a.workspace, b.workspace))
+export function combineWorkspaces(
+  files: { name: string; workspace: IngestResult }[],
+  /** `first`: the first is the base whatever the dates say (a study and the recordings added to it). */
+  { base: chosen }: { base?: 'earliest' | 'first' } = {}
+): Workspace {
+  const checked = files.map(({ name, workspace }) => {
+    if (workspace.kind !== 'workspace') throw new Error(`${name} is not a GazePlotter workspace`)
+    if (workspace.data.merges?.length)
+      throw new Error(`${name} has merged stimuli or participants. Unmerge them and save it before combining.`)
+    return { name, workspace }
+  })
+  const [first, ...rest] = chosen === 'first' ? checked : checked.sort((a, b) => compareParseDates(a.workspace, b.workspace))
   const base = first.workspace
   const data = base.data
   const { segments, spatialData } = binarySegmentsToJsonWithSpatial(data.segments)
