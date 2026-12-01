@@ -131,6 +131,19 @@ describe('Scarf over an event range', () => {
     expect([data.timeline.minValue, data.timeline.maxValue]).toEqual([-50, 150])
   })
 
+  it('draws the event strips on the axis scale, as the gaze bars, though the rows end at different times', () => {
+    // Go lasts 100 ms for both. P0's row spans 400 ms past Go, P1's only 300:
+    // the strip is 100 / 400 of the axis on both rows, never 100 / 300 on P1's.
+    const e = engine()
+    e.getEventReader()!.load([[], [[[100, 100], [300, 100], []]]])
+    e.eventVersion++
+    const data = getScarfData(e, scarfSettings())!
+    const strips = data.visualEventBuckets.find(b => b.length > 0)!
+    // [xNorm, row, wNorm, lane, isPoint] per strip.
+    expect(Array.from(strips)).toEqual([0, 0, 0.25, 0, 0, 0, 1, 0.25, 0, 0])
+    expect(Array.from(data.gazeSource!.projScale)).toEqual([1 / 400, 1 / 400].map(Math.fround))
+  })
+
   it('stretches each own window on the relative timeline, and ignores events when ordinal', () => {
     const relative = getScarfData(engine(), scarfSettings({ timeline: 'relative' }))!
     expect(Array.from(relative.gazeSource!.projClipMin)).toEqual([100, 300])
@@ -212,6 +225,16 @@ describe('Metric Timeline over an event range', () => {
     expect(data.participants[0].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200, 300])
     expect(data.participants[1].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200])
     expect(data.xAxisLabel).toBe('Time from Go / ms (100 ms window)')
+  })
+
+  it('keeps the grid when an offset reaches before time 0', () => {
+    // From Go −150: P0's grid starts at −50 ms (its first window is k = 1, at
+    // −50 from Go), P1's at 150 ms. Both grids sit on −150 + k × 100 from Go;
+    // the window floored at 0 put P0's on −100 + k × 100.
+    const settings = { stimulusId: STIM, metricInstanceIds: [scalarInstance.id], ...GO, timelineStart: -150 } as EvolvingMetricsSettings
+    const data = evolvingMetricsInput(engine(), settings).data
+    expect(data.participants[0].windows.map(w => w.windowStartMs)).toEqual([-50, 50, 150, 250])
+    expect(data.participants[1].windows.map(w => w.windowStartMs)).toEqual([-150, -50, 50, 150])
   })
 
   it('says why when nobody has the event', () => {

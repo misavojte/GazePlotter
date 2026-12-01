@@ -2,17 +2,12 @@ import { getContrastTextColor } from '$lib/color'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
 import { axisTitleLineHeight } from './axisUtils'
 import { FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
-import {
-  alignToPixelCenter,
-  markCrosshairStrips,
-  strokeParallelLines,
-  type HighlightRect,
-} from '$lib/plots/shared/canvasUtils'
+import { markCrosshairStrips, type HighlightRect } from '$lib/plots/shared/canvasUtils'
 import { UI_COLORS } from '$lib/color'
 import {
   CORNER_ARROW_GAP,
   cornerArrowSize,
-  matrixTileShape,
+  matrixCornerRadius,
   truncatedAxisLabel,
   type MatrixCornerArrow,
   type MatrixLayout,
@@ -31,15 +26,14 @@ export type MatrixRenderConfig = {
   showCellValue?: (value: number) => boolean
   /** Cells off the highlight (neither axis highlighted): a flat grey with muted values. Unset greys none. */
   dimCell?: (row: number, col: number) => boolean
-  /** Cells carrying no information (a similarity matrix's self-pairs): a flat
-   *  neutral fill, no value. Unset masks none. */
+  /** Cells carrying no information (a similarity matrix's self-pairs): not
+   *  drawn, a rounded hole in the field. Unset masks none. */
   maskCell?: (row: number, col: number) => boolean
   hasLastRowSentinel?: boolean
   /**
-   * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells, or the
-   * metric matrix's NA-bucket fills). Replaces the heat-cell fill + per-cell value
-   * text; the grid is then drawn ON TOP of the content, and axis/row/column
-   * labels render as usual.
+   * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells),
+   * drawn on top of the shared field in place of the per-cell value text;
+   * axis/row/column labels render as usual.
    */
   drawCells?: (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => void
 }
@@ -47,27 +41,6 @@ export type MatrixRenderConfig = {
 function setUpFont(ctx: CanvasRenderingContext2D) {
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
   ctx.fillStyle = FONT_PRIMARY.COLOR
-}
-
-function drawMatrixGrid(
-  ctx: CanvasRenderingContext2D,
-  config: MatrixRenderConfig
-) {
-  ctx.strokeStyle = UI_COLORS.BORDER_DEFAULT
-  ctx.lineWidth = 0.5
-  const { xOffset, yOffset, cellWidth, cellHeight, gridWidth, gridHeight, rowCount, colCount } =
-    config.layout
-
-  strokeParallelLines(
-    ctx, false, colCount + 1,
-    col => alignToPixelCenter(xOffset + col * cellWidth),
-    yOffset, yOffset + gridHeight
-  )
-  strokeParallelLines(
-    ctx, true, rowCount + 1,
-    row => alignToPixelCenter(yOffset + row * cellHeight),
-    xOffset, xOffset + gridWidth
-  )
 }
 
 // Reused scratch of per-cell fill colours. drawMatrixCells fills it and
@@ -82,37 +55,142 @@ function drawMatrixCells(
   ctx: CanvasRenderingContext2D,
   config: MatrixRenderConfig
 ) {
-  const { xOffset, yOffset, cellWidth, cellHeight, rowCount, colCount } = config.layout
+  const { cellWidth, cellHeight, rowCount, colCount } = config.layout
   const cellCount = rowCount * colCount
   if (_cellColors.length < cellCount) _cellColors = new Array<string>(cellCount)
   const colors = _cellColors
-  const { gap, radius } = matrixTileShape(cellWidth, cellHeight)
-  const inset = gap / 2
-  const tileW = cellWidth - gap
-  const tileH = cellHeight - gap
+  const edgeX = (col: number) => fieldEdgeX(config.layout, col)
+  const edgeY = (row: number) => fieldEdgeY(config.layout, row)
+  const R = matrixCornerRadius(cellWidth, cellHeight)
+
+  ctx.save()
+  const fillets = clipToField(ctx, config.layout, config.maskCell)
 
   for (let row = 0; row < rowCount; row++) {
     const rowOffset = row * colCount
+    const y0 = edgeY(row)
+    const y1 = edgeY(row + 1)
     for (let col = 0; col < colCount; col++) {
+      if (config.maskCell?.(row, col)) continue // a hole, cut by the clip above
       const value = config.matrix[rowOffset + col] ?? 0
-      const x = xOffset + col * cellWidth
-      const y = yOffset + row * cellHeight
       // Not INACTIVE_COLOR: that is the out-of-range fill, a different meaning.
-      const color =
-        config.maskCell?.(row, col) || config.dimCell?.(row, col)
-          ? UI_COLORS.SURFACE_SUBTLE
-          : config.getCellColor(value)
+      const color = config.dimCell?.(row, col) ? UI_COLORS.SURFACE_SUBTLE : config.getCellColor(value)
       colors[rowOffset + col] = color
       ctx.fillStyle = color
-      if (radius > 0) {
-        ctx.beginPath()
-        ctx.roundRect(x + inset, y + inset, tileW, tileH, radius)
-        ctx.fill()
-      } else {
-        ctx.fillRect(x + inset, y + inset, tileW, tileH)
+      const x0 = edgeX(col)
+      ctx.fillRect(x0, y0, edgeX(col + 1) - x0, y1 - y0)
+    }
+  }
+  // Each fillet is split on its diagonal: each half takes the colour of the
+  // cell whose edge it continues.
+  for (const f of fillets) {
+    const cx = f.px + R * f.ux
+    const cy = f.py + R * f.uy
+    ctx.fillStyle = colors[f.vertical]
+    ctx.beginPath()
+    ctx.moveTo(f.px, f.py)
+    ctx.lineTo(cx, f.py)
+    ctx.lineTo(cx, cy)
+    ctx.fill()
+    ctx.fillStyle = colors[f.horizontal]
+    ctx.beginPath()
+    ctx.moveTo(f.px, f.py)
+    ctx.lineTo(f.px, cy)
+    ctx.lineTo(cx, cy)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+// Cell edges snapped to whole pixels and shared by neighbours: fractional edges
+// would antialias into faint light seams, the very lines the field avoids.
+const fieldEdgeX = (layout: MatrixLayout, col: number) => Math.round(layout.xOffset + col * layout.cellWidth)
+const fieldEdgeY = (layout: MatrixLayout, row: number) => Math.round(layout.yOffset + row * layout.cellHeight)
+
+/**
+ * Clips to the matrix FIELD: the cells as one continuous shape (see
+ * matrixCornerRadius), with no line between them. A masked cell carries no
+ * value, so it is a hole, where the background reads as "nothing here" (a
+ * grey fill would read as a value or as missing data). The outline follows
+ * the holes at the same radius: every convex corner is rounded and every
+ * concave corner gets a fillet, returned for the caller to paint in its
+ * neighbours' colours. The caller saves and restores the context.
+ */
+function clipToField(
+  ctx: CanvasRenderingContext2D,
+  layout: MatrixLayout,
+  mask: ((row: number, col: number) => boolean) | undefined
+): Fillet[] {
+  const { rowCount, colCount } = layout
+  const R = matrixCornerRadius(layout.cellWidth, layout.cellHeight)
+  const filled = (row: number, col: number) =>
+    row >= 0 && row < rowCount && col >= 0 && col < colCount && !mask?.(row, col)
+  const edgeX = (col: number) => fieldEdgeX(layout, col)
+  const edgeY = (row: number) => fieldEdgeY(layout, row)
+
+  // Each row's runs of filled cells, one subpath each (a nonzero union,
+  // rasterised as one path, so shared edges leave no seam). A run end's corner
+  // is convex exactly when the cell beyond it vertically is empty.
+  ctx.beginPath()
+  for (let row = 0; row < rowCount; row++) {
+    const y0 = edgeY(row)
+    const y1 = edgeY(row + 1)
+    let col = 0
+    while (col < colCount) {
+      if (!filled(row, col)) { col++; continue }
+      const c0 = col
+      while (col + 1 < colCount && filled(row, col + 1)) col++
+      const round = (r: number, c: number) => (filled(r, c) ? 0 : R)
+      ctx.roundRect(edgeX(c0), y0, edgeX(col + 1) - edgeX(c0), y1 - y0, [
+        round(row - 1, c0), round(row - 1, col), round(row + 1, col), round(row + 1, c0),
+      ])
+      col++
+    }
+  }
+  // Concave corners: in a hole's corner whose three neighbours are all filled,
+  // the field reaches in with a quarter-round fillet.
+  const fillets: Fillet[] = []
+  if (mask) {
+    for (let row = 0; row < rowCount; row++) {
+      for (let col = 0; col < colCount; col++) {
+        if (!mask(row, col)) continue
+        for (const sy of [-1, 1] as const) {
+          for (const sx of [-1, 1] as const) {
+            if (!filled(row, col + sx) || !filled(row + sy, col) || !filled(row + sy, col + sx)) continue
+            const f: Fillet = {
+              px: edgeX(col + (sx > 0 ? 1 : 0)), py: edgeY(row + (sy > 0 ? 1 : 0)),
+              ux: -sx, uy: -sy, vertical: (row + sy) * colCount + col, horizontal: row * colCount + col + sx,
+            }
+            fillets.push(f)
+            filletPath(ctx, f, R)
+          }
+        }
       }
     }
   }
+  ctx.clip()
+  return fillets
+}
+
+/** A concave corner of the field: corner point (px, py) of a hole, the unit
+ *  directions (ux, uy) into the hole, and the flat indices of the filled cells
+ *  across its horizontal edge (`vertical`) and its vertical edge (`horizontal`). */
+type Fillet = { px: number; py: number; ux: number; uy: number; vertical: number; horizontal: number }
+
+/** The fillet's area as a subpath: the r×r corner square minus the quarter disc
+ *  centred on its far corner. */
+function filletPath(ctx: CanvasRenderingContext2D, f: Fillet, r: number): void {
+  const cx = f.px + r * f.ux
+  const cy = f.py + r * f.uy
+  const a0 = Math.atan2(-f.uy, 0) // towards (cx, py)
+  const a1 = Math.atan2(0, -f.ux) // towards (px, cy)
+  let diff = a1 - a0
+  if (diff > Math.PI) diff -= 2 * Math.PI
+  if (diff <= -Math.PI) diff += 2 * Math.PI
+  ctx.moveTo(f.px, f.py)
+  ctx.lineTo(cx, f.py)
+  ctx.arc(cx, cy, r, a0, a1, diff < 0)
+  ctx.closePath()
 }
 
 function drawMatrixCellsText(
@@ -380,14 +458,9 @@ export function renderMatrixContent(
   ctx: CanvasRenderingContext2D,
   config: MatrixRenderConfig
 ) {
-  if (config.drawCells) {
-    config.drawCells(ctx, config.layout)
-    drawMatrixGrid(ctx, config)
-  } else {
-    // Tiles separate themselves; the grid only frames cells too small for a gutter.
-    if (matrixTileShape(config.layout.cellWidth, config.layout.cellHeight).gap === 0) drawMatrixGrid(ctx, config)
-    drawMatrixCells(ctx, config)
-  }
+  drawMatrixCells(ctx, config)
+  // Custom content (the SPLOM's dots and r values) on top of the same field.
+  config.drawCells?.(ctx, config.layout)
   setUpFont(ctx)
   drawMatrixAxisLabels(ctx, config)
   ctx.font = `${config.layout.fontSize}px ${SYSTEM_SANS_SERIF_SMALL_STACK}`

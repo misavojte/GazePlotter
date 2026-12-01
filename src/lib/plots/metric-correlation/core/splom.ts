@@ -1,7 +1,8 @@
 import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
-import { INACTIVE_COLOR, UI_COLORS, hexToRgb } from '$lib/color'
+import { UI_COLORS } from '$lib/color'
+import { mixOklab } from '$lib/color/oklab'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { MatrixLayout } from '$lib/plots/shared/matrixLayout'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
@@ -51,15 +52,16 @@ function fitCellFont(
   return true
 }
 
-export function cellBackground(r: number | null): string {
-  if (r === null) return INACTIVE_COLOR
-  const clamped = clamp(r, -1, 1)
-  const alpha = Math.abs(clamped) * 0.12
-  const { r: red, g, b } = hexToRgb(
-    clamped >= 0 ? CORRELATION_POSITIVE_COLOR : CORRELATION_NEGATIVE_COLOR
-  )
-  return `rgba(${red}, ${g}, ${b}, ${alpha.toFixed(3)})`
-}
+/**
+ * The SPLOM's cell fills as a colour scale over r in [-1, 1], for the shared
+ * matrix field: a neutral surface at 0, tinted 12% towards blue (r = -1) or
+ * red (r = 1). A faint tint, so the dots and r values on top stay the data.
+ */
+export const SPLOM_COLOR_SCALE = [
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_NEGATIVE_COLOR, 0.12),
+  UI_COLORS.SURFACE_SUBTLE,
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_POSITIVE_COLOR, 0.12),
+]
 
 function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
@@ -130,10 +132,11 @@ export function createSplomCursorRing(result: MetricCorrelationResult) {
 }
 
 /**
- * SPLOM cell painter for the matrix kit's `drawCells`: diagonal shows the
- * metric unit, upper triangle the r value, lower triangle a scatter of the
- * per-participant value pairs. Per-metric value ranges place the scatter
- * points inside each cell.
+ * SPLOM cell content for the matrix kit's `drawCells`, on top of the shared
+ * field (filled from SPLOM_COLOR_SCALE, the diagonal a hole): the diagonal
+ * shows the metric unit, the upper triangle the r value, the lower triangle a
+ * scatter of the per-participant value pairs. Per-metric value ranges place
+ * the scatter points inside each cell.
  */
 export function createSplomCellRenderer(result: MetricCorrelationResult) {
   const ranges = result.vectors.map(v => rangeOf(v.values))
@@ -153,8 +156,9 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
         const y = yOffset + row * cellSize
 
         if (row === col) {
-          ctx.fillStyle = UI_COLORS.SURFACE_SUBTLE
-          ctx.fillRect(x, y, cellSize, cellSize)
+          // A hole in the field: a metric is not paired with itself, the same
+          // blank as the heatmap view's diagonal. Only its unit, the scale the
+          // cells in its row and column share, sits in it.
           const text = result.metrics[row].unit || result.metrics[row].label
           if (!fitCellFont(ctx, text, 500, scatterFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
@@ -163,9 +167,6 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
           ctx.fillText(text, x + cellSize / 2, y + cellSize / 2)
           continue
         }
-
-        ctx.fillStyle = cellBackground(cell.r)
-        ctx.fillRect(x, y, cellSize, cellSize)
 
         if (row < col) {
           // Upper triangle: r value

@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { INACTIVE_COLOR } from '$lib/color'
-import { cellBackground } from '$lib/plots/metric-correlation/core/splom'
+import { UI_COLORS } from '$lib/color'
+import { mixOklab } from '$lib/color/oklab'
+import {
+  CORRELATION_NEGATIVE_COLOR,
+  CORRELATION_POSITIVE_COLOR,
+} from '$lib/plots/metric-correlation/const'
+import { SPLOM_COLOR_SCALE } from '$lib/plots/metric-correlation/core/splom'
 
-describe('SPLOM cell tint', () => {
-  it('tints positive red and negative blue at 12% alpha scaled by |r|', () => {
-    expect(cellBackground(0.5)).toBe('rgba(202, 0, 32, 0.060)')
-    expect(cellBackground(-0.5)).toBe('rgba(33, 102, 172, 0.060)')
-  })
-
-  it('uses the inactive colour for a missing coefficient', () => {
-    expect(cellBackground(null)).toBe(INACTIVE_COLOR)
+describe('SPLOM cell colour scale', () => {
+  it('is a neutral surface at r = 0, tinted 12% towards the shared negative (blue) and positive (red) colours', () => {
+    expect(SPLOM_COLOR_SCALE).toEqual([
+      mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_NEGATIVE_COLOR, 0.12),
+      UI_COLORS.SURFACE_SUBTLE,
+      mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_POSITIVE_COLOR, 0.12),
+    ])
   })
 })

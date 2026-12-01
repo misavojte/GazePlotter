@@ -68,6 +68,9 @@ export interface GradientLegendConfig {
    * figure width in that case so the fixed bar centers under the whole plot.
    */
   fixedWidth?: boolean
+  /** The title alone, no bar or value labels: a caption for a figure whose
+   *  colour only echoes values printed in it (the SPLOM's r tint). */
+  titleOnly?: boolean
 }
 
 export interface LegendRect {
@@ -79,6 +82,8 @@ export interface LegendRect {
 
 export interface GradientLegendGeometry {
   isMinimalist: boolean
+  /** Title only (see GradientLegendConfig.titleOnly): no bar is drawn. */
+  titleOnly: boolean
   totalHeight: number
   width: number
   x: number
@@ -129,17 +134,20 @@ const GRADIENT_LEGEND_MINIMALIST_THRESHOLD = 30
 const GRADIENT_LEGEND_LABELS_MIN_HEIGHT = 35
 
 /**
- * Height of the full gradient legend: title, bar and value labels. With
- * `width`, reserves the lines `title` wraps to; else the 2-line worst case.
+ * Height of the full gradient legend: title, bar and value labels (`titleOnly`:
+ * the title alone). With `width`, reserves the lines `title` wraps to; else the
+ * 2-line worst case.
  */
-export function getGradientLegendRequiredHeight(title?: string, width?: number): number {
+export function getGradientLegendRequiredHeight(title?: string, width?: number, titleOnly = false): number {
   const { SIZE, FAMILY } = LEGEND_FONT
   const lines =
     title !== undefined && width !== undefined
       ? wrapTextToWidth(title, width, SIZE, FAMILY, MAX_LEGEND_TITLE_LINES).length
       : MAX_LEGEND_TITLE_LINES
+  const titleHeight = lines * Math.ceil(SIZE * 1.25)
+  if (titleOnly) return titleHeight
   return (
-    lines * Math.ceil(SIZE * 1.25) +
+    titleHeight +
     (lines ? GRADIENT_LEGEND_TITLE_GAP : 0) +
     GRADIENT_LEGEND_BAR_HEIGHT +
     GRADIENT_LEGEND_LABEL_GAP +
@@ -172,7 +180,9 @@ export function computeGradientLegendGeometry(
   const MINIMALIST_HEIGHT = 8
   const MAX_WIDTH = 300
 
-  const isMinimalist = availableHeight < GRADIENT_LEGEND_MINIMALIST_THRESHOLD
+  const titleOnly = config.titleOnly ?? false
+  // The thresholds size a bar; a caption needs only its own line height.
+  const isMinimalist = !titleOnly && availableHeight < GRADIENT_LEGEND_MINIMALIST_THRESHOLD
 
   // Out-of-bounds caps flank the bar, each only while a value can fall past its end.
   const hasBelowMin = !!config.belowMinColor && valueRange[0] > 0
@@ -215,6 +225,7 @@ export function computeGradientLegendGeometry(
 
     return {
       isMinimalist: true,
+      titleOnly: false,
       totalHeight: MINIMALIST_HEIGHT + 10, // approximate
       width: totalBarWidth,
       x: legendX,
@@ -240,7 +251,7 @@ export function computeGradientLegendGeometry(
   //   Title -> TITLE_GAP -> Gradient bar -> LABEL_GAP -> Value labels
 
   const { SIZE: legendFontSize } = LEGEND_FONT
-  const showTitle = availableHeight >= GRADIENT_LEGEND_MINIMALIST_THRESHOLD
+  const showTitle = titleOnly || availableHeight >= GRADIENT_LEGEND_MINIMALIST_THRESHOLD
   const titleLineHeight = Math.ceil(legendFontSize * 1.25)
   // Wrap the title to the legend's width (≤2 lines); height grows with the
   // line count, and the matrix/heatmap layouts already reserve room for 2.
@@ -254,8 +265,9 @@ export function computeGradientLegendGeometry(
   const BAR_HEIGHT = GRADIENT_LEGEND_BAR_HEIGHT
 
   // Total height the legend block occupies, derived from font size.
-  const requiredHeight =
-    titleHeight + (titleLines.length ? TITLE_GAP : 0) + BAR_HEIGHT + LABEL_GAP + legendFontSize
+  const requiredHeight = titleOnly
+    ? titleHeight
+    : titleHeight + (titleLines.length ? TITLE_GAP : 0) + BAR_HEIGHT + LABEL_GAP + legendFontSize
 
   // Center vertically
   const startY = y + Math.max(0, (availableHeight - requiredHeight) / 2)
@@ -275,7 +287,7 @@ export function computeGradientLegendGeometry(
 
   // Label text configuration
   const labelsObj =
-    hasLabels
+    hasLabels && !titleOnly
       ? {
           min: {
             text: minText,
@@ -292,6 +304,7 @@ export function computeGradientLegendGeometry(
 
   return {
     isMinimalist: false,
+    titleOnly,
     totalHeight: requiredHeight,
     width: totalBarWidth,
     x: legendX,
@@ -342,7 +355,7 @@ export function gradientCapHit(
 // ============================================================================
 
 /** The bar or an out-of-bounds end cap: a fill with the crisp legend border. */
-/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix tiles. */
+/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix field's corners. */
 const BAR_RADIUS = 3
 
 /**
@@ -415,6 +428,8 @@ export function drawGradientLegend(
       ctx.fillText(title.lines[i], title.x, title.y + i * lineHeight)
     }
   }
+
+  if (geometry.titleOnly) return
 
   // 2. Draw Gradient Bar (the 2/3-stop palettes, or a sampled ramp of any length)
   // A cap takes over the rounded end on its side.

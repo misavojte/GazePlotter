@@ -21,6 +21,7 @@ import { defineKit } from './kit'
 import {
   computeGradientLegendGeometry,
   drawGradientLegend,
+  getGradientLegendRequiredHeight,
   gradientCapHit,
 } from './legendGradient'
 import {
@@ -72,6 +73,10 @@ export interface MatrixInput {
   /** [min, max]; max 0 = auto (data max, ceiled to `autoMaxDecimals`). */
   colorValueRange?: [number, number]
   autoMaxDecimals?: number
+  /** The metric's upper bound (a [0, 1] score: 1). Auto then means this bound,
+   *  not the data max, so a colour means the same value in every stimulus and
+   *  study; nothing can exceed it, so no above-max cap. */
+  boundedMax?: number
   /** When set, below-range cells paint this instead of clamping to the scale. */
   belowMinColor?: string
   /** When set, cells above an explicit range max paint this instead of clamping. */
@@ -89,8 +94,11 @@ export interface MatrixInput {
    *  similarity or a correlation) and keep it out of the auto colour max, so
    *  the scale spans the values that carry information. */
   maskDiagonal?: boolean
-  /** null hides the gradient legend (custom-content matrices like the SPLOM). */
+  /** null hides the gradient legend. */
   legendTitle?: string | null
+  /** The legend title alone, as a caption: for a matrix whose colour only
+   *  echoes values printed in it (the SPLOM). */
+  legendTitleOnly?: boolean
   /**
    * Size the gradient legend to one fixed length, centered under the whole
    * figure, instead of the grid width. For plots whose grid width varies with
@@ -106,7 +114,8 @@ export interface MatrixInput {
   minLegibleCellSize?: number
   tooltipWidth?: number
   getCellTooltip: (row: number, col: number) => TooltipRow[]
-  /** Replaces the heat-cell fill pass; grid, labels and hover stay shared. */
+  /** Cell content drawn on top of the shared field, in place of the value
+   *  text; field, labels and hover stay shared. */
   drawCells?: (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => void
   /** `drawCells`' overlay twin: the PLOT CURSOR's participant INSIDE the cells
    *  (a SPLOM dot). Opt-in, like the id arrays. */
@@ -147,7 +156,9 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     const maskDiagonal = input.maskDiagonal ?? false
     const isMasked = (row: number, col: number) => maskDiagonal && row === col
     let max = rangeMax
-    if (max === 0) {
+    if (max === 0 && input.boundedMax !== undefined) {
+      max = input.boundedMax
+    } else if (max === 0) {
       for (let i = 0; i < matrix.length; i++) {
         if (isMasked(Math.floor(i / cols.length), i % cols.length)) continue
         if (matrix[i] > max) max = matrix[i]
@@ -156,19 +167,36 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       max = Math.ceil(max * scale) / scale
     }
 
-    const layout = computeMatrixLayout({
-      // width/height are the TOTAL canvas; the layout carves the margin out of it.
-      width: size.width,
-      height: size.height,
-      rowLabels: rows,
-      colLabels: cols,
-      xAxisTitle: input.xAxisTitle,
-      yAxisTitle: input.yAxisTitle,
-      cellValueLabels: [format(min), format(max)],
-      layoutConfig: MATRIX_LAYOUT,
-      margin: size.margin,
-      cells: input.cells,
-    })
+    const legendTitle = input.legendTitle ?? null
+    const fixedWidth = input.legendFixedWidth ?? false
+    const titleOnly = input.legendTitleOnly ?? false
+    const layoutFor = (legendHeight: number) =>
+      computeMatrixLayout({
+        // width/height are the TOTAL canvas; the layout carves the margin out of it.
+        width: size.width,
+        height: size.height,
+        rowLabels: rows,
+        colLabels: cols,
+        xAxisTitle: input.xAxisTitle,
+        yAxisTitle: input.yAxisTitle,
+        cellValueLabels: [format(min), format(max)],
+        layoutConfig: MATRIX_LAYOUT,
+        margin: size.margin,
+        cells: input.cells,
+        legendHeight,
+      })
+    // The legend's real height, so no blank band is left under the figure: the
+    // first pass reserves the 2-line worst case, the title then wraps to the
+    // width that pass gives it, and a shorter title re-fits the grid to the
+    // height it really takes (the grid only grows, so the wrap still holds).
+    const legendWidth = (l: MatrixLayout) => (fixedWidth ? size.width - size.margin * 2 : l.gridWidth)
+    const worstLegend = legendTitle === null ? 0 : getGradientLegendRequiredHeight(undefined, undefined, titleOnly)
+    let legendHeight = worstLegend
+    let layout = layoutFor(legendHeight)
+    if (legendTitle !== null) {
+      const exact = getGradientLegendRequiredHeight(legendTitle, legendWidth(layout), titleOnly)
+      if (exact < legendHeight) layout = layoutFor((legendHeight = exact))
+    }
 
     const below = input.belowMinColor
     const above = rangeMax !== 0 ? input.aboveMaxColor : undefined
@@ -206,16 +234,21 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       drawCells: input.drawCells,
     }
 
-    const legendTitle = input.legendTitle ?? null
-    const fixedWidth = input.legendFixedWidth ?? false
     const legend =
       legendTitle === null
         ? null
         : computeGradientLegendGeometry({
             x: fixedWidth ? size.margin : layout.xOffset,
             y: layout.matrixBottom + MATRIX_LEGEND_GAP,
-            availableWidth: fixedWidth ? size.width - size.margin * 2 : layout.gridWidth,
-            availableHeight: size.height - layout.matrixBottom - MATRIX_LEGEND_GAP - size.margin,
+            availableWidth: legendWidth(layout),
+            // Its own height, not all the room left: the legend then sits one
+            // gap under the grid instead of centring in a width-bound plot's
+            // leftover height.
+            availableHeight: Math.min(
+              legendHeight,
+              size.height - layout.matrixBottom - MATRIX_LEGEND_GAP - size.margin
+            ),
+            titleOnly,
             colorScale,
             belowMinColor: input.belowMinColor,
             aboveMaxColor: input.aboveMaxColor,
