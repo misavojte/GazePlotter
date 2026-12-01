@@ -1,8 +1,10 @@
 /**
  * The commands, each said once: what follows it, the options it takes (any
- * other is refused), their checks, its line in the usage and its help. The
- * parser, the usage text and `<command> --help` all read this table.
+ * other is refused), their checks, and their text (`$lib/cliText`, which the
+ * site's llms.txt reads too). The parser, the usage text and `<command> --help`
+ * all read this table.
  */
+import { COMMAND_TEXT } from '$lib/cliText'
 import { VERBS } from '$lib/data/analysis/operations'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { helpTopic } from '../help'
@@ -16,7 +18,7 @@ export interface Command {
   /** What follows the command: the study (`set`: then files), or a help topic. */
   args: 'study' | 'study, files' | 'topic'
   /** Its row in the command list: arguments, then what it does. */
-  synopsis: [string, string]
+  synopsis: readonly [string, string]
   /** What `<command> --help` says under its synopsis: notes, then its options, a line each. */
   help: string
   /** A line to copy, shown in its help. */
@@ -30,50 +32,28 @@ export interface Command {
 
 export const COMMANDS = {
   set: {
+    ...COMMAND_TEXT.set,
     args: 'study, files',
-    synopsis: ['<study> [files...]', 'Make the study from recordings, or change it: the one command that writes and reads recordings'],
-    help: `  The study comes first and is made when it is not there; recordings follow with their CSV event files, and are added to a study that is there. Every call is logged in the study.
-  --do <line|file|study|->  An operation (help operations), a file of them, a study (its analysis), or - (piped in); repeatable, in order
-  --prompt <id=value>      Answer a format question. Tobii with an Event column: tobii-parsing-input=media|intervals|web, or "...=markers <start> <end>"
-  --lenient                Go on without what could not be applied (each listed), and exit 0
-`,
-    example: "gazeplotter set study.gazeplotter rec.tsv events.csv",
     options: ['do', 'prompt', 'lenient'],
     check: promptProblems,
     run: setCommand,
   },
   inspect: {
+    ...COMMAND_TEXT.inspect,
     args: 'study',
-    synopsis: ['<study>', 'Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)'],
-    help: '',
-    example: 'gazeplotter inspect study.gazeplotter',
     options: [],
     run: inspectCommand,
   },
   run: {
+    ...COMMAND_TEXT.run,
     args: 'study',
-    synopsis: ['<study>', 'The metrics table (CSV)'],
-    help: `  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per trial)
-  --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
-  --stimuli <names>        The same for stimuli
-  --aois <names>           AOI selections or AOI names (or patterns), comma-separated: the other AOIs count as No_AOI (default: all)
-  --hide-no-aoi            Leave out the No_AOI rows and columns; no value changes, as a plot's Hide No AOI
-  --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
-  --format <long|wide>     Table layout (default: long)
-  --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
-  --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .); , writes Excel's CSV: ; and a BOM
-  --lenient                Go on without what could not be applied (each listed), and exit 0
-`,
-    example: 'gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv',
     options: ['metrics', 'participants', 'stimuli', 'aois', 'hide-no-aoi', 'start', 'end', 'format', 'out', 'codebook', 'decimal', 'lenient'],
     check: runProblems,
     run: runCommand,
   },
   help: {
+    ...COMMAND_TEXT.help,
     args: 'topic',
-    synopsis: ['[topic]', 'This text; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
-    help: '',
-    example: 'gazeplotter help metrics dwell',
     options: [],
     run: async (args, _values, io): Promise<void> => (args.length === 0 ? io.stdout(usage()) : helpTopic(args, io)),
   },

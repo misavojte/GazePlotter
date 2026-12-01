@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { OPERATIONS, VERBS, applyOperation } from '../src/lib/data/analysis/operations'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { GET } from '../src/routes/llms.txt/+server'
+import { COMMAND_TEXT } from '../src/lib/cliText'
 
 // Every operation a reader is shown must be one the parser reads. The names in
 // an example need not be in these data: a name that matches nothing is a miss,
@@ -53,6 +54,11 @@ describe('the operations a reader is shown', () => {
     expect(lines.length).toBeGreaterThanOrEqual(OPERATIONS.length)
     expect(await refusedByGrammar(lines)).toEqual([])
     expect(text).not.toMatch(/\bunselect\b|select participants|design stimulus /)
+  })
+
+  it('in llms.txt name every command as the command table does', async () => {
+    const text = await (await GET()).text()
+    for (const [name, c] of Object.entries(COMMAND_TEXT)) expect(text).toContain(`\`npx gazeplotter ${name} ${c.synopsis[0]}\`: ${c.synopsis[1]}`)
   })
 
   it('in help operations are all read by the parser', async () => {
