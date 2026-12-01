@@ -24,68 +24,111 @@ There are two ways to work, and they mix:
 npx gazeplotter set study.gazeplotter rec.tsv       # the study first; the only step that reads recordings
 npx gazeplotter inspect study.gazeplotter           # participants, stimuli, AOIs, events, metrics, history
 npx gazeplotter help metrics dwell                  # metrics with "dwell" in the name, in full
-npx gazeplotter set study.gazeplotter --do 'design stimulus {task}_{difficulty}'   # change it
+npx gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}"   # change it
 npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
+npx gazeplotter run --help                          # what one command takes
 ```
 
 ## Operations
 
 An operation is one change to a study, written as a line in the app's own
 words: the same renames, selections and metric definitions you make in the
-workspace. Lines are keyed by displayed name, so they carry over to other
-recordings of the same study. A list of them is the analysis specification:
-in a Methods section, cite the file.
+workspace. Lines are keyed by name, so they carry over to other recordings
+of the same study. A list of them is the analysis specification: in a
+Methods section, cite the file.
+
+Every line has one of three shapes. `<noun> <key> = <definition>` defines a
+thing, or replaces the one of that key; `remove <noun> <key>` removes it;
+`rename` gives a name.
 
 | Operation | What it does |
 | --- | --- |
-| `rename <axis> <from> <to> [in <stimulus>]` | Gives a source name the name the analysis uses. Axis: `stimuli`, `participants`, `categories`, `aois`, `events`. Names renamed alike become one: this is *Merge* |
-| `select <axis> <name> [members...]` | Makes the selection of that name, or replaces it. Members are names or `*` patterns, on any axis |
-| `unselect <axis> <name>` | Removes the selection |
-| `design stimulus <pattern>` | Reads conditions out of stimulus names. See [Conditions from names](#conditions-from-names) |
+| `rename <axis> <from> <to> [in <stimulus>]` | Gives a name the analysis uses: to a name shown now (as `inspect` lists it), else to a name in the file. Axis: `stimuli`, `participants`, `categories`, `aois`, `events`. Names renamed alike become one: this is *Merge*, and the line says so |
+| `selection <axis> <name> = [members...]` | Makes the selection of that name, or replaces it. Members are names or `*` patterns, on any axis. A selection filters; it does not pool |
+| `design stimuli = <pattern>` | Reads conditions out of stimulus names. See [Conditions from names](#conditions-from-names) |
 | `metric <id> = <base> [of <scope>] ...` | Adds a metric instance to the library, or replaces the one of its id. See [Metrics](#metrics) |
-| `noaoi <name> [color]` | The name and colour of the No AOI treatment, as shown in the app |
+| `noaoi = <name> [color]` | The name and colour of the No AOI treatment, as shown in the app |
+| `remove selection <axis> <name>`, `remove metric <id>`, `remove design stimuli` | Removes what such a line made. The recordings stay: a participant, stimulus or AOI is left out of a table with `run --participants`, `--stimuli`, `--aois` |
 
-A word with spaces goes in quotes (`"Logo *"`); the rest of the line after
-`design stimulus` and after `metric` is taken as it is. Pass operations with
-`set --do`, one each, repeated; or write them in a file, one a line, with
-`#` comments and blank lines, and pass the file. They apply in order, so a later
-line sees the names an earlier one gave.
+A word with spaces goes in quotes, single ones: `'Logo *'`. A line written
+back uses them, and they pass inside a shell's double quotes (see
+[Quoting](#quoting)). Pass operations with `set --do`, one each, repeated;
+write them in a file, one a line, with `#` comments and blank lines, and pass
+the file (`--do analysis.txt`); or pipe them in with `--do -`. They apply in
+order, so a later line sees the names an earlier one gave. A line is done
+whole or not at all.
 
 ```
 # groups AOIs, saves a group of participants, and defines a metric
-rename aois "Logo *" Logo
-rename aois "AOI 2" Text in Scene
-select participants Experts P03 P07
-select aois Branding Logo Slogan
+rename aois 'Logo *' Logo
+rename aois 'AOI 2' Text in Scene
+selection participants Experts = P03 P07
+selection aois Branding = Logo Slogan
 metric switches = transitionCount mode=visit of total sum excluding self-transitions across sum
 ```
 
 Each operation says what it did, one line on stderr:
 
-```
-rename aois "Logo *" Logo: 5 AOIs in 24 stimuli
-select participants Experts: made, 2 participants
-metric switches: added
+```text
+rename aois 'Logo *' Logo: 5 AOIs in 24 stimuli, merged into Logo
+selection participants Experts = P03 P07: made, 2 participants
+metric switches = transitionCount mode=visit of total sum excluding s...: added
 ```
 
 One that cannot be done is listed with the reason, and nothing is written (see
-the exit codes below). `gazeplotter help operations` prints the grammar with examples, and
-`help operations metric` the scopes and clauses of a metric.
+the exit codes below). A line of the form before 1.11.0 (`select`,
+`unselect`, `design stimulus`, `noaoi` without `=`) is refused with the
+line it is now. `gazeplotter help operations` prints the grammar with
+examples, and `help operations metric` the scopes and clauses of a metric.
+
+### Quoting
+
+On the command line, put an operation in double quotes and the names in it in
+single quotes. That works in bash, zsh, cmd, PowerShell 7 and Windows
+PowerShell 5.1:
+
+```
+gazeplotter set study.gazeplotter --do "selection aois Faces = 'Women faces' 'Children faces'"
+```
+
+The other way round (`--do 'selection aois Faces = "Women faces"'`) arrives
+split in Windows PowerShell 5.1, which drops the double quotes inside an
+argument it passes to a program. For more than one line, write a file of
+operations: it needs no quoting, it is the analysis to keep and cite, and it
+may be UTF-8 or UTF-16 (as PowerShell writes it). From bash, a heredoc pipes
+lines in:
+
+```bash
+gazeplotter set study.gazeplotter --do - <<'EOF'
+rename aois 'Logo *' Logo
+selection participants Experts = P03 P07
+EOF
+```
+
+Not so from Windows PowerShell 5.1: its pipe to a program is ASCII, so
+`Sofía` arrives as `Sof?a`. Use a file there.
 
 ### Renaming and grouping
 
-A rename gives a source name (`from`, the name in the file, which is not
-the name `inspect` shows once a workspace has renamed it) the name the analysis uses (`to`).
+A rename gives a name (`from`) the name the analysis uses (`to`). `from`
+is a name shown now, as `inspect` lists it, so renames chain:
+`rename aois Logo Brand` after `rename aois 'Logo *' Logo`. A name no row
+shows is taken as a name in the file, and `file:<name>` asks for the name in
+the file. Where a name is shown for some rows and is the name in the file of
+another that was renamed away (a swap), the line is refused, and says both
+ways out. `inspect` lists under `renamed` the names in the file behind each
+name shown.
+
 **AOIs that share a name are one AOI**, in every metric, so renaming several
-AOIs to one name groups them; this is the app's *Merge* in the
-[AOI Library](/docs/workspace/aoi-library/). AOI and event-channel renames
-cover every stimulus unless `in` limits them to the stimuli it names. In a
-`from` and after `in`, `*` matches any run of characters: `"Logo *"` covers
-`Logo left` and `Logo right`, and `in "Map *"` is every stimulus so named. What
-is named in full has the last word: a `from` that is exactly a source name
-means that name, even with a `*` in it, and a rename that names its AOI wins
-over a pattern that also covers it. A stimulus after `in` is the name the
-analysis uses, so after a stimulus rename it is the new name.
+AOIs to one name groups them, and the line says `merged into <name>`; this
+is the app's *Merge* in the [AOI Library](/docs/workspace/aoi-library/). AOI
+and event-channel renames cover every stimulus unless `in` limits them to the
+stimuli it names. In a `from` and after `in`, `*` matches any run of
+characters: `'Logo *'` covers `Logo left` and `Logo right`, and
+`in 'Map *'` is every stimulus so named. What is named in full has the last
+word: a `from` that is exactly a name means that name, even with a `*` in
+it. A stimulus after `in` is the name the analysis uses, so after a stimulus
+rename it is the new name.
 
 Stimuli and participants follow the same rule as in the app: those of one
 name are one. A participant recorded in two files is joined by one rename,
@@ -103,17 +146,18 @@ third cannot join them by that name. In a workspace, one that is already
 merged into another cannot be renamed apart from it: that is reported;
 take it apart in the app.
 
-Also not applied: an AOI renamed to `No_AOI` or `Any_Fixation`, a name
-renamed twice, and a selection naming an AOI no stimulus has. Two selections
-may share a name in the app; asking for that name in `--participants` or
-`--stimuli` is then not applied. `select` under a name that exists replaces
-that selection, so the command line never makes two.
+Also not applied: an AOI renamed to `No_AOI` or `Any_Fixation`, and a
+selection naming an AOI no stimulus has. Two selections may share a name in
+the app; asking for that name in `--participants` or `--stimuli` is then not
+applied. A `selection` of a name that exists replaces that selection, so the
+command line never makes two, and a selection keeps its id, so a plot that
+shows it keeps showing it.
 
 ### Selections
 
 A selection is a named set of participants, stimuli, AOIs, event channels or
-eye-movement types, as saved in the app's libraries. Make one with `select`,
-and use it by its name:
+eye-movement types, as saved in the app's libraries. Make one with
+`selection`, remove it with `remove selection`, and use it by its name:
 
 - `--participants` and `--stimuli` take selection names, names and patterns
   mixed.
@@ -121,8 +165,13 @@ and use it by its name:
   table as an AOI selection narrows a plot: fixations on the AOIs left out
   count as `No_AOI`, so nothing is dropped and `Any_Fixation` stays the same.
 
+A selection filters: it chooses the rows of a table. It does not pool:
+`--aois Faces` with `selection aois Faces = 'Women faces' 'Children faces'`
+gives a row for each of the two. To count AOIs as one, rename them to one
+name.
+
 ```bash
-npx gazeplotter set study.gazeplotter --do 'select aois Branding Logo Slogan' --do 'select participants Experts P03 P07'
+npx gazeplotter set study.gazeplotter --do "selection aois Branding = Logo Slogan" --do "selection participants Experts = P03 P07"
 npx gazeplotter run study.gazeplotter --metrics fixationCount --participants Experts --aois Branding
 ```
 
@@ -171,9 +220,10 @@ metric early = fixationCount of any fixation window 1000ms step 500ms across mea
 - **`label <text>`** is the name shown in the app. The default is the id.
 
 Clauses may come in any order, each once; the stored line has them in one
-order. A name that is also a keyword goes in quotes (`of aoi "stat"`), and
-`#3` is the AOI in position 3 of a stimulus. A metric of an id that exists is
-replaced. What cannot be said is refused with what the base does accept, for
+order. A name that is also a keyword goes in quotes (`of aoi 'stat'`). An AOI
+is named, never taken by its position (`#3` is refused): a merge or a replay
+onto files that list AOIs in another order would point a position at another
+AOI and say nothing. A metric of an id that exists is replaced. What cannot be said is refused with what the base does accept, for
 instance `of all` on `fixationDuration`:
 
 ```
@@ -193,24 +243,26 @@ for recordings, the saved one for a workspace); it does not replace it.
 
 ### Where operations come from
 
-- **Export** then **Operations (text)** in the app: a file of the lines above for the workspace as it stands.
+- **Export** then **Operations (text)** in the app: a file of the lines above for the workspace as it stands. Its first line names the version that wrote it, so a line a newer version wrote, and this one does not know, is said to need an update.
+- **A study**: `--do other.gazeplotter` replays its analysis (the same lines) onto the recordings of this `set`. That is how a study grows: recordings are not added to a study, and `set new.gazeplotter <all the recordings> --do old.gazeplotter` makes the study of all of them with the old one's analysis. The history names the study replayed (`from`, with its SHA-256); its plots and media stay in it.
 - The ZIP of a [Metric Data export](/docs/export/metric-data/#sidecar-codebook) with the codebook enabled, beside the codebook.
-- The `history` of a study (`inspect` shows it) holds the operations of every call, as typed: to repeat a study on other recordings, `set` them with those lines in order.
+- The `history` of a study (`inspect` shows it) holds the operations of every call: `do` in full form, `typed` as typed where that differs.
 
-Replaying operations renames by source name, joins what the renames gave
-one name, selects by displayed name, then installs the metric through the same
-constructor the app uses. Nothing is skipped silently and nothing is
-guessed. If anything cannot be applied, nothing is computed or written: each
-item is listed on stderr with its line and the reason, and the run exits with
-code 2. That covers a name that matches nothing, a line that is not an
-operation, and a metric with an unknown base, parameter, value, or
-projection, or a projection the metric does not support. The operations
-after a failing one still run, so all of the failures are listed at once.
-`--lenient` goes on without those lines and lists them as a warning. A file
-of operations may be UTF-8 or UTF-16 (as PowerShell writes it). A merge joins
-one entity that was split across files; a merge whose members record on the
-same stimulus is refused, as it is in the app, because pooling repeated
-sessions would be a different analysis. It is listed with the rest.
+Replaying operations renames, joins what the renames gave one name, selects
+by displayed name, then installs the metric through the same constructor the
+app uses. Nothing is skipped silently and nothing is guessed. If anything
+cannot be applied, nothing is computed or written: each item is listed on
+stderr with its line and the reason, and the run exits with code 2. That
+covers a name that matches nothing, a line that is not an operation, and a
+metric with an unknown base, parameter, value, or projection, or a
+projection the metric does not support. The operations after a failing one
+still run, so all of the failures are listed at once. A line is done whole
+or not at all: one that could be done in part is not done. `--lenient` goes
+on without those lines and lists them as a warning; it does not correct a
+name. A merge joins one entity that was split across files; a merge whose
+members record on the same stimulus is refused, as it is in the app, because
+pooling repeated sessions would be a different analysis. It is listed with
+the rest.
 
 ### What operations do not contain
 
@@ -232,15 +284,17 @@ npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
 
 | Command | Output |
 | --- | --- |
-| `set <study> [files...]` | The only command that writes, and the only one that reads recordings. The study comes first and is made if it is not there; recordings follow, with their CSV event files. Given an existing study, it changes it in place (written beside, then moved over): `--do` applies operations (renames, selections, metrics, the design), each reported. Every call is logged in the study: when, version, the recordings by name, and the operations as typed. It prints a short first look (names, what is shared, trials with no fixation), so no `inspect` is needed before the next step. |
+| `set <study> [files...]` | The only command that writes, and the only one that reads recordings. The study comes first and is made if it is not there; recordings follow, with their CSV event files. Given an existing study, it changes it in place (written beside, then moved over), and a study made in the app keeps its plots and media: `--do` applies operations (renames, selections, metrics, the design), each reported. Recordings are not added to an existing study (see [Where operations come from](#where-operations-come-from)); event files are. Every call is logged in the study: when, version, the recordings by name, and the operations as typed. It prints a short first look (names, what is shared, trials with no fixation), so no `inspect` is needed before the next step. |
 | `inspect <study>` | What the study contains, as JSON: participants, stimuli, AOIs and event channels (once, when every stimulus has the same), the participants `missing` on a stimulus (no fixation there) and its time span, selections, the metric instances it can feed (to name in `--metrics`), its design, its `history`, and `trials`: how many of participants × stimuli have no fixation, which is why a table has fewer rows |
 | `run <study>` | The metrics table as CSV, to stdout or to `--out` |
 | `help` | The commands and options, in short |
 | `help metrics` | Every base metric in the library, a line each: id, unit, shape, description |
 | `help metrics <word...>` | Those metrics in full, by id or by a word of the id or label: parameters with defaults and allowed values, scopes, and a line to copy |
+| `help operations [verb]` | The grammar of `--do`, with examples |
+| `<command> --help` | What that command takes, and a line to copy |
 
 `gazeplotter --help` prints all of this in short, with the operations;
-`--version` prints the version. An option a command does not read is an
+`gazeplotter run --help` only what `run` takes; `--version` prints the version. An option a command does not read is an
 error, as is an unknown command or option; the message names the nearest
 one when one is near. `--out` never overwrites a file the run reads.
 
@@ -249,8 +303,7 @@ with their CSV event files, or `.gazeplotter` workspaces; several workspaces
 [combine into one](/docs/export/workspace#combining-workspaces), and so do
 several recordings, but not the two kinds together. A `*` in a file name is
 expanded by the command itself where the shell does not (PowerShell, cmd).
-In PowerShell, put an operation in single quotes (`--do 'rename aois "Logo *" Logo'`),
-or in a file. A saved
+For operations with names in quotes, see [Quoting](#quoting). A saved
 workspace opens with its merges applied, as in the app.
 
 A metric in the table is a configured instance: a base metric from the
@@ -300,6 +353,9 @@ Reading the table:
 - The `Metric` column holds the name you asked by in `--metrics`. With `all`
   it holds the instance id, because labels repeat across
   instances. The command line does not print labels.
+- `Participant_ID` is the participant's position in the study: a study made
+  from the same files given in another order numbers them otherwise. Join
+  tables on `Participant`, the name.
 - `Participant_ID`, `Participant`, and `Stimulus` come first, then only the
   columns the chosen metrics need (`Window_Start` and `Window_End`, `AOI`,
   `From_AOI` and `To_AOI`, `Participant_B`), then `Metric`, `Unit`, `Value`.
@@ -329,9 +385,9 @@ Options for `set`:
 
 | Option | Meaning |
 | --- | --- |
-| `--do <operation or file>` | An [operation](#operations), or a file of them, one a line. Repeatable, applied in order, each reported; `set` only |
-| `--prompt <id=value>` | Answer a format prompt. Tobii exports with an Event column ask `tobii-parsing-input`; see below |
-| `--lenient` | Go on without what could not be applied, and exit 0 |
+| `--do <operation, file, study or ->` | An [operation](#operations); a file of them, one a line; a study, whose analysis is replayed; or `-`, the lines piped in. Repeatable, applied in order, each reported; `set` only |
+| `--prompt <id=value>` | Answer a format question. A Tobii export with an Event column asks `tobii-parsing-input`: `media`, `intervals`, `web`, or `"markers <start> <end>"`; see below |
+| `--lenient` | Go on without what could not be applied (each listed), and exit 0; it does not correct a name |
 
 Options for `run`:
 
@@ -346,8 +402,8 @@ Options for `run`:
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
 | `--codebook` | Also write the codebook beside the table. Needs `--out` |
 | `--decimal ,` | Decimal comma instead of point, as Excel writes CSV in comma-decimal locales: `;` between columns and a byte-order mark first |
-| `--out <file.csv>` | Write to that file (a name, not a folder); `<stem>.run.json` records the run |
-| `--lenient` | Go on without what could not be applied, and exit 0 (also for an empty table) |
+| `--out <file.csv>` | Write to that file (a name, not a folder; the folder is made); `<stem>.run.json` records the run |
+| `--lenient` | Go on without what could not be applied, and exit 0; a table with no rows still exits 2 |
 
 ### What was read
 
@@ -378,7 +434,7 @@ If your stimuli are named after their conditions (`Map_easy`, `Map_hard`, `Text_
 name into columns. Write one name as a pattern, with each part that changes in `{braces}`:
 
 ```sh
-gazeplotter set study.gazeplotter --do 'design stimulus {task}_{difficulty}'
+gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}"
 gazeplotter run study.gazeplotter --metrics scalar --out trials.csv
 ```
 
@@ -400,8 +456,9 @@ The design is stored in the study, so `run` needs nothing more.
   the pattern and the levels (`design`).
 
 The run record lists the study with its SHA-256, the recordings it was
-made from with their size and SHA-256, the participants, stimuli, and metric ids
-used, the instances of the library the table could not hold (`leftOut`), the
+made from with their size and SHA-256, the participants and stimuli, each
+metric as its full line (`metric <id> = ...`, every default written out, so
+the record defines the numbers even after the study changes), the instances of the library the table could not hold (`leftOut`), the
 time range, the layout, the row count, the trials (participant and
 stimulus) with no fixation and so no rows (`noFixation`), what `--lenient` went on without
 (`notApplied`), and the arguments that repeat the run (`rerun`: the study
@@ -426,14 +483,14 @@ Exit codes:
 | --- | --- |
 | 0 | Done |
 | 1 | An error: a file could not be read or parsed, a command or option is unknown, repeated, or invalid, no metrics were chosen, a file of operations cannot be read |
-| 2 | Nothing was computed, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows |
+| 2 | Nothing was computed or written, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows, also with `--lenient` |
 
-The Tobii prompt (a `set` option) takes a JSON parsing configuration, matching the app's
-options: an empty value (`--prompt tobii-parsing-input=`) for Media Column,
-`{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}`
-for Interval Events, the same keys with your own suffixes (such as `_start`
-and `_end`) for Custom Markers, and `{"stimulusWeb":true}` for Web Stimulus
-Events. A literal `""` is not an empty value and fails. Headlessly the prompt
+The Tobii question (a `set` option) is answered in words, as the app's dialog
+offers them: `media` (stimuli from the media column), `intervals` (Interval
+Events, `IntervalStart` and `IntervalEnd`), `web` (Web Stimulus Events), or
+`markers <start> <end>` with your own suffixes:
+`--prompt "tobii-parsing-input=markers _start _end"`. Words, not JSON: Windows
+PowerShell 5.1 drops the quotes inside an argument. Headlessly the question
 must be answered; the app asks in a dialog.
 
 From R or Python, call the command and read the table (on Windows the

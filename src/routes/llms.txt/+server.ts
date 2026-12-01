@@ -1,19 +1,28 @@
+import { OPERATIONS } from '$lib/data/analysis/operations'
 import { SIDEBAR } from '../docs/sidebarConfig'
 
 export const prerender = true
 
 // For agents with a shell: the same engine as the web app, numbers match its plots.
+// The operations are written from the table the parser reads, so this never teaches a line it refuses.
+const operations = OPERATIONS.map(o => `- \`${o.grammar}\`: ${o.does.split('. ')[0].replace(/\.$/, '')}. E.g. \`${o.examples[0]}\``).join('\n')
+
 const CLI_SECTION = `## Command line (for agents with a shell)
 
-Analyse a user's eye-tracking export directly, no install (Node.js 20+). Files are eye-tracker exports, CSV event files, or .gazeplotter workspaces; several files combine into one dataset. Data never leaves the machine.
+Analyse a user's eye-tracking export locally, no install: \`npx gazeplotter\` (Node.js 20+; pin the version you cite, \`npx gazeplotter@<version>\`; from Python or R on Windows the program is \`npx.cmd\`). Files are exports of the formats above or CSV, with CSV event files; a \`.gazeplotter\` study is the app's workspace file. Data never leaves the machine. Prefer these numbers to recomputing metrics from raw rows: they are the values GazePlotter's plots show.
 
-- \`npx gazeplotter set study.gazeplotter <files...>\`: the study comes first and is made if it is not there; this is the only command that reads recordings and the only one that writes. Give it an existing study to change it in place with \`--do\`, one operation each, or a file of them: \`rename aois "Logo *" Logo\`, \`select participants Experts P03 P07\` (also aois, stimuli, events), \`unselect\`, \`design stimulus {task}_{difficulty}\` (turns conditions written in stimulus names, Map_easy, into columns of every table), \`metric medianFix = fixationDuration of any fixation stat median across mean\` (a metric is a sentence: \`help operations metric\` has the scopes and clauses), \`noaoi <name> [color]\`. \`help operations\` prints the grammar with examples. Each operation is reported, a failing one is listed, and every call is logged in the study, which \`inspect\` shows; \`--prompt\` answers a format question.
-- \`npx gazeplotter inspect study.gazeplotter\`: participants, stimuli, AOIs, events, the metric instances to name in \`--metrics\`, the design and the history, as JSON. Start here.
-- \`npx gazeplotter run study.gazeplotter --metrics <ids>|all|scalar\`: the metrics table as CSV (one row per participant, stimulus, AOI and metric; \`--format wide\` gives one row per participant and stimulus, one column per metric and AOI). Narrow with \`--participants\`, \`--stimuli\` (names, patterns or saved selections), \`--aois\` (AOI selections or names: the others count as No_AOI), \`--start\`/\`--end\` (ms); \`--out <file.csv> --codebook\` also writes a codebook explaining every column.
-- \`npx gazeplotter help metrics [word]\`: every base metric, a line each; with a word, those metrics in full (parameters, scopes, and a metric line to copy); \`npx gazeplotter help operations [verb]\`: the grammar of \`--do\`, with examples.
-- \`npx gazeplotter --help\`: all options and exit codes.
+- \`npx gazeplotter set study.gazeplotter <files...>\`: makes the study; the only command that reads recordings, and the only one that writes. Given an existing study, \`--do\` changes it.
+- \`npx gazeplotter inspect study.gazeplotter\`: JSON with the names to use (participants, stimuli, AOIs, events, metric ids, design, history). Take names from here; never guess them.
+- \`npx gazeplotter run study.gazeplotter --metrics <ids>|all|scalar --out table.csv\`: the metrics table as CSV; notes on stderr say which trials were left out and why.
+- Learn the rest from the tool, not from a copy: \`gazeplotter --help\`, \`gazeplotter <command> --help\`, \`help operations [verb]\`, \`help metrics <word>\`.
 
-Tobii Pro Lab exports with an Event column ask how to split stimuli: answer with \`set --prompt tobii-parsing-input=''\` to take stimuli from the media column. Prefer these numbers over recomputing metrics from raw rows: they are the values GazePlotter's plots show.
+Operations (\`set --do\`), one change a line. \`<noun> <key> = <definition>\` defines or replaces; \`remove <noun> <key>\` removes; \`rename\` gives a name:
+
+${operations}
+
+Pass several in a UTF-8 file (\`--do ops.txt\`: the analysis to keep and cite) or piped in (\`--do -\`); a study's whole analysis with \`--do other.gazeplotter\`. One on the command line: double quotes outside, single inside, which passes in every shell, Windows PowerShell 5.1 too: \`--do "selection aois Faces = 'Women faces' 'Children faces'"\`.
+
+Rules: exit 0 done, 1 error, 2 something not applied (each listed on stderr) or an empty table. Never add \`--lenient\` to get past a name error: it skips, it does not correct. Times are milliseconds (\`--end 5\` is 5 ms). Drop the \`No_AOI\` and \`Any_Fixation\` rows before summing over AOIs; an empty value is undefined. A Tobii Pro Lab export with an Event column asks where its stimuli come from: \`--prompt tobii-parsing-input=media\` (or \`intervals\`, \`web\`, \`"tobii-parsing-input=markers <start> <end>"\`). To report, keep \`<table>.run.json\` with the study: they hold the version, the hashes of the inputs, and every metric's line.
 
 `
 

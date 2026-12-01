@@ -34,9 +34,9 @@ const call = async (argv: string[]) => {
 }
 
 /**
- * The command line as it is typed: only `import` reads recordings, so a test that
- * names recordings for another command imports them first (with the options
- * `import` takes) and runs the command on the study that makes.
+ * The command line as it is typed: only `set` reads recordings, so a test that
+ * names recordings for another command makes a study of them first (with the
+ * options `set` takes) and runs the command on that study.
  */
 const run = async (argv: string[]) => {
   const [command, ...rest] = argv
@@ -63,7 +63,7 @@ const run = async (argv: string[]) => {
   const imported = await call(['set', study, ...files, ...toImport])
   if (imported.code !== 0) return imported
   const result = await call([command, study, ...toCommand])
-  // What import says about the files (warnings, the design as read) comes first; that it wrote a file is the helper's.
+  // What set says about the files (warnings, the design as read) comes first; that it wrote a file is the helper's.
   return { ...result, err: imported.err.replace(/^Wrote .*\n/m, '') + result.err, notes: imported.notes + result.notes }
 }
 
