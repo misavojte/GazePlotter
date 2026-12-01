@@ -234,9 +234,9 @@ export const recordingMsText = (v: number | undefined): string | null => {
 
 /** An anchor term with its ms offset: `Task start + 200 ms`; an offset that rounds to 0 ms prints none. */
 export const offsetText = (term: string, ms: number | undefined): string => {
-  const signed = relMs(ms ?? 0)
-  if (signed === '0') return term
-  return `${term} ${signed.startsWith('−') ? `− ${signed.slice(1)}` : `+ ${signed}`} ms`
+  const signed = recordingMsText(ms)
+  if (!signed) return term
+  return `${term} ${signed.startsWith('−') ? `− ${signed.slice(1)}` : `+ ${signed}`}`
 }
 
 /**

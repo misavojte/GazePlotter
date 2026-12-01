@@ -10,6 +10,7 @@ import {
   eventRangeText,
   isDuring,
   occurrenceWord,
+  offsetText,
   recordingMsText,
   resolveTimeWindow,
   resolveWindows,
@@ -69,10 +70,19 @@ describe('recordingMsText', () => {
   it('rounds once and drops a bound that rounds to 0 ms', () => {
     expect(recordingMsText(undefined)).toBeNull()
     expect(recordingMsText(NaN)).toBeNull()
+    expect(recordingMsText(Infinity)).toBeNull()
     expect(recordingMsText(0.4)).toBeNull()
     expect(recordingMsText(0.5)).toBe('1 ms')
     expect(recordingMsText(1200.4)).toBe('1200 ms')
     expect(recordingMsText(-2.5)).toBe('−3 ms')
+  })
+})
+
+describe('offsetText', () => {
+  it('prints the bare term for an absent, non-finite or zero-rounding offset', () => {
+    for (const ms of [undefined, NaN, Infinity, -Infinity, 0.4]) expect(offsetText('Task start', ms)).toBe('Task start')
+    expect(offsetText('Task start', 200)).toBe('Task start + 200 ms')
+    expect(offsetText('Task start', -500)).toBe('Task start − 500 ms')
   })
 })
 
