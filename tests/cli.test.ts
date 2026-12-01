@@ -984,6 +984,23 @@ describe('where operations come from', () => {
     expect((await call(['set', again, first])).err).toContain(`To use the analysis of ${first}: --do ${first}`)
   })
 
+  it('says when files of one call hold the same participant on a stimulus, and whether they look like two sessions', async () => {
+    const { dir, rec, file } = await study()
+    // The same rows again (a split or re-export): joined, identical rows kept once, said.
+    const again = await file('again.csv', GAZE)
+    const split = await call(['set', join(dir, 'split.gazeplotter'), rec, again])
+    expect(split.code).toBe(0)
+    expect(split.err).toMatch(/warning: 3 participant–stimulus cells held by rec\.csv and again\.csv joined \(P1 on Map_A, P2 on Map_A, P1 on Map_B\): \d+ identical rows kept once\n/)
+    expect(split.err).not.toContain('two sessions')
+    expect(JSON.parse((await call(['inspect', join(dir, 'split.gazeplotter')])).out).source.excluded.warnings[0]).toContain('joined')
+    // Rows of their own over the same span (a second session's trial starts at 0 too, with fixations of
+    // other lengths): said as two sessions.
+    const second = await file('second.csv', 'Time,Participant,Stimulus,AOI\n0,P1,Map_A,Region_2\n0.7,P1,Map_A,Region_2\n2.2,P1,Map_A,Region_1\n')
+    const sessions = await call(['set', join(dir, 'sessions.gazeplotter'), rec, second])
+    expect(sessions.err).toContain('held by rec.csv and second.csv joined (P1 on Map_A)')
+    expect(sessions.err).toContain('rows that overlap in time but differ in P1 on Map_A: two sessions of one participant? Check them')
+  })
+
   it('adds recordings to a study in place: its analysis holds for them', async () => {
     const { dir, rec, file } = await study()
     const first = join(dir, 'first.gazeplotter')

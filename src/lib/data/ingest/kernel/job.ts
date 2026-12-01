@@ -139,7 +139,7 @@ export class IngestJob {
         probe,
         userInput
       )
-      sink.beginFile(settings, match.def.emptyDatasetError?.(userInput) ?? null)
+      sink.beginFile(settings, match.def.emptyDatasetError?.(userInput) ?? null, source.name)
       await match.def.read(
         { opened, typeId: match.typeId, probe, settings, userInput },
         sink,
