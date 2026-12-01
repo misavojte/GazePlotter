@@ -73,6 +73,8 @@ describe('formatSizeProgress', () => {
 
   it('counts whole bytes when the total is under a kilobyte', () => {
     expect(formatSizeProgress(3, 6)).toBe('3 of 6 Bytes')
+    expect(formatSizeProgress(0, 1)).toBe('0 of 1 Byte')
+    expect(formatSizeProgress(1, null)).toBe('1 Byte')
   })
 
   it('uses its own unit without a total', () => {

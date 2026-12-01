@@ -25,7 +25,7 @@ const SIZE_UNITS = ['Bytes', 'KB', 'MB', 'GB']
 function sizeUnit(bytes: number): { divisor: number; label: string } {
   const power = bytes >= 1 ? Math.floor(Math.log(bytes) / Math.log(1024)) : 0
   const i = Math.min(power, SIZE_UNITS.length - 1)
-  return { divisor: 1024 ** i, label: SIZE_UNITS[i] }
+  return { divisor: 1024 ** i, label: bytes === 1 ? 'Byte' : SIZE_UNITS[i] }
 }
 
 /**
@@ -33,7 +33,6 @@ function sizeUnit(bytes: number): { divisor: number; label: string } {
  */
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 Bytes'
-  if (bytes === 1) return '1 Byte'
   const { divisor, label } = sizeUnit(bytes)
   // parseFloat trims trailing zeros (1.00 -> 1)
   return parseFloat((bytes / divisor).toFixed(2)) + ' ' + label
