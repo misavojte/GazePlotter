@@ -624,7 +624,7 @@ describe('cli', () => {
     // Names that do not fit stop the study from being made, each said once; --lenient leaves their cells empty.
     const odd = await run([...metric, ...design('{task}_easy')])
     expect(odd.code).toBe(2)
-    expect(odd.err).toContain('design {task}_easy: 2/4 stimuli do not fit: Map_hard, Photo_hard')
+    expect(odd.err).toContain('design stimuli = {task}_easy: 2/4 stimuli do not fit: Map_hard, Photo_hard')
     const lenient = await run([...metric, ...design('{task}_easy'), '--lenient'])
     expect(lenient.code).toBe(0)
     expect(lenient.out).toContain(',Map_hard,,visitCount-any,')
@@ -842,7 +842,7 @@ describe('a design pattern with literal text', () => {
     const bare = await run(['inspect', rec, '--do', 'design stimuli = {task}_{step}'])
     expect(bare.code).toBe(0)
     expect(bare.notes).toContain('step: 10pt, 12pt')
-    expect(bare.notes).toContain('hint: every step value ends in "pt"; with that text in the pattern the values are numbers: {task}_{step}pt')
+    expect(bare.notes).toContain('hint: every step value ends in "pt"; with that text in the pattern the values are numbers: design stimuli = {task}_{step}pt')
     // With the text in the pattern the values are numbers, and nothing more is said.
     const literal = await run(['inspect', rec, '--do', 'design stimuli = {task}_{step}pt'])
     expect(literal.notes).toContain('step: 10, 12')

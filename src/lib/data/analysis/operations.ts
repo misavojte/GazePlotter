@@ -200,6 +200,9 @@ function patternWord(pattern: string): string {
   return quote(pattern)
 }
 
+/** The line of a design pattern, as it is written back and quoted in messages. */
+export const designLine = (pattern: string) => `design stimuli = ${patternWord(pattern)}`
+
 /** The definition after `=`: one quoted word as it is, else the words joined by a space. */
 const definition = (toks: Tok[]) => (toks.length === 1 && toks[0].quoted ? toks[0].text : toks.map(t => t.text).join(' '))
 
@@ -314,7 +317,7 @@ export const OPERATIONS: readonly Verb[] = [
         return fail(data, `${axis === undefined ? 'which names?' : `no design of ${axis}`}: conditions are read from stimulus names, design stimuli = <pattern>${pointer('design')}`)
       const pattern = definition(toks.slice(2))
       if (!pattern) return fail(data, `usage: ${this.grammar}${pointer('design')}`)
-      return done(data, { design: { stimulus: pattern } }, () => 'set', `design stimuli = ${patternWord(pattern)}`)
+      return done(data, { design: { stimulus: pattern } }, () => 'set', designLine(pattern))
     },
   },
   {
@@ -446,7 +449,7 @@ export function applyOperation(data: DataType, line: string): Applied {
 /** The operations that make `analysis`, in the order that replays it. */
 export function analysisToOperations(analysis: Analysis): string[] {
   const out: string[] = []
-  if (analysis.design?.stimulus) out.push(`design stimuli = ${patternWord(analysis.design.stimulus)}`)
+  if (analysis.design?.stimulus) out.push(designLine(analysis.design.stimulus))
   const { renames, selections } = analysis
   // An Analysis renames by name in the file. A line takes a name shown first, so where a
   // `from` is also a name some rename gives (a swap), it says `file:`.

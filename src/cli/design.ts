@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getStimulus } from '$lib/data/engine/selectors'
 import { TABLE_COLUMNS } from '$lib/data/export/mappers/metrics'
+import { designLine } from '$lib/data/analysis/operations'
 import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
@@ -19,7 +20,7 @@ function literalHint(name: string, values: string[], source: string): string | n
   const core = (v: string) => v.slice(prefix.length, v.length - suffix.length)
   if ((!prefix && !suffix) || !distinct.every(v => NUMBER.test(core(v)))) return null
   const where = prefix && suffix ? `starts with "${prefix}" and ends in "${suffix}"` : prefix ? `starts with "${prefix}"` : `ends in "${suffix}"`
-  return `hint: every ${name} value ${where}; with that text in the pattern the values are numbers: ${source.replace(`{${name}}`, `${prefix}{${name}}${suffix}`)}`
+  return `hint: every ${name} value ${where}; with that text in the pattern the values are numbers: ${designLine(source.replace(`{${name}}`, `${prefix}{${name}}${suffix}`))}`
 }
 
 /**
@@ -41,10 +42,10 @@ export function factorsFromNames(engine: DataEngine, stimulusIds: number[], sour
   }
   const some = (names: string[]) => `${names.slice(0, 4).join(', ')}${names.length > 4 ? `, … (${names.length})` : ''}`
   if (none.length > 0)
-    unmatched.push(`design ${source}: ${none.length}/${stimulusIds.length} stimuli do not fit: ${some(none)}`)
+    unmatched.push(`${designLine(source)}: ${none.length}/${stimulusIds.length} stimuli do not fit: ${some(none)}`)
   if (unclear.length > 0)
     unmatched.push(
-      `design ${source}: ${unclear.length} stimuli fit it more than one way: ${some(unclear)}. ` +
+      `${designLine(source)}: ${unclear.length} stimuli fit it more than one way: ${some(unclear)}. ` +
         'Put text between the factors that only one place has.'
     )
   const rows = [...read.values()]
@@ -53,7 +54,7 @@ export function factorsFromNames(engine: DataEngine, stimulusIds: number[], sour
   const grid = levels.reduce((product, list) => product * list.length, 1)
   const hints = pattern.factors.flatMap((name, i) => literalHint(name, levels[i], source) ?? [])
   const note =
-    `note: design ${source}: ${rows.length}/${stimulusIds.length} stimuli; ` +
+    `note: ${designLine(source)}: ${rows.length}/${stimulusIds.length} stimuli; ` +
     pattern.factors.map((name, i) => `${name}: ${levels[i].join(', ')}`).join('; ') +
     `; ${combinations}/${grid} combinations${rows.length > combinations ? `, ${rows.length - combinations} repeat` : ''}` +
     hints.map(hint => `; ${hint}`).join('') +
