@@ -332,7 +332,7 @@ describe('time-axis cursor', () => {
 describe('mark parity', () => {
   it('marks a strip as one tonal band, with no outline', () => {
     const row = recorder()
-    markCrosshairStrip(row.ctx, 100, 50, 400, 20, 0.2, 'x')
+    markCrosshairStrip(row.ctx, 100, 50, 400, 20, 0.2)
     // The band is a filled subpath, not a bare fillRect: strips that meet share the
     // one pass, so their overlap cannot stack alpha and read as its own weight.
     expect(row.rects).toEqual([100, 50, 400, 20])
@@ -342,9 +342,43 @@ describe('mark parity', () => {
     expect(row.strokes).toHaveLength(0)
 
     const col = recorder()
-    markCrosshairStrip(col.ctx, 100, 50, 20, 400, 0.2, 'y')
+    markCrosshairStrip(col.ctx, 100, 50, 20, 400, 0.2)
     expect(col.rects).toEqual([100, 50, 20, 400])
     expect(col.strokes).toHaveLength(0)
+  })
+
+  it('draws one strip as save, alpha, path, rounded rect, fill, restore', () => {
+    const calls: unknown[][] = []
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (t, k) => (k in t ? t[k as string] : (...a: unknown[]) => calls.push([String(k), ...a])),
+      set: (t, k, v) => ((t[k as string] = v), calls.push([`set ${String(k)}`, v]), true),
+    }) as unknown as CanvasRenderingContext2D
+    markCrosshairStrip(ctx, 1, 2, 40, 20, 0.15)
+    markCrosshairStrip(ctx, 1, 2, 4, 20, 0.08) // narrower than 2 × 3px: radius clamps to half the width
+    markCrosshairStrip(ctx, 1, 2, 0, 20, 0.08) // degenerate: radius never negative
+    expect(calls).toEqual([
+      ['save'],
+      ['set globalAlpha', 0.15],
+      ['set fillStyle', CROSSHAIR_COLOR],
+      ['beginPath'],
+      ['roundRect', 1, 2, 40, 20, 3],
+      ['fill'],
+      ['restore'],
+      ['save'],
+      ['set globalAlpha', 0.08],
+      ['set fillStyle', CROSSHAIR_COLOR],
+      ['beginPath'],
+      ['roundRect', 1, 2, 4, 20, 2],
+      ['fill'],
+      ['restore'],
+      ['save'],
+      ['set globalAlpha', 0.08],
+      ['set fillStyle', CROSSHAIR_COLOR],
+      ['beginPath'],
+      ['roundRect', 1, 2, 0, 20, 0],
+      ['fill'],
+      ['restore'],
+    ])
   })
 
   it('gives the local crosshair and the cursor the same strip, less the crossing', () => {

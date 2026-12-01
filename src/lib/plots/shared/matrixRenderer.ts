@@ -429,7 +429,6 @@ function matrixRowRect(geom: MatrixGeom, row: number): HighlightRect {
     y: yOffset + row * cellHeight,
     width: gridWidth,
     height: cellHeight,
-    along: 'x',
     alpha: MATRIX_STRIP_ALPHA,
   }
 }
@@ -441,7 +440,6 @@ function matrixColRect(geom: MatrixGeom, col: number): HighlightRect {
     y: yOffset,
     width: cellWidth,
     height: gridHeight,
-    along: 'y',
     alpha: MATRIX_STRIP_ALPHA,
   }
 }

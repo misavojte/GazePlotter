@@ -22,7 +22,7 @@ import {
   clipRect,
   CROSSHAIR_COLOR,
   CROSSHAIR_DASH,
-  fillCrosshairBand,
+  markCrosshairStrip,
   markCrosshairStrips,
   pixelLayer,
   rowStrips,
@@ -436,8 +436,8 @@ function drawHoveredWindowChrome(
     // 0.15). Both come from this participant's own window.
     const win = spanX(w.windowStartMs, w.windowEndMs)
     const step = spanX(w.startMs, w.endMs)
-    if (win.width > 0) fillCrosshairBand(ctx, win.x, y, win.width, h, 0.08)
-    if (step.width > 0) fillCrosshairBand(ctx, step.x, y, step.width, h, 0.15)
+    if (win.width > 0) markCrosshairStrip(ctx, win.x, y, win.width, h, 0.08)
+    if (step.width > 0) markCrosshairStrip(ctx, step.x, y, step.width, h, 0.15)
     return step
   }
 
@@ -459,7 +459,7 @@ function drawHoveredWindowChrome(
       const step = bandWindow(w, frame.y + p * rowHeight, rowHeight)
       // The row under the pointer, banded twice, so it reads as the one you are on.
       if (p === hoveredParticipantIndex && step.width > 0) {
-        fillCrosshairBand(ctx, step.x, frame.y + p * rowHeight, step.width, rowHeight, 0.15)
+        markCrosshairStrip(ctx, step.x, frame.y + p * rowHeight, step.width, rowHeight, 0.15)
       }
     }
   }

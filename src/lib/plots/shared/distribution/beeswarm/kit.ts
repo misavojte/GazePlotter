@@ -322,11 +322,11 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       // The shared strip mark (a tonal band, as in the scarf and the matrices),
       // plus the one guide at the pointer's value.
       if (scene.isVertical) {
-        markCrosshairStrip(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2, 'y')
+        markCrosshairStrip(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2)
         const y = alignToPixelCenter(mouseValuePx)
         strokeCrosshairGuides(ctx, [plotLeft, y, plotLeft + plotWidth, y])
       } else {
-        markCrosshairStrip(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2, 'x')
+        markCrosshairStrip(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2)
         const x = alignToPixelCenter(mouseValuePx)
         strokeCrosshairGuides(ctx, [x, plotTop, x, plotTop + plotHeight])
       }

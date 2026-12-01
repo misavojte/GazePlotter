@@ -176,29 +176,6 @@ export const CROSSHAIR_DASH = [2, 2]
 const STRIP_RADIUS = 3
 
 /**
- * Translucent crosshair band — the shared hover-highlight fill. Alpha varies
- * by plot, and bands may stack (evolving-metrics layers a 0.08 window band
- * under a 0.15 step band); each call composites like a bare fillRect.
- */
-export function fillCrosshairBand(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  alpha: number
-): void {
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.fillStyle = CROSSHAIR_COLOR
-  // The strip mark's soft corners, so every hover tint shares one shape.
-  ctx.beginPath()
-  ctx.roundRect(x, y, width, height, Math.max(0, Math.min(STRIP_RADIUS, width / 2, height / 2)))
-  ctx.fill()
-  ctx.restore()
-}
-
-/**
  * Dashed 1px crosshair guide lines, batched into one stroke.
  * `segments` is flat [x1, y1, x2, y2, ...]; callers align the varying
  * coordinate with alignToPixelCenter for crispness.
@@ -254,7 +231,6 @@ export interface HighlightRect {
   width: number
   height: number
   alpha?: number
-  along?: 'x' | 'y' | 'both'
 }
 
 /** One full-band strip per row (rows `pitch` apart from `band.y`), for markCrosshairStrips. */
@@ -270,7 +246,6 @@ export const rowStrips = (
     width: band.width,
     height: pitch,
     alpha,
-    along: 'x',
   }))
 
 /**
@@ -298,16 +273,16 @@ export function markCrosshairStrips(
   ctx.beginPath()
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]
-    ctx.roundRect(r.x, r.y, r.width, r.height, Math.max(0, Math.min(STRIP_RADIUS, r.width / 2, r.height / 2)))
+    const radius = Math.max(0, Math.min(STRIP_RADIUS, r.width / 2, r.height / 2))
+    ctx.roundRect(r.x, r.y, r.width, r.height, radius)
   }
   ctx.fill()
   ctx.restore()
 }
 
-
 /**
  * THE strip mark: "this row / column is designated". A tonal band with soft
- * corners; `along` says which way it runs (`'x'` a row, `'y'` a column).
+ * corners. Bands may stack (evolving-metrics layers a 0.08 window under a 0.15 step).
  */
 export function markCrosshairStrip(
   ctx: CanvasRenderingContext2D,
@@ -315,10 +290,9 @@ export function markCrosshairStrip(
   y: number,
   width: number,
   height: number,
-  alpha: number,
-  along: 'x' | 'y'
+  alpha: number
 ): void {
-  markCrosshairStrips(ctx, [{ x, y, width, height, alpha, along }])
+  markCrosshairStrips(ctx, [{ x, y, width, height, alpha }])
 }
 
 /**

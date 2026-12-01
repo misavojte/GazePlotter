@@ -10,7 +10,7 @@ import { AXIS_CONFIG, drawRowLabels, truncatedRowLabels } from '$lib/plots/share
 import {
   alignToPixelCenter,
   clipRect,
-  fillCrosshairBand,
+  markCrosshairStrip,
   strokeCrosshairGuides,
 } from '$lib/plots/shared/canvasUtils'
 import {
@@ -423,8 +423,8 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       const halfWindowPx = (windowBins * binWidth) / 2
       const xStart = Math.max(frame.x, binCenterX - halfWindowPx)
       const xEnd = Math.min(frame.x + frame.width, binCenterX + halfWindowPx)
-      if (xEnd > xStart) fillCrosshairBand(ctx, xStart, frame.y, xEnd - xStart, frame.height, 0.08)
-      fillCrosshairBand(ctx, binX, frame.y, binWidth, frame.height, 0.15)
+      if (xEnd > xStart) markCrosshairStrip(ctx, xStart, frame.y, xEnd - xStart, frame.height, 0.08)
+      markCrosshairStrip(ctx, binX, frame.y, binWidth, frame.height, 0.15)
 
       const x = alignToPixelCenter(hover.x)
       strokeCrosshairGuides(ctx, [x, frame.y, x, frame.bottom])
