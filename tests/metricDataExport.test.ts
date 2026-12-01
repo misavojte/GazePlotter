@@ -520,6 +520,35 @@ describe('Metric Data Export Mapping', () => {
   })
 })
 
+describe('wide-format header dedup', () => {
+  it('suffixes metric labels that collide with key columns or with each other', async () => {
+    const data = createTestData()
+    const labels = ['Participant', 'Stimulus', 'Mean dwell', 'Mean_dwell']
+    data.metricInstances.push(
+      ...labels.map((label, i) => ({
+        id: `scalar-${i}`,
+        baseId: 'absoluteTime',
+        params: {},
+        label,
+        projection: { kind: 'aggregate-aoi' as const, reducer: 'max' as const },
+      }))
+    )
+    const res = await exportWith(loadedEngine(data), {
+      metricInstanceIds: labels.map((_, i) => `scalar-${i}`),
+      format: 'wide',
+    })
+    expect(res.dataContent.split('\n')[0].split(',')).toEqual([
+      'Participant_ID',
+      'Participant',
+      'Stimulus',
+      'Participant_2',
+      'Stimulus_2',
+      'Mean_dwell',
+      'Mean_dwell_2',
+    ])
+  })
+})
+
 describe('wide-format column preview', () => {
   const inst = (label: string, kind: string): MetricInstance =>
     ({ id: label, baseId: 'x', params: {}, label, projection: { kind } }) as unknown as MetricInstance
