@@ -76,3 +76,8 @@ export function formatDuration(ms: number): string {
   const totalSeconds = Math.round(wholeMs / 1000)
   return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`
 }
+
+/** An issue's position in a modal: "at 1.23 s". */
+export function formatSecondsAt(seconds: number): string {
+  return `at ${seconds.toFixed(2)} s`
+}

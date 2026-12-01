@@ -4,6 +4,7 @@
   import Select from '$lib/shared/components/Select.svelte'
   import { HelpText, Section, ModalButtons } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
+  import { formatSecondsAt } from '$lib/shared/format'
   import type { IntervalDraftPreview } from '$lib/data/engine'
   import {
     buildEventDataWithIntervalChannels,
@@ -142,7 +143,7 @@
 
   const describeDetail = (preview: IntervalDraftPreview, index: number) => {
     const error = preview.errors[index]
-    const where = `${error.stimulus} · ${error.participant} at ${(error.timeMs / 1000).toFixed(2)} s`
+    const where = `${error.stimulus} · ${error.participant} ${formatSecondsAt(error.timeMs / 1000)}`
     const what =
       error.kind === 'double-start'
         ? `'${error.startChannel}' (${where}): a new start occurred while one was still open`

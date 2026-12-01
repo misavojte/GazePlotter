@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatFileSize,
   formatPlaybackTime,
+  formatSecondsAt,
   formatSizeProgress,
   sumFileSizes,
 } from '$lib/shared/format'
@@ -108,5 +109,17 @@ describe('sumFileSizes', () => {
 
   it('stays exact above 2^32', () => {
     expect(sumFileSizes([2 ** 32, 2 ** 32 + 5])).toBe(2 ** 33 + 5)
+  })
+})
+
+describe('formatSecondsAt', () => {
+  it.each([
+    [0, 'at 0.00 s'],
+    [1.2345, 'at 1.23 s'],
+    [59.999, 'at 60.00 s'],
+    [1.006, 'at 1.01 s'],
+    [1.004, 'at 1.00 s'],
+  ])('%s s -> %s', (seconds, expected) => {
+    expect(formatSecondsAt(seconds)).toBe(expected)
   })
 })

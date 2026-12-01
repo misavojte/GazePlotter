@@ -2,6 +2,7 @@
   import type { DatasetExclusionNotice } from '$lib/data/types'
   import { describePairingError } from '$lib/data/intervalPairing'
   import { Card } from '$lib/shared/components'
+  import { formatSecondsAt } from '$lib/shared/format'
   import MetadataSection from './MetadataSection.svelte'
   import InfoRow from './InfoRow.svelte'
 
@@ -45,7 +46,7 @@
               {#each notice.issues as issue (issue.kind + issue.timeSeconds)}
                 <li>
                   {describePairingError(issue.kind)}
-                  <span class="time">at {issue.timeSeconds.toFixed(2)} s</span>
+                  <span class="time">{formatSecondsAt(issue.timeSeconds)}</span>
                 </li>
               {/each}
             </ul>
