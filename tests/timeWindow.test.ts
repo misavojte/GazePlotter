@@ -118,6 +118,11 @@ describe('time windows from events', () => {
     expect(resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start', start: NaN })).toEqual(
       resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start' })
     )
+    expect(window({ startEvent: 'Task start', endEvent: 'Response', end: NaN })).toEqual(
+      window({ startEvent: 'Task start', endEvent: 'Response' })
+    )
+    expect(window({ endEvent: 'Response', end: NaN })).toEqual(window({ endEvent: 'Response' }))
+    expect(window({ start: Infinity, endEvent: 'Response' })).toEqual(window({ endEvent: 'Response' }))
   })
 
   it('resolves each kind of bound the way the design table says', () => {
