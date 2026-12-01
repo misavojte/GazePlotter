@@ -27,7 +27,8 @@ import {
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { leafOf } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
-import { quote, tokens, words } from './words'
+import { plainClone } from '$lib/shared/plainClone'
+import { quote,tokens, words } from './words'
 
 export { words }
 
@@ -265,8 +266,7 @@ export function applyOperation(data: DataType, line: string): Applied {
       if ('error' in parsed) return fail(`${parsed.error}${pointer('metric')}`)
       const { entry, normal } = parsed
       const id = entry.id ?? entry.baseId
-      // The engine's objects are reactive proxies, which structuredClone refuses.
-      const current = JSON.parse(JSON.stringify(data.metricInstances)) as typeof data.metricInstances
+      const current = plainClone(data.metricInstances)
       const existing = current.find(m => m.id === id)
       // What a table asks for by an id must keep its meaning: an id is replaced by the same base only, and a base's own name is its own.
       if (existing && existing.baseId !== entry.baseId)

@@ -24,6 +24,7 @@ import {
   type MetricInstance,
 } from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
+import { plainClone } from '$lib/shared/plainClone'
 
 export const ANALYSIS_SCHEMA = 1
 
@@ -370,8 +371,6 @@ const displayedName = (table: Table, id: number) => shown(table.data[id])
 const idsOf = (table: Table): number[] =>
   table.orderVector.length > 0 ? table.orderVector : table.data.map((_, i) => i)
 
-/** Metric instances are JSON; the round-trip also sheds engine state proxies. */
-const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 
 /**
  * The renames a table holds. With `was`, the same rows as they came before an
@@ -519,7 +518,7 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
     },
     ...(data.design ? { design: { ...data.design } } : {}),
     noAoi: { ...data.noAoiTreatment },
-    metrics: clone(data.metricInstances),
+    metrics: plainClone(data.metricInstances),
   }
 }
 
@@ -830,7 +829,7 @@ export function applyAnalysis(
       // An entry with a field this schema lacks (reported above) is not the metric that was meant.
       if (problems.length > 0 || strayKey(raw, Object.keys(METRIC))) return []
       ids.add(id)
-      const inst = carrySummaryStatistic(clone(raw))
+      const inst = carrySummaryStatistic(plainClone(raw))
       return [createMetricInstance({ ...inst, id, label: inst.label ?? id })!]
     }) ?? data.metricInstances
 

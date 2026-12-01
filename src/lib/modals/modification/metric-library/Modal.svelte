@@ -26,6 +26,7 @@
   } from '$lib/metrics/filters'
   import type { Projection } from '$lib/metrics'
   import type { CreateInstanceHandler } from '$lib/plots/shared/metricInstanceHandlers'
+  import { plainClone } from '$lib/shared/plainClone'
   import { pickMetricModal, configureMetricModal } from './definition-steps'
 
   export interface Props {
@@ -119,7 +120,7 @@
 
   function duplicateInstance(inst: MetricInstance) {
     const params = { ...inst.params }
-    const projection: Projection = JSON.parse(JSON.stringify(inst.projection))
+    const projection: Projection = plainClone(inst.projection)
     const label = `${inst.label} (copy)`
 
     modalState.push(configureMetricModal, {
