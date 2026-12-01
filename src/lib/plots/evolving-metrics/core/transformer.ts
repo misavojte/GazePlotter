@@ -43,7 +43,7 @@ import {
   type WindowedProjection,
 } from '$lib/metrics'
 import { getEvolvingMetricsXAxisLabel } from '../const'
-import type { LockedRows, TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import { lockEventOf, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import { fixationWindowSpans, timeWindowSpans } from './windowSpans'
 import type {
@@ -121,11 +121,17 @@ export function getEvolvingMetricsData(
   }
   // Each participant's measured span in recording ms, and where it sits on the
   // axis (`anchor` is its time 0). Locked: their own window, cut at their own
-  // end; the axis runs from the range start to the furthest row end.
+  // end; the axis runs from the range start to the furthest row end. On a start
+  // event the window starts at the anchor plus the start offset, unclamped (the
+  // engine's window is floored at 0), so every participant's grid lines up on
+  // the event; the query below skips the windows before time 0.
+  const onEvent = lockEventOf(settings) !== null
   const spans = participantIds.map((_, i) => {
     if (!locked) return { timeStart: settings.timelineMin ?? 0, timeEnd: settings.timelineMax ?? maxTime, anchor: 0 }
     const w = locked.windows[i]
-    return { timeStart: w.timeStart, timeEnd: w.timeEnd > 0 ? w.timeEnd : participantEnds[i], anchor: locked.anchors[i] }
+    const anchor = locked.anchors[i]
+    const timeStart = onEvent ? anchor + (settings.timelineStart ?? 0) : w.timeStart
+    return { timeStart, timeEnd: w.timeEnd > 0 ? w.timeEnd : participantEnds[i], anchor }
   })
   const timelineMin = locked ? (settings.timelineStart ?? 0) : (settings.timelineMin ?? 0)
   const timelineMax = locked
@@ -196,9 +202,16 @@ export function getEvolvingMetricsData(
   for (let p = 0; p < numParticipants; p++) {
     const pid = participantIds[p]
     const label = getParticipant(engine, pid).displayedName
+    // A grid start before time 0 keeps its grid: skip whole (queried) steps,
+    // never shift (as runWindowedGroup). Fixation windows have no time grid.
+    const gridStart = spans[p].timeStart
+    const timeStart =
+      gridStart >= 0 ? gridStart
+      : windowUnit === 'fixations' ? 0
+      : gridStart + Math.ceil(-gridStart / effStep) * effStep
     const scope: Scope = {
       engine, stimulusId, participantId: pid,
-      timeStart: spans[p].timeStart,
+      timeStart,
       // Clamp to this participant's own run end so windows past their data
       // aren't synthesised — they'd report 0 (count) or NaN (mean), conflating
       // missing data with real zero observations.
