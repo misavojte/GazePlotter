@@ -14,6 +14,7 @@
     resizeRect,
     snapStep,
     snapValue,
+    stepDecimals,
     toView,
     toWorld,
     unionRect,
@@ -474,7 +475,7 @@
     onchange(moveRect(region, dir[0] * by, dir[1] * by))
   }
 
-  const decimals = $derived(Math.max(0, -Math.floor(Math.log10(step))))
+  const decimals = $derived(stepDecimals(step))
 </script>
 
 <div class="frame" bind:clientWidth={width}>
