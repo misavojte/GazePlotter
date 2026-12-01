@@ -105,7 +105,8 @@ export const OPERATION_HELP = [
   },
 ] as const
 
-const GRAMMAR = OPERATION_HELP.map(o => o.grammar)
+/** The grammar of a verb, by its name: never by its place in the table. */
+const grammarOf = (verb: (typeof OPERATION_HELP)[number]['verb']) => OPERATION_HELP.find(o => o.verb === verb)!.grammar
 const VERBS = OPERATION_HELP.map(o => o.verb)
 const pointer = (verb: string) => ` (help operations ${verb})`
 
@@ -206,7 +207,7 @@ export function applyOperation(data: DataType, line: string): Applied {
       if (!isAxis(axis)) return fail(badAxis(axis) + pointer('rename'))
       const scoped = axis === 'aois' || axis === 'events'
       if (from === undefined || to === undefined || extra.length > 0 || (inWord !== undefined && (!scoped || inWord !== 'in' || stimulus === undefined)))
-        return fail(`usage: ${GRAMMAR[0]}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
+        return fail(`usage: ${grammarOf('rename')}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
       const rename = [{ from, to }]
       const renames = scoped ? { [axis]: { [stimulus ?? '*']: rename } } : { [axis]: rename }
       const normal = `rename ${axis} ${quote(from)} ${quote(to)}${stimulus !== undefined && stimulus !== '*' ? ` in ${quote(stimulus)}` : ''}`
@@ -222,7 +223,7 @@ export function applyOperation(data: DataType, line: string): Applied {
     case 'unselect': {
       const [axis, name, ...members] = args
       if (!isAxis(axis)) return fail(badAxis(axis) + pointer(verb))
-      if (name === undefined || (verb === 'unselect' && members.length > 0)) return fail(`usage: ${GRAMMAR[verb === 'select' ? 1 : 2]}${pointer(verb)}`)
+      if (name === undefined || (verb === 'unselect' && members.length > 0)) return fail(`usage: ${grammarOf(verb)}${pointer(verb)}`)
       const all: Members[] = exportAnalysis(data).selections[axis]
       const exists = all.some(s => s.name === name)
       if (verb === 'unselect' && !exists)
@@ -249,7 +250,7 @@ export function applyOperation(data: DataType, line: string): Applied {
         // an unclosed quote is part of the pattern
       }
       const pattern = quoted.length === 1 && /^["']/.test(rest) ? quoted[0] : rest
-      if (args[0] !== 'stimulus' || !pattern) return fail(`usage: ${GRAMMAR[3]}${pointer('design')}`)
+      if (args[0] !== 'stimulus' || !pattern) return fail(`usage: ${grammarOf('design')}${pointer('design')}`)
       const design: StudyDesign = { stimulus: pattern }
       return done({ design }, () => 'set', `design stimulus ${patternWord(pattern)}`)
     }
@@ -275,7 +276,7 @@ export function applyOperation(data: DataType, line: string): Applied {
     }
     case 'noaoi': {
       const [displayedName, color, ...extra] = args
-      if (!displayedName || extra.length > 0) return fail(`usage: ${GRAMMAR[5]}${pointer('noaoi')}`)
+      if (!displayedName || extra.length > 0) return fail(`usage: ${grammarOf('noaoi')}${pointer('noaoi')}`)
       return done({ noAoi: { displayedName, ...(color ? { color } : {}) } }, () => 'set', `noaoi ${quote(displayedName)}${color ? ` ${quote(color)}` : ''}`)
     }
     default:
