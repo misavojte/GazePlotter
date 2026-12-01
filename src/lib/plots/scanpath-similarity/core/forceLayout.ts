@@ -146,8 +146,9 @@ export function computeForceLayout(
 
   // Initialise positions: seeded random scatter across the usable area
   const nodes: NodePosition[] = inputNodes.map((node, i) => ({
-    x: xMin + rand() * usableW,
-    y: yMin + rand() * usableH,
+    // Clamped so a degenerate axis centres even when idealDist is 0 and the simulation never runs
+    x: clampOrCentre(xMin + rand() * usableW, xMin, xMax),
+    y: clampOrCentre(yMin + rand() * usableH, yMin, yMax),
     vx: 0,
     vy: 0,
     id: node.id,
@@ -163,7 +164,8 @@ export function computeForceLayout(
   }
 
   // --- Force parameters scaled to canvas and density ---
-  const idealDist = Math.sqrt((usableW * usableH) / n)
+  // Clamp per axis: one negative axis would make the product negative and the sqrt NaN
+  const idealDist = Math.sqrt((Math.max(0, usableW) * Math.max(0, usableH)) / n)
 
   // Repulsion: strong enough to spread nodes across the full area
   const baseRepulsion = idealDist * idealDist
