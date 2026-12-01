@@ -244,11 +244,13 @@ export function timeAxisQuantity(s: TimelineRangeSettings): string {
 export function axisRangeQualifierOf(s: TimelineRangeSettings): string | null {
   if (!lockEventOf(s)) return rangeQualifierOf(s)
   const range = timeRangeOf(s)
-  const start = range.start ?? 0
+  // A non-finite bound is absent, as in recordingMsText.
+  const finiteOrZero = (v: number | undefined): number => (Number.isFinite(v) ? v! : 0)
+  const start = finiteOrZero(range.start)
   if (isDuring(range)) return 't ∈ [onset, offset]'
   if (range.endEvent) {
     if (endIsSameOccurrence(range) && (range.endPoint ?? 'onset') === (range.startPoint ?? 'onset'))
-      return `t ∈ [${relMs(start)}, ${relMs(range.end ?? 0)}] ms`
+      return `t ∈ [${relMs(start)}, ${relMs(finiteOrZero(range.end))}] ms`
     const term = endIsSameOccurrence(range)
       ? 'offset'
       : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true })
