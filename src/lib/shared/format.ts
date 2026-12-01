@@ -85,6 +85,7 @@ export function formatSecondsAt(seconds: number): string {
 }
 
 // Digit runs compare by value so P2 sorts before P10; later parts break ties.
+// Text parts use the fixed 'en' locale: ingest order is stored, so it must not depend on the machine.
 export function naturalCompare(a: string, b: string): number {
   const aParts = a.match(/(\d+|\D+)/g) || []
   const bParts = b.match(/(\d+|\D+)/g) || []
@@ -93,7 +94,7 @@ export function naturalCompare(a: string, b: string): number {
       const diff = parseInt(aParts[i], 10) - parseInt(bParts[i], 10)
       if (diff !== 0) return diff
     } else {
-      const cmp = aParts[i].localeCompare(bParts[i])
+      const cmp = aParts[i].localeCompare(bParts[i], 'en')
       if (cmp !== 0) return cmp
     }
   }

@@ -9,6 +9,7 @@ describe('naturalCompare', () => {
     [['b', 'B', 'a', 'A'], ['a', 'A', 'b', 'B']],
     [['x 2', 'x10'], ['x10', 'x 2']],
     [['a', ''], ['', 'a']],
+    [['f', 'é', 'e', 'E'], ['e', 'E', 'é', 'f']],
   ])('sorts %j as %j', (input, expected) => {
     expect([...input].sort(naturalCompare)).toEqual(expected)
   })
