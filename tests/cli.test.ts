@@ -318,7 +318,7 @@ describe('cli', () => {
         '  gazeplotter set     <study> [files...]  Make the study from recordings, or change it: the one command that writes and reads recordings\n' +
         '  gazeplotter inspect <study>             Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)\n' +
         '  gazeplotter run     <study>             The metrics table (CSV)\n' +
-        '  gazeplotter help    [topic]             This text; help metrics [word]: the metrics; help operations [verb]: what --do takes\n' +
+        '  gazeplotter help    [topic]             The commands and their options; help metrics [word]: the metrics; help operations [verb]: what --do takes\n' +
         'Unknown option --bogus. See --help.\n'
     )
     for (const member of ['constructor', 'toString', '__proto__'])

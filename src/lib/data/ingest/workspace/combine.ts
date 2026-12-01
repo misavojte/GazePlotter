@@ -82,7 +82,7 @@ export function combineWorkspaces(
         if (cellSegments.length === 0 && cellEvents.every(e => e.length === 0)) continue
         if (holdsCell(data, segments, S, P)) {
           throw new Error(
-            `${name} and ${first.name} both hold ${displayedNameOf(data.participants.data[P])} on ${displayedNameOf(data.stimuli.data[S])}. Combine joins different recordings only.`
+            `${name} and ${first.name} both hold ${displayedNameOf(data.participants.data[P])} on ${displayedNameOf(data.stimuli.data[S])}: a participant's recording of a stimulus is joined to a study once, never twice.`
           )
         }
         segments[S][P] = cellSegments.map(seg => [seg[0], seg[1], cat[seg[2]], ...seg.slice(3).map(a => aoi[s][a])])

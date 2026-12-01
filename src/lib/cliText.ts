@@ -52,7 +52,7 @@ export const COMMAND_TEXT = {
     agent: 'notes on stderr say which trials were left out and why; `--metrics` is required',
   },
   help: {
-    synopsis: ['[topic]', 'This text; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
+    synopsis: ['[topic]', 'The commands and their options; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
     help: '',
     example: 'gazeplotter help metrics dwell',
     agent: 'learn the rest from the tool, not from a copy; `gazeplotter <command> --help` says what one command takes',
