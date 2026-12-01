@@ -128,7 +128,7 @@ export function resolvedThreshold(
 
 /** Share of COMPARABLE pairs drawn as edges at `threshold`, in percent (NaN
  *  pairs are out of both counts, mirroring thresholdForEdgeShare). One
- *  decimal, except a nonzero share never rounds to 0 — the readout must not
+ *  decimal, except a nonzero share below 0.05 keeps one significant figure — the readout must not
  *  claim an empty graph while edges visibly draw. */
 export function edgeSharePercent(
   simData: ScanpathSimilarityData,
@@ -140,7 +140,7 @@ export function edgeSharePercent(
   while (edges < sims.length && sims[edges] >= threshold) edges++
   const pct = (edges / sims.length) * 100
   const rounded = Math.round(pct * 10) / 10
-  return edges > 0 && rounded === 0 ? Math.round(pct * 100) / 100 : rounded
+  return edges > 0 && rounded === 0 ? Number(pct.toPrecision(1)) : rounded
 }
 
 export interface ScangraphClique {
