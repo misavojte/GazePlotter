@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { naturalCompare } from '$lib/shared/naturalCompare'
+import { naturalCompare } from '$lib/shared/format'
 
 describe('naturalCompare', () => {
   it.each([

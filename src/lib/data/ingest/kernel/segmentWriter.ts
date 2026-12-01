@@ -11,7 +11,7 @@ import {
   seededEventsSelection,
 } from '$lib/data/types'
 import type { SegmentRow } from '../types'
-import { naturalCompare } from '$lib/shared/naturalCompare'
+import { naturalCompare } from '$lib/shared/format'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
