@@ -307,7 +307,11 @@ with their CSV event files, or `.gazeplotter` workspaces; several workspaces
 [combine into one](/docs/export/workspace#combining-workspaces), and so do
 several recordings, but not the two kinds together. A `*` in a file name is
 expanded by the command itself where the shell does not (PowerShell, cmd).
-For operations with names in quotes, see [Quoting](#quoting). A saved
+Files of one call that hold the same participant on the same stimulus are joined into one trial, as the app joins
+them (an export split across files, or one row per AOI): identical rows are kept once, and a warning says which
+cells were joined from which files; rows that overlap in time without being identical, which a split never has and
+two sessions of one participant do, are named with a request to check them. The warning stays in the study's record
+(`inspect`, `source.excluded.warnings`). For operations with names in quotes, see [Quoting](#quoting). A saved
 workspace opens with its merges applied, as in the app.
 
 A metric in the table is a configured instance: a base metric from the
