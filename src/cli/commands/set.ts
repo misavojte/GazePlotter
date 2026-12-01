@@ -56,11 +56,12 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   // Only a read made now is judged, so a study saved under --lenient with a shortfall is not refused at every later change.
   const short = readNow && shortfall(fileMetadata({ ...readNow, ms: 0, warnings: [] }))
   if (short) unmatched.push(short)
-  // Time 0 is where each importer puts it: one study holds one format.
+  // Time 0 is where each importer puts it: one study holds one format. This guards what is
+  // written, so it stops the write itself; --lenient skips lines, never this.
   if (appended && kept?.status === 'success' && kept.parseSettings.type !== appended.settings.type)
-    unmatched.push(
+    throw new Error(
       `${appended.files.map(f => f.name).join(', ')} read as ${appended.settings.type}, the study as ${kept.parseSettings.type}: ` +
-        'formats put time 0 in different places, so their recordings are not added to one study'
+        'formats put time 0 in different places, so their recordings are not added to one study; nothing was written'
     )
   settle(unmatched, values.lenient, io, 'written')
   for (const line of said) io.stderr(`${line}\n`)

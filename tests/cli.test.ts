@@ -940,14 +940,19 @@ describe('where operations come from', () => {
   }
 
   it('reads them piped in with --do -, as a file is read', async () => {
-    const { dir, rec } = await study()
+    const { dir, rec, file } = await study()
     const made = join(dir, 'piped.gazeplotter')
     const done = await piped(['set', made, rec, '--do', '-'], "﻿rename aois Region_1 Face\r\nselection participants Two = P1 P2 # both\r\n")
     expect(done.code).toBe(0)
     expect(done.err).toContain('rename aois Region_1 Face: 2 AOIs in 2 stimuli\n')
     expect(JSON.parse((await call(['inspect', made])).out).history[0].do).toEqual(['rename aois Region_1 Face', 'selection participants Two = P1 P2'])
     // A pipe of no operation is not a change.
-    expect((await piped(['set', made, '--do', '-'], '# nothing\n\n')).err).toContain('--do - read no operation')
+    expect((await piped(['set', made, '--do', '-'], '# nothing\n\n')).err).toContain('--do - holds no operation')
+    // Nor is a file of none: it would write an empty change.
+    const hash = await sha256(made)
+    const empty = await call(['set', made, '--do', await file('empty.txt', '# only a comment\n')])
+    expect(empty.err).toContain('holds no operation')
+    expect(await sha256(made)).toBe(hash)
     // A terminal pipes nothing in: said, not waited on.
     expect((await piped(['set', join(dir, 'none.gazeplotter'), rec, '--do', '-'], null)).err).toContain('--do - reads operations piped in, and nothing is')
   })
@@ -1004,9 +1009,13 @@ describe('where operations come from', () => {
     expect(twice.err).toContain('both hold P1 on Map_A')
     // Another format puts time 0 elsewhere: refused.
     const tsv = await file('tobii.tsv', testMobileTsvData)
+    const kept = await sha256(first)
     const other = await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals'])
-    expect(other.code).toBe(2)
+    expect(other.code).toBe(1)
     expect(other.err).toContain('formats put time 0 in different places')
+    // It guards what is written: --lenient does not get past it.
+    expect((await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals', '--lenient'])).code).toBe(1)
+    expect(await sha256(first)).toBe(kept)
   })
 })
 

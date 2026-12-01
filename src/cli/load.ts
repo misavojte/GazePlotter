@@ -86,12 +86,11 @@ async function operationsOf(
   const writers: (string | undefined)[] = []
   if (sources.filter(s => s === '-').length > 1) throw new Error('--do - is given twice: what is piped in is read once')
   for (const source of sources) {
+    const before = lines.length
     if (source === '-') {
       const piped = io.stdin ? await io.stdin() : null
       if (piped === null) throw new Error("--do - reads operations piped in, and nothing is: printf '%s\\n' 'rename aois A B' | gazeplotter set study.gazeplotter --do -")
-      const pipedLines = operationLines(decode(Buffer.from(piped)))
-      if (pipedLines.length === 0) throw new Error('--do - read no operation: what was piped in holds none (blank lines and # comments only)')
-      lines.push(...pipedLines)
+      lines.push(...operationLines(decode(Buffer.from(piped))))
     } else if (await isZip(source)) {
       const study = await readStudy(source)
       const replayed = analysisToOperations(exportAnalysis(study))
@@ -107,6 +106,8 @@ async function operationsOf(
       writers.push(/^\s*#\s*GazePlotter\s+(\d+\.\d+\.\d+)/i.exec(text)?.[1])
       lines.push(...operationLines(text))
     }
+    // Every source, piped or a file: one with no operation is a mistake, not a change.
+    if (lines.length === before) throw new Error(`--do ${source} holds no operation (blank lines and # comments only); nothing was written`)
   }
   return { lines, from, writers }
 }
