@@ -266,9 +266,10 @@ describe('cli', () => {
     // A recording the study was made from is never written over.
     expect((await run(['run', rec, '--metrics', 'visitCount', '--out', rec])).err).toContain('a recording this study was made from')
     expect(await readFile(rec, 'utf8')).toBe(GAZE)
-    const nowhere = await run(['run', rec, '--metrics', 'visitCount', '--out', join(dir, 'missing', 'x.csv')])
+    // A folder that cannot be made (a file is in its place) fails before anything is computed.
+    const nowhere = await run(['run', rec, '--metrics', 'visitCount', '--out', join(rec, 'x.csv')])
     expect(nowhere.code).toBe(1)
-    expect(nowhere.err).toMatch(/x\.csv: cannot write there \(ENOENT\)/)
+    expect(nowhere.err).toMatch(/x\.csv: cannot make its folder \(E[A-Z]+\)/)
   })
 
   it('refuses what it does not know, and says what is near', async () => {
@@ -893,6 +894,16 @@ describe('what the reviewers found, in the command', () => {
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('no AOI Region_9. Did you mean Region_1, Region_2?')
     expect(existsSync(join(dir, 'ref.gazeplotter'))).toBe(false)
+  })
+})
+
+describe('--out', () => {
+  it('makes its folder, before anything is computed', async () => {
+    const { dir, made } = await study()
+    const out = join(dir, 'reports', 'wave 2', 'trials.csv')
+    const done = await call(['run', made, '--metrics', 'scalar', '--out', out, '--codebook'])
+    expect(done.code).toBe(0)
+    expect(existsSync(out) && existsSync(join(dir, 'reports', 'wave 2', 'trials.run.json'))).toBe(true)
   })
 })
 

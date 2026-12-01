@@ -1,5 +1,5 @@
-import { stat, writeFile } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, resolve } from 'node:path'
 import { didYouMean } from '$lib/data/analysis'
 import { getParticipant, getStimulus } from '$lib/data/engine/selectors'
 import { exportMetrics, inDefaultExport, noFixationText } from '$lib/data/export/mappers/metrics'
@@ -24,6 +24,11 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const written = out ? [out, `${stem}.run.json`, ...(values.codebook ? [`${stem}-codebook.csv`] : [])] : []
   const clash = written.find(target => paths.some(source => same(source, target)))
   if (clash) throw new Error(`--out ${values.out} would overwrite ${clash}, which this run reads; choose another name.`)
+  // The folder is made before anything is computed, so a path that cannot be written fails at once.
+  if (out)
+    await mkdir(dirname(resolve(out)), { recursive: true }).catch(error => {
+      throw new Error(`--out ${values.out}: cannot make its folder (${(error as NodeJS.ErrnoException).code})`)
+    })
 
   const { engine, unmatched } = await load(paths, values, io)
   // The recordings are not read here, but must not be overwritten.
