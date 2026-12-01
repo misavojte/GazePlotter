@@ -1,4 +1,4 @@
-import { gazePositionRow } from '$lib/plots/shared/labels'
+import { gazePositionRow, timeSpanRows } from '$lib/plots/shared/labels'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { ScanpathFixation } from '../types'
 
@@ -7,8 +7,6 @@ export const buildScanpathTooltipContent = (
   fixation: ScanpathFixation
 ): TooltipRow[] => [
   { key: 'Fixation order', value: fixation.rank.toString() },
-  { key: 'Start', value: `${fixation.start.toFixed(1)} ms` },
-  { key: 'End', value: `${(fixation.start + fixation.duration).toFixed(1)} ms` },
-  { key: 'Duration', value: `${fixation.duration.toFixed(1)} ms` },
+  ...timeSpanRows(fixation.start, fixation.start + fixation.duration),
   gazePositionRow(fixation.x, fixation.y),
 ]

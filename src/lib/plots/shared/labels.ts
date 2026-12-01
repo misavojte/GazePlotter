@@ -6,6 +6,7 @@ import {
   type MetricInstance,
   type ProjectionLabelPart,
 } from '$lib/metrics'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
  * Axis / legend / colorbar label grammar — ONE format for every plot.
@@ -212,6 +213,13 @@ export const gazePositionRow = (x: number, y: number) => ({
   key: 'Position (x, y)',
   value: `${formatGaze(x)}, ${formatGaze(y)}`,
 })
+
+/** The Start / End / Duration tooltip rows, shared so every plot words them the same. */
+export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
+  { key: 'Start', value: `${start.toFixed(1)} ms` },
+  { key: 'End', value: `${end.toFixed(1)} ms` },
+  { key: 'Duration', value: `${(end - start).toFixed(1)} ms` },
+]
 
 /** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
 export function formatCompact(v: number, unit = ''): string {

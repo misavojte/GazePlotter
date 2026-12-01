@@ -5,6 +5,7 @@ import {
   withQualifiers,
   rangeQualifier,
   timeRangeQualifier,
+  timeSpanRows,
 } from '../src/lib/plots/shared/labels'
 import type { MetricInstance } from '../src/lib/metrics'
 
@@ -101,6 +102,16 @@ describe('timeRangeQualifier', () => {
   it('returns null when no range is set', () => {
     expect(timeRangeQualifier(0, 0)).toBeNull()
     expect(timeRangeQualifier()).toBeNull()
+  })
+})
+
+describe('timeSpanRows', () => {
+  it('words Start, End and Duration with one decimal', () => {
+    expect(timeSpanRows(10, 112.34)).toEqual([
+      { key: 'Start', value: '10.0 ms' },
+      { key: 'End', value: '112.3 ms' },
+      { key: 'Duration', value: '102.3 ms' },
+    ])
   })
 })
 

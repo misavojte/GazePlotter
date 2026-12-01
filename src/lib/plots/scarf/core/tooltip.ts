@@ -1,6 +1,7 @@
 import { getParticipant, getSegment } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
+import { timeSpanRows } from '$lib/plots/shared/labels'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
@@ -33,9 +34,7 @@ export const buildScarfTooltipContent = (
   }
   content.push(
     { key: 'Order index', value: segmentId.toString() },
-    { key: 'Start', value: `${segment.start.toFixed(1)} ms` },
-    { key: 'End', value: `${segment.end.toFixed(1)} ms` },
-    { key: 'Duration', value: `${(segment.end - segment.start).toFixed(1)} ms` }
+    ...timeSpanRows(segment.start, segment.end)
   )
   return content
 }
@@ -60,11 +59,7 @@ export const buildScarfEventTooltipContent = (
   if (isPoint) {
     content.push({ key: 'Time', value: `${start.toFixed(1)} ms` })
   } else {
-    content.push(
-      { key: 'Start', value: `${start.toFixed(1)} ms` },
-      { key: 'End', value: `${end.toFixed(1)} ms` },
-      { key: 'Duration', value: `${(end - start).toFixed(1)} ms` }
-    )
+    content.push(...timeSpanRows(start, end))
   }
   return content
 }
