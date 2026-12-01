@@ -806,22 +806,38 @@ export function applyAnalysis(
   // Two selections may share a name, as the app allows: which is meant matters
   // only to whoever asks by that name, and is theirs to report.
   const once = (list: Members[], _axis: string) => list
-  const entitySelections = (table: Table, list: Members[], axis: string, what: string): EntitySelection[] =>
-    once(list, axis).map((s, i) => ({
-      id: i + 1,
+  /**
+   * The id of each selection: the one it had, by name, so that a plot showing
+   * a selection keeps showing it when another is removed; a new one takes the
+   * next free id. Two of one name take theirs in order.
+   */
+  const selectionIds = (had: readonly { id: number; name: string }[] = []) => {
+    const left = [...had]
+    let last = Math.max(0, ...had.map(s => s.id))
+    return (name: string) => {
+      const at = left.findIndex(s => s.name === name)
+      return at < 0 ? ++last : left.splice(at, 1)[0].id
+    }
+  }
+  const entitySelections = (table: Table, list: Members[], axis: string, what: string, had?: readonly { id: number; name: string }[]): EntitySelection[] => {
+    const idOf = selectionIds(had)
+    return once(list, axis).map(s => ({
+      id: idOf(s.name),
       name: s.name,
       memberIds: idsByName(table, s.members, `selection ${s.name}: no ${what}`),
     }))
+  }
   /** AOIs and event channels are selected by name, across stimuli. */
-  const nameSelections = (tables: Rows[], list: Members[], axis: string, what: string): NameSelection[] => {
+  const nameSelections = (tables: Rows[], list: Members[], axis: string, what: string, had?: readonly { id: number; name: string }[]): NameSelection[] => {
     const known = new Set(tables.flatMap(rows => (rows ?? []).map(shown)))
-    return once(list, axis).map((s, i) => {
+    const idOf = selectionIds(had)
+    return once(list, axis).map(s => {
       const names = s.members.flatMap(name => {
         const found = known.has(name) ? [name] : [...known].filter((k): k is string => k !== undefined && matcher(name)(k))
         if (found.length === 0) unmatched.push(`selection ${s.name}: no ${what} ${name}`)
         return found
       })
-      return { id: i + 1, name: s.name, names: [...new Set(names)] }
+      return { id: idOf(s.name), name: s.name, names: [...new Set(names)] }
     })
   }
 
@@ -846,24 +862,24 @@ export function applyAnalysis(
     data: {
       ...next,
       participantsSelections: selections.participants
-        ? entitySelections(next.participants, selections.participants, 'participants', 'participant').map(
+        ? entitySelections(next.participants, selections.participants, 'participants', 'participant', data.participantsSelections).map(
             ({ memberIds, ...s }) => ({ ...s, participantsIds: memberIds })
           )
         : next.participantsSelections,
       stimuliSelections: selections.stimuli
-        ? entitySelections(next.stimuli, selections.stimuli, 'stimuli', 'stimulus')
+        ? entitySelections(next.stimuli, selections.stimuli, 'stimuli', 'stimulus', data.stimuliSelections)
         : next.stimuliSelections,
       categoriesSelections: selections.categories
-        ? entitySelections(next.categories, selections.categories, 'categories', 'eye-movement type')
+        ? entitySelections(next.categories, selections.categories, 'categories', 'eye-movement type', data.categoriesSelections)
         : next.categoriesSelections,
       aois: {
         ...next.aois,
         selections: selections.aois
-          ? nameSelections(next.aois.data, selections.aois, 'aois', 'AOI')
+          ? nameSelections(next.aois.data, selections.aois, 'aois', 'AOI', data.aois.selections)
           : next.aois.selections,
       },
       eventsSelections: selections.events
-        ? nameSelections(next.eventData.data, selections.events, 'events', 'event channel')
+        ? nameSelections(next.eventData.data, selections.events, 'events', 'event channel', data.eventsSelections)
         : next.eventsSelections,
       noAoiTreatment: { ...data.noAoiTreatment, ...analysis.noAoi },
       metricInstances: metrics,

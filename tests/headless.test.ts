@@ -321,7 +321,8 @@ describe('analysis', () => {
       noAoi: { displayedName: 'Outside' },
     })
     expect(data.participantsSelections).toEqual(source.participantsSelections)
-    expect(data.stimuliSelections).toEqual([{ id: 1, name: 'Second', memberIds: [1] }])
+    // A new selection takes the next free id: a plot that showed First (3) never shows another.
+    expect(data.stimuliSelections).toEqual([{ id: 4, name: 'Second', memberIds: [1] }])
     expect(data.noAoiTreatment).toEqual({ ...source.noAoiTreatment, displayedName: 'Outside' })
   })
 

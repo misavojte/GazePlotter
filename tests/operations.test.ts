@@ -87,6 +87,20 @@ describe('applyOperation', () => {
     expect((await play(['selection participants Experts P1'])).failed[0]).toContain('usage: selection <axis> <name> = [members...]')
   })
 
+  it('keeps the id of a selection, so a plot showing it keeps showing it', async () => {
+    const { data } = await play([
+      'selection participants A = P1',
+      'selection participants B = P2',
+      'selection aois X = Region_1',
+      'selection aois Y = Region_2',
+      'remove selection participants A',
+      'remove selection aois X',
+      'selection participants C = P1',
+    ])
+    expect(data.participantsSelections.map(s => [s.name, s.id])).toEqual([['B', 2], ['C', 3]])
+    expect(data.aois.selections?.map(s => [s.name, s.id])).toEqual([['Y', 2]])
+  })
+
   it('does a line whole or not at all, so the history replays what the study holds', async () => {
     const part = await play(['selection participants E = P1 P99'])
     expect(part.failed[0]).toContain('no participant P99')
