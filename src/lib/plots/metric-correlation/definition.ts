@@ -26,10 +26,12 @@ export const metricCorrelationDefinition = definePlot<
     {
       key: 'metricCorrelation:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'view',
+          label: 'View',
           options: METRIC_CORRELATION_VIEWS,
           default: 'heatmap',
         },
@@ -43,10 +45,12 @@ export const metricCorrelationDefinition = definePlot<
     {
       key: 'metricCorrelation:correlationMethod',
       title: 'Correlation method',
+      stage: 'calculation',
       fields: [
         {
           kind: 'enum',
           key: 'correlationMethod',
+          label: 'Coefficient',
           options: METRIC_CORRELATION_METHODS,
           default: 'spearman',
         },

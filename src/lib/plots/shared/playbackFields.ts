@@ -32,14 +32,13 @@ export function trailLengthOf(
   return media?.kind === 'video' ? VIDEO_TRAIL_MS : 0
 }
 
-/** The Playback pane fields: trail length and speed side by side. */
+/** The playback pane rows: trail length and speed. */
 export const playbackPaneFields: SectionField[] = [
   {
     kind: 'number',
     key: 'trailLength',
-    group: 'Playback',
-    pair: true,
-    label: 'Trail length (ms)',
+    label: 'Trail length',
+    unit: 'ms',
     emptyLabel: 'All',
     min: 0,
     step: 500,
@@ -49,9 +48,7 @@ export const playbackPaneFields: SectionField[] = [
   {
     kind: 'enum',
     key: 'playbackSpeed',
-    group: 'Playback',
-    pair: true,
-    label: 'Speed',
+    label: 'Playback speed',
     valueKind: 'number',
     options: [
       { label: '0.25×', value: '0.25' },

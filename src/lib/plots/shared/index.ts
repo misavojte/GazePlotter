@@ -26,7 +26,7 @@ export * from './legendGradient'
 
 // Export shared constants
 export * from './const'
-export * from './colorScalePreview'
+export * from './valueRange'
 export * from './metricInstanceHandlers'
 export * from './labels'
 export * from './resultShapes'

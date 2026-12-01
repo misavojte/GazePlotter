@@ -179,22 +179,37 @@ describe('time windows from events', () => {
     expect(input.axisLabel).not.toContain('without')
   })
 
-  it('offers the occurrences the data has, each with how many trials have it', () => {
+  it('offers the occurrences the data has, warning only where trials lack one', () => {
     const e = engine()
-    // P0 has Task start twice, P1 never: 2 recorded trials.
+    // P0 has Task start twice, P1 never: 2 recorded trials, each occurrence missing in one.
     expect(occurrenceOptions(e, [STIM], 'Task start', 'start').map(o => [o.label, o.detail])).toEqual([
-      ['First', 'In 1 of 2 trials'],
-      ['2nd', 'In 1 of 2 trials'],
-      ['Last', 'In 1 of 2 trials'],
+      ['1st', 'Missing in 1 of 2 trials'],
+      ['2nd', 'Missing in 1 of 2 trials'],
+      ['Last', 'Missing in 1 of 2 trials'],
     ])
-    // The same words at the end; its subtitle says it counts after the start (no count: that differs per trial).
+    // The same words at the end, with no note: it counts after each trial's own start.
     expect(occurrenceOptions(e, [STIM], 'Task start', 'end').map(o => [o.label, o.detail])).toEqual([
-      ['First', 'After the start'],
-      ['2nd', 'After the start'],
-      ['Last', 'After the start'],
+      ['1st', undefined],
+      ['2nd', undefined],
+      ['Last', undefined],
     ])
     // A choice no trial has stays listed, so it can be seen and changed.
-    expect(occurrenceOptions(e, [STIM], 'Task start', 'start', 4).at(-2)).toEqual({ value: '4', label: '4th', detail: 'In no trial' })
+    expect(occurrenceOptions(e, [STIM], 'Task start', 'start', 4).at(-2)).toEqual({ value: '4', label: '4th', detail: 'Missing in every trial' })
+  })
+
+  it('puts no note on an occurrence every trial has', () => {
+    // As above, but P1 also has one Task start (at 500): the 1st and the Last
+    // exist in both trials, only the 2nd is missing in P1's.
+    const e = makeTestEngine([[], SEGMENTS], {
+      eventData: [[], [['Task start', 'Task start', '#101010']]],
+      eventOrderVector: [[], [0]],
+      events: [[], [[[300, 0, 120, 0], [500, 0]]]],
+    })
+    expect(occurrenceOptions(e, [STIM], 'Task start', 'start').map(o => [o.label, o.detail])).toEqual([
+      ['1st', undefined],
+      ['2nd', 'Missing in 1 of 2 trials'],
+      ['Last', undefined],
+    ])
   })
 
   it('words an event range once for plots and the codebook', () => {

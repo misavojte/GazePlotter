@@ -54,10 +54,11 @@ const MAX_LISTED_OCCURRENCES = 20
 
 /**
  * The occurrences a bound can pick, from the data: 1st up to the most any
- * recorded trial of these stimuli has (at most 20), then Last. A start
- * occurrence says in how many trials it exists, so a choice that leaves people
- * out shows before it is made; an end counts after each trial's own start, so
- * its ordinals (Last too) carry no count. A chosen occurrence no trial has stays listed,
+ * recorded trial of these stimuli has (at most 20), then Last. A note appears
+ * only as a warning: a start occurrence some trials lack says how many
+ * ("Missing in 2 of 13 trials"), so a choice that leaves trials out shows
+ * before it is made. An end counts after each trial's own start, so it has no
+ * fixed count and no note. A chosen occurrence no trial has stays listed,
  * marked, so it can be seen and changed.
  */
 export function occurrenceOptions(
@@ -75,18 +76,20 @@ export function occurrenceOptions(
     }
   const trials = counts.length
   const most = Math.min(Math.max(1, ...counts), MAX_LISTED_OCCURRENCES)
-  const inTrials = (n: number) => `In ${counts.filter(c => c >= n).length} of ${trials} trials`
-  // The same words for both bounds; what differs is said once, as the subtitle:
-  // the start counts in the trial, the end only after the start.
-  const label = (n: number) => (n === 1 ? 'First' : n === -1 ? 'Last' : occurrenceWord(n))
-  const detail = (n: number) => (bound === 'end' ? { detail: 'After the start' } : trials > 0 ? { detail: inTrials(n) } : {})
+  // Ordinals throughout ("1st", "2nd", "Last"), as the summary writes them.
+  const label = (n: number) => (n === 1 ? '1st' : n === -1 ? 'Last' : occurrenceWord(n))
+  const detail = (n: number) => {
+    if (bound === 'end') return {}
+    const missing = counts.filter(c => c < n).length
+    return missing > 0 ? { detail: `Missing in ${missing} of ${trials} trials` } : {}
+  }
   const options: SelectOption[] = Array.from({ length: most }, (_, i) => i + 1).map(n => ({
     value: String(n),
     label: label(n),
     ...detail(n),
   }))
   if (current !== undefined && current > most)
-    options.push({ value: String(current), label: label(current), detail: 'In no trial' })
+    options.push({ value: String(current), label: label(current), detail: 'Missing in every trial' })
   options.push({ value: '-1', label: 'Last', ...detail(1) })
   return options
 }
@@ -98,8 +101,9 @@ export interface RangeSources {
   options: SelectOption[]
   /** Whether any of the stimuli has an event channel. */
   hasEvents: boolean
-  /** Without any: the state and what events would add, for a note beside the
-   *  times (never a menu row). */
+  /** Without any: the state, naming the stimuli, and what events would add,
+   *  for the metric export's note (never a menu row). The pane shows its own
+   *  static "No events" row. */
   note: string | null
 }
 

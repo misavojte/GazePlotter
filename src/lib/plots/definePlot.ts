@@ -209,7 +209,8 @@ export const commonIs =
     return !c.mixed && c.value === value
   }
 
-/** An edit-link rendered under a field's control (e.g. "Edit stimulus library"). */
+/** "Edit…" beside a select, opening the library it picks from. `label` names
+ *  what it edits (its tooltip and accessible name), e.g. "Edit stimuli & selections". */
 export type SectionFieldAction = {
   label: string
   onclick: (ctx: SectionFieldCtx) => void
@@ -217,21 +218,14 @@ export type SectionFieldAction = {
 
 /**
  * THE pane layout cap — deliberately this small so section definitions stay
- * short and memorable. A section is a vertical stack of full-width fields;
- * the only layout freedoms are a caption over consecutive fields (`group`),
- * two neighbors sharing a 1fr/1fr row (`pair`), and an edit-link row under a
- * field (`actions`). Nothing else: no spans, no widths, no styles. A pane
- * needing more is a bespoke component.
+ * short and memorable. A section is a stack of one-row fields (label | control);
+ * the only layout freedom is an "Edit…" beside a select (`edit`). Nothing
+ * else: no captions, no spans, no widths, no styles. A field that seems to
+ * need a caption is named by its own label. A pane needing more is a bespoke
+ * component.
  */
 export type SectionFieldPresentation = {
-  /** Caption group: consecutive fields with the same caption render under it;
-   *  the caption hides when every member is hidden. Function form for a field
-   *  captioned in one mode only. */
-  group?: string | ((ctx: SectionFieldCtx) => string | undefined)
-  /** Share a 1fr/1fr row with the adjacent `pair` field. Consecutive paired
-   *  fields chunk left-to-right, two per row. */
-  pair?: boolean
-  actions?: readonly SectionFieldAction[]
+  edit?: SectionFieldAction
 }
 
 /**
@@ -286,8 +280,14 @@ export type SectionField = SectionFieldPresentation & (
        *  an emptied input recommits the current value. */
       default?: number
       /** Placeholder shown instead of the value while it equals `default`
-       *  (e.g. "All" for 0); emptying the input commits `default`. */
+       *  (e.g. "Auto" or "All" for 0); emptying the input commits `default`. */
       emptyLabel?: string
+      /** Unit shown inside the field after the value ("ms", "%", "px"). The
+       *  label names the quantity only. */
+      unit?: string | ((ctx: SectionFieldCtx) => string | undefined)
+      /** The value actually used while the field shows `emptyLabel`, e.g. the
+       *  auto radius: rendered "Auto · 42 px" so the figure stays reproducible. */
+      autoValue?: (ctx: SectionFieldCtx) => string | undefined
       /** Effective-value override replacing the plain `settings[key]` read —
        *  for controls whose displayed value is derived (e.g. the scangraph's
        *  edge share at the current threshold). Commits still write `key`. */
@@ -302,10 +302,12 @@ export type SectionField = SectionFieldPresentation & (
       showWhen?: (ctx: SectionFieldCtx) => boolean
     }
   | {
+      /** One row: the palette, with the pencil into the Color Palette
+       *  Library (where its steps and direction are set). `palette` is the
+       *  plot's default palette id, the one a reset returns to. */
       kind: 'colorScale'
       key: 'colorScale'
-      defaultMin: string
-      defaultMax: string
+      palette: string
       showWhen?: (ctx: SectionFieldCtx) => boolean
     }
   | {
@@ -313,7 +315,6 @@ export type SectionField = SectionFieldPresentation & (
        *  the untouched bound ("0 = Auto" convention). */
       kind: 'scaleRange'
       key: string
-      legend?: string
       inputMax?: number
       step?: number
       showWhen?: (ctx: SectionFieldCtx) => boolean
@@ -323,7 +324,6 @@ export type SectionField = SectionFieldPresentation & (
        *  `stimuliColorValueRanges[stimulusId]`. */
       kind: 'stimulusColorRange'
       key: 'stimuliColorValueRanges'
-      legend?: string
       inputMax?: number
       step?: number
       showWhen?: (ctx: SectionFieldCtx) => boolean
@@ -350,16 +350,31 @@ export type SectionField = SectionFieldPresentation & (
  * key present in `getDefaultSettings()` or carrying a `default`; static enum
  * defaults ∈ options).
  */
+/**
+ * The pane's three stages, in the order the user asks about a plot: which data
+ * goes in, how it is calculated, how it is shown. Every section belongs to
+ * exactly one; the pane always renders them in this order, so a setting sits in
+ * the same place on every plot. A stage with no sections is not drawn.
+ */
+export const PANE_STAGES = [
+  { key: 'data', label: 'Data' },
+  { key: 'calculation', label: 'Calculation' },
+  { key: 'display', label: 'Display' },
+] as const
+export type PaneStage = (typeof PANE_STAGES)[number]['key']
+
 export type SchemaPaneSectionEntry = {
   key: string
   title: string
+  /** Which stage the section belongs to (see `PANE_STAGES`). */
+  stage: PaneStage
   fields: SectionField[]
   /** Collapsed-header summary override (e.g. a fixed word). Defaults to the
    *  `summary`-flagged enum field's selected label, else the first enum's. */
   summary?: (ctx: SectionFieldCtx) => string
-  /** Start expanded on a fresh pane (the accordion's persisted open-state
-   *  takes over after the first toggle). */
-  defaultOpen?: boolean
+  /** One sentence defining the section's concept, shown on its title's hover
+   *  (shared domain sections; a plot's own Method/Visualization need none). */
+  definition?: string
 }
 
 /**

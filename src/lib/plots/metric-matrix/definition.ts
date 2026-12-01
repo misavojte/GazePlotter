@@ -1,6 +1,6 @@
 import { deriveMetricMatrixView } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
-import { PRESET_PALETTES } from '$lib/color/palettes'
+import { paletteScale } from '$lib/color/scale'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
 import {
   METRIC_MATRIX_CONTRACT,
@@ -32,18 +32,16 @@ export const metricMatrixDefinition = definePlot<
     {
       key: 'metricMatrix:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'scaleRange',
           key: 'scaleRange',
-          group: 'Color scale',
         },
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Color scale',
-          defaultMin: PRESET_PALETTES.BLUE.colors[0],
-          defaultMax: PRESET_PALETTES.BLUE.colors[2],
+          palette: 'blues',
         },
         ...outOfBoundsFields({ range: s => s.scaleRange }),
       ],
@@ -57,7 +55,7 @@ export const metricMatrixDefinition = definePlot<
   getDefaultSettings: (params = {}) => ({
     hideEmptyParticipants: false,
     metricInstanceIds: [METRIC_MATRIX_DEFAULTS.defaultMetricId],
-    colorScale: [...METRIC_MATRIX_DEFAULTS.colorScale],
+    colorScale: paletteScale('blues'),
     // `0 = Auto`; the scaleRange field writes an explicit [min, max] here. Must
     // be materialised (the scaleRange field carries no self-default) or
     // registration throws for the whole registry.

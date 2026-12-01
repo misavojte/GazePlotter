@@ -2,19 +2,23 @@
   // Direct file import (not the pane barrel): PaneSectionList renders this
   // component, so going through the barrel would create a module cycle.
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
-  import { PaneEditLink, PaneEditRow } from '$lib/workspace/pane'
   import {
     Select,
+    SegmentedControl,
     InputCheck,
     InputNumber,
     InputColor,
   } from '$lib/shared/components'
   import { getGazePlotterSession } from '$lib/session'
+  import { paletteScale, type ColorScale } from '$lib/color/scale'
   import { createBulkContext } from './common'
-  import ColorScalePicker from '../ColorScalePicker.svelte'
+  import { segmentable } from './segmentable'
+  import { fieldDefault, sameValue, tracksDefault } from './defaults'
+  import ColorScaleField from '../ColorScaleField.svelte'
   import ScaleRangePair from './ScaleRangePair.svelte'
-  import { buildValueRangePatch } from '../../colorScalePreview'
+  import { buildValueRangePatch } from '../../valueRange'
   import ContractMetricSelect from '../ContractMetricSelect.svelte'
+  import { INCLUDED_LABEL, ONE_ITEM_LABEL } from './labels'
   import { resolvePlotDefinition } from '$lib/plots/registry'
   import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
   import type {
@@ -28,10 +32,9 @@
    * The one renderer behind every schema pane section (`fields`-shaped
    * `PaneSectionEntry`). Owns what the hand-written sections used to repeat:
    * bulk context + command provenance, Mixed display, `?? default` fallbacks,
-   * the collapsed-header summary, visibility gating, and the capped layout —
-   * a vertical stack, optionally captioned (`group`), optionally two fields
-   * per 1fr/1fr row (`pair`), optionally an edit-link row (`actions`).
-   * Nothing more by design.
+   * the collapsed-header summary, visibility gating, and the layout: one row
+   * per field (label | control), an "Edit…" beside a select. Nothing more by
+   * design.
    */
   let { item, entry }: { item: PaneSectionItem; entry: SchemaPaneSectionEntry } =
     $props()
@@ -55,46 +58,8 @@
     update: patch => bulk.update(patch),
   }
 
-  // ── Layout: blocks (by consecutive `group` caption) of rows (pairs chunk
-  // two-per-row). Derived from the entry, though in practice entries are
-  // module constants; only VISIBILITY is meaningfully reactive.
-  type RenderBlock = {
-    caption: string | null
-    rows: SectionField[][]
-    fields: SectionField[]
-  }
-  const captionOf = (f: SectionField | undefined): string | null =>
-    (typeof f?.group === 'function' ? f.group(ctx) : f?.group) ?? null
-
-  const blocks: RenderBlock[] = $derived.by(() => {
-    const built: RenderBlock[] = []
-    let block: RenderBlock | null = null
-    const fields = entry.fields
-    for (let i = 0; i < fields.length; i++) {
-      const f = fields[i]
-      const caption = captionOf(f)
-      if (!block || block.caption !== caption) {
-        block = { caption, rows: [], fields: [] }
-        built.push(block)
-      }
-      block.fields.push(f)
-      if (f.pair && fields[i + 1]?.pair && captionOf(fields[i + 1]) === caption) {
-        block.fields.push(fields[i + 1])
-        block.rows.push([f, fields[i + 1]])
-        i++
-      } else {
-        block.rows.push([f])
-      }
-    }
-    return built
-  })
-
   function fieldVisible(f: SectionField): boolean {
     return f.showWhen?.(ctx) ?? true
-  }
-
-  function anyVisible(fields: SectionField[]): boolean {
-    return fields.some(fieldVisible)
   }
 
   function fieldState(f: SectionField): { value: unknown; mixed: boolean } {
@@ -119,6 +84,64 @@
     }
     return undefined
   }
+
+  // Changed-from-default: against the plot's own defaults for this stimulus.
+  const defaults = $derived(
+    resolvePlotDefinition(item.type).getDefaultSettings({
+      stimulusId: item.settings.stimulusId as number | undefined,
+    }) as Record<string, unknown>
+  )
+
+  function changedOf(f: SectionField): boolean {
+    if (!tracksDefault(f) || !('key' in f)) return false
+    const d = fieldDefault(f, defaults)
+    const state = bulk.common(s => (s as Record<string, unknown>)[f.key] ?? d)
+    return !state.mixed && !sameValue(state.value, d)
+  }
+
+  function rangeChanged(f: SectionField): boolean {
+    if (f.kind === 'scaleRange') {
+      const r = bulk.common(s => (s as Record<string, unknown>)[f.key] as number[] | undefined)
+      return !r.mixed && !sameValue(r.value ?? [0, 0], fieldDefault(f, defaults) ?? [0, 0])
+    }
+    if (f.kind === 'stimulusColorRange') {
+      const r = bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId] ?? [0, 0])
+      return !r.mixed && !sameValue(r.value, [0, 0])
+    }
+    if (f.kind === 'colorScale') {
+      // Changed: another palette (steps and direction come with the palette).
+      const c = bulk.common(s => {
+        const scale = s.colorScale as ColorScale | undefined
+        return !!scale && (scale.palette !== f.palette || !!scale.steps)
+      })
+      return !c.mixed && !!c.value
+    }
+    return false
+  }
+
+  const sectionChanged = $derived(
+    entry.fields.some(f => fieldVisible(f) && (changedOf(f) || rangeChanged(f)))
+  )
+
+  function resetSection() {
+    // One command: every tracked setting back to its default, ranges to Auto.
+    bulk.updateEach(s => {
+      const patch: Record<string, unknown> = {}
+      for (const f of entry.fields) {
+        if (tracksDefault(f) && 'key' in f) patch[f.key] = fieldDefault(f, defaults)
+        else if (f.kind === 'scaleRange') patch[f.key] = fieldDefault(f, defaults) ?? [0, 0]
+        else if (f.kind === 'stimulusColorRange') {
+          const ranges = [...(s.stimuliColorValueRanges ?? [])]
+          ranges[s.stimulusId] = [0, 0]
+          patch.stimuliColorValueRanges = ranges
+        } else if (f.kind === 'colorScale') patch.colorScale = paletteScale(f.palette)
+      }
+      return patch
+    })
+  }
+
+  const editOf = (f: SectionField) =>
+    f.edit ? { label: f.edit.label, onclick: () => f.edit!.onclick(ctx) } : undefined
 
   const summary = $derived.by(() => {
     if (entry.summary) return entry.summary(ctx)
@@ -170,11 +193,22 @@
        of `{#if}` so bindable plumbing never tears down mid-edit. -->
   <div style:display={visible ? 'contents' : 'none'}>
     {#if f.kind === 'colorScale'}
-      <ColorScalePicker
-        colorScale={item.settings.colorScale as string[] | undefined}
-        defaultMin={f.defaultMin}
-        defaultMax={f.defaultMax}
-        onCommit={patch => bulk.update({ colorScale: patch })}
+      <ColorScaleField
+        scale={state.mixed ? undefined : (state.value as ColorScale | undefined)}
+        mixed={state.mixed}
+        defaultPalette={f.palette}
+        onCommit={next => bulk.update({ colorScale: next })}
+      />
+    {:else if f.kind === 'enum' && segmentable(f)}
+      <SegmentedControl
+        options={optionsOf(f)}
+        label={label ?? ''}
+        value={String(state.value ?? '')}
+        mixed={state.mixed}
+        onchange={e =>
+          bulk.update({
+            [f.key]: f.valueKind === 'number' ? Number(e.detail) : e.detail,
+          })}
       />
     {:else if f.kind === 'enum'}
       <Select
@@ -183,6 +217,7 @@
         compact
         value={String(state.value ?? '')}
         mixed={state.mixed}
+        editAction={editOf(f)}
         onchange={e =>
           bulk.update({
             [f.key]: f.valueKind === 'number' ? Number(e.detail) : e.detail,
@@ -211,6 +246,8 @@
           min={f.min}
           max={f.max}
           step={typeof f.step === 'function' ? f.step(ctx) : f.step}
+          unit={visible ? (typeof f.unit === 'function' ? f.unit(ctx) : f.unit) : undefined}
+          autoValue={visible ? f.autoValue?.(ctx) : undefined}
           onValueChange={v => commitNumber(f, v)}
           onBlur={f.read
             ? () => (readNumberEpoch[f.key] = (readNumberEpoch[f.key] ?? 0) + 1)
@@ -230,7 +267,6 @@
     {:else if f.kind === 'scaleRange'}
       <ScaleRangePair
         idPrefix="{entry.key}-{f.key}"
-        legend={f.legend}
         min={bulk.common(s => ((s as Record<string, unknown>)[f.key] as [number, number])?.[0] ?? 0)}
         max={bulk.common(s => ((s as Record<string, unknown>)[f.key] as [number, number])?.[1] ?? 0)}
         inputMax={f.inputMax}
@@ -242,7 +278,6 @@
       {@const rangeMax = bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId]?.[1] ?? 0)}
       <ScaleRangePair
         idPrefix="{entry.key}-{f.key}"
-        legend={f.legend}
         min={rangeMin}
         max={rangeMax}
         inputMax={f.inputMax}
@@ -278,91 +313,32 @@
           onMetricsChange={ids => {
             bulk.update({ [f.key]: ids })
           }}
-          label=""
+          label={contract.multiSelect ? INCLUDED_LABEL : ONE_ITEM_LABEL}
+          editAction={editOf(f)}
         />
       {/if}
-    {/if}
-
-    {#if f.actions && f.actions.length > 0}
-      <PaneEditRow>
-        {#each f.actions as action}
-          <PaneEditLink onclick={() => action.onclick(ctx)}>
-            {action.label}
-          </PaneEditLink>
-        {/each}
-      </PaneEditRow>
     {/if}
   </div>
 {/snippet}
 
-{#snippet rowOf(row: SectionField[])}
-  {#if row.length === 2}
-    <div
-      class="pair"
-      style:display={anyVisible(row) ? undefined : 'none'}
-    >
-      {@render fieldControl(row[0])}
-      {@render fieldControl(row[1])}
-    </div>
-  {:else}
-    {@render fieldControl(row[0])}
-  {/if}
-{/snippet}
-
-<PaneSection title={entry.title} {summary} defaultOpen={entry.defaultOpen}>
-  {#each blocks as block, i (i)}
-    {#if block.caption}
-      <div
-        class="sub-group"
-        style:display={anyVisible(block.fields) ? undefined : 'none'}
-      >
-        <div class="legend">{block.caption}</div>
-        {#each block.rows as row, r (r)}
-          {@render rowOf(row)}
-        {/each}
-      </div>
-    {:else}
-      {#each block.rows as row, r (r)}
-        {@render rowOf(row)}
-      {/each}
-    {/if}
+<PaneSection
+  title={entry.title}
+  definition={entry.definition}
+  {summary}
+  onReset={sectionChanged ? resetSection : undefined}
+>
+  {#each entry.fields as f, i (i)}
+    {@render fieldControl(f)}
   {/each}
 </PaneSection>
 
 <style>
-  .sub-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-    margin-top: 4px;
-  }
-
-  .sub-group:first-child {
-    margin-top: 0;
-  }
-
-  .sub-group .legend {
-    font-size: var(--text-xs);
-    font-family: var(--font-small);
-    font-weight: 400;
-    color: var(--c-darkgrey);
-    line-height: var(--leading-tight);
-    letter-spacing: 0.01em;
-  }
-
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    align-items: end;
-  }
-
+  /* Help text sits in the control column, under the control it explains. */
   .info-description {
-    margin: 0;
+    margin: 2px 0 4px 128px;
     font-size: var(--text-xs);
     font-family: var(--font-small);
-    line-height: var(--leading-normal);
+    line-height: 16px;
     color: var(--c-darkgrey);
     text-wrap: pretty;
   }

@@ -3,6 +3,7 @@ import { ensureSettingsSchemasValid, plotRegistry } from '$lib/plots/registry'
 import {
   SHARED_SECTIONS,
   crossTypeSectionKeys,
+  paneSectionStage,
 } from '$lib/plots/shared/components/sections'
 import { paneSectionKey, type PaneSectionEntry } from '$lib/plots/definePlot'
 
@@ -109,6 +110,24 @@ describe('paneSections / SHARED_SECTIONS consistency', () => {
             field.key in defaults || hasDefault,
             `${def.type}: shared section "${key}" field "${field.key}"`
           ).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('every section resolves to a stage, and every pane field has a label', () => {
+    // The pane groups sections into Data / Calculation / Display and lays each
+    // field out as one row (label | control): a section without a stage or a
+    // labelled control without a label would break that layout.
+    for (const def of defs) {
+      for (const entry of def.paneSections) {
+        expect(() => paneSectionStage(entry), `${def.type}: ${paneSectionKey(entry)}`).not.toThrow()
+        const schema = typeof entry !== 'string' && 'fields' in entry ? entry : SHARED_SECTIONS[paneSectionKey(entry)]
+        if (!schema || !('fields' in schema)) continue
+        for (const field of schema.fields) {
+          if (field.kind === 'enum' || field.kind === 'number' || field.kind === 'boolean' || field.kind === 'color') {
+            expect(field.label, `${def.type}: ${schema.key}.${field.key}`).toBeTruthy()
+          }
         }
       }
     }

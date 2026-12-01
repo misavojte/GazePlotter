@@ -340,7 +340,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
     const hasNonFixations = data.stylingAndLegend?.category && data.stylingAndLegend.category.length > 0
     const extraSteps: string[] = []
     if (hasEvents) extraSteps.push('Pick "No events" in Plot Settings > Events')
-    if (hasNonFixations) extraSteps.push('Pick a narrower selection in Plot Settings > Eye-movement Types')
+    if (hasNonFixations) extraSteps.push('Pick a narrower selection in Plot Settings > Eye movements')
     return cannotFitPlaceholder('height', extraSteps)
   },
 

@@ -7,14 +7,14 @@
   }
 
   /**
-   * The min/max value-range input pair every scaled plot uses ("0 = Auto" max
-   * convention). Presentational only — the caller owns the settings write
-   * (plain field for the `scaleRange` kind, per-stimulus keyed write for the
-   * `stimulusColorRange` kind).
+   * The min/max value range every scaled plot uses: two pane rows, "Scale min"
+   * and "Scale max". A max of 0 means Auto (the data's own maximum), so the
+   * max field shows "Auto" while it is 0. Presentational only — the caller
+   * owns the settings write (plain field for the `scaleRange` kind,
+   * per-stimulus keyed write for the `stimulusColorRange` kind).
    */
   interface Props {
     idPrefix: string
-    legend?: string
     min: BulkNumber
     max: BulkNumber
     inputMax?: number
@@ -24,7 +24,6 @@
 
   let {
     idPrefix,
-    legend = undefined,
     min,
     max,
     inputMax = undefined,
@@ -33,53 +32,27 @@
   }: Props = $props()
 </script>
 
-<div class="range-group">
-  {#if legend}<div class="legend">{legend}</div>{/if}
-  <div class="inline-pair">
-    <InputNumber
-      id="{idPrefix}-min"
-      label="Min"
-      value={min.value}
-      mixed={min.mixed}
-      min={0}
-      max={inputMax}
-      {step}
-      compact
-      onValueChange={v => onUpdate({ min: v ?? 0 })}
-    />
-    <InputNumber
-      id="{idPrefix}-max"
-      label="Max (0 = Auto)"
-      value={max.value}
-      mixed={max.mixed}
-      min={0}
-      max={inputMax}
-      {step}
-      compact
-      onValueChange={v => onUpdate({ max: v ?? 0 })}
-    />
-  </div>
-</div>
-
-<style>
-  .range-group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-  }
-
-  .legend {
-    font-size: var(--text-xs);
-    font-family: var(--font-small);
-    font-weight: 400;
-    color: var(--c-darkgrey);
-    line-height: var(--leading-tight);
-    letter-spacing: 0.01em;
-  }
-
-  .inline-pair {
-    display: flex;
-    gap: 8px;
-  }
-</style>
+<InputNumber
+  id="{idPrefix}-min"
+  label="Scale min"
+  value={min.value}
+  mixed={min.mixed}
+  min={0}
+  max={inputMax}
+  {step}
+  compact
+  onValueChange={v => onUpdate({ min: v ?? 0 })}
+/>
+<InputNumber
+  id="{idPrefix}-max"
+  label="Scale max"
+  value={max.value || undefined}
+  mixed={max.mixed}
+  placeholder="Auto"
+  allowEmpty
+  min={0}
+  max={inputMax}
+  {step}
+  compact
+  onValueChange={v => onUpdate({ max: v ?? 0 })}
+/>

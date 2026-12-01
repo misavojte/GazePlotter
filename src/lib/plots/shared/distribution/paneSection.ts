@@ -45,6 +45,7 @@ export function distributionVisualizationSection(args: {
   return {
     key: args.key,
     title: 'Visualization',
+    stage: 'display',
     fields: [
       {
         kind: 'enum',
@@ -71,7 +72,7 @@ export function distributionVisualizationSection(args: {
         label: 'Direction',
         options: DIRECTION_OPTIONS,
       },
-      { kind: 'scaleRange', key: 'scaleRange', legend: 'Scale range' },
+      { kind: 'scaleRange', key: 'scaleRange' },
     ],
     summary: distributionVisualizationSummary,
   }

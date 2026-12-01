@@ -1,6 +1,6 @@
 import { deriveTransitionMatrixView, type TransitionMatrixView } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
-import { PRESET_PALETTES } from '$lib/color/palettes'
+import { paletteScale } from '$lib/color/scale'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
 import type { TransitionMatrixPlotSettings } from './types'
@@ -26,18 +26,16 @@ export const transitionMatrixDefinition = definePlot<
     {
       key: 'transitionMatrix:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'stimulusColorRange',
           key: 'stimuliColorValueRanges',
-          group: 'Color scale',
         },
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Color scale',
-          defaultMin: '#f7fbff',
-          defaultMax: '#08306b',
+          palette: 'blues',
         },
         ...outOfBoundsFields(),
       ],
@@ -76,7 +74,7 @@ export const transitionMatrixDefinition = definePlot<
     stimuliColorValueRanges: [],
     metricInstanceIds: ['transitionCount-fix'],
     ...OUT_OF_BOUNDS_DEFAULTS,
-    colorScale: [...PRESET_PALETTES.BLUE.colors],
+    colorScale: paletteScale('blues'),
     hideNoAoi: false,
   }),
   requireCapabilities: ['segmented'],

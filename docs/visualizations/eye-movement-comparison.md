@@ -76,7 +76,7 @@ Filter the temporal range from which segments are fetched.
 - **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
 - A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
 
-### Eye-movement Types
+### Eye movements
 Filters which eye-movement types are drawn.
 - **Eye-movement type selection**: A dropdown containing *All* and the saved eye-movement type selections, including the shipped *Just fixations*.
 - **Edit eye-movement types & selections**: Opens the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) to rename, recolor, merge, and build selections.
@@ -98,7 +98,7 @@ Slots come from the [Eye-movement Type Library](/docs/workspace/eye-movement-typ
 - Types merged under one displayed name are measured as one slot, not summed after the fact.
 - A dataset only carries the types its source recorded. Fixation-only exports (GazePoint, plain CSV fixation lists) have no Saccade slot at all, so a saccade reading reports no value rather than an approximation.
 
-The plot's **Eye-movement Types** selection narrows which slots are drawn. The library ships a *Just fixations* selection, which narrows the axis to the Fixation slot and drops every other type.
+The plot's **Eye movements** selection narrows which slots are drawn. The library ships a *Just fixations* selection, which narrows the axis to the Fixation slot and drops every other type.
 
 ## Related
 

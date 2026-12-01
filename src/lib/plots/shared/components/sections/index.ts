@@ -1,10 +1,13 @@
 import type { Component } from 'svelte'
-import type {
-  PaneSection,
-  SchemaPaneSectionEntry,
-  SectionFieldAction,
-  SectionFieldCtx,
-  SectionFieldOption,
+import {
+  paneSectionKey,
+  type PaneSection,
+  type PaneSectionEntry,
+  type PaneStage,
+  type SchemaPaneSectionEntry,
+  type SectionFieldAction,
+  type SectionFieldCtx,
+  type SectionFieldOption,
 } from '$lib/plots/definePlot'
 import type { ModalDefinition } from '$lib/modals/defineModal'
 import { getStimuliOptions, getParticipantOptions } from '$lib/plots/shared'
@@ -25,6 +28,7 @@ import {
   eventChannelModificationModal,
   categoryModificationModal,
 } from '$lib/modals/definitions'
+import { ONE_ITEM_LABEL } from './labels'
 import TimelineRangeSection from '../TimelineRangeSection.svelte'
 import EntitySelectionSection, {
   type EntitySectionConfig,
@@ -43,18 +47,19 @@ const modalAction = (
   },
 })
 
-/** A single-id section: the numeric `<key>Id` picker with its library edit link. */
+/** A single-id section: the numeric `<key>Id` picker with its library's pencil. */
 const idSection = (
   key: string,
   title: string,
+  definition: string,
   options: (ctx: SectionFieldCtx) => readonly SectionFieldOption[],
-  action: SectionFieldAction,
-  { label, defaultOpen }: { label?: string; defaultOpen?: boolean } = {}
+  edit: SectionFieldAction
 ): SchemaPaneSectionEntry => ({
   key,
   title,
-  defaultOpen,
-  fields: [{ kind: 'enum', key: `${key}Id`, valueKind: 'number', label, options, actions: [action] }],
+  definition,
+  stage: 'data',
+  fields: [{ kind: 'enum', key: `${key}Id`, valueKind: 'number', label: ONE_ITEM_LABEL, options, edit }],
 })
 
 /**
@@ -84,37 +89,43 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
   stimulus: idSection(
     'stimulus',
     'Stimulus',
+    'The image, video or task participants saw while their gaze was recorded.',
     ctx => getStimuliOptions(ctx.engine),
-    modalAction('Edit stimuli & selections', stimulusModificationModal),
-    { defaultOpen: true }
+    modalAction('Edit stimuli & selections', stimulusModificationModal)
   ),
-  participant: idSection('participant', 'Participant', ctx => getParticipantOptions(ctx.engine), modalAction('Edit participants & selections', participantModificationModal)),
+  participant: idSection(
+    'participant',
+    'Participant',
+    'One recorded person; this plot draws only their gaze.',
+    ctx => getParticipantOptions(ctx.engine),
+    modalAction('Edit participants & selections', participantModificationModal)
+  ),
   // ONE section shape per entity axis: the per-plot SELECTION picker + the
   // single edit link into that entity's modal (names, colors, merges,
   // selections: one surface). All five are `EntitySelectionSection` with
   // that axis's config bound.
   participants: entitySection({
     title: 'Participants',
-    selectLabel: 'Participant selection',
+    definition: 'The recorded people whose gaze this plot includes, as a saved selection.',
     settingsKey: 'participantSelectionId',
     getSelections: getParticipantsSelections,
     modal: participantModificationModal,
     editLabel: 'Edit participants & selections',
-    toggle: { key: 'hideEmptyParticipants', label: 'Hide participants without data', summary: 'non-empty' },
+    toggle: { key: 'hideEmptyParticipants', label: 'Hide empty', summary: 'non-empty' },
   }),
   aoi: entitySection({
     title: 'Areas of Interest',
-    selectLabel: 'AOI selection',
+    definition: 'Regions of the stimulus; gaze that lands inside one counts toward it.',
     settingsKey: 'aoiSelectionId',
     getSelections: getAoiSelections,
     modal: aoiModificationModal,
     editLabel: 'Edit AOIs & selections',
     passSelectedStimulus: true,
-    toggle: { key: 'hideNoAoi', label: 'Hide No AOI data', summary: 'No AOI' },
+    toggle: { key: 'hideNoAoi', label: 'Hide No AOI', summary: 'No AOI' },
   }),
   stimuli: entitySection({
     title: 'Stimuli',
-    selectLabel: 'Stimulus selection',
+    definition: 'The images, videos or tasks this plot compares, as a saved selection.',
     settingsKey: 'stimulusSelectionId',
     getSelections: getStimuliSelections,
     modal: stimulusModificationModal,
@@ -122,7 +133,7 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
   }),
   event: entitySection({
     title: 'Events',
-    selectLabel: 'Event selection',
+    definition: 'Moments or intervals in a recording, such as a stimulus onset or a response.',
     settingsKey: 'eventSelectionId',
     getSelections: getEventsSelections,
     modal: eventChannelModificationModal,
@@ -132,8 +143,8 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
     requireCapabilities: ['event'],
   }),
   eyeMovement: entitySection({
-    title: 'Eye-movement Types',
-    selectLabel: 'Eye-movement type selection',
+    title: 'Eye movements',
+    definition: 'Gaze sorted by type: fixations, saccades, blinks and others.',
     settingsKey: 'categorySelectionId',
     getSelections: getCategoriesSelections,
     modal: categoryModificationModal,
@@ -142,6 +153,8 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
   metric: {
     key: 'metric',
     title: 'Metric',
+    definition: 'A number computed from gaze, such as dwell time or fixation count.',
+    stage: 'calculation',
     summary: ctx => {
       const state = ctx.common(s => (s.metricInstanceIds as string[] | undefined) ?? [])
       if (state.mixed) return 'Mixed (varies)'
@@ -158,8 +171,7 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
         kind: 'metrics',
         key: 'metricInstanceIds',
         showWhen: ctx => !!resolvePlotDefinition(ctx.item.type).consumesMetrics,
-        actions: [
-          {
+        edit: {
             label: 'Edit metric library',
             onclick: ctx => {
               const contract = resolvePlotDefinition(ctx.item.type).consumesMetrics
@@ -182,12 +194,33 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
                   )
               void ctx.modalState.open(metricLibraryModal, { contract, ...handlers })
             },
-          },
-        ],
+        },
       },
     ],
   },
   timelineRange: TimelineRangeSection as unknown as PaneSection,
+}
+
+/** The stage of each shared COMPONENT section (schema sections carry their own
+ *  `stage`). All of them narrow which data goes in. */
+const COMPONENT_SECTION_STAGE: Record<string, PaneStage> = {
+  participants: 'data',
+  aoi: 'data',
+  stimuli: 'data',
+  event: 'data',
+  eyeMovement: 'data',
+  timelineRange: 'data',
+}
+
+/** The stage a pane entry renders under: a schema entry's own, or its shared section's. */
+export function paneSectionStage(entry: PaneSectionEntry): PaneStage {
+  if (typeof entry !== 'string' && 'fields' in entry) return entry.stage
+  const key = paneSectionKey(entry)
+  const shared = SHARED_SECTIONS[key]
+  if (shared && 'fields' in shared) return shared.stage
+  const stage = COMPONENT_SECTION_STAGE[key]
+  if (!stage) throw new Error(`[pane] Shared section "${key}" has no stage`)
+  return stage
 }
 
 /**

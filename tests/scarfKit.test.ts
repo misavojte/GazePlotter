@@ -171,7 +171,7 @@ describe('scarf kit', () => {
     const tiny = sceneOf(input(buildData(false)), 800, 120)
     const placeholder = scarfKit.fit!(tiny.scene, tiny.ctx)
     expect(typeof placeholder === 'object' && placeholder?.steps).toContain(
-      'Pick a narrower selection in Plot Settings > Eye-movement Types'
+      'Pick a narrower selection in Plot Settings > Eye movements'
     )
   })
 

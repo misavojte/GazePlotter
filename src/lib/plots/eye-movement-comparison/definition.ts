@@ -34,10 +34,10 @@ export const eyeMovementComparisonDefinition = defineDistributionPlot<
   highlights: prefixedHighlights({ category: '' }),
   disclosures: {
     itemTooltipKey: 'Type',
-    cannotFitHints: ['Select fewer types in Plot Settings > Eye-movement Types'],
+    cannotFitHints: ['Select fewer types in Plot Settings > Eye movements'],
     emptyPlaceholder: {
       message: 'No eye-movement types to show on this stimulus.',
-      steps: ['Pick another Stimulus or a selection in Eye-movement Types'],
+      steps: ['Pick another Stimulus or a selection in Eye movements'],
     },
     ariaLabel: 'Eye-movement type comparison',
   },

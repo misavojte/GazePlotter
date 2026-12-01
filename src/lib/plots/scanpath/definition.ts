@@ -1,7 +1,7 @@
 import { deriveScanpathView } from './core/view'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantSubtitle } from '$lib/plots/shared'
-import { PRESET_PALETTES } from '$lib/color/palettes'
+import { paletteScale } from '$lib/color/scale'
 import { stimulusBackgroundField } from '$lib/plots/shared/stimulusBackground'
 import { playbackPaneFields } from '$lib/plots/shared/playbackFields'
 import { SCANPATH_COLORS } from './const'
@@ -19,11 +19,12 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
     {
       key: 'scanpath:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'colorMode',
-          group: 'Fixation color',
+          label: 'Fixation color',
           options: [
             { label: 'Time gradient', value: 'time' },
             { label: 'Solid', value: 'solid' },
@@ -33,22 +34,19 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Fixation color',
-          defaultMin: PRESET_PALETTES.VIRIDIS.colors[0],
-          defaultMax: PRESET_PALETTES.VIRIDIS.colors[2],
+          palette: 'viridis',
           showWhen: commonIs(s => s.colorMode ?? 'time', 'time'),
         },
         {
           kind: 'color',
           key: 'solidColor',
-          group: 'Fixation color',
           label: 'Color',
           default: SCANPATH_COLORS.fixationFill,
           showWhen: commonIs(s => s.colorMode ?? 'time', 'solid'),
         },
         stimulusBackgroundField(['image', 'video']),
-        { kind: 'boolean', key: 'showFixationOrder', label: 'Show fixation order line' },
-        { kind: 'boolean', key: 'showNumbers', label: 'Show fixation numbers' },
+        { kind: 'boolean', key: 'showFixationOrder', label: 'Order line' },
+        { kind: 'boolean', key: 'showNumbers', label: 'Fixation numbers' },
         ...playbackPaneFields,
       ],
     },
@@ -66,7 +64,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
     // Old workspaces lack these keys; the item factory merges the defaults
     // in, so no migration is needed.
     colorMode: 'time',
-    colorScale: [...PRESET_PALETTES.VIRIDIS.colors],
+    colorScale: paletteScale('viridis'),
     solidColor: SCANPATH_COLORS.fixationFill,
     background: 'image',
     playbackSpeed: 1,

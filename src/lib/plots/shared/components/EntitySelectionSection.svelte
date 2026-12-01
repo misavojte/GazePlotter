@@ -12,8 +12,8 @@
   export interface EntitySectionConfig {
     /** Section header, e.g. "Areas of Interest". */
     title: string
-    /** Label on the selection `Select`. */
-    selectLabel: string
+    /** One sentence defining the entity, on the title's hover. */
+    definition: string
     /** The plot-settings key holding the picked selection id. */
     settingsKey: string
     /** The engine's global (stimulus-independent) selection list. */
@@ -22,7 +22,8 @@
     ) => readonly { id: number; name: string }[]
     /** The entity modal the edit link opens. */
     modal: ModalDefinition<Component<any>, any>
-    /** Edit-link label, e.g. "Edit AOIs & selections". */
+    /** What "Edit…" beside the select opens, e.g. "Edit AOIs & selections"
+     *  (its tooltip and accessible name). */
     editLabel: string
     /** Open the modal on the representative's stimulus (stimulus-scoped
      *  modal surfaces: AOIs, events). */
@@ -56,11 +57,12 @@
    * pane section gets.
    */
   import { Select, InputCheck } from '$lib/shared/components'
-  import { PaneSection, PaneEditLink, PaneEditRow } from '$lib/workspace/pane'
+  import { PaneSection } from '$lib/workspace/pane'
   import { getGazePlotterSession } from '$lib/session'
   import { ALL_SELECTION_LABEL } from '$lib/data/types'
   import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
   import { createBulkContext } from './sections/common'
+  import { INCLUDED_LABEL } from './sections/labels'
   import type { PaneSectionItem } from '../../definePlot'
 
   interface Props {
@@ -109,13 +111,34 @@
 </script>
 
 {#if engine.hasCapabilities(config.requireCapabilities)}
-<PaneSection title={config.title} {summary}>
+<PaneSection
+  title={config.title}
+  definition={config.definition}
+  {summary}
+  onReset={(!state.mixed && !!state.value) || (toggle && !toggle.state.mixed && toggle.state.value)
+    ? () =>
+        bulk.updateEach(s => ({
+          [config.settingsKey]: 0,
+          ...(config.toggle && config.toggle.key in s ? { [config.toggle.key]: false } : {}),
+        }))
+    : undefined}
+>
   <Select
     {options}
-    label={config.selectLabel}
+    label={INCLUDED_LABEL}
     compact
     value={String(state.value ?? 0)}
     mixed={state.mixed}
+    editAction={{
+      label: config.editLabel,
+      onclick: () =>
+        void modalState.open(config.modal, {
+          source,
+          ...(config.passSelectedStimulus
+            ? { selectedStimulus: String(item.settings.stimulusId ?? 0) }
+            : {}),
+        }),
+    }}
     onchange={e => bulk.update({ [config.settingsKey]: Number(e.detail) })}
   />
   {#if toggle}
@@ -127,18 +150,5 @@
       onchange={e => bulk.updateEach(s => (toggle.key in s ? { [toggle.key]: (e as CustomEvent<boolean>).detail } : null))}
     />
   {/if}
-  <PaneEditRow>
-    <PaneEditLink
-      onclick={() =>
-        void modalState.open(config.modal, {
-          source,
-          ...(config.passSelectedStimulus
-            ? { selectedStimulus: String(item.settings.stimulusId ?? 0) }
-            : {}),
-        })}
-    >
-      {config.editLabel}
-    </PaneEditLink>
-  </PaneEditRow>
 </PaneSection>
 {/if}
