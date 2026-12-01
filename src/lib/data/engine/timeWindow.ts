@@ -219,10 +219,17 @@ export const leftOutLabel = (leftOut: LeftOut | undefined): string | undefined =
   return missing ? `${leftOut.count} without ${missing[1]}` : `${leftOut.count} left out (${leftOut.reason})`
 }
 
+/** A relative time in figure text: `0`, `200`, `−500` (the unit follows the interval). */
+export const relMs = (v: number): string => {
+  const rounded = roundHalfAway(v)
+  return rounded < 0 ? `−${-rounded}` : `${rounded}`
+}
+
 /** An anchor term with its ms offset: `Task start + 200 ms`; an offset that rounds to 0 ms prints none. */
 export const offsetText = (term: string, ms: number | undefined): string => {
-  const rounded = roundHalfAway(ms ?? 0)
-  return rounded ? `${term} ${rounded > 0 ? '+' : '−'} ${Math.abs(rounded)} ms` : term
+  const signed = relMs(ms ?? 0)
+  if (signed === '0') return term
+  return `${term} ${signed.startsWith('−') ? `− ${signed.slice(1)}` : `+ ${signed}`} ms`
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   isDuring,
   occurrenceWord,
   offsetText,
+  relMs,
   resolveTimeWindow,
   resolveWindows,
   type EventPoint,
@@ -230,12 +231,6 @@ export function timeAxisQuantity(s: TimelineRangeSettings): string {
   const range = timeRangeOf(s)
   const paired = endIsSameOccurrence(range) && range.endPoint === 'end'
   return `Time from ${anchorTerm(event, s.timelineStartOccurrence, s.timelineStartPoint, { onset: paired })} / ms`
-}
-
-/** A relative time in figure text: `0`, `200`, `−500` (the unit follows the interval). */
-const relMs = (v: number) => {
-  const rounded = roundHalfAway(v)
-  return rounded < 0 ? `−${-rounded}` : `${rounded}`
 }
 
 /**
