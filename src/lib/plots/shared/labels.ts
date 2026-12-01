@@ -213,8 +213,8 @@ export const gazePositionRow = (x: number, y: number) => ({
   value: `${formatGaze(x)}, ${formatGaze(y)}`,
 })
 
-/** Integers bare, else one decimal; a `unit` trails after a space. */
+/** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
 export function formatCompact(v: number, unit = ''): string {
-  const num = Number.isInteger(v) ? String(v) : v.toFixed(1)
+  const num = Number.isInteger(v) ? String(v) : formatAmount(v)
   return unit ? `${num} ${unit}` : num
 }
