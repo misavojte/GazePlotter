@@ -7,6 +7,7 @@ import { VERBS, applyOperation, operationLines } from '$lib/data/analysis/operat
 import { ingest } from '$lib/data/ingest/ingest'
 import { DiskFile } from './diskFile'
 import type { Io } from './io'
+import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { TOBII_PROMPT, TOBII_WORDS, tobiiAnswer, type Values } from './options'
 
 export const UNREADABLE = 'no such file, or it cannot be read'
@@ -74,9 +75,14 @@ const open4 = (path: string) => openFile(path, 'r').catch(() => null)
  * so one study's analysis replays onto other recordings; a file holds lines;
  * anything else is one line. `from` names the studies replayed.
  */
-async function operationsOf(sources: string[], io: Io): Promise<{ lines: string[]; from: { name: string; sha256: string }[] }> {
+async function operationsOf(
+  sources: string[],
+  io: Io
+): Promise<{ lines: string[]; from: { name: string; sha256: string }[]; writers: (string | undefined)[] }> {
   const lines: string[] = []
   const from: { name: string; sha256: string }[] = []
+  // The versions that wrote these lines: the app's Operations file says so in its first line.
+  const writers: (string | undefined)[] = []
   if (sources.filter(s => s === '-').length > 1) throw new Error('--do - is given twice: what is piped in is read once')
   for (const source of sources) {
     if (source === '-') {
@@ -87,16 +93,36 @@ async function operationsOf(sources: string[], io: Io): Promise<{ lines: string[
       const study = await readStudy(source)
       const replayed = analysisToOperations(exportAnalysis(study))
       lines.push(...replayed)
+      writers.push(...writersOf(study))
       from.push({ name: basename(source), sha256: await sha256(source) })
       io.stderr(`note: --do ${source}: ${replayed.length} operations of its analysis; its plots and media stay in it\n`)
     } else {
       const bytes = await readFile(source).catch(() => null)
       // A bare word is a missing file, not an operation.
       if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (${VERBS.join(', ')})`)
-      lines.push(...operationLines(bytes ? decode(bytes) : source))
+      const text = bytes ? decode(bytes) : source
+      writers.push(/^\s*#\s*GazePlotter\s+(\d+\.\d+\.\d+)/i.exec(text)?.[1])
+      lines.push(...operationLines(text))
     }
   }
-  return { lines, from }
+  return { lines, from, writers }
+}
+
+/** The versions that wrote a study: its source record and every change in its history. */
+const writersOf = (data: { source?: { gazeplotter?: string }; history?: { gazeplotter: string }[] }) => [
+  data.source?.gazeplotter,
+  ...(data.history ?? []).map(entry => entry.gazeplotter),
+]
+
+/** The newest of `versions` that is newer than this program, if one is. */
+function newer(versions: (string | undefined)[]): string | undefined {
+  const parts = (v: string) => (/(\d+)\.(\d+)\.(\d+)/.exec(v) ?? []).slice(1, 4).map(Number)
+  const after = (a: string, b: string) => {
+    const [x, y] = [parts(a), parts(b)]
+    for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
+    return false
+  }
+  return versions.filter((v): v is string => !!v && after(v, GAZEPLOTTER_VERSION)).sort((a, b) => (after(a, b) ? -1 : 1))[0]
 }
 
 const brief = (line: string) => (line.length > 70 ? `${line.slice(0, 67)}...` : line)
@@ -114,7 +140,7 @@ export async function load(paths: string[], values: Values, io: Io) {
       return [id, id === TOBII_PROMPT ? (tobiiAnswer(value) ?? value) : value]
     })
   )
-  const { lines: operations, from } = await operationsOf(values.do, io)
+  const { lines: operations, from, writers } = await operationsOf(values.do, io)
   const files = await open(paths)
   const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
@@ -141,6 +167,10 @@ export async function load(paths: string[], values: Values, io: Io) {
     }
     loaded.engine.loadDataset(data)
   }
+  // A line a newer version wrote may be one this version does not know: that is the cause to say first.
+  const newest = unmatched.length > 0 ? newer([...writers, ...writersOf(loaded.engine.metadata ?? {})]) : undefined
+  if (newest)
+    unmatched.push(`these were written by GazePlotter ${newest}, newer than this ${GAZEPLOTTER_VERSION}: update (npx gazeplotter@latest) before reading them as mistakes`)
   const parsed = loaded.parsed ? { ...loaded.parsed, ms, warnings: loaded.warnings } : null
   return {
     engine: loaded.engine,

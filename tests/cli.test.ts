@@ -950,6 +950,18 @@ describe('where operations come from', () => {
     expect((await piped(['set', join(dir, 'none.gazeplotter'), rec, '--do', '-'], null)).err).toContain('--do - reads operations piped in, and nothing is')
   })
 
+  it('says a newer version wrote the lines, when one fails', async () => {
+    const { dir, made, file } = await study()
+    const ops = await file('ops.txt', '# GazePlotter 9.0.0: gazeplotter set <study> <recordings> --do <this file>\nshade aois Region_1 red\n')
+    const failed = await call(['set', made, '--do', ops])
+    expect(failed.code).toBe(2)
+    expect(failed.err).toContain('these were written by GazePlotter 9.0.0, newer than this')
+    // Lines that all apply say nothing of it.
+    const fine = await file('fine.txt', '# GazePlotter 9.0.0\nrename aois Region_1 Face\n')
+    expect((await call(['set', made, '--do', fine])).err).not.toContain('newer')
+    expect(dir).toBeTruthy()
+  })
+
   it('replays the analysis of another study onto new recordings, and says where it came from', async () => {
     const { dir, rec, file } = await study()
     const first = join(dir, 'first.gazeplotter')
