@@ -1,86 +1,46 @@
 import { hexToRgb, rgbToHex } from './conversions'
+import { mixOklab } from './oklab'
 
 /**
- * Interpolates between two hex colors
- * @param color1 - Starting hex color (e.g., '#FFFFFF')
- * @param color2 - Ending hex color (e.g., '#000000')
- * @param factor - Interpolation factor between 0 and 1
- * @returns Interpolated hex color
+ * `factor` of the way from `color1` to `color2`, blended in OKLab so the
+ * middle stays clean and equal steps look equal.
  */
 export function interpolateColor(
   color1: string,
   color2: string,
   factor: number
 ): string {
-  if (factor <= 0) return color1
-  if (factor >= 1) return color2
-
-  const c1 = hexToRgb(color1)
-  const c2 = hexToRgb(color2)
-
-  return rgbToHex(
-    c1.r + factor * (c2.r - c1.r),
-    c1.g + factor * (c2.g - c1.g),
-    c1.b + factor * (c2.b - c1.b)
-  )
+  return mixOklab(color1, color2, factor)
 }
 
 /**
- * Generates a color for a value based on a color scale
- * @param value - The numeric value to get a color for
- * @param minValue - Minimum possible value for normalization
- * @param maxValue - Maximum possible value for normalization
- * @param colorScale - Array of two or three hex colors representing min, (middle), and max colors
- * @returns Hex color corresponding to the value
+ * The colour for `value` on an evenly spaced colour list (a resolved colour
+ * scale, see `scaleColors`). Any length works; values outside [min, max] clamp.
  */
 export function getColorForValue(
   value: number,
   minValue: number,
   maxValue: number,
-  colorScale: string[]
+  colorScale: readonly string[]
 ): string {
   // A zero max marks "no data" (auto range over an empty matrix).
   // NOTE: value 0 deliberately has no special case — with a negative minValue
   // (diverging scales like correlation's [-1, 1]) zero maps to the midpoint.
   if (maxValue === 0) return colorScale[0]
-
-  // Normalize value to get factor between 0 and 1
-  // Guard against division by zero if min/max are equal
-  const normalizedValue =
-    maxValue === minValue ? 0 : (value - minValue) / (maxValue - minValue)
-
-  // Handle three-color scale (min, middle, max)
-  if (colorScale.length === 3) {
-    // Determine if we're in the first or second half of the gradient
-    if (normalizedValue <= 0.5) {
-      // First half: interpolate between first and second color (min and middle)
-      return interpolateColor(colorScale[0], colorScale[1], normalizedValue * 2)
-    } else {
-      // Second half: interpolate between second and third color (middle and max)
-      return interpolateColor(
-        colorScale[1],
-        colorScale[2],
-        (normalizedValue - 0.5) * 2
-      )
-    }
-  }
-
-  // Default two-color scale (min, max)
-  return interpolateColor(colorScale[0], colorScale[1], normalizedValue)
+  const t = maxValue === minValue ? 0 : (value - minValue) / (maxValue - minValue)
+  return samplePalette(colorScale, Math.min(1, Math.max(0, t)))
 }
 
 /**
- * Sample an evenly-spaced N-stop palette at `t` ∈ [0, 1] — the gradient math
- * shared by the evolving-metrics heatmap LUT and the aoi-stream heatmap
- * cells. Unlike `getColorForValue` (2/3-stop with a fixed midpoint), ANY
- * palette length is treated as evenly spaced stops.
+ * Sample an evenly spaced colour list at `t` ∈ [0, 1]. Neighbours are blended
+ * in OKLab; resolved scales are dense, so this follows the scale's own curve.
  */
 export function samplePalette(palette: readonly string[], t: number): string {
+  if (palette.length === 1) return palette[0]
   const stops = palette.length - 1
-  const scaled = t * stops
-  const base = scaled | 0
-  const next = Math.min(stops, base + 1)
-  return interpolateColor(palette[base], palette[next], scaled - base)
+  const scaled = Math.min(stops, Math.max(0, t * stops))
+  const base = Math.min(stops - 1, scaled | 0)
+  return interpolateColor(palette[base], palette[base + 1], scaled - base)
 }
 
 /**

@@ -2,7 +2,6 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { PlotSubtitleParts } from '$lib/plots/definePlot'
 import { buildMetricLabel, participantScopeLabel, subtitleParts } from '$lib/plots/shared'
 import { type MetricInstance, type PlotMetricContract } from '$lib/metrics'
-import { PRESET_PALETTES } from '$lib/color/palettes'
 import type { MetricMatrixPlotSettings } from './types'
 
 /**
@@ -30,7 +29,6 @@ export const METRIC_MATRIX_DEFAULTS = {
    * Default value ramp: a cool 3-stop sequential (BLUE). Intensive/proportion
    * metrics are non-negative and unipolar.
    */
-  colorScale: [...PRESET_PALETTES.BLUE.colors] as string[],
   /**
    * Intensive default: per-participant normalised, so comparable across stimuli
    * on the shared scale (an extensive count would read a long stimulus uniformly

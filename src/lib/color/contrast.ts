@@ -24,3 +24,20 @@ export function isDarkColor(hexColor: string): boolean {
 export function getContrastTextColor(backgroundColor: string): string {
   return isDarkColor(backgroundColor) ? '#FFFFFF' : '#000000'
 }
+
+/** WCAG relative luminance (0–1) of a hex colour. */
+function relativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex)
+  const lin = (v: number) => {
+    const c = v / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** WCAG contrast ratio between two hex colours (1–21). */
+export function contrastRatio(a: string, b: string): number {
+  const x = relativeLuminance(a)
+  const y = relativeLuminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}

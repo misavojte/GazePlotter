@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 /**
  * The Metric Timeline kit (`evolving-metrics/core/kit.ts`): heatmap rows and the
  * overlay's density lines + mean/IQR aggregates. Pure functions, so no canvas
@@ -145,7 +146,7 @@ describe('metric timeline kit', () => {
   })
 
   it('builds the heatmap LUT once per palette, the overlay aggregates once per pixel column', () => {
-    const scale = ['#ffffff', '#000000']
+    const scale = migrateColorList(['#ffffff', '#000000'])
     const a = sceneOf(input({ colorScale: scale })).scene
     const b = sceneOf(input({ colorScale: scale }), 800, 500).scene
     expect(a.lut).toHaveLength(256)

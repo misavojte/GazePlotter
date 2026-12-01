@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { ExtendedInterpretedDataType, ParticipantScope } from '$lib/data/types'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
@@ -24,7 +25,7 @@ export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSetting
   timelineStartPoint?: 'onset' | 'end'
   timelineEndPoint?: 'onset' | 'end'
   stimuliColorValueRanges: [number, number][]
-  colorScale: string[]
+  colorScale: ColorScale
   hideNoAoi?: boolean
   /** Highlighted AOI ids (No AOI is -1), toggled on the axis labels. */
   highlights?: string[]

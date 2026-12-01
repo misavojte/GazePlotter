@@ -9,7 +9,7 @@
  */
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { resolveScale } from '$lib/color/scale'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import { AXIS_CONFIG, axisTitleLineHeight } from '$lib/plots/shared/axisUtils'
 import { cachedRaster, clipRect, strokeCrosshairRing } from '$lib/plots/shared/canvasUtils'
@@ -54,7 +54,7 @@ function colouringOf(s: FixationHeatmapPlotSettings) {
   const mask = opacityMap ? s.maskColor : null
   // Heat overlay opacity, or the mask's where the map is 0.
   const opacity = clamp(opacityMap ? s.maskOpacity : s.opacity, 0, 100) / 100
-  const stops = resolvePalette(s.colorScale, PRESET_PALETTES.YL_OR_RD.colors)
+  const stops = resolveScale(s.colorScale, 'ylorrd')
   const key = mask ? `mask ${mask} ${opacity}` : `heat ${opacity} ${stops.join(' ')}`
   let colouring = colourings.get(key)
   if (!colouring) {

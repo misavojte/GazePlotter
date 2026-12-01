@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
 
@@ -14,7 +15,7 @@ export type MetricMatrixPlotSettings = ParticipantScope & OutOfBoundsSettings & 
    */
   metricInstanceIds: string[]
   /** Gradient stops (2 or 3 colors) for the finite-value mapping. */
-  colorScale: string[]
+  colorScale: ColorScale
   /**
    * `[min, max]`; `max === 0` means auto (data max). NON-optional: the
    * `scaleRange` field carries no self-default, so registration

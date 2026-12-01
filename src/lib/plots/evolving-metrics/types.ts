@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { ParticipantScope } from '$lib/data/types'
@@ -13,7 +14,7 @@ export type EvolvingMetricsSettings = ParticipantScope & {
    */
   metricInstanceIds: string[]
   presentation?: 'heatmap' | 'overlay'
-  colorScale?: string[]
+  colorScale?: ColorScale
   timelineStart?: number
   timelineEnd?: number
   /** Event anchoring the bounds (see `TimelineRangeSettings`). */

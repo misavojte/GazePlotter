@@ -1,3 +1,4 @@
+import { scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView } from '$lib/plots/definePlot'
 import { formatGaze, formatQuantity, withQualifiers } from '$lib/plots/shared/labels'
@@ -176,7 +177,7 @@ export function deriveFixationHeatmapView(engine: DataEngine, settings: Fixation
             settings.accumulate,
             settings.normalization,
             data.radius,
-            settings.view === 'opacity' ? `mask ${settings.maskColor}` : settings.colorScale.join('|'),
+            settings.view === 'opacity' ? `mask ${settings.maskColor}` : scaleKey(settings.colorScale),
           ].join(';'),
         }
       : undefined

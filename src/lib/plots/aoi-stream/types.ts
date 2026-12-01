@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
@@ -17,7 +18,7 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
   highlights?: string[]
   absoluteStimuliLimits: [number, number][]
   alignment?: 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
-  colorScale?: string[]
+  colorScale?: ColorScale
   /** Per-stimulus color value ranges [min, max] for the heatmap gradient;
    *  `max === 0` means auto (data max). Like the out-of-bounds fills, inert
    *  outside `alignment: 'heatmap'`. */

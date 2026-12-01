@@ -17,46 +17,6 @@ export const CATEGORICAL_PALETTE = [
 ]
 
 /**
- * Professional multi-stop gradient presets for heatmaps and intensity plots.
- */
-export const PRESET_PALETTES = {
-  VIRIDIS: {
-    name: 'Viridis',
-    colors: ['#440154', '#21918c', '#fde725'],
-  },
-  INFERNO: {
-    name: 'Inferno',
-    colors: ['#000004', '#bb3754', '#fcffa4'],
-  },
-  HEAT: {
-    name: 'Heat',
-    colors: ['#ffffff', '#fd8d3c', '#7f0000'],
-  },
-  /** Lightness falls one way (L* 94, 70, 40) and the top stays visible on white:
-      the fixation heatmap's overlay default. */
-  YL_OR_RD: {
-    name: 'Yellow to Red',
-    colors: ['#ffeda0', '#fd8d3c', '#bd0026'],
-  },
-  BLUE: {
-    name: 'Blue',
-    colors: ['#f7fbff', '#4292c6', '#08306b'],
-  },
-  GREEN_TO_RED: {
-    name: 'Green to Red',
-    colors: ['#31a354', '#f7fcb9', '#a50f15'],
-  },
-} as const
-
-/** The plot's gradient stops, or its preset while fewer than two are set. */
-export function resolvePalette(
-  colorScale: readonly string[] | null | undefined,
-  preset: readonly string[]
-): string[] {
-  return [...(colorScale && colorScale.length >= 2 ? colorScale : preset)]
-}
-
-/**
  * Neutral greys (R = G = B) for everything drawn inside a plot, so a grey never
  * reads as a category colour; the app chrome keeps its Slate tokens. Steps are
  * 8 apart in CIE L* (97 at 50 to 17 at 950). Plots take greys through the roles
@@ -157,3 +117,102 @@ export const DEFAULT_CATEGORY_COLORS = [
  * Default color for "No AOI" treatment.
  */
 export const DEFAULT_NO_AOI_COLOR = PLOT_GREY[200]
+
+/**
+ * Colour scales: a palette is a list of colour stops at positions 0–1 and how
+ * many classes it is read in (steps; 0 = continuous), as ColorBrewer defines a
+ * scheme. A plot's colour scale is its own copy of both, so editing a library
+ * palette never silently changes a figure already made with it.
+ *
+ * No sequential/diverging type: a diverging palette is simply one whose stops
+ * are arranged that way. No reverse flag either: a reversed palette is a
+ * palette with its stops the other way round (the editor's Reverse flips
+ * them). Between stops, colours blend in OKLab.
+ */
+export type ColorStop = { p: number; c: string }
+
+export type Palette = {
+  id: string
+  name: string
+  stops: ColorStop[]
+  /** Classes the palette is read in: 0 or absent = continuous. */
+  steps?: number
+}
+
+/** The plot setting: the palette's stops and steps, copied when picked.
+ *  `palette` names where they came from (for the menu). */
+export type ColorScale = {
+  stops: ColorStop[]
+  palette?: string
+  steps?: number
+}
+
+/** The stops the other way round: the highest colour first. */
+export const reversedStops = (stops: readonly ColorStop[]): ColorStop[] =>
+  stops.map(s => ({ p: 1 - s.p, c: s.c })).sort((a, b) => a.p - b.p)
+
+/** Continuous, or banded into 5, 7 or 9 classes. */
+export const COLOR_SCALE_STEPS = [0, 5, 7, 9] as const
+
+/** Evenly spaced stops from a colour list. */
+export const evenStops = (colors: readonly string[]): ColorStop[] =>
+  colors.map((c, i) => ({ p: colors.length === 1 ? 0 : i / (colors.length - 1), c }))
+
+/**
+ * The built-in palettes, as their full published definitions (ColorBrewer and
+ * matplotlib), not three-colour approximations. Heat (starts at white, so it
+ * vanishes on a white background) and Green to red (unreadable with red-green
+ * colour blindness) are retired; Blue to red is the diverging replacement and
+ * Cividis the colour-blind-safe sequential one.
+ */
+export const BUILTIN_PALETTES: readonly Palette[] = [
+  { id: 'ylorrd', name: 'Yellow to red', stops: evenStops(['#ffffb2', '#fed976', '#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#b10026']) },
+  { id: 'viridis', name: 'Viridis', stops: evenStops(['#440154', '#472d7b', '#3b528b', '#2c728e', '#21918c', '#28ae80', '#5ec962', '#addc30', '#fde725']) },
+  { id: 'cividis', name: 'Cividis', stops: evenStops(['#00224e', '#123570', '#3b496c', '#575d6d', '#707173', '#8a8678', '#a59c74', '#c3b369', '#e1cc55', '#fee838']) },
+  { id: 'inferno', name: 'Inferno', stops: evenStops(['#000004', '#1b0c41', '#4a0c6b', '#781c6d', '#a52c60', '#cf4446', '#ed6925', '#fb9b06', '#f7d13d', '#fcffa4']) },
+  { id: 'blues', name: 'Blues', stops: evenStops(['#eff3ff', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#2171b5', '#084594']) },
+  { id: 'bluered', name: 'Blue to red', stops: evenStops(['#2166ac', '#67a9cf', '#d1e5f0', '#f7f7f7', '#fddbc7', '#ef8a62', '#b2182b']) },
+]
+
+export type BuiltinPaletteId = (typeof BUILTIN_PALETTES)[number]['id']
+
+export function builtinPalette(id: string): Palette | undefined {
+  return BUILTIN_PALETTES.find(p => p.id === id)
+}
+
+/** A fresh colour scale from a built-in palette: a plot default. */
+export function paletteScale(id: BuiltinPaletteId | string): ColorScale {
+  const palette = builtinPalette(id) ?? BUILTIN_PALETTES[0]
+  return scaleFromPalette(palette)
+}
+
+/** A plot's own copy of a palette: its stops and steps. */
+export function scaleFromPalette(palette: Palette): ColorScale {
+  return { stops: palette.stops.map(s => ({ ...s })), palette: palette.id, steps: palette.steps ?? 0 }
+}
+
+/** The colour scale an older workspace stored as a plain colour list: evenly
+ *  spaced stops, named after the built-in palette it matches (if any). */
+export function migrateColorList(colors: readonly string[]): ColorScale {
+  const lower = colors.map(c => c.toLowerCase())
+  const legacy = LEGACY_PRESETS.find(p => p.colors.length === lower.length && p.colors.every((c, i) => c === lower[i]))
+  // A retired preset keeps its colours (the figure must not change) but no name.
+  return { stops: evenStops(lower), palette: legacy?.id, steps: 0 }
+}
+
+/** A stored scale with the retired `reverse` flag: its stops flipped instead,
+ *  so the figure looks the same. Anything else comes back unchanged. */
+export function migrateScaleReverse(scale: ColorScale & { reverse?: boolean }): ColorScale {
+  if (!('reverse' in scale)) return scale
+  const { reverse, ...rest } = scale
+  return reverse ? { ...rest, stops: reversedStops(rest.stops), palette: undefined } : rest
+}
+
+/** The pre-1.11 three-colour presets, matched by migration to name the palette. */
+const LEGACY_PRESETS: { id?: string; colors: string[] }[] = [
+  { id: 'viridis', colors: ['#440154', '#21918c', '#fde725'] },
+  { id: 'inferno', colors: ['#000004', '#bb3754', '#fcffa4'] },
+  { id: 'ylorrd', colors: ['#ffeda0', '#fd8d3c', '#bd0026'] },
+  { id: 'blues', colors: ['#f7fbff', '#4292c6', '#08306b'] },
+  { id: 'blues', colors: ['#f7fbff', '#08306b'] },
+]

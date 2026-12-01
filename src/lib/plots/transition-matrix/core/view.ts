@@ -1,3 +1,4 @@
+import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { typographicMinus } from '$lib/shared/format'
@@ -37,7 +38,7 @@ export function deriveTransitionMatrixView(
   const noMetric = transitionData.noMetric ?? false
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
-  const effectiveColorScale = settings.colorScale ?? []
+  const effectiveColorScale = resolveScale(settings.colorScale, 'blues')
   const currentStimulusColorRange: [number, number] =
     settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0]
   let ownDataMax = 0

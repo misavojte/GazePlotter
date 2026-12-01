@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 import { describe, it, expect, vi } from 'vitest'
 import { ALL_CAPS, makeTestEngine, testInstance } from './helpers/testEngine'
 import { query } from '../src/lib/metrics'
@@ -50,7 +51,7 @@ const settings = (over: Partial<FixationHeatmapPlotSettings> = {}): FixationHeat
   normalization: 'share',
   radius: 30,
   view: 'heatmap',
-  colorScale: ['#ffeda0', '#fd8d3c', '#bd0026'],
+  colorScale: migrateColorList(['#ffeda0', '#fd8d3c', '#bd0026']),
   scaleMax: 0,
   opacity: 70,
   maskColor: '#000000',
@@ -293,7 +294,7 @@ describe('getFixationHeatmapData', () => {
   it('reuses the map across view-only edits and recomputes when its inputs change', () => {
     const e = engine()
     const first = ok(getFixationHeatmapData(e, settings()))
-    expect(ok(getFixationHeatmapData(e, settings({ view: 'opacity', opacity: 40, scaleMax: 3, colorScale: ['#000000', '#ffffff'] })))).toBe(first)
+    expect(ok(getFixationHeatmapData(e, settings({ view: 'opacity', opacity: 40, scaleMax: 3, colorScale: migrateColorList(['#000000', '#ffffff']) })))).toBe(first)
     expect(ok(getFixationHeatmapData(e, settings({ normalization: 'mean' })))).not.toBe(first)
     e.metadata!.participants.data[0][1] = 'Renamed'
     const renamed = ok(getFixationHeatmapData(e, settings()))

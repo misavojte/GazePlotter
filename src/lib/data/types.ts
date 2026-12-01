@@ -2,8 +2,10 @@ import type { FileInputType, FileMetadataType } from './ingest/types'
 import type { BinarySegmentBuffers } from './binary'
 import { FIXATION_CATEGORY_ID, FIXATION_SEED_NAME } from './binary'
 import type { MetricInstance } from '$lib/metrics/instances'
+import type { Palette } from '../color/palettes'
 import type { PairingErrorKind } from './intervalPairing'
 export type { MetricInstance } from '$lib/metrics/instances'
+export type { Palette } from '../color/palettes'
 
 import { DEFAULT_NO_AOI_COLOR } from '../color/palettes'
 
@@ -412,6 +414,9 @@ export interface DataType {
   /** Saved event-channel selections, name-keyed (absent in older workspaces). */
   eventsSelections?: NameSelection[]
   metricInstances: MetricInstance[]
+  /** The workspace's own colour palettes (the Color Palette Library), saved
+   *  with the file. Absent in older workspaces and when none was made. */
+  palettes?: Palette[]
   stimuli: AttributeDataType
   segments: BinarySegmentBuffers
   noAoiTreatment: NoAoiTreatmentType
@@ -528,6 +533,7 @@ export interface RawIngestPayload {
   categoriesSelections?: EntitySelection[]
   eventsSelections?: NameSelection[]
   metricInstances?: MetricInstance[]
+  palettes?: Palette[]
   stimuli: AttributeDataType
   segments?: unknown
   noAoiTreatment?: NoAoiTreatmentType

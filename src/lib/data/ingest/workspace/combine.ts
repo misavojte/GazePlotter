@@ -107,6 +107,19 @@ export function combineWorkspaces(files: { name: string; workspace: IngestResult
       else if (known !== JSON.stringify(instance)) data.metricInstances.push({ ...instance, id: crypto.randomUUID() })
     }
 
+    // Palettes merge like metric instances: new ids join, a clash with other
+    // stops joins under a fresh id, an identical palette is kept once.
+    if (inc.palettes?.length) {
+      const palettes = [...(data.palettes ?? [])]
+      const known = new Map(palettes.map(p => [p.id, JSON.stringify(p)]))
+      for (const palette of inc.palettes) {
+        const k = known.get(palette.id)
+        if (k === undefined) palettes.push(palette)
+        else if (k !== JSON.stringify(palette)) palettes.push({ ...palette, id: crypto.randomUUID() })
+      }
+      data.palettes = palettes
+    }
+
     if (inc.dataExclusions?.length) data.dataExclusions = [...(data.dataExclusions ?? []), ...inc.dataExclusions]
     for (const [id, media] of Object.entries(inc.stimuliMedia ?? {})) {
       const S = stim[Number(id)]

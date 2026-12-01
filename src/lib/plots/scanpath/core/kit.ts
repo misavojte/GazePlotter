@@ -6,7 +6,7 @@
 import { formatPlaybackTime } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { getColorForValue, interpolateColor } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { resolveScale } from '$lib/color/scale'
 import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { StimulusMedia } from '$lib/data/types'
@@ -109,7 +109,7 @@ function scanpathScene(
     colorMode: s.colorMode ?? 'time',
     solidColor: s.solidColor ?? SCANPATH_COLORS.fixationFill,
     // Time-extent coloring: fill sampled from the colorScale by onset.
-    gradientStops: resolvePalette(s.colorScale, PRESET_PALETTES.VIRIDIS.colors),
+    gradientStops: resolveScale(s.colorScale, 'viridis'),
     gradientDomain: gradientDomainOf(data),
     densityScale: densityScaleOf(data?.fixations.length ?? 0),
   }

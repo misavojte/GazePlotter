@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
@@ -38,7 +39,7 @@ export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings 
    *  DISPLAYED value is always derived from the current graph, never read
    *  from this key. The paper's advised graph is 5. */
   edgePercent: number
-  colorScale: string[]
+  colorScale: ColorScale
   /** Per-stimulus color value ranges [min, max] */
   stimuliColorValueRanges: [number, number][]
   /** Manually highlighted participants (scangraph), by participant ID so the

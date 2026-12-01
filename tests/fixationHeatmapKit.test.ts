@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 /**
  * The Fixation Heatmap kit (`fixation-heatmap/core/kit.ts`): pure functions,
  * so no canvas host. Build the view's input from a test engine, add the
@@ -47,7 +48,7 @@ function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: Stimulu
     normalization: 'share',
     radius: 30,
     view: 'heatmap',
-    colorScale: ['#ffeda0', '#fd8d3c', '#bd0026'],
+    colorScale: migrateColorList(['#ffeda0', '#fd8d3c', '#bd0026']),
     scaleMax: 0,
     opacity: 70,
     maskColor: '#000000',

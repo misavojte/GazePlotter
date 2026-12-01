@@ -1,3 +1,4 @@
+import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
@@ -52,7 +53,7 @@ export function deriveMetricMatrixView(
 
   // [min, max]; max 0 = auto (the figure derives the finite data max itself).
   const colorValueRange: [number, number] = settings.scaleRange ?? [0, 0]
-  const colorScale = settings.colorScale ?? []
+  const colorScale = resolveScale(settings.colorScale, 'blues')
 
   return plotView(matrixKit, {
     matrix: data.values,

@@ -17,6 +17,7 @@ import type {
   ExtendedInterpretedDataType,
   MergeLogEntry,
   MetricInstance,
+  Palette,
   ParticipantsSelection,
   EntitySelection,
   StimulusMedia,
@@ -244,6 +245,12 @@ export class DataEngine {
    */
   setMetricInstances(instances: MetricInstance[]) {
     if (this.metadata) this.metadata.metricInstances = instances
+  }
+
+  /** Replaces the workspace's own palettes wholesale. Only the `updatePalettes`
+   *  command handler calls this (one undo step per library edit). */
+  setPalettes(palettes: Palette[]) {
+    if (this.metadata) this.metadata.palettes = palettes
   }
 
   updateEventDataBatch(updates: EventDataUpdate[]) {

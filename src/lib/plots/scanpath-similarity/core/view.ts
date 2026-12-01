@@ -1,3 +1,4 @@
+import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
@@ -89,7 +90,7 @@ export function deriveScanpathSimilarityView(
       colParticipantIds: ordered.participantIds,
       xAxisTitle: 'Participant',
       yAxisTitle: 'Participant',
-      colorScale: settings.colorScale ?? [],
+      colorScale: resolveScale(settings.colorScale, 'blues'),
       colorValueRange: settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0],
       belowMinColor: settings.belowMinColor,
       aboveMaxColor: settings.aboveMaxColor,

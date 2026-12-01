@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   interpolateColor,
   getColorForValue,
+  lightnessOf,
   isDarkColor,
   getContrastTextColor,
   CATEGORICAL_PALETTE,
@@ -13,54 +14,51 @@ import { getDefaultColor } from '$lib/data/engine'
 const normalizeHex = (hex: string) => hex.toLowerCase()
 
 describe('colorUtils', () => {
+  // Blends are perceptual (OKLab): lightness moves evenly with the factor, so
+  // the midpoint of white and black is a mid grey to the eye (#636363), not
+  // the sRGB average (#808080), which reads light.
   describe('interpolateColor', () => {
-    it('should interpolate between white and black', () => {
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0))).toBe(
-        '#ffffff'
-      )
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 1))).toBe(
-        '#000000'
-      )
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0.5))).toBe(
-        '#808080'
-      )
+    it('keeps the ends and meets them exactly', () => {
+      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0))).toBe('#ffffff')
+      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 1))).toBe('#000000')
     })
 
-    it('should interpolate between two arbitrary colors', () => {
-      expect(normalizeHex(interpolateColor('#FF0000', '#0000FF', 0.5))).toBe(
-        '#800080'
-      )
+    it('puts the perceptual midpoint halfway in lightness', () => {
+      expect(interpolateColor('#FFFFFF', '#000000', 0.5)).toBe('#636363')
+      expect(lightnessOf(interpolateColor('#FFFFFF', '#000000', 0.5))).toBeCloseTo(0.5, 2)
     })
 
-    it('should interpolate at fractional factors', () => {
-      expect(interpolateColor('#000000', '#FF6432', 0.25)).toBe('#40190d')
-      expect(interpolateColor('#000000', '#FF6432', 0.75)).toBe('#bf4b26')
+    it('moves lightness evenly with the factor', () => {
+      const a = '#000000'
+      const b = '#ff6432'
+      const la = lightnessOf(a)
+      const lb = lightnessOf(b)
+      for (const t of [0.25, 0.75]) {
+        expect(lightnessOf(interpolateColor(a, b, t))).toBeCloseTo(la + (lb - la) * t, 2)
+      }
     })
 
-    it('should accept 3-digit shorthand on either end', () => {
-      expect(interpolateColor('#03F', '#FFF', 0.5)).toBe('#8099ff')
-      expect(interpolateColor('#000000', '#0F0', 0.5)).toBe('#008000')
+    it('does not darken the middle of a hue change (no muddy sRGB dip)', () => {
+      const mid = interpolateColor('#FF0000', '#0000FF', 0.5)
+      expect(lightnessOf(mid)).toBeGreaterThan(lightnessOf('#800080'))
+    })
+
+    it('accepts 3-digit shorthand on either end', () => {
+      expect(interpolateColor('#03F', '#FFF', 0.5)).toBe(interpolateColor('#0033ff', '#ffffff', 0.5))
+      expect(interpolateColor('#000000', '#0F0', 0.5)).toBe(interpolateColor('#000000', '#00ff00', 0.5))
     })
 
     it('should handle same color interpolation', () => {
-      expect(normalizeHex(interpolateColor('#FF0000', '#FF0000', 0.5))).toBe(
-        '#ff0000'
-      )
+      expect(normalizeHex(interpolateColor('#FF0000', '#FF0000', 0.5))).toBe('#ff0000')
     })
   })
 
   describe('getColorForValue', () => {
     it('should handle two-color scale', () => {
       const colorScale = ['#000000', '#FFFFFF']
-      expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
-        '#000000'
-      )
-      expect(normalizeHex(getColorForValue(100, 0, 100, colorScale))).toBe(
-        '#ffffff'
-      )
-      expect(normalizeHex(getColorForValue(50, 0, 100, colorScale))).toBe(
-        '#808080'
-      )
+      expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe('#000000')
+      expect(normalizeHex(getColorForValue(100, 0, 100, colorScale))).toBe('#ffffff')
+      expect(normalizeHex(getColorForValue(50, 0, 100, colorScale))).toBe('#636363')
     })
 
     it('should handle three-color scale', () => {

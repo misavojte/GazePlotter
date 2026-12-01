@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { PlaybackSettings } from '$lib/plots/shared/playbackFields'
 import type { StimulusBackground } from '$lib/plots/shared/stimulusBackground'
 
@@ -9,7 +10,7 @@ export type ScanpathPlotSettings = PlaybackSettings & {
       (default) or one solid color. */
   colorMode: 'time' | 'solid'
   /** Gradient stops for the time-extent coloring (shared colorScale field). */
-  colorScale: string[]
+  colorScale: ColorScale
   /** Marker fill in 'solid' mode. */
   solidColor: string
   /** How the stimulus image or video frame is drawn under the path. */

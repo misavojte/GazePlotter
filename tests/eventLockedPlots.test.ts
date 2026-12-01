@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 import { stimulusParticipantsSubtitle } from '../src/lib/plots/shared/subtitles'
 /**
  * Plots over a time range anchored on an event: every participant is cut to
@@ -231,7 +232,7 @@ const heatmapSettings = (over: Partial<FixationHeatmapPlotSettings> = {}): Fixat
   normalization: 'mean',
   radius: 30,
   view: 'heatmap',
-  colorScale: ['#ffeda0', '#fd8d3c', '#bd0026'],
+  colorScale: migrateColorList(['#ffeda0', '#fd8d3c', '#bd0026']),
   scaleMax: 0,
   opacity: 70,
   maskColor: '#000000',

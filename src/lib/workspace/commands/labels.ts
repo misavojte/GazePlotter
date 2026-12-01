@@ -106,6 +106,11 @@ const WORKSPACE_COMMAND_LABELS: Record<
     default: 'Metric library updated',
   },
 
+  updatePalettes: {
+    action: 'palette library update',
+    default: 'Palettes updated',
+  },
+
   // Settings change command
   updateSettings: { action: 'plot update', default: 'Plot updated' },
 

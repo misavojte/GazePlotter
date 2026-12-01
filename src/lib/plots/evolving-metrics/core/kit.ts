@@ -10,7 +10,7 @@
  */
 import { clamp } from '$lib/shared/math'
 import { samplePalette } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { paletteScale, resolveScale, type ColorScale } from '$lib/color/scale'
 import { percentileSorted } from '$lib/metrics/core/numeric'
 import { msText, windowRow } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
@@ -90,8 +90,11 @@ let dens: { layer: PixelLayer; counts: Int32Array; stamp: Int32Array } | null = 
 // interpolation for a heatmap. Keyed by the settings' colour scale (frozen, so a
 // scene rebuilt on resize finds it) or the preset when there is none.
 const HEATMAP_LUT_SIZE = 256
-const lutOf = memoByRef((colorScale: readonly string[]) => {
-  const palette = resolvePalette(colorScale, PRESET_PALETTES.HEAT.colors)
+/** The scale an evolving-metrics plot draws with while its own is unset. */
+const DEFAULT_SCALE: ColorScale = paletteScale('ylorrd')
+
+const lutOf = memoByRef((colorScale: ColorScale) => {
+  const palette = resolveScale(colorScale, 'ylorrd')
   const lut = new Array<string>(HEATMAP_LUT_SIZE)
   for (let i = 0; i < HEATMAP_LUT_SIZE; i++) {
     lut[i] = samplePalette(palette, i / (HEATMAP_LUT_SIZE - 1))
@@ -215,7 +218,7 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
 
   const gradientLegend: GradientLegendSlot | null = heatmap
     ? {
-        colorScale: resolvePalette(settings.colorScale, PRESET_PALETTES.HEAT.colors),
+        colorScale: resolveScale(settings.colorScale, 'ylorrd'),
         // Raw, not rounded: rounding turned a 0.2 to 0.9 ramp into "0 to 1".
         valueRange: [data.valueMin, data.valueMax],
         effectiveMaxValue: data.valueMax,
@@ -261,7 +264,7 @@ function evolvingScene(
     isCompact: chrome.isCompact,
     participantLabels: chrome.participantLabels,
     yAxisMax: chrome.yAxisMax,
-    lut: overlay ? null : lutOf(settings.colorScale ?? PRESET_PALETTES.HEAT.colors),
+    lut: overlay ? null : lutOf(settings.colorScale ?? DEFAULT_SCALE),
     aggregates: overlay ? overlayAggregates(data, frame.width) : null,
   }
 }

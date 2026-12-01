@@ -1,3 +1,4 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { StimulusBackground } from '$lib/plots/shared/stimulusBackground'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { GridGeometry } from '$lib/metrics/core/fixationDensity'
@@ -19,7 +20,7 @@ export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & 
   /** Kernel radius in gaze units (sigma = R / 3); 0 = Auto. */
   radius: number
   view: FixationHeatmapViewKind
-  colorScale: string[]
+  colorScale: ColorScale
   /** Value at the top colour, in the map's unit; 0 = Auto (the map's own peak). */
   scaleMax: number
   /** Heat overlay opacity [%]. */

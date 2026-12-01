@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 import { describe, it, expect } from 'vitest'
 import { aoiTable, makeTestEngine, type TestEngineOptions } from './helpers/testEngine'
 import { getMetricMatrixData } from '../src/lib/plots/metric-matrix/core/transformer'
@@ -62,7 +63,7 @@ function settings(
 ): MetricMatrixPlotSettings {
   return {
     metricInstanceIds: ['fixationCount-any'],
-    colorScale: ['#f7fbff', '#08306b'],
+    colorScale: migrateColorList(['#f7fbff', '#08306b']),
     scaleRange: [0, 0],
     ...OUT_OF_BOUNDS_DEFAULTS,
     ...over,

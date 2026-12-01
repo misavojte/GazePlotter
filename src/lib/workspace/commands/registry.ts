@@ -311,6 +311,9 @@ export function createWorkspaceCommandRegistry(
 
     updateMetricInstances: redrawing(cmd => engine.setMetricInstances(cmd.instances)),
 
+    // Plots keep their own copy of a palette's stops, so a library edit redraws nothing.
+    updatePalettes: cmd => engine.setPalettes(cmd.palettes),
+
     updateSettings: command => {
       for (const { itemId, settings } of command.updates) {
         requireItem(itemId, `Grid item ${itemId} not found`)
@@ -621,6 +624,11 @@ export function createWorkspaceCommandRegistry(
       const dataMeta = requireMetadata()
       const currentInstances = dataMeta.metricInstances ?? []
       return { type: 'updateMetricInstances', instances: [...currentInstances] }
+    },
+
+    updatePalettes: () => {
+      const dataMeta = requireMetadata()
+      return { type: 'updatePalettes', palettes: [...(dataMeta.palettes ?? [])] }
     },
 
     updateNoAoiTreatment: () => {

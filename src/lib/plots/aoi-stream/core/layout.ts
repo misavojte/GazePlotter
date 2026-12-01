@@ -7,7 +7,7 @@ import {
 } from '../const'
 import { calculateIdealStripHeight } from './ridgeline'
 import { desaturateToWhite, samplePalette } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { resolveScale } from '$lib/color/scale'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 
 export interface RenderBuckets {
@@ -277,7 +277,7 @@ export function transformStreamDataToCoordinates(
   }
 
   const groupTop = floorBottom - totalGroupHeight
-  const palette = resolvePalette(colorScale, PRESET_PALETTES.HEAT.colors)
+  const palette = colorScale ?? resolveScale(undefined, 'ylorrd')
 
   let seriesRanks: Int32Array | null = null
 

@@ -1,4 +1,5 @@
 import { LEGACY_VISUALIZATION_TYPES } from './legacyPlotTypes'
+import { migrateColorList, migrateScaleReverse } from '$lib/color/palettes'
 import {
   carrySummaryStatistic,
   createDefaultMetricInstances,
@@ -821,6 +822,23 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
     const { playbackWindow, ...rest } = s
     const carried = rest.trailLength ?? (playbackWindow > 0 ? playbackWindow : undefined)
     return { ...item, settings: carried === undefined ? rest : { ...rest, trailLength: carried } }
+  })
+
+  // Version-independent: colour scales were a plain colour list (2–3 colours,
+  // read as evenly spaced); they are now stops with positions plus steps. A
+  // scale saved with the short-lived `reverse` flag gets its stops flipped
+  // instead. The colours are kept exactly, so a figure looks the same.
+  mapItemSettings(data, (item, s) => {
+    if (s.colorScale && typeof s.colorScale === 'object' && !Array.isArray(s.colorScale) && 'reverse' in s.colorScale) {
+      return { ...item, settings: { ...s, colorScale: migrateScaleReverse(s.colorScale) } }
+    }
+    if (!Array.isArray(s.colorScale)) return item
+    const colors = s.colorScale.filter((c: unknown) => typeof c === 'string')
+    if (colors.length < 2) {
+      const { colorScale: _, ...rest } = s
+      return { ...item, settings: rest }
+    }
+    return { ...item, settings: { ...s, colorScale: migrateColorList(colors) } }
   })
 
   // Version-independent: every player has its own clock now, so the `syncPlayback` switch is gone.

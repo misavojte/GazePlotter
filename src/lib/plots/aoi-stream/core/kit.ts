@@ -6,7 +6,7 @@
  */
 import { clamp } from '$lib/shared/math'
 import { desaturateToWhite } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { resolveScale } from '$lib/color/scale'
 import { AXIS_CONFIG, drawRowLabels, truncatedRowLabels } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
@@ -146,7 +146,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       alignment !== 'heatmap'
         ? null
         : {
-            colorScale: resolvePalette(settings.colorScale, PRESET_PALETTES.HEAT.colors),
+            colorScale: resolveScale(settings.colorScale, 'ylorrd'),
             valueRange: input.colorValueRange,
             effectiveMaxValue: resolveHeatRange(input.colorValueRange, data.maxValue)[1],
             title: data.yAxisLabel,
@@ -209,7 +209,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
           syncedMTopOverride: input.syncedMTopOverride ?? null,
           highlightMaskById: highlightMask(highlights, data.series),
           ridgelineScale: settings.ridgelineScale,
-          colorScale: settings.colorScale,
+          colorScale: resolveScale(settings.colorScale, 'ylorrd'),
           colorValueRange: input.colorValueRange,
           belowMinColor: settings.belowMinColor,
           aboveMaxColor: settings.aboveMaxColor,

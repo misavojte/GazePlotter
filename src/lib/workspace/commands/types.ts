@@ -9,6 +9,7 @@ import type {
   EventDataUpdate,
 } from '$lib/data/types'
 import type { MetricInstance } from '$lib/metrics'
+import type { Palette } from '$lib/color/scale'
 import type {
   AllPlotSettings,
   GridItemLayoutUpdate,
@@ -209,6 +210,13 @@ export interface UpdateMetricInstancesCommand extends BaseCommandInterface {
   instances: MetricInstance[]
 }
 
+// Color Palette Library command: the FULL list of the workspace's own palettes,
+// like the metric library (one handler, one snapshot reverse, one undo step).
+export interface UpdatePalettesCommand extends BaseCommandInterface {
+  type: 'updatePalettes'
+  palettes: Palette[]
+}
+
 // Settings change command.
 // Operates on a *set* of items: a single edit is a list of one, a bulk edit
 // is a list of N. There is no separate "bulk" command — single and bulk are
@@ -298,6 +306,7 @@ export type WorkspaceCommand =
   | NoopCommand
   | UpdateCategoriesCommand
   | UpdateMetricInstancesCommand
+  | UpdatePalettesCommand
   | UpdateSettingsCommand // includes position and size updates
   | UpdateLayoutCommand
   | TranslateLayoutCommand
