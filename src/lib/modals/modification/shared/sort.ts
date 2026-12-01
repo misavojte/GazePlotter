@@ -1,4 +1,4 @@
-import { naturalCompare } from '$lib/shared/format'
+import { naturalCompare } from '$lib/shared/naturalCompare'
 
 export function sortItems<T>(
   items: T[],
