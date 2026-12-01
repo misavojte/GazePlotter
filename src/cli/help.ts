@@ -3,60 +3,11 @@ import { allScopes } from '$lib/data/analysis/metricWords'
 import { OPERATION_HELP } from '$lib/data/analysis/operations'
 import { PROJECTION_LEAVES } from '$lib/metrics/core/projection'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
-import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { json, type Io } from './io'
-import type { Values } from './options'
 
-export const COMMAND_LINES = `  gazeplotter set     <study> [files...]  Make the study from recordings, or change it: the one command that writes and reads recordings
-  gazeplotter inspect <study>             Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)
-  gazeplotter run     <study>             The metrics table (CSV)
-  gazeplotter help    [topic]             This text; help metrics [word]: the metrics; help operations [verb]: what --do takes
-`
-
-export const USAGE = `gazeplotter ${GAZEPLOTTER_VERSION}: eye-tracking metrics from recordings. Docs: https://gazeplotter.com/docs/advanced/headless
-
-Usage:
-${COMMAND_LINES}
-Examples, in the order a first look takes:
-  gazeplotter set study.gazeplotter rec.tsv events.csv
-  gazeplotter inspect study.gazeplotter
-  gazeplotter set study.gazeplotter --do 'design stimulus {task}_{difficulty}' --do 'select participants Experts P03 P07'
-  gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
-
-set: the study comes first and is made when it is not there; recordings follow with their CSV event files. Every call is logged in the study.
-  --do <operation|file>    An operation (help operations), or a file of them, one a line; repeatable, applied in order, each reported
-  --prompt <id=value>      Answer a format question, repeatable (Tobii: tobii-parsing-input=<JSON config>)
-Options for run:
-  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per trial)
-  --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
-  --stimuli <names>        The same for stimuli
-  --aois <names>           AOI selections or AOI names (or patterns), comma-separated: the other AOIs count as No_AOI (default: all)
-  --hide-no-aoi            Leave out the No_AOI rows and columns; no value changes, as a plot's Hide No AOI
-  --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
-  --format <long|wide>     Table layout (default: long)
-  --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
-  --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .); , writes Excel's CSV: ; and a BOM
-Both: --lenient goes on without what could not be applied, and exits 0. --help, --version
-
-Long table: Participant_ID, Participant, Stimulus, design columns, Metric, Unit, Value, plus as needed AOI, From_AOI,
-To_AOI, Window_Start, Window_End, Participant_B. Wide: column per metric and cell. Metric = name asked by (all: instance id).
-AOI rows include No_AOI and Any_Fixation: drop before summing. Empty Value = undefined (help metrics <metric> says when).
-Trial without fixation: no rows (run record lists it).
-
---metrics: study instance as defined, else base metric in default form. Other forms (number per trial, median, one AOI,
-switch count) = a metric operation for set; help metrics <metric> gives parameters, scopes, a line to copy.
-Operations (set --do): rename, select, unselect, design, metric, noaoi; help operations has the grammar and examples.
-  rename aois "Logo *" Logo
-  select participants Experts P03 P07            (then: run --participants Experts; the same for aois, stimuli)
-  metric medianFix = fixationDuration of any fixation stat median across mean
-Each is said back; one that cannot be done is listed with its reason, and nothing is written.
-
-Exit: 0 done. 1 error. 2 nothing computed: something not applied (all listed on stderr), or no rows.
-`
-
-export async function helpCommand(args: string[], _values: Values, io: Io): Promise<void> {
+/** `help <topic> [words]`: the metrics, or the operations. */
+export async function helpTopic(args: string[], io: Io): Promise<void> {
   const [topic, ...words] = args
-  if (topic === undefined) return io.stdout(USAGE)
   if (topic === 'operations') return io.stdout(operationsHelp(words))
   if (topic !== 'metrics')
     throw new Error(`no help on ${topic}.${didYouMean(topic, ['metrics', 'operations'])} help alone lists the commands; help metrics the metrics; help operations the operations.`)

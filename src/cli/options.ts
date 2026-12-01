@@ -31,22 +31,14 @@ export type Values = {
         : string | undefined
 }
 
-/** Options per command; others are refused, not ignored. */
-export const TAKES: Record<string, string[]> = {
-  set: ['do', 'prompt', 'lenient'],
-  inspect: [],
-  help: [],
-  run: Object.keys(OPTIONS).filter(name => !['do', 'prompt'].includes(name)),
-}
-
 export const LISTS = ['metrics', 'participants', 'stimuli', 'aois']
 
 /** Not empty, not the next option swallowed, and for a list not commas alone. */
 export const hasValue = (value: string | undefined, inline: boolean | undefined, list: boolean) =>
   !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
 
-/** Every problem with the option values. */
-export function valueProblems({ format, decimal, start, end, codebook, out, prompt }: Values): string[] {
+/** Every problem with run's option values. */
+export function runProblems({ format, decimal, start, end, codebook, out }: Values): string[] {
   const problems: string[] = []
   if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
   if (decimal !== '.' && decimal !== ',') problems.push(`--decimal is . or , not ${decimal}`)
@@ -59,9 +51,12 @@ export function valueProblems({ format, decimal, start, end, codebook, out, prom
   // Only two literal times can be compared before the data are read.
   const [s, e] = [bounds.start, bounds.end]
   if (s && e && !s.event && !e.event && e.ms > 0 && e.ms <= s.ms) problems.push(`--end ${end} is not after --start ${start}.`)
-  for (const pair of prompt) if (!pair.includes('=')) problems.push(`--prompt is id=value, not ${pair}.`)
   return problems
 }
+
+/** Every problem with set's `--prompt` values. */
+export const promptProblems = ({ prompt }: Values): string[] =>
+  prompt.filter(pair => !pair.includes('=')).map(pair => `--prompt is id=value, not ${pair}.`)
 
 /** A time bound: ms from 0, or an event's displayed name with an optional offset (`Task start+200`); `null` otherwise. */
 export function bound(text: string): { event?: string; occurrence?: number; point?: 'onset' | 'end'; ms: number } | null {
