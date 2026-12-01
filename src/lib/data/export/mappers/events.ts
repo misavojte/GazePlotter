@@ -13,6 +13,7 @@ import {
   resolveCsvFormatOptions,
   formatNumberForCsv,
 } from '../encoders/csv'
+import { naturalCompare } from '$lib/shared/naturalCompare'
 import { batchCsvs, unifiedCsv } from './utils'
 
 // `eventName` (not `event`) is the channel column the CSV event-enrichment
@@ -153,7 +154,7 @@ function convertEventData(
       if (occurrences.length === 0) continue
 
       occurrences.sort(
-        (a, b) => a.start - b.start || a.event.localeCompare(b.event)
+        (a, b) => a.start - b.start || naturalCompare(a.event, b.event)
       )
 
       const participantName = displayed

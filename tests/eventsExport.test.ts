@@ -104,6 +104,27 @@ describe('event export — displayed naming', () => {
   })
 })
 
+describe('event export — tie-break', () => {
+  it('orders same-start events by natural name order, independent of locale', () => {
+    const data = makeDataType([[[], []]], {
+      capabilities: { segmented: false, spatial: false, event: true },
+      stimuli: { data: [['S1', 'S1']], orderVector: [0] },
+      participants: { data: [['P1', 'P1']], orderVector: [0] },
+      metricInstances: [],
+      aois: { data: [[]], orderVector: [[]] },
+      eventData: {
+        data: [[['E10', 'E10', '#111'], ['E2', 'E2', '#222']]],
+        orderVector: [[0, 1]],
+        events: [[[[5, 0]], [[5, 0]]]],
+      },
+    })
+    expect(generateEventUnifiedCsv(data).split('\n').slice(1)).toEqual([
+      'S1,P1,E2,5,0',
+      'S1,P1,E10,5,0',
+    ])
+  })
+})
+
 describe('event export — raw naming', () => {
   it('uses original names, excludes derived interval channels, uses raw stimulus/participant', () => {
     const csv = generateEventUnifiedCsv(createEventData(), undefined, undefined, undefined, undefined, 'raw')
