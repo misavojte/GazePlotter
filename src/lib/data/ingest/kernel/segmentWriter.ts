@@ -11,6 +11,7 @@ import {
   seededEventsSelection,
 } from '$lib/data/types'
 import type { SegmentRow } from '../types'
+import { naturalCompare } from '$lib/shared/naturalCompare'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
@@ -571,34 +572,10 @@ export class SegmentWriter {
       prunedAoiNamesPerStimulus.push(pruned)
     }
 
-    // Natural sort comparator that handles numeric sequences correctly (2, 3, ..., 10 instead of 10, 2, 3, ...)
-    const naturalSort = (aStr: string, bStr: string): number => {
-      const aChunks = aStr.split(/(\d+)/g)
-      const bChunks = bStr.split(/(\d+)/g)
-
-      for (let i = 0; i < Math.max(aChunks.length, bChunks.length); i++) {
-        const aChunk = aChunks[i] ?? ''
-        const bChunk = bChunks[i] ?? ''
-
-        if (aChunk === bChunk) continue
-
-        const aNum = Number(aChunk)
-        const bNum = Number(bChunk)
-
-        if (!isNaN(aNum) && !isNaN(bNum)) {
-          return aNum - bNum
-        }
-
-        return aChunk.localeCompare(bChunk)
-      }
-
-      return 0
-    }
-
     // Naturally sorted order vectors (names were decoded at intern time)
     const naturalOrder = (names: string[]): number[] =>
       Array.from({ length: names.length }, (_, i) => i).sort((a, b) =>
-        naturalSort(names[a], names[b])
+        naturalCompare(names[a], names[b])
       )
     const stimuliNames = this.stimuliNames
     const participantNames = this.participantNames
