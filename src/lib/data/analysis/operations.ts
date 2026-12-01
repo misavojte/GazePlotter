@@ -24,6 +24,7 @@ import {
   applyAnalysis,
   didYouMean,
   exportAnalysis,
+  matcher,
   nearOrAll,
   type Analysis,
   type AnalysisInput,
@@ -93,6 +94,58 @@ function names(data: DataType, axis: Axis): [number, number, string | undefined]
   if (axis in table) return table[axis as keyof typeof table].data.map((row, i) => [0, i, shown(row)])
   const per = axis === 'aois' ? data.aois.data : data.eventData.data
   return per.flatMap((rows, s) => (rows ?? []).map((row, i) => [s, i, shown(row)] as [number, number, string | undefined]))
+}
+
+/** The rows of an axis with their name in the file and the name shown; `s` is the stimulus of an AOI or a channel. */
+function entries(data: DataType, axis: Axis) {
+  const table = { stimuli: data.stimuli, participants: data.participants, categories: data.categories }
+  const tables = axis in table ? [table[axis as keyof typeof table].data] : axis === 'aois' ? data.aois.data : data.eventData.data
+  return tables.flatMap((rows, s) => (rows ?? []).flatMap((row, r) => (row ? [{ s, r, file: row[0], shown: shown(row)! }] : [])))
+}
+
+type Entry = ReturnType<typeof entries>[number]
+
+/**
+ * A rename's `from` as the names it means: the names shown now (what
+ * `inspect` lists, so renames chain), else the names in the file; `file:`
+ * asks for a name in the file. Returns the renames by name in the file that
+ * `applyAnalysis` takes, `null` to apply the line as written (a name in the
+ * file, or a name shown that is still its name in the file), or why it is
+ * unclear: a name shown for some rows and in the file of others.
+ */
+function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey: string | undefined): AnalysisInput['renames'] | string | null {
+  if (from.startsWith('file:')) return { [axis]: axis === 'aois' || axis === 'events' ? { [inKey ?? '*']: [{ from: from.slice(5), to }] } : [{ from: from.slice(5), to }] }
+  const stimulusName = (s: number) => shown(data.stimuli.data[s]) ?? ''
+  // The stimuli `in` names, as the Analysis reads its keys: shown, in the file, or a pattern.
+  const covered = (s: number) =>
+    inKey === undefined || inKey === '*' || stimulusName(s) === inKey || data.stimuli.data[s]?.[0] === inKey.replace(/^file:/, '') || matcher(inKey)(stimulusName(s))
+  const scoped = axis === 'aois' || axis === 'events'
+  const all = entries(data, axis).filter(e => !scoped || covered(e.s))
+  const pick = (name: (e: Entry) => string) => {
+    const exact = all.filter(e => name(e) === from)
+    return exact.length > 0 ? exact : all.filter(e => matcher(from)(name(e)))
+  }
+  const byShown = pick(e => e.shown)
+  if (byShown.every(e => e.shown === e.file)) return null
+  const key = (e: Entry) => `${e.s}:${e.r}`
+  const meant = new Set(byShown.map(key))
+  const apart = pick(e => e.file).filter(e => !meant.has(key(e)))
+  if (apart.length > 0) {
+    const list = (hits: Entry[], what: (e: Entry) => string) => [...new Set(hits.map(what))].slice(0, 4).join(', ')
+    return (
+      `${from} is the name shown for ${list(byShown, e => e.file)} and the name in the file of ${list(apart, e => `${e.file} (shown ${e.shown})`)}: ` +
+      `${quote(from)} renames the first, ${quote(`file:${from}`)} the second`
+    )
+  }
+  const sources = (hits: Entry[]) => [...new Set(hits.map(e => e.file))].map(file => ({ from: file, to }))
+  if (!scoped) return { [axis]: sources(byShown) }
+  // Each stimulus by the name it is shown under, which covers what was merged into it.
+  const per: Record<string, { from: string; to: string }[]> = Object.create(null)
+  for (const s of new Set(byShown.map(e => e.s))) {
+    const list = (per[stimulusName(s)] ??= [])
+    for (const r of sources(byShown.filter(e => e.s === s))) if (!list.some(x => x.from === r.from)) list.push(r)
+  }
+  return { [axis]: per }
 }
 
 /** How many members the selection of that name has after an operation. */
@@ -199,8 +252,8 @@ export const OPERATIONS: readonly Verb[] = [
     verb: 'rename',
     grammar: 'rename <axis> <from> <to> [in <stimulus>]',
     does:
-      'Gives a name in the file the name the analysis uses. Names renamed alike become one: this is merging. ' +
-      '`in` limits an AOI or event rename to the stimuli it names; * matches any characters.',
+      'Gives a name the analysis uses: to a name shown now (inspect lists them), else to a name in the file; file:<name> asks for the name in the file. ' +
+      'Names renamed alike become one: this is merging, and it is said. `in` limits an AOI or event rename to the stimuli it names; * matches any characters.',
     examples: ["rename aois 'Logo *' Logo", "rename aois 'AOI 2' Text in Scene", 'rename participants P01_b P01'],
     apply(data, toks) {
       const [axis, from, to, inWord, stimulus, ...extra] = toks.map(t => t.text)
@@ -208,15 +261,22 @@ export const OPERATIONS: readonly Verb[] = [
       const scoped = axis === 'aois' || axis === 'events'
       if (from === undefined || to === undefined || extra.length > 0 || (inWord !== undefined && (!scoped || inWord !== 'in' || stimulus === undefined)))
         return fail(data, `usage: ${this.grammar}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
+      const meant = renamesFor(data, axis, from, to, stimulus)
+      if (typeof meant === 'string') return fail(data, meant)
       const rename = [{ from, to }]
-      const renames = scoped ? { [axis]: { [stimulus ?? '*']: rename } } : { [axis]: rename }
+      const renames = meant ?? (scoped ? { [axis]: { [stimulus ?? '*']: rename } } : { [axis]: rename })
       const normal = `rename ${axis} ${quote(from)} ${quote(to)}${stimulus !== undefined && stimulus !== '*' ? ` in ${quote(stimulus)}` : ''}`
       return done(data, { renames } as AnalysisInput, after => {
         const before = names(data, axis)
         const changed = names(after, axis).filter(([, , name], at) => name !== before[at]?.[2])
         if (changed.length === 0) return ''
         const trials = new Set(changed.map(c => c[0])).size
-        return `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}`
+        // Merged: where a renamed row now shares its name with another.
+        const merged = [...new Set(changed.map(c => c[0]))].some(s => names(after, axis).filter(([at, , name]) => at === s && name === to).length > 1)
+        return (
+          `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}` +
+          (merged ? `, merged into ${to}` : '')
+        )
       }, normal)
     },
   },
@@ -388,11 +448,16 @@ export function analysisToOperations(analysis: Analysis): string[] {
   const out: string[] = []
   if (analysis.design?.stimulus) out.push(`design stimuli = ${patternWord(analysis.design.stimulus)}`)
   const { renames, selections } = analysis
+  // An Analysis renames by name in the file. A line takes a name shown first, so where a
+  // `from` is also a name some rename gives (a swap), it says `file:`.
+  const fromWord = (from: string, all: { to: string }[]) => quote(all.some(r => matcher(from)(r.to)) ? `file:${from}` : from)
   for (const axis of ['stimuli', 'participants', 'categories'] as const)
-    for (const r of renames[axis]) out.push(`rename ${axis} ${quote(r.from)} ${quote(r.to)}`)
-  for (const axis of ['aois', 'events'] as const)
+    for (const r of renames[axis]) out.push(`rename ${axis} ${fromWord(r.from, renames[axis])} ${quote(r.to)}`)
+  for (const axis of ['aois', 'events'] as const) {
+    const all = Object.values(renames[axis]).flat()
     for (const [stimulus, list] of Object.entries(renames[axis]))
-      for (const r of list) out.push(`rename ${axis} ${quote(r.from)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
+      for (const r of list) out.push(`rename ${axis} ${fromWord(r.from, all)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
+  }
   for (const axis of AXES) for (const s of selections[axis]) out.push(selectionLine(axis, s.name, s.members))
   out.push(`noaoi = ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
   for (const m of analysis.metrics) out.push(printMetric(m))

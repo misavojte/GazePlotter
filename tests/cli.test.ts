@@ -471,7 +471,7 @@ describe('cli', () => {
     const merged = await run(['run', rec, '--metrics', 'dwell', '--do', grouped])
     expect(merged.code).toBe(0)
     // What each operation did comes first.
-    expect(merged.err).toContain('rename aois "Region_*" Region: 4 AOIs in 2 stimuli\nmetric dwell = absoluteTime across mean: added\n')
+    expect(merged.err).toContain('rename aois "Region_*" Region: 4 AOIs in 2 stimuli, merged into Region\nmetric dwell = absoluteTime across mean: added\n')
     const aois = new Set(merged.out.trim().split('\n').slice(1).map(row => row.split(',')[3]).filter(Boolean))
     expect([...aois].sort()).toEqual(['Any_Fixation', 'No_AOI', 'Region'])
     expect(merged.out).toContain('0,P1,Map_A,Region,dwell,ms,1')
@@ -480,7 +480,7 @@ describe('cli', () => {
     const first = join(dir, 'first.gazeplotter')
     const made = await run(['set', first, rec, '--do', grouped])
     expect(made.code).toBe(0)
-    expect(made.err).toContain('rename aois "Region_*" Region: 4 AOIs in 2 stimuli\n')
+    expect(made.err).toContain('rename aois "Region_*" Region: 4 AOIs in 2 stimuli, merged into Region\n')
     expect(made.err).toContain('metric dwell = absoluteTime across mean: added\n')
     const history = JSON.parse((await run(['inspect', first])).out).history
     expect(history).toHaveLength(1)
@@ -543,7 +543,7 @@ describe('cli', () => {
     const ghost = await run(['run', rec, '--participants', 'Ghost'])
     expect(ghost.code).toBe(2)
     expect(ghost.err).toContain('  no participant Ghost.')
-    // A rename is written from the name in the file; the name a workspace gives is pointed back to it.
+    // A rename takes the name shown, as inspect lists it, in a workspace the app named too.
     const demo = join(__dirname, '../static/data/demo.gazeplotter')
     const copyDemo = async (name: string) => {
       const copy = join(dir, name + '.gazeplotter')
@@ -551,10 +551,13 @@ describe('cli', () => {
       return copy
     }
     const renamed = await run(['set', await copyDemo('renamed'), '--do', 'rename stimuli "Promo video" Promo'])
-    expect(renamed.err).toContain('no stimulus Promo video: that is the new name of Video; rename from Video\n')
+    expect(renamed.code).toBe(0)
+    expect(renamed.err).toContain('rename stimuli "Promo video" Promo: 1 stimulus\n')
+    expect(JSON.parse((await run(['inspect', join(dir, 'renamed.gazeplotter')])).out).stimuli.map((s: { name: string }) => s.name)).toContain('Promo')
     // A group of AOIs is told all its sources, also for a pattern.
     const group = await run(['set', await copyDemo('group'), '--do', 'rename aois "Women f*" W in "Yarbus Free viewing"'])
-    expect(group.err).toMatch(/no AOI Women f\* in Yarbus Free viewing: that is the new name of Maid-head, .*; rename from each of them\n/)
+    expect(group.code).toBe(0)
+    expect(group.err).toMatch(/rename aois "Women f\*" W in "Yarbus Free viewing": \d+ AOIs in 1 stimulus, merged into W\n/)
 
     // An AOI is found by its name as written.
     const padded = ops('metric p = visitCount of aoi " Region_1 " across mean')

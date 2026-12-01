@@ -52,10 +52,28 @@ describe('applyOperation', () => {
   it('renames, and says how many rows in how many stimuli', async () => {
     const { data, said, failed } = await play(['rename aois "Region_*" Region'])
     expect(failed).toEqual([])
-    expect(said).toEqual(['4 AOIs in 2 stimuli'])
+    expect(said).toEqual(['4 AOIs in 2 stimuli, merged into Region'])
     expect(data.aois.data.flat().map(row => row[1])).toEqual(['Region', 'Region', 'Region', 'Region'])
     expect((await play(['rename aois Region_2 Face in Map_A'])).said).toEqual(['1 AOI in 1 stimulus'])
     expect((await play(['rename stimuli Map_A A'])).said).toEqual(['1 stimulus'])
+  })
+
+  it('renames a name shown, so renames chain; file: asks for the name in the file', async () => {
+    const chain = await play(['rename aois Region_1 Face', 'rename aois Face Head'])
+    expect(chain.failed).toEqual([])
+    expect(chain.said).toEqual(['2 AOIs in 2 stimuli', '2 AOIs in 2 stimuli'])
+    expect(chain.data.aois.data.flat().map(row => row[1] || row[0])).toEqual(['Head', 'Region_2', 'Head', 'Region_2'])
+    // Per stimulus: a name shown in one stimulus only renames there.
+    const one = await play(['rename aois Region_1 Face in Map_A', 'rename aois Face Head'])
+    expect(one.data.aois.data.map(rows => rows.map(row => row[1] || row[0]))).toEqual([['Head', 'Region_2'], ['Region_1', 'Region_2']])
+    // The name in the file of a row renamed away, while another row is shown under it: unclear, said with both ways out.
+    const both = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois Region_2 X'])
+    expect(both.failed).toEqual([
+      "Region_2 is the name shown for Region_1 and the name in the file of Region_2 (shown Region_1x): Region_2 renames the first, file:Region_2 the second",
+    ])
+    const file = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois file:Region_2 X'])
+    expect(file.failed).toEqual([])
+    expect(file.data.aois.data[0].map(row => row[1] || row[0])).toEqual(['Region_2', 'X'])
   })
 
   it('lists a rename that matches nothing, and a line that is not one', async () => {
@@ -169,6 +187,8 @@ describe('analysisToOperations', () => {
       'rename aois "Region_*" Region',
       'rename aois Region_2 "Face and \\"name\\" \'n\'" in Map_A',
       'rename stimuli Map_A "First map"',
+      'rename participants P1 P2x',
+      'rename participants P2 P1',
       'selection participants Experts = P1',
       'selection aois Faces = "Face*"',
       'selection stimuli Empty =',
