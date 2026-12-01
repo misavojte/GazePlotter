@@ -21,7 +21,7 @@ import {
   heatmapNotes,
   niceCeil,
 } from '../src/lib/plots/fixation-heatmap/core/view'
-import { formatAmount } from '../src/lib/plots/fixation-heatmap/core/tooltip'
+import { formatAmount } from '../src/lib/plots/shared/labels'
 import { fixationHeatmapDefinition } from '../src/lib/plots/fixation-heatmap/definition'
 import type {
   FixationHeatmapData,

@@ -1,9 +1,5 @@
-import { formatGaze, gazePositionRow } from '$lib/plots/shared/labels'
+import { formatAmount, formatGaze, gazePositionRow } from '$lib/plots/shared/labels'
 import type { FixationHeatmapAccumulate, FixationHeatmapNormalization } from '../types'
-
-/** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below. */
-export const formatAmount = (v: number) =>
-  Math.abs(v) >= 100 ? String(Math.round(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toPrecision(2)
 
 /** What lies within R of a hovered cell's centre, already summed by the kit. */
 export interface HeatmapCellSummary {
