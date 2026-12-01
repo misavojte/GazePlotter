@@ -33,6 +33,7 @@ function sizeUnit(bytes: number): { divisor: number; label: string } {
  */
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 Bytes'
+  if (bytes === 1) return '1 Byte'
   const { divisor, label } = sizeUnit(bytes)
   // parseFloat trims trailing zeros (1.00 -> 1)
   return parseFloat((bytes / divisor).toFixed(2)) + ' ' + label

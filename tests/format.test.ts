@@ -51,6 +51,8 @@ describe('formatDecimal', () => {
 describe('formatFileSize', () => {
   it('picks the unit and trims trailing zeros', () => {
     expect(formatFileSize(0)).toBe('0 Bytes')
+    expect(formatFileSize(1)).toBe('1 Byte')
+    expect(formatFileSize(2)).toBe('2 Bytes')
     expect(formatFileSize(512)).toBe('512 Bytes')
     expect(formatFileSize(1024)).toBe('1 KB')
     expect(formatFileSize(1.5 * 1024 ** 2)).toBe('1.5 MB')
