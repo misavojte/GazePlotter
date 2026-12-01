@@ -216,6 +216,16 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
     expect(on.some(s => s.lw === 3)).toBe(true)
     expect(off.some(s => s.lw === 3)).toBe(false)
   })
+
+  it('draws only the mean line, no error bar, when the SD is undefined', () => {
+    const strokes = recordOverlay(
+      { count: 1, mean: 450, median: 450, q1: 450, q3: 450,
+        sd: NaN, ci95: NaN, participants: 1, whiskerLow: 450, whiskerHigh: 450 },
+      'meanSd'
+    )
+    expect(strokes.length).toBe(1)
+    expect(strokes[0].lw).toBe(3)
+  })
 })
 
 describe('the fit threshold is expressed in the mark unit', () => {
