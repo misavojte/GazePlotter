@@ -547,7 +547,8 @@ function findEventStripAt(
   const minInterval = SCARF_LAYOUT.MIN_INTERVAL_PX
   const hw = SCARF_LAYOUT.MIN_POINT_PX / 2
   const clipMin = gs.projClipMin[rowIndex]
-  const clipRange = gs.projClipMax[rowIndex] - clipMin || 1
+  // Inverse of the row's projection scale (its clip span differs on an event-locked axis).
+  const clipRange = 1 / (gs.projScale[rowIndex] || 1)
   const { indexToId } = scene.identifierSystem
 
   for (let styleIdx = 0; styleIdx < buckets.length; styleIdx++) {

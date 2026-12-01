@@ -708,7 +708,6 @@ export function transformDataToScarfPlot(
       const mX: number[] = []
       const mW: number[] = []
       const mPoint: number[] = []
-      const clipRange = clipMax - clipMin || 1
 
       for (let chIdx = 0; chIdx < groupedEventChannels.length; chIdx++) {
         const group = groupedEventChannels[chIdx]
@@ -748,11 +747,13 @@ export function transformDataToScarfPlot(
           mergedCh.push(curr)
 
           for (const ev of mergedCh) {
-            const w = ev.isPoint ? 0 : (ev.end - ev.start) / clipRange
+            // The row's own scale, as the gaze bars: on an event-locked axis the
+            // row's clip span is not the axis span.
+            const w = ev.isPoint ? 0 : (ev.end - ev.start) * scale
             if (!ev.isPoint && w <= 0) continue
             merged.push({ start: ev.start, end: ev.end, order: chIdx })
             mStyleIdx.push(styleIdx)
-            mX.push((ev.start - clipMin) / clipRange)
+            mX.push((ev.start - clipMin) * scale)
             mW.push(w)
             mPoint.push(ev.isPoint ? 1 : 0)
           }
