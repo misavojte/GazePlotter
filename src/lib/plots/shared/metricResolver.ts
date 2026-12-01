@@ -4,6 +4,7 @@ import {
   resolveInstance,
   type MetricInstance,
   type PlotMetricContract,
+  type WindowedProjection,
   type WindowSpec,
 } from '$lib/metrics'
 import type { DataCapabilities } from '$lib/data/types'
@@ -53,6 +54,9 @@ export function resolvePickedInstance(
   return resolveInstance(engine.metadata?.metricInstances ?? [], ids?.[0] ?? null)
 }
 
+/** An instance known to be windowed, as a `windowing: 'required'` contract guarantees. */
+export type WindowedInstance = MetricInstance & { projection: WindowedProjection }
+
 /**
  * Single-call resolution + contract validation for a plot's metric instance.
  * Collapses the per-plot `resolveInstance(...) → contract check → projection-
@@ -66,7 +70,7 @@ export function resolvePickedInstance(
  */
 export type ResolvedMetric<C extends PlotMetricContract> = {
   ok: true
-  instance: MetricInstance
+  instance: C['windowing'] extends 'required' ? WindowedInstance : MetricInstance
   /**
    * Present (and required) when `contract.windowing === 'required'` — contract
    * validation guarantees the projection is windowed, so this is just a typed

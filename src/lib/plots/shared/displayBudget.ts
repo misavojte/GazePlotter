@@ -11,6 +11,8 @@
  * window is a REAL one, never a fabricated sub-pixel step.
  */
 
+import type { WindowedInstance } from './metricResolver'
+
 /**
  * Ceiling on evaluated windows, and the budget when no on-screen width is known
  * (export, headless). The max realistic screen width in pixels: past it no
@@ -54,4 +56,11 @@ export function resolveDisplayStride(
   const fullW = Math.max(1, Math.floor(fullWindowCount))
   const stride = Math.max(1, Math.ceil(fullW / budget))
   return { stride, displayStep: stride * stepSize }
+}
+
+/** The instance queried at the decimated step: same window size and inner metric, only the step widened. */
+export function atDisplayStep(instance: WindowedInstance, { stride, displayStep }: DisplayStride): WindowedInstance {
+  if (stride === 1) return instance
+  const { projection } = instance
+  return { ...instance, projection: { ...projection, window: { ...projection.window, stepSize: displayStep } } }
 }

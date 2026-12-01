@@ -5,7 +5,7 @@ import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUti
 import { buildMetricLabel, withQualifiers } from '$lib/plots/shared/labels'
 import { axisRangeQualifierOf, hasEventBound, lockEventOf, timeAxisQuantity, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
-import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
+import { atDisplayStep, resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
   asShape,
   resolveMetric,
@@ -16,7 +16,6 @@ import {
   windowLabel,
   type GroupScope,
   type PlotMetricContract,
-  type WindowedProjection,
 } from '$lib/metrics'
 import type { AoiStreamPlotResult, AoiStreamPlotSeries, AoiStreamPlotSettings } from '../types'
 import { COLOR_FALLBACKS } from '$lib/color'
@@ -130,7 +129,7 @@ export function getAoiStreamPlotData(
   // configured-step window (`timeStart + i × displayStep` = configured position at
   // step-index `i × stride`).
   const fullW = Math.max(1, Math.floor((timeEnd - timeStart - windowSize) / stepSize) + 1)
-  const { stride, displayStep } = resolveDisplayStride(
+  const display = resolveDisplayStride(
     fullW,
     stepSize,
     settings.maxColumns ?? DEFAULT_MAX_COLUMNS
@@ -154,18 +153,7 @@ export function getAoiStreamPlotData(
   // cheaper than re-resolving per drawn window. With `stride === 1` the step is
   // unchanged and this is the full-resolution path. Either way only ~maxColumns
   // windows are produced, so cost and memory stay bounded by the display.
-  const effInstance =
-    stride === 1
-      ? instance
-      : {
-          ...instance,
-          projection: {
-            kind: 'windowed' as const,
-            window: { windowSize, stepSize: displayStep },
-            inner: (instance.projection as WindowedProjection).inner,
-          },
-        }
-  const result = asShape(queryGroup(effInstance, groupScope), 'aoi-vector-timeseries')
+  const result = asShape(queryGroup(atDisplayStep(instance, display), groupScope), 'aoi-vector-timeseries')
   if (!result) return emptyAoiStreamResult(true)
 
   // Reshape the library's per-window aoi-vectors into per-AOI time series.
@@ -235,7 +223,7 @@ export function getAoiStreamPlotData(
   // the trailing partial window simply doesn't fit and is correctly dropped.
   // Bins are spaced by `displayStep` (the drawn windows). `windowLabel` below
   // still reports the configured `window` (real windowSize/stepSize).
-  const plotRange = (binCount - 1) * displayStep + windowSize
+  const plotRange = (binCount - 1) * display.displayStep + windowSize
   const plotStart = timelineMin
   const plotEnd = plotStart + plotRange
 
@@ -249,7 +237,7 @@ export function getAoiStreamPlotData(
     // Reported step is the on-screen bin spacing (`displayStep`), which the
     // layout and tooltip use as `binIndex × stepSize`. Equals the configured
     // step when no down-sampling occurs (stride 1).
-    stepSize: displayStep,
+    stepSize: display.displayStep,
     maxTime: plotEnd,
     participants: participantIds.length,
     maxTotal,

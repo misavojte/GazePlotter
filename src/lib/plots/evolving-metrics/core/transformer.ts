@@ -28,7 +28,7 @@ import {
 } from '$lib/data/engine'
 import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel } from '$lib/plots/shared/labels'
-import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
+import { atDisplayStep, resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
   asShape,
   resolveMetric,
@@ -40,7 +40,6 @@ import {
   windowLabel,
   type PlotMetricContract,
   type Scope,
-  type WindowedProjection,
 } from '$lib/metrics'
 import { getEvolvingMetricsXAxisLabel } from '../const'
 import type { LockedRows, TimelineRangeSettings } from '$lib/plots/shared/timeRange'
@@ -171,23 +170,13 @@ export function getEvolvingMetricsData(
     const extent = Math.max(timelineMin + window.windowSize, timelineMax)
     fullW = Math.floor((extent - timelineMin - window.windowSize) / window.stepSize) + 1
   }
-  const { stride, displayStep } = resolveDisplayStride(fullW, window.stepSize, maxColumns)
+  const display = resolveDisplayStride(fullW, window.stepSize, maxColumns)
 
   // Query at the strided step (windows land on real configured positions). The
   // step-dependent geometry below reads `effStep` so decimated cells tile the
   // axis at the display resolution; the axis LABEL keeps the configured `window`.
-  const effStep = displayStep
-  const effInstance =
-    stride === 1
-      ? instance
-      : {
-          ...instance,
-          projection: {
-            kind: 'windowed' as const,
-            window: { windowSize: window.windowSize, stepSize: displayStep },
-            inner: (instance.projection as WindowedProjection).inner,
-          },
-        }
+  const effStep = display.displayStep
+  const effInstance = atDisplayStep(instance, display)
 
   let valueMin = Infinity
   let valueMax = -Infinity
