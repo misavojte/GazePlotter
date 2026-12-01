@@ -57,3 +57,6 @@ export function desaturateToWhite(hex: string, amount: number): string {
     b + (255 - b) * amount
   )
 }
+
+/** The one off-highlight fade: Scarf segments, legend items, AOI stream and beeswarm slots all dim by this. */
+export const dimmedColor = (color: string): string => desaturateToWhite(color, 0.85)

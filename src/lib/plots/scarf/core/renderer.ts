@@ -7,7 +7,7 @@ import {
   strokeParallelLines,
   type PixelLayer,
 } from '$lib/plots/shared/canvasUtils'
-import { desaturateToWhite, convertToHex, hexToRgb, UI_COLORS } from '$lib/color'
+import { dimmedColor, convertToHex, hexToRgb, UI_COLORS } from '$lib/color'
 import {
   OVERLAY_EVENT_STRIDE,
   SCARF_LAYOUT,
@@ -114,7 +114,7 @@ export function drawScarfGrid(
  * SAME rule — this is the single place that rule lives.
  */
 function bandFill(color: string, dimmed: boolean): string {
-  return dimmed ? desaturateToWhite(color, 0.85) : color
+  return dimmed ? dimmedColor(color) : color
 }
 
 /**

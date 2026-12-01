@@ -22,7 +22,7 @@ import {
   estimateTextWidth,
 } from '$lib/shared/textMeasure'
 import { alignToPixelCenter } from '$lib/plots/shared/canvasUtils'
-import { desaturateToWhite } from '$lib/color'
+import { dimmedColor } from '$lib/color'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 // ============================================================================
@@ -562,7 +562,7 @@ export function drawLegend(
     const isDimmed = isHighlightActive && !isHighlighted
 
     const effectiveColor = isDimmed
-      ? desaturateToWhite(item.color, 0.85)
+      ? dimmedColor(item.color)
       : item.color
     ctx.fillStyle = effectiveColor
     // Whole pixels: a filled swatch on a half pixel blurs its edges. Centred in the row.
@@ -602,7 +602,7 @@ export function drawLegend(
     ctx.globalAlpha = 1.0
 
     const effectiveFontColor = isDimmed
-      ? desaturateToWhite(fontColor, 0.85)
+      ? dimmedColor(fontColor)
       : fontColor
     ctx.fillStyle = effectiveFontColor
 

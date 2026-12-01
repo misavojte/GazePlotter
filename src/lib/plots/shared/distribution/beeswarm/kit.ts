@@ -6,7 +6,8 @@
  * card, aria label) arrives in the input; nothing here speaks one consumer's
  * language by default.
  */
-import { measureTextHeight, truncateTextToPixelWidth } from '$lib/shared/textMeasure'
+import { dimmedColor } from '$lib/color'
+import { measureTextHeight,truncateTextToPixelWidth } from '$lib/shared/textMeasure'
 import { rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
@@ -36,7 +37,6 @@ import {
   drawSwarmPoints,
   DOT_PITCH,
   DOT_RADIUS,
-  dimmedColor,
   valueToPixel,
   type BeeswarmLayout,
 } from './renderers'

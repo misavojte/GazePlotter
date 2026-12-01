@@ -5,6 +5,8 @@ import {
   lightnessOf,
   isDarkColor,
   getContrastTextColor,
+  desaturateToWhite,
+  dimmedColor,
   CATEGORICAL_PALETTE,
   DEFAULT_AOI_COLORS,
 } from '$lib/color'
@@ -14,6 +16,14 @@ import { getDefaultColor } from '$lib/data/engine'
 const normalizeHex = (hex: string) => hex.toLowerCase()
 
 describe('colorUtils', () => {
+  describe('dimmedColor', () => {
+    it('is desaturateToWhite at 0.85', () => {
+      for (const hex of ['#ff0000', '#1a2b3c', '#000000', '#ffffff', '#0f0']) {
+        expect(dimmedColor(hex)).toBe(desaturateToWhite(hex, 0.85))
+      }
+    })
+  })
+
   // Blends are perceptual (OKLab): lightness moves evenly with the factor, so
   // the midpoint of white and black is a mid grey to the eye (#636363), not
   // the sRGB average (#808080), which reads light.

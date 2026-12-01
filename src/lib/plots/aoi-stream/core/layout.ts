@@ -6,7 +6,7 @@ import {
   Y_AXIS,
 } from '../const'
 import { calculateIdealStripHeight } from './ridgeline'
-import { desaturateToWhite, samplePalette } from '$lib/color'
+import { dimmedColor, samplePalette } from '$lib/color'
 import { resolveScale } from '$lib/color/scale'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 
@@ -296,7 +296,7 @@ export function transformStreamDataToCoordinates(
       const isDimmed = !!highlightMaskById && !isHighlighted
       const info = seriesPaint[s]
       info.color = isDimmed
-        ? desaturateToWhite(source.color, 0.85)
+        ? dimmedColor(source.color)
         : source.color
       info.isDimmed = isDimmed
       info.id = source.id
@@ -342,7 +342,7 @@ export function transformStreamDataToCoordinates(
       const isHighlighted = highlightMaskById?.get(source.id) ?? false
       const isDimmed = !!highlightMaskById && !isHighlighted
       const color = isDimmed
-        ? desaturateToWhite(source.color, 0.85)
+        ? dimmedColor(source.color)
         : source.color
 
       const info = seriesPaint[s]

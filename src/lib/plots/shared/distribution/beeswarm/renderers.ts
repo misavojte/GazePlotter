@@ -3,7 +3,7 @@ import {
   getTimelinePositionRatio,
 } from '$lib/plots/shared/timelineUtils'
 import { alignToPixelCenter, strokeParallelLines } from '$lib/plots/shared/canvasUtils'
-import { UI_COLORS, desaturateToWhite } from '$lib/color'
+import { UI_COLORS, dimmedColor } from '$lib/color'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 
 // --- Layout types (this figure's resolved geometry) ---
@@ -25,9 +25,6 @@ export interface CategorySlotLayout {
   /** Off the highlight: every mark and the label fade (`dimmedColor`). */
   dimmed?: boolean
 }
-
-/** A slot off the highlight, faded as the Scarf's segments and the legend's items are. */
-export const dimmedColor = (color: string): string => desaturateToWhite(color, 0.85)
 
 // --- Constants ---
 

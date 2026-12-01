@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { beeswarmKit, type BeeswarmInput } from '$lib/plots/shared/distribution/beeswarm/kit'
-import { DOT_RADIUS, dimmedColor, valueToPixel } from '$lib/plots/shared/distribution/beeswarm/renderers'
+import { DOT_RADIUS, valueToPixel } from '$lib/plots/shared/distribution/beeswarm/renderers'
+import { dimmedColor } from '$lib/color'
 import { FONT_PRIMARY } from '$lib/plots/shared/const'
 import { computeSummaryStatistics } from '$lib/plots/shared/distribution/summaryStatistics'
 import type { CategoryDistribution } from '$lib/plots/shared/distribution/types'
