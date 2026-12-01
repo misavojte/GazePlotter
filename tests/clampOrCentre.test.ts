@@ -47,11 +47,12 @@ describe('computeForceLayout in a frame narrower than its margins', () => {
       ],
       links: [],
     } as unknown as ScangraphData
-    // 20x400 with margin 20: usable width is negative, usable height is positive
+    // 20x400, 20 iterations: internal padding 16 makes usable width negative (-12) and usable height positive (368)
     const { nodes } = computeForceLayout(data, 20, 400, 20)
     for (const node of nodes) {
       expect(node.x).toBe(10)
-      expect(Number.isFinite(node.y)).toBe(true)
+      expect(node.y).toBeGreaterThanOrEqual(16)
+      expect(node.y).toBeLessThanOrEqual(384)
     }
   })
 })
