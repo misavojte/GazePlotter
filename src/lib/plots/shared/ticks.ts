@@ -138,11 +138,12 @@ export function centeredTicksFor(halfRange: number): (lengthPx: number) => PlotA
     const labels: string[] = []
     for (const v of values) {
       const offset = halfRange > 0 ? (v / halfRange) * 0.5 : 0
+      const label = formatTimelineLabel(v)
       positions.push(0.5 - offset)
-      labels.push(formatTimelineLabel(v))
+      labels.push(label)
       if (v > 0) {
         positions.push(0.5 + offset)
-        labels.push(formatTimelineLabel(v))
+        labels.push(label)
       }
     }
     return { positions, labels }

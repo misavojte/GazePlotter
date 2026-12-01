@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { linearTicksFor } from '$lib/plots/shared/ticks'
+import { centeredTicksFor, linearTicksFor } from '$lib/plots/shared/ticks'
+
+describe('centeredTicksFor mirrors each value about the centre', () => {
+  it('labels the centre 0 once and every other value as a mirrored pair', () => {
+    const { positions, labels = [] } = centeredTicksFor(2000)(400)
+    expect(labels).toHaveLength(positions.length)
+    expect(labels.filter(l => l === '0')).toHaveLength(1)
+    expect(positions[labels.indexOf('0')]).toBe(0.5)
+    for (let i = 0; i < positions.length; i++) {
+      const j = positions.findIndex(p => Math.abs(p - (1 - positions[i])) < 1e-9)
+      expect(labels[j]).toBe(labels[i])
+    }
+    expect(labels.length).toBeGreaterThanOrEqual(3)
+  })
+})
 
 /** Decimals in a label ("2.50" -> 2). */
 const decimals = (label: string) => (label.split('.')[1] ?? '').length
