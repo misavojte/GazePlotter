@@ -3,7 +3,7 @@ import { getAllCategories, getAois, getEventChannels, getStimuli } from '$lib/da
 import { METRIC_EXPORT_CONTRACT_LONG, METRIC_EXPORT_CONTRACT_WIDE } from '$lib/data/export/mappers/metrics'
 import type { DataCapabilities } from '$lib/data/types'
 import { getRecipe } from '$lib/metrics/core/defineMetric'
-import { leafOf, projectionOutputShape } from '$lib/metrics/core/projection'
+import { namedReferences, projectionOutputShape } from '$lib/metrics/core/projection'
 import { datasetCanFeed, instanceMatchesContract, metricRequiredCapability } from '$lib/metrics/filters'
 import { type MetricInstance } from '$lib/metrics/instances'
 import { nearOrAll } from './entities'
@@ -29,23 +29,18 @@ export function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataC
 export function missingReferences(engine: DataEngine, chosen: MetricInstance[]): { id: string; why: string }[] {
   const names = (list: readonly { displayedName: string }[]) => list.map(item => item.displayedName)
   const stimulusIds = getStimuli(engine).map(s => s.id)
-  const aois = new Set(stimulusIds.flatMap(id => names(getAois(engine, id))))
-  const events = new Set(stimulusIds.flatMap(id => names(getEventChannels(engine, id))))
-  const categories = new Set(names(getAllCategories(engine)))
-  return chosen.flatMap(inst => {
-    const leaf = leafOf(inst.projection) as unknown as Record<string, { by?: string; name?: string } | string>
-    const absent = (known: Set<string>, what: string, name: unknown) =>
-      typeof name === 'string' && !known.has(name)
-        ? [{ id: inst.id, why: `metric ${inst.id}: no ${what} ${name}.${nearOrAll(name, [...known])}` }]
-        : []
-    return [
-      ...['aoiRef', 'fromAoi', 'toAoi'].flatMap(key => {
-        const ref = leaf[key]
-        return typeof ref === 'object' && ref.by === 'name' ? absent(aois, 'AOI', ref.name) : []
-      }),
-      // The engine trims these two, and takes an AOI as written.
-      ...absent(categories, 'eye-movement type', typeof leaf.categoryName === 'string' && leaf.categoryName.trim()),
-      ...absent(events, 'event channel', typeof leaf.eventName === 'string' && leaf.eventName.trim()),
-    ]
-  })
+  const tables = {
+    AOI: new Set(stimulusIds.flatMap(id => names(getAois(engine, id)))),
+    'eye-movement type': new Set(names(getAllCategories(engine))),
+    'event channel': new Set(stimulusIds.flatMap(id => names(getEventChannels(engine, id)))),
+  }
+  return chosen.flatMap(inst =>
+    namedReferences(inst.projection).flatMap(({ what, name: written }) => {
+      // The engine trims a type and a channel, and takes an AOI as written.
+      const name = what === 'AOI' ? written : written.trim()
+      const known = tables[what]
+      if ((!name && what !== 'AOI') || known.has(name)) return []
+      return [{ id: inst.id, why: `metric ${inst.id}: no ${what} ${name}.${nearOrAll(name, [...known])}` }]
+    })
+  )
 }

@@ -25,7 +25,7 @@ import {
   type Members,
 } from './analysis'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
-import { leafOf } from '$lib/metrics/core/projection'
+import { namedReferences } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
 import { plainClone } from '$lib/data/plainClone'
 import { quote,tokens, words } from './words'
@@ -161,26 +161,19 @@ const badAxis = (word: string | undefined) =>
 /** Why a metric names something these data lack (an AOI, an eye-movement type, an event channel), or nothing. A name some stimulus has is enough. */
 function unknownReference(data: DataType, entry: NonNullable<AnalysisInput['metrics']>[number]): string | undefined {
   if (!entry.projection) return undefined
-  const leaf = leafOf(entry.projection) as unknown as Record<string, { by?: string; name?: string } | string | undefined>
   const tables = {
     AOI: data.aois.data.flatMap(rows => (rows ?? []).map(shown)),
     'eye-movement type': data.categories.data.map(shown),
     'event channel': data.eventData.data.flatMap(rows => (rows ?? []).map(shown)),
   }
-  const absent = (what: keyof typeof tables, name: unknown, trim = false) => {
-    if (typeof name !== 'string') return undefined
+  for (const { what, name } of namedReferences(entry.projection)) {
+    // A type and a channel are compared trimmed, an AOI as written.
+    const trim = what !== 'AOI'
     const known = [...new Set(tables[what].filter((n): n is string => !!n).map(n => (trim ? n.trim() : n)))]
-    if (known.includes(trim ? name.trim() : name)) return undefined
+    if (known.includes(trim ? name.trim() : name)) continue
     return `no ${what} ${name}.${didYouMean(name, known) || (known.length > 0 && known.length <= 12 ? ` There is ${known.join(', ')}.` : '')}`
   }
-  for (const key of ['aoiRef', 'fromAoi', 'toAoi']) {
-    const ref = leaf[key]
-    if (typeof ref === 'object' && ref.by === 'name') {
-      const why = absent('AOI', ref.name)
-      if (why) return why
-    }
-  }
-  return absent('eye-movement type', leaf.categoryName, true) ?? absent('event channel', leaf.eventName, true)
+  return undefined
 }
 
 /** A design pattern on its line: bare, unless it starts with a quote. */
