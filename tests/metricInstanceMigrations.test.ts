@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { runMigrations as runMigrationsTyped } from '../src/lib/data/ingest/workspace/migrations'
 const runMigrations = runMigrationsTyped as (parsedJson: unknown) => any
 import {
+  carrySummaryStatistic,
   createDefaultMetricInstances,
+  isStrandedAoiAggregate,
   resolveInstance,
   type MetricInstance,
 } from '../src/lib/metrics/instances'
@@ -840,5 +842,18 @@ describe('Scanpath playbackWindow → trailLength', () => {
 
   it('drops the retired syncPlayback switch', () => {
     expect(settingsOf({ stimulusId: 0, syncPlayback: false })).toEqual({ stimulusId: 0 })
+  })
+})
+
+describe('raw-JSON projection helpers without a projection', () => {
+  it('isStrandedAoiAggregate is false and carrySummaryStatistic leaves the instance untouched', () => {
+    const inst = { baseId: 'fixationDuration', params: {} }
+    expect(isStrandedAoiAggregate(inst)).toBe(false)
+    expect(carrySummaryStatistic(inst)).toBe(inst)
+  })
+
+  it('carrySummaryStatistic only consumes the stale param, inventing no projection', () => {
+    const out = carrySummaryStatistic({ baseId: 'fixationDuration', params: { statistic: 'median' } })
+    expect(out).toEqual({ baseId: 'fixationDuration', params: {} })
   })
 })

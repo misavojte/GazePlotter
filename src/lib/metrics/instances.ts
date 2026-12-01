@@ -108,7 +108,7 @@ export function resolveInstance(
  */
 export function isStrandedAoiAggregate(inst: any): boolean {
   const proj = inst?.projection
-  const leaf = proj?.kind === 'windowed' ? proj.inner : proj
+  const leaf = proj && leafOf(proj)
   if (!leaf || leaf.kind !== 'aggregate-aoi') return false
   const recipe = getRecipe(inst?.baseId)
   if (!recipe) return false
@@ -135,7 +135,7 @@ export function carrySummaryStatistic(inst: any): any {
 
   const { statistic: _drop, ...params } = inst.params
   const proj = inst.projection
-  const leaf = proj?.kind === 'windowed' ? proj.inner : proj
+  const leaf = proj && leafOf(proj)
   // Already migrated (or hand-authored): never overwrite an explicit choice.
   if (!leaf || !isSummaryLeaf(leaf) || leaf.statistic !== undefined) {
     return { ...inst, params }

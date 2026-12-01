@@ -9,6 +9,7 @@ import type { MetricInstance } from './instances'
 import { getRecipe } from './core/defineMetric'
 import {
   PROJECTION_LEAVES,
+  leafOf,
   type LeafKind,
   type LeafProjection,
   type Projection,
@@ -147,7 +148,7 @@ export function instanceMatchesContract(
   const p = inst.projection
   const windowed = p.kind === 'windowed'
   if (c.windowing === (windowed ? 'forbidden' : 'required')) return false
-  if (!contractLeafKinds(c).includes(windowed ? p.inner.kind : p.kind)) return false
+  if (!contractLeafKinds(c).includes(leafOf(p).kind)) return false
   if (!datasetCanFeed(inst, caps)) return false
   const recipe = getRecipe(inst.baseId)
   return !!recipe && recipeSupports(recipe, p) === true

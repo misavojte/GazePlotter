@@ -14,6 +14,7 @@ import {
   MATRIX_REDUCERS,
   PROJECTION_LEAVES,
   isSummaryLeafKind,
+  leafOf,
   type LeafProjection,
   type Projection,
 } from '$lib/metrics/core/projection'
@@ -266,7 +267,7 @@ const STATISTICS: readonly string[] = SUMMARY_STATISTIC_OPTIONS.map(o => o.value
 function projectionProblem(baseId: string, projection: Projection): string | null {
   const recipe = getRecipe(baseId)!
   const accepts = `${baseId} accepts ${acceptedInWords(baseId)}`
-  const leaf = (projection.kind === 'windowed' ? projection.inner : projection) as
+  const leaf = leafOf(projection) as
     | (LeafProjection & Record<string, unknown>)
     | undefined
   const inner = typeof leaf === 'object' && leaf !== null && !Array.isArray(leaf) && leaf.kind !== undefined

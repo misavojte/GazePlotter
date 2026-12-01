@@ -384,7 +384,7 @@ export interface MetricRecipe<P, A> {
   sampleSummary?: boolean
   /**
    * Author-level veto. Receives the full `Projection` — use
-   * `p.kind === 'windowed' ? p.inner : p` when the check applies to the leaf
+   * {@link leafOf}`(p)` when the check applies to the leaf
    * regardless of windowing. Return a non-null reason to reject.
    */
   rejects?: (projection: Projection) => string | null
