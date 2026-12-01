@@ -278,11 +278,32 @@ export function deduplicateMetricLabels(
   return resolved
 }
 
+export const KEY_COLUMNS = ['Participant_ID', 'Participant', 'Stimulus'] as const
+
 /** Every column a table can have besides one per metric: a factor may not be named like one. */
 export const TABLE_COLUMNS = [
-  'Participant_ID', 'Participant', 'Stimulus', 'Window_Start', 'Window_End', 'AOI', 'From_AOI', 'To_AOI',
+  ...KEY_COLUMNS, 'Window_Start', 'Window_End', 'AOI', 'From_AOI', 'To_AOI',
   'Participant_B', 'Metric', 'Unit', 'Value', 'Selection', 'Reduction', 'N', 'SD',
 ] as const
+
+const sanitizeColumnName = (name: string): string => name.replace(/\s+/g, '_')
+
+/** Value-column patterns of the wide export per instance, as the modal previews them. */
+export function wideFormatColumnPatterns(
+  instances: readonly MetricInstance[],
+  labelOf: (inst: MetricInstance) => string
+): string[] {
+  const patterns: string[] = []
+  for (const inst of instances) {
+    const label = sanitizeColumnName(labelOf(inst))
+    const shape = projectionOutputShape(inst.projection)
+    if (shape === 'scalar') patterns.push(label)
+    else if (shape === 'aoi-vector') patterns.push(`${label}_<AOI>`)
+    else if (shape === 'aoi-pair-matrix') patterns.push(`${label}_<From>_to_<To>`)
+    else if (shape === 'participant-pair-matrix') patterns.push(`${label}_<Participant>`)
+  }
+  return patterns
+}
 
 /**
  * Column layout of the long-format export, derived from the selected
@@ -305,7 +326,7 @@ export function longFormatMetricColumns(
   const needMatrix = shapes.some(s => s === 'aoi-pair-matrix')
   const needParticipantB = shapes.some(s => s === 'participant-pair-matrix')
 
-  const header = ['Participant_ID', 'Participant', 'Stimulus', ...factorNames]
+  const header: string[] = [...KEY_COLUMNS, ...factorNames]
   if (needWindow) header.push('Window_Start', 'Window_End')
   if (needAoi) header.push('AOI')
   if (needMatrix) header.push('From_AOI', 'To_AOI')
@@ -711,15 +732,10 @@ export async function exportMetrics(
       }
     }
 
-    // KEEP IN SYNC with the wide-format preview in export-metric-data/Modal.svelte.
-    function sanitizeColumnName(name: string): string {
-      return name.replace(/\s+/g, '_')
-    }
-
     // Collision-proof header dedup: every suffixed candidate is re-checked
     // against ALL names already taken (including the fixed key columns), so a
     // base that itself ends in `_2` can never yield a duplicate header.
-    const usedHeaders = new Set<string>(['Participant_ID', 'Participant', 'Stimulus', ...(options.factors?.names ?? [])])
+    const usedHeaders = new Set<string>([...KEY_COLUMNS, ...(options.factors?.names ?? [])])
     const colIdToHeader = new Map<string, string>()
     for (const col of rawColumns) {
       const base = sanitizeColumnName(col.header)
@@ -729,7 +745,7 @@ export async function exportMetrics(
       colIdToHeader.set(col.id, candidate)
     }
 
-    const wideHeader = ['Participant_ID', 'Participant', 'Stimulus', ...(options.factors?.names ?? [])]
+    const wideHeader: string[] = [...KEY_COLUMNS, ...(options.factors?.names ?? [])]
     for (const col of rawColumns) {
       wideHeader.push(colIdToHeader.get(col.id)!)
     }

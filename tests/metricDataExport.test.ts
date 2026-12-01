@@ -6,6 +6,8 @@ import {
   deduplicateMetricLabels,
   METRIC_EXPORT_CONTRACT_LONG,
   METRIC_EXPORT_CONTRACT_WIDE,
+  KEY_COLUMNS,
+  wideFormatColumnPatterns,
   type MetricDataExportOptions,
 } from '../src/lib/data/export/mappers/metrics'
 import { instanceMatchesContract, type MetricInstance } from '../src/lib/metrics'
@@ -500,6 +502,42 @@ describe('Metric Data Export Mapping', () => {
     const p1Row = lines.find(l => l.startsWith('0,ParticipantOne,StimulusOne'))!.split(',')
     expect(p1Row[realIdx]).toBe('1000')
     expect(p1Row[syntheticIdx]).toBe('0')
+  })
+})
+
+describe('wide-format column preview', () => {
+  const inst = (label: string, kind: string): MetricInstance =>
+    ({ id: label, baseId: 'x', params: {}, label, projection: { kind } }) as unknown as MetricInstance
+
+  it('gives one pattern per output shape, with whitespace sanitised', () => {
+    const patterns = wideFormatColumnPatterns(
+      [
+        inst('Plain Scalar', 'identity-scalar'),
+        inst('Per AOI', 'identity-aoi-vector'),
+        inst('AOI Pair', 'identity-aoi-pair-matrix'),
+        inst('Pair Sim', 'identity-participant-pair-matrix'),
+      ],
+      i => i.label
+    )
+    expect(patterns).toEqual([
+      'Plain_Scalar',
+      'Per_AOI_<AOI>',
+      'AOI_Pair_<From>_to_<To>',
+      'Pair_Sim_<Participant>',
+    ])
+  })
+
+  it('previews the exact prefix of a real wide export header', async () => {
+    const engine = loadedEngine()
+    const res = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'], format: 'wide' })
+    const [pattern] = wideFormatColumnPatterns(
+      engine.metadata!.metricInstances.filter(i => i.id === 'absoluteTime-inst'),
+      i => i.label
+    )
+    const header = res.dataContent.split('\n')[0].split(',')
+    expect(header.slice(0, KEY_COLUMNS.length)).toEqual([...KEY_COLUMNS])
+    expect(pattern).toBe('Absolute_Dwell_Time_<AOI>')
+    expect(header[KEY_COLUMNS.length].startsWith(pattern.replace('<AOI>', ''))).toBe(true)
   })
 })
 

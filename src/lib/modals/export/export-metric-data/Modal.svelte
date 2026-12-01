@@ -16,7 +16,9 @@
     METRIC_EXPORT_CONTRACT_WIDE,
     deduplicateMetricLabels,
     inDefaultExport,
+    KEY_COLUMNS,
     longFormatMetricColumns,
+    wideFormatColumnPatterns,
   } from '$lib/data/export/mappers/metrics'
   import {
     CSV_DECIMAL_SEPARATOR_OPTIONS,
@@ -41,7 +43,6 @@
     instanceReadout,
     formatProjectionReadout,
     getMetric,
-    projectionOutputShape,
     defaultInstanceLabel,
   } from '$lib/metrics'
   import { aoiModificationModal, metricLibraryModal } from '../../definitions'
@@ -301,24 +302,11 @@
       const { header } = longFormatMetricColumns(selectedInstancesInOrder)
       return `Long format CSV with columns: ${header.join(', ')}.`
     } else {
-      const columns = ['Participant_ID', 'Participant', 'Stimulus']
-      const instNames: string[] = []
-      for (const inst of selectedInstancesInOrder) {
-        // Whitespace becomes '_' as in the exporter's header names
-        // (KEEP IN SYNC with sanitizeColumnName in mappers/metrics.ts).
-        const label = (previewLabels.get(inst.id) ?? inst.label).replace(/\s+/g, '_')
-        const shape = projectionOutputShape(inst.projection)
-        if (shape === 'scalar') {
-          instNames.push(label)
-        } else if (shape === 'aoi-vector') {
-          instNames.push(`${label}_<AOI>`)
-        } else if (shape === 'aoi-pair-matrix') {
-          instNames.push(`${label}_<From>_to_<To>`)
-        } else if (shape === 'participant-pair-matrix') {
-          instNames.push(`${label}_<Participant>`)
-        }
-      }
-      return `Wide format CSV (one row per participant × stimulus case) with columns: ${columns.join(', ')}, followed by value columns: ${instNames.join(', ')}.`
+      const instNames = wideFormatColumnPatterns(
+        selectedInstancesInOrder,
+        inst => previewLabels.get(inst.id) ?? inst.label
+      )
+      return `Wide format CSV (one row per participant × stimulus case) with columns: ${KEY_COLUMNS.join(', ')}, followed by value columns: ${instNames.join(', ')}.`
     }
   })
 
