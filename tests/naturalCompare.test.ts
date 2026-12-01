@@ -22,6 +22,15 @@ describe('naturalCompare', () => {
     expect(naturalCompare('E1', 'E1')).toBe(0)
   })
 
+  it('keeps long digit runs numerically ordered past double precision', () => {
+    const lo = 'P12345678901234567890'
+    const hi = 'P12345678901234567891'
+    expect(naturalCompare(lo, hi)).toBeLessThan(0)
+    expect(naturalCompare(hi, lo)).toBeGreaterThan(0)
+    expect(naturalCompare('P9999999999999999999', lo)).toBeLessThan(0)
+    expect(naturalCompare('P0012345678901234567890', lo)).toBeLessThan(0)
+  })
+
   it('breaks equal-value digit runs by later parts, independent of input order', () => {
     expect(['P01b', 'P1a'].sort(naturalCompare)).toEqual(['P1a', 'P01b'])
     expect(['P1a', 'P01b'].sort(naturalCompare)).toEqual(['P1a', 'P01b'])

@@ -1,3 +1,11 @@
+// String compare (no number conversion) stays exact for runs beyond 2^53.
+function compareDigitRuns(a: string, b: string): number {
+  const x = a.replace(/^0+/, '')
+  const y = b.replace(/^0+/, '')
+  if (x.length !== y.length) return x.length - y.length
+  return x < y ? -1 : x > y ? 1 : 0
+}
+
 // Digit runs compare by value so P2 sorts before P10; later parts break ties.
 // Text parts use the fixed 'en' locale: ingest order is stored, so it must not depend on the machine.
 export function naturalCompare(a: string, b: string): number {
@@ -5,7 +13,7 @@ export function naturalCompare(a: string, b: string): number {
   const bParts = b.match(/(\d+|\D+)/g) || []
   for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
     if (/^\d+$/.test(aParts[i]) && /^\d+$/.test(bParts[i])) {
-      const diff = parseInt(aParts[i], 10) - parseInt(bParts[i], 10)
+      const diff = compareDigitRuns(aParts[i], bParts[i])
       if (diff !== 0) return diff
     } else {
       const cmp = aParts[i].localeCompare(bParts[i], 'en')
