@@ -48,7 +48,7 @@ describe('a channel or type stored with padding', () => {
   const click = { kind: 'pick-event' as const, eventName: 'Click' }
   const blink = { kind: 'pick-category' as const, categoryName: 'Blink' }
 
-  it('the CLI finds it by its trimmed name', async () => {
+  it('the CLI finds a channel by its trimmed name', async () => {
     const engine = await padded()
     const inst = { ...engine.toDataType()!.metricInstances[0], id: 'm', projection: click }
     expect(missingReferences(engine, [inst])).toEqual([])
