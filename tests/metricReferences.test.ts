@@ -38,6 +38,26 @@ const CASES: { title: string; line: string; projection: Projection; misses: stri
   { title: 'a known AOI', line: 'visitCount of aoi Region_1 across mean', projection: { kind: 'pick-aoi', aoiRef: name('Region_1') }, misses: [] },
 ]
 
+describe('a channel or type stored with padding', () => {
+  const padded = async () => {
+    const engine = (await ingest([new File([GAZE], 'rec.csv')])).engine
+    engine.metadata!.eventData.data = [[['Click ', 'Click ', '#000000']]]
+    return engine
+  }
+  const click = { kind: 'pick-event' as const, eventName: 'Click' }
+
+  it('the CLI finds it by its trimmed name', async () => {
+    const engine = await padded()
+    const inst = { ...engine.toDataType()!.metricInstances[0], id: 'm', projection: click }
+    expect(missingReferences(engine, [inst])).toEqual([])
+  })
+
+  it('the operation finds it by its trimmed name', async () => {
+    const data = (await padded()).toDataType()!
+    expect(applyOperation(data, 'metric m = eventCount of channel Click across mean').unmatched).toEqual([])
+  })
+})
+
 describe('names a metric projection refers to', () => {
   for (const c of CASES) {
     it(`${c.title}: the CLI lists every miss`, async () => {

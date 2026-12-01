@@ -27,16 +27,17 @@ export function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataC
 
 /** A projection naming an AOI, type or channel that no stimulus has; one that only some have is computed, empty on the others. */
 export function missingReferences(engine: DataEngine, chosen: MetricInstance[]): { id: string; why: string }[] {
-  const names = (list: readonly { displayedName: string }[]) => list.map(item => item.displayedName)
+  // The engine trims a type and a channel on both sides, and takes an AOI as written.
+  const names = (list: readonly { displayedName: string }[], trim = true) =>
+    list.map(item => (trim ? item.displayedName.trim() : item.displayedName))
   const stimulusIds = getStimuli(engine).map(s => s.id)
   const tables = {
-    AOI: new Set(stimulusIds.flatMap(id => names(getAois(engine, id)))),
+    AOI: new Set(stimulusIds.flatMap(id => names(getAois(engine, id), false))),
     'eye-movement type': new Set(names(getAllCategories(engine))),
     'event channel': new Set(stimulusIds.flatMap(id => names(getEventChannels(engine, id)))),
   }
   return chosen.flatMap(inst =>
     namedReferences(inst.projection).flatMap(({ what, name: written }) => {
-      // The engine trims a type and a channel, and takes an AOI as written.
       const name = what === 'AOI' ? written : written.trim()
       const known = tables[what]
       if (known.has(name)) return []
