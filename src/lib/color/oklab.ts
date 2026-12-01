@@ -48,7 +48,7 @@ export function oklabToHex([L, A, B]: Oklab): string {
   ])
 }
 
-/** `t` of the way from `a` to `b`, blended in OKLab. */
+/** `t` of the way from `a` to `b`, blended in OKLab so the middle stays clean and equal steps look equal. */
 export function mixOklab(a: string, b: string, t: number): string {
   if (t <= 0) return a
   if (t >= 1) return b

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  interpolateColor,
+  mixOklab,
   getColorForValue,
   lightnessOf,
   isDarkColor,
@@ -27,15 +27,15 @@ describe('colorUtils', () => {
   // Blends are perceptual (OKLab): lightness moves evenly with the factor, so
   // the midpoint of white and black is a mid grey to the eye (#636363), not
   // the sRGB average (#808080), which reads light.
-  describe('interpolateColor', () => {
+  describe('mixOklab', () => {
     it('keeps the ends and meets them exactly', () => {
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0))).toBe('#ffffff')
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 1))).toBe('#000000')
+      expect(normalizeHex(mixOklab('#FFFFFF', '#000000', 0))).toBe('#ffffff')
+      expect(normalizeHex(mixOklab('#FFFFFF', '#000000', 1))).toBe('#000000')
     })
 
     it('puts the perceptual midpoint halfway in lightness', () => {
-      expect(interpolateColor('#FFFFFF', '#000000', 0.5)).toBe('#636363')
-      expect(lightnessOf(interpolateColor('#FFFFFF', '#000000', 0.5))).toBeCloseTo(0.5, 2)
+      expect(mixOklab('#FFFFFF', '#000000', 0.5)).toBe('#636363')
+      expect(lightnessOf(mixOklab('#FFFFFF', '#000000', 0.5))).toBeCloseTo(0.5, 2)
     })
 
     it('moves lightness evenly with the factor', () => {
@@ -44,22 +44,22 @@ describe('colorUtils', () => {
       const la = lightnessOf(a)
       const lb = lightnessOf(b)
       for (const t of [0.25, 0.75]) {
-        expect(lightnessOf(interpolateColor(a, b, t))).toBeCloseTo(la + (lb - la) * t, 2)
+        expect(lightnessOf(mixOklab(a, b, t))).toBeCloseTo(la + (lb - la) * t, 2)
       }
     })
 
     it('does not darken the middle of a hue change (no muddy sRGB dip)', () => {
-      const mid = interpolateColor('#FF0000', '#0000FF', 0.5)
+      const mid = mixOklab('#FF0000', '#0000FF', 0.5)
       expect(lightnessOf(mid)).toBeGreaterThan(lightnessOf('#800080'))
     })
 
     it('accepts 3-digit shorthand on either end', () => {
-      expect(interpolateColor('#03F', '#FFF', 0.5)).toBe(interpolateColor('#0033ff', '#ffffff', 0.5))
-      expect(interpolateColor('#000000', '#0F0', 0.5)).toBe(interpolateColor('#000000', '#00ff00', 0.5))
+      expect(mixOklab('#03F', '#FFF', 0.5)).toBe(mixOklab('#0033ff', '#ffffff', 0.5))
+      expect(mixOklab('#000000', '#0F0', 0.5)).toBe(mixOklab('#000000', '#00ff00', 0.5))
     })
 
     it('should handle same color interpolation', () => {
-      expect(normalizeHex(interpolateColor('#FF0000', '#FF0000', 0.5))).toBe('#ff0000')
+      expect(normalizeHex(mixOklab('#FF0000', '#FF0000', 0.5))).toBe('#ff0000')
     })
   })
 

@@ -5,7 +5,7 @@
  */
 import { formatPlaybackTime } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
-import { getColorForValue, interpolateColor } from '$lib/color'
+import { getColorForValue, mixOklab } from '$lib/color'
 import { resolveScale } from '$lib/color/scale'
 import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
 import type { Rect } from '$lib/data/media/mediaAlignment'
@@ -346,7 +346,7 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
       ctx.fillStyle = fill
       ctx.fill()
       ctx.globalAlpha = age
-      ctx.strokeStyle = interpolateColor(fill, '#000000', 0.35)
+      ctx.strokeStyle = mixOklab(fill, '#000000', 0.35)
       ctx.lineWidth = L.circleStrokeWidth
       ctx.stroke()
       // White halo just outside the outline, so a marker reads on any background.

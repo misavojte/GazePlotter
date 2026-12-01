@@ -2,18 +2,6 @@ import { hexToRgb, rgbToHex } from './conversions'
 import { mixOklab } from './oklab'
 
 /**
- * `factor` of the way from `color1` to `color2`, blended in OKLab so the
- * middle stays clean and equal steps look equal.
- */
-export function interpolateColor(
-  color1: string,
-  color2: string,
-  factor: number
-): string {
-  return mixOklab(color1, color2, factor)
-}
-
-/**
  * The colour for `value` on an evenly spaced colour list (a resolved colour
  * scale, see `scaleColors`). Any length works; values outside [min, max] clamp.
  */
@@ -40,7 +28,7 @@ export function samplePalette(palette: readonly string[], t: number): string {
   const stops = palette.length - 1
   const scaled = Math.min(stops, Math.max(0, t * stops))
   const base = Math.min(stops - 1, scaled | 0)
-  return interpolateColor(palette[base], palette[base + 1], scaled - base)
+  return mixOklab(palette[base], palette[base + 1], scaled - base)
 }
 
 /**
