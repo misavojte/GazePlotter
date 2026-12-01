@@ -31,7 +31,7 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   // Only a read made now is judged, so a study saved under --lenient with a shortfall is not refused at every later change.
   const short = parsed && record && shortfall(record)
   if (short) unmatched.push(short)
-  settle(unmatched, values.lenient, io)
+  settle(unmatched, values.lenient, io, 'written')
   for (const line of said) io.stderr(`${line}\n`)
   if (by) io.stderr(by.note)
   const offset = exists ? 1 : 0

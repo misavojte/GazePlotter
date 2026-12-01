@@ -500,7 +500,7 @@ describe('cli', () => {
     const out = join(dir, 'flawed.csv')
     const refused = await run(['run', rec, '--metrics', 'all', ...flawed, '--out', out])
     expect(refused.code).toBe(2)
-    expect(refused.err).toContain('gazeplotter: could not apply, so nothing was computed:\n  selct participants X P1: no operation selct. Did you mean select?')
+    expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean select?')
     expect(refused.err).toContain(': metric sum: no parameter mode (it has none)\n')
     expect(refused.err).toContain('--lenient goes on without these.\n')
     await expect(readFile(out, 'utf8')).rejects.toThrow()

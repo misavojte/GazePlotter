@@ -72,7 +72,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     )
   }
   if (!values.metrics) {
-    settle(unmatched, values.lenient, io)
+    settle(unmatched, values.lenient, io, 'computed')
     const library = fit.map(i => `  ${i.id}  ${i.label}`)
     throw new Error(
       `Say which metrics to compute: --metrics <ids>, --metrics all, or --metrics scalar.\n` +
@@ -128,7 +128,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   for (const inst of unsound)
     unmatched.push(`metric ${inst.id}: reduction ${inst.reduction} does not apply to ${inst.baseId}, which can only be averaged`)
   chosen = chosen.filter(inst => !unsound.includes(inst))
-  const notApplied = settle(unmatched, values.lenient, io)
+  const notApplied = settle(unmatched, values.lenient, io, 'computed')
   if (leftOut.length > 0)
     io.stderr(
       `warning: not table-shaped, left out: ${leftOut.map(i => i.id).join(', ')}\n`
