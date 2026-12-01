@@ -37,7 +37,10 @@ export const OUT_OF_BOUNDS_DEFAULTS: OutOfBoundsSettings = {
 }
 
 /** The color range of a plot keyed per stimulus (`stimulusColorRange` field). */
-export const stimulusColorRange = (s: any): readonly number[] | undefined =>
+export const stimulusColorRange = (s: {
+  stimuliColorValueRanges?: Record<number, readonly number[]>
+  stimulusId: number
+}): readonly number[] | undefined =>
   s.stimuliColorValueRanges?.[s.stimulusId]
 
 /**
@@ -46,18 +49,18 @@ export const stimulusColorRange = (s: any): readonly number[] | undefined =>
  * set (0 = Auto). The labels name the group, so no caption is needed.
  * `labels: false` drops the text toggles for plots whose cells never print a value.
  */
-export function outOfBoundsFields({
+export function outOfBoundsFields<S>({
   labels = true,
-  range = stimulusColorRange,
+  range,
   showWhen,
 }: {
   labels?: boolean
   /** The plot's color range [min, max]. */
-  range?: (settings: any) => readonly number[] | undefined
+  range?: (settings: S) => readonly number[] | undefined
   showWhen?: (ctx: SectionFieldCtx) => boolean
 } = {}): SectionField[] {
   const endSet = (end: 0 | 1) => {
-    const set = commonIs(s => (range(s)?.[end] ?? 0) > 0, true)
+    const set = commonIs(s => ((range ?? stimulusColorRange)(s)?.[end] ?? 0) > 0, true)
     return { showWhen: (ctx: SectionFieldCtx) => (showWhen?.(ctx) ?? true) && set(ctx) }
   }
   const below = endSet(0)

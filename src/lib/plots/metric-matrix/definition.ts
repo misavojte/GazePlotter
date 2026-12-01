@@ -43,7 +43,7 @@ export const metricMatrixDefinition = definePlot<
           key: 'colorScale',
           palette: 'blues',
         },
-        ...outOfBoundsFields({ range: s => s.scaleRange }),
+        ...outOfBoundsFields({ range: (s: { scaleRange: readonly number[] }) => s.scaleRange }),
       ],
       summary: () => 'Matrix',
     },
