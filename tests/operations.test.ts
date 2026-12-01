@@ -87,6 +87,15 @@ describe('applyOperation', () => {
     expect((await play(['selection participants Experts P1'])).failed[0]).toContain('usage: selection <axis> <name> = [members...]')
   })
 
+  it('does a line whole or not at all, so the history replays what the study holds', async () => {
+    const part = await play(['selection participants E = P1 P99'])
+    expect(part.failed[0]).toContain('no participant P99')
+    expect(part.said).toEqual([])
+    expect(part.data.participantsSelections.some(s => s.name === 'E')).toBe(false)
+    const fresh0 = await fresh()
+    expect(applyOperation(fresh0, 'selection participants E = P1 P99').data).toBe(fresh0)
+  })
+
   it('refuses a line of the form before 1.11.0, with the line it is now', async () => {
     expect((await play(['select participants Experts P1 "P 2"'])).failed).toEqual(["select is now written: selection participants Experts = P1 'P 2'"])
     expect((await play(['unselect aois Both'])).failed).toEqual(['unselect is now written: remove selection aois Both'])

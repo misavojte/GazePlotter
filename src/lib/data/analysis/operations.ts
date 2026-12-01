@@ -153,11 +153,16 @@ const definition = (toks: Tok[]) => (toks.length === 1 && toks[0].quoted ? toks[
 const selectionLine = (axis: string, name: string, members: string[]) =>
   `selection ${axis} ${quote(name)} =${members.map(m => ` ${quote(m)}`).join('')}`
 
-/** Applies `input` to `data`, as a line that `said` what it did and is kept as `normal`. */
+/**
+ * Applies `input` to `data`, as a line that `said` what it did and is kept as
+ * `normal`. A line is done whole or not at all: with any part not applied the
+ * study stays as it was, so its history replays to what it holds.
+ */
 function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string): Applied {
   try {
     const applied = applyAnalysis(data, input)
-    return { data: applied.data, unmatched: applied.unmatched, said: said(applied.data), normal }
+    if (applied.unmatched.length > 0) return { data, unmatched: applied.unmatched, said: '', normal: '' }
+    return { data: applied.data, unmatched: [], said: said(applied.data), normal }
   } catch (error) {
     // A value that is not one (a metric of the wrong type): the line cannot be done.
     return fail(data, error instanceof Error ? error.message.replace(/^Analysis: /gm, '') : String(error))
