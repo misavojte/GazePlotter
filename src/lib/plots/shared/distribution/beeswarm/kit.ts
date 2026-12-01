@@ -23,6 +23,7 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameHit } from '$lib/plots/shared/frame'
 import { defineKit } from '$lib/plots/shared/kit'
+import { formatCompact } from '$lib/plots/shared/labels'
 import { highlightTooltip } from '$lib/plots/shared/legendRendering'
 import { TICK_LENGTH, fillPlotAreaBackground } from '$lib/plots/shared/plotArea'
 import { timelineTicksFor } from '$lib/plots/shared/ticks'
@@ -85,11 +86,6 @@ export interface BeeswarmInput {
 /** The hovered row and the pointer's position along the value axis, or a hovered category label. */
 export type BeeswarmHover = { rowIndex: number; valuePx: number } | { label: number }
 
-function fmt(v: number, unit: string): string {
-  const num = v % 1 === 0 ? v.toString() : v.toFixed(2)
-  return unit ? `${num} ${unit}` : num
-}
-
 function findNearbyParticipants(
   values: number[],
   names: string[],
@@ -119,12 +115,12 @@ function pushStats(
       // Several values per participant: the CI's n is the participants.
       value: stats.participants < stats.count ? `n = ${stats.count} (${stats.participants} participants)` : `n = ${stats.count}`,
     },
-    { key: '', value: `Mean = ${fmt(stats.mean, unit)}` },
-    { key: '', value: `Median = ${fmt(stats.median, unit)}` },
-    { key: '', value: `SD = ${fmt(stats.sd, unit)}` }
+    { key: '', value: `Mean = ${formatCompact(stats.mean, unit)}` },
+    { key: '', value: `Median = ${formatCompact(stats.median, unit)}` },
+    { key: '', value: `SD = ${formatCompact(stats.sd, unit)}` }
   )
   // One participant has no interval; ±0 would read as a certain mean.
-  if (Number.isFinite(stats.ci95)) content.push({ key: '', value: `95% CI = ±${fmt(stats.ci95, unit)}` })
+  if (Number.isFinite(stats.ci95)) content.push({ key: '', value: `95% CI = ±${formatCompact(stats.ci95, unit)}` })
 }
 
 export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
@@ -359,7 +355,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
     const content: FrameHit['content'] = [
       { key: scene.input.itemTooltipKey ?? 'Category', value: dataItem.label },
       // The axis value under the pointer, not a data point.
-      { key: 'At pointer', value: fmt(mouseValue, unit) },
+      { key: 'At pointer', value: formatCompact(mouseValue, unit) },
     ]
 
     // The cursor counts as being on a dot when it is within the dot, so the

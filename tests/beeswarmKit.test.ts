@@ -128,6 +128,19 @@ describe('beeswarm kit', () => {
     expect(beeswarmKit.hit!(scene, onDot, ctx.frame.bottom + 5, ctx.frame, scene.input)).toBeNull()
   })
 
+  it('rounds stats by magnitude: whole from 100, one decimal from 1, two significant below', () => {
+    const base = slot('AOI A', [10, 20, 30, 40])
+    const stats = { ...computeSummaryStatistics([10, 20, 30, 40]), mean: 1234.567, sd: 12.34, median: 0.0123 }
+    const i = input({ data: [{ ...base, stats }] })
+    const { scene, ctx } = sceneOf(i)
+    const empty = valueToPixel(scene.layout, 90, true)
+    const hit = beeswarmKit.hit!(scene, empty, scene.layout.items[0].categoryCenter, ctx.frame, i)
+    const rows = hit!.content.map(r => r.value)
+    expect(rows).toContain('Mean = 1235 ms')
+    expect(rows).toContain('SD = 12.3 ms')
+    expect(rows).toContain('Median = 0.012 ms')
+  })
+
   it('has no cursor marks: the overlay repaints for its own hover only', () => {
     expect(beeswarmKit.overlay?.key).toBeUndefined()
     expect(beeswarmKit.hover).toBeUndefined()

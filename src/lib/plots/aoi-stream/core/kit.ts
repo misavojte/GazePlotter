@@ -30,6 +30,7 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameAxes, FrameHit, GradientLegendSlot } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
+import { formatCompact } from '$lib/plots/shared/labels'
 import {
   LEGEND_CONFIG,
   calculateFlatLegendHeight,
@@ -450,8 +451,6 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     // Show each AOI's value in the metric's native unit, matching the y-axis.
     // (Do NOT synthesise a "%" — `values` are ms/count/% group-aggregated
     // values, not participant shares.)
-    const unitSuffix = data.unit ? ` ${data.unit}` : ''
-    const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}${unitSuffix}`
     const aoiValues: { label: string; value: number }[] = []
     for (const seriesItem of data.series) {
       const value = seriesItem.values[binIndex]
@@ -461,12 +460,12 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     }
     aoiValues.sort((a, b) => b.value - a.value)
     for (const aoi of aoiValues.slice(0, 4)) {
-      content.push({ key: aoi.label, value: fmt(aoi.value) })
+      content.push({ key: aoi.label, value: formatCompact(aoi.value, data.unit) })
     }
     if (aoiValues.length > 4) {
       const remaining = aoiValues.slice(4)
       const otherSum = remaining.reduce((sum, aoi) => sum + aoi.value, 0)
-      content.push({ key: `Other ${remaining.length} AOIs`, value: fmt(otherSum) })
+      content.push({ key: `Other ${remaining.length} AOIs`, value: formatCompact(otherSum, data.unit) })
     }
 
     return {

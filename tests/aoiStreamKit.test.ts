@@ -203,6 +203,17 @@ describe('AOI Timeline kit', () => {
     expect(last?.data).toMatchObject({ binIndex: 3 })
   })
 
+  it('rounds AOI values by magnitude: whole from 100, one decimal from 1, two significant below', () => {
+    const i = input({}, { data: result([[123.4], [1.26], [0.04]]) })
+    const { scene, frame } = sceneOf(i)
+    const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, i)
+    expect(hit?.content.slice(2)).toEqual([
+      { key: 'AOI 1', value: '123 ms' },
+      { key: 'AOI 2', value: '1.3 ms' },
+      { key: 'AOI 3', value: '0.040 ms' },
+    ])
+  })
+
   it('keys the overlay on guide pixels inside the window, not on the cursor arrays', () => {
     const { scene } = sceneOf(input())
     const key = (times: number[]) => kit.overlay!.key!(scene, { times, participants: [] }, input())
