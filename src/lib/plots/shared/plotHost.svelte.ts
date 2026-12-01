@@ -14,7 +14,6 @@ import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { GridItemMap, PlotType } from '$lib/workspace/grid/types'
 import { getGazePlotterSession } from '$lib/session/context'
-import { toggleInArray } from './arrayUtils'
 import { linkedHighlightUpdates, type HighlightTarget } from './highlightLink'
 import { NO_CURSOR } from './cursorMarks'
 import type { PlotHost } from './kit'
@@ -23,6 +22,12 @@ import type { PlaybackSettings } from './playbackFields'
 import { usePlotData, type PlotDataHandle } from './plotData.svelte'
 import { plotCursorPort } from './plotCursor.svelte'
 import { useSyncedMax } from './plotSync.svelte'
+
+function toggleInArray<T>(array: T[], item: T): T[] {
+  return array.includes(item)
+    ? array.filter(v => v !== item)
+    : [...array, item]
+}
 
 export interface PlotItemHost {
   /** The derived view; null while the plot has nothing to draw. */
