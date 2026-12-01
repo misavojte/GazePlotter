@@ -154,19 +154,23 @@ export function resolveTimeWindow(
   const pick = <T>(list: T[], occurrence: number | undefined): T | undefined =>
     occurrence === -1 ? list.at(-1) : list[(occurrence ?? 1) - 1]
 
-  let timeStart = range.start ?? 0
+  // A non-finite bound is absent, as the labels read it.
+  const finite = (v: number | undefined) => (Number.isFinite(v) ? v! : 0)
+  const startOffset = finite(range.start)
+  const endOffset = finite(range.end)
+  let timeStart = startOffset
   if (range.startEvent) {
     const all = eventOccurrences(engine, stimulusId, participantId, range.startEvent)
     const occurrence = pick(all, range.startOccurrence)
     if (!occurrence) return { ok: false, reason: `no ${anchorTerm(range.startEvent, range.startOccurrence)}` }
-    timeStart = at(occurrence, range.startPoint) + (range.start ?? 0)
+    timeStart = at(occurrence, range.startPoint) + startOffset
   }
   timeStart = Math.max(0, timeStart)
 
-  let timeEnd = range.end ?? 0
+  let timeEnd = endOffset
   if (range.endEvent) {
     // Only what falls after the start can end the window.
-    const offset = range.end ?? 0
+    const offset = endOffset
     const after = eventOccurrences(engine, stimulusId, participantId, range.endEvent).filter(
       o => at(o, range.endPoint) + offset > timeStart
     )

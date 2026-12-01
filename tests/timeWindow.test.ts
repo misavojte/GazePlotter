@@ -110,6 +110,15 @@ describe('time windows from events', () => {
     expect(resolveTimeWindow(e, STIM, 1, { start: 50, end: 100 })).toEqual({ ok: true, timeStart: 50, timeEnd: 100 })
   })
 
+  it('reads a non-finite bound as absent, as the labels do', () => {
+    const e = engine()
+    expect(resolveTimeWindow(e, STIM, 1, { start: NaN, end: NaN })).toEqual({ ok: true, timeStart: 0, timeEnd: 0 })
+    expect(resolveTimeWindow(e, STIM, 1, { start: 50, end: Infinity })).toEqual({ ok: true, timeStart: 50, timeEnd: 0 })
+    expect(resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start', start: NaN })).toEqual(
+      resolveTimeWindow(e, STIM, 0, { startEvent: 'Task start' })
+    )
+  })
+
   it('resolves each kind of bound the way the design table says', () => {
     // Task start → Response: the first Response AFTER the start, not the stray one at 100.
     expect(window({ startEvent: 'Task start', endEvent: 'Response' })).toEqual({ ok: true, timeStart: 120, timeEnd: 350 })
