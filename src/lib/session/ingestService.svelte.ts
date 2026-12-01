@@ -37,7 +37,7 @@ import { GAZEPLOTTER_VERSION } from '$lib/version'
 import type { OpenFiles } from './openFiles'
 import type { ErrorService } from '$lib/errors'
 import { formatDuration } from '$lib/shared/format'
-import { formatFileSize } from '$lib/shared/format'
+import { formatFileSize, sumFileSizes } from '$lib/shared/format'
 import type { DataType, ParsedData } from '$lib/data/types'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import type {
@@ -116,7 +116,7 @@ function formatFileInfo(fileNames: string[], fileSizes: number[]): string {
     return `${fileNames[0]} (${formatFileSize(fileSizes[0])})`
   }
 
-  const totalSize = fileSizes.reduce((sum, size) => sum + size, 0)
+  const totalSize = sumFileSizes(fileSizes)
   const fileCount = fileNames.length
   let fileInfo = `${fileCount} files (${formatFileSize(totalSize)})`
 
@@ -168,7 +168,7 @@ class IngestWorkerClient {
     const fileArray = files
     this.fileNames = fileArray.map(file => file.name)
     this.fileSizes = fileArray.map(file => file.size)
-    this.totalFileSize = this.fileSizes.reduce((sum, size) => sum + size, 0)
+    this.totalFileSize = sumFileSizes(this.fileSizes)
     this.parsingSumTime = 0
     this.parsingAnchorTime = Date.now()
     this.onProgress(0, this.totalFileSize)
@@ -586,7 +586,7 @@ export class IngestService {
     if (!fromHost) this.cancelHostLoad()
     const first = allFiles[0].name
     const source = allFiles.length === 1 ? first : `${first} and ${allFiles.length - 1} more`
-    const total = allFiles.reduce((sum, file) => sum + file.size, 0)
+    const total = sumFileSizes(allFiles.map(file => file.size))
     this.reading = { source, loaded: 0, total, waiting: null }
     this.nextLoadFromUser = !fromHost
     const quiet = fromHost && this.deps.quietInitialLoad === true

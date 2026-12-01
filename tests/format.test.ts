@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatFileSize,
   formatSizeProgress,
+  sumFileSizes,
 } from '$lib/shared/format'
 
 describe('formatDuration', () => {
@@ -75,5 +76,15 @@ describe('formatSizeProgress', () => {
   it('uses its own unit without a total', () => {
     expect(formatSizeProgress(1.2 * 1024 ** 2, null)).toBe('1.2 MB')
     expect(formatSizeProgress(0, null)).toBe('0 Bytes')
+  })
+})
+
+describe('sumFileSizes', () => {
+  it('is 0 for no files', () => {
+    expect(sumFileSizes([])).toBe(0)
+  })
+
+  it('stays exact above 2^32', () => {
+    expect(sumFileSizes([2 ** 32, 2 ** 32 + 5])).toBe(2 ** 33 + 5)
   })
 })

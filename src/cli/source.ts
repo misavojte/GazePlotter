@@ -7,6 +7,7 @@
  */
 import type { FileMetadataSuccessType, FileMetadataType, ParseSettings } from '$lib/data/ingest/types'
 import type { DatasetSource } from '$lib/data/types'
+import { sumFileSizes } from '$lib/shared/format'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
 /** The app's parse record plus what the command line adds. `files` are the gaze recordings. */
@@ -31,13 +32,12 @@ export function fileMetadata(parsed: {
   }
 }
 
-const total = (sizes: readonly number[]) => sizes.reduce((sum, n) => sum + n, 0)
 const size = (bytes: number) => (bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GiB` : bytes >= 2 ** 20 ? `${(bytes / 2 ** 20).toFixed(1)} MiB` : `${bytes} bytes`)
 
 /** Why the read cannot be trusted (parser took in other than the files' size), or `null`. */
 export function shortfall(meta: FileMetadataType): string | null {
   if (meta.status !== 'success' || meta.bytesRead === undefined) return null
-  const expected = total(meta.fileSizes)
+  const expected = sumFileSizes(meta.fileSizes)
   if (meta.bytesRead === expected) return null
   return (
     `read ${size(meta.bytesRead)} (${meta.bytesRead} bytes) of ${size(expected)} (${expected} bytes) in ${meta.fileNames.join(', ')}: ` +
@@ -53,7 +53,7 @@ export function sourceBlock(
 ) {
   if (meta === null) return undefined
   const read = meta.status === 'success' ? meta : null
-  const sum = total(meta.fileSizes)
+  const sum = sumFileSizes(meta.fileSizes)
   const hashes = meta.fileNames.map(name => inputs?.find(input => input.name === name)?.sha256)
   return {
     files: meta.fileNames.map((name, i) => `${name}: ${meta.fileSizes[i]} bytes`),

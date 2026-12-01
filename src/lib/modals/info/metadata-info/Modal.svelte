@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import ModalButtons from '$lib/modals/shared/components/ModalButtons.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { formatFileSize } from '$lib/shared/format'
+  import { formatFileSize, sumFileSizes } from '$lib/shared/format'
   import { formatDuration } from '$lib/shared/format'
   import { Card } from '$lib/shared/components'
   import MetadataExclusionsSection from './components/MetadataExclusionsSection.svelte'
@@ -19,7 +19,6 @@
     formatMetadataDate,
     getMetadataMemoryInfo,
     isCurrentParsingSameAsSource,
-    sumFileSizes,
   } from './helpers'
 
   const { errorService, ingest, engine, exportService } =

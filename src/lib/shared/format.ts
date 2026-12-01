@@ -37,6 +37,11 @@ export function formatFileSize(bytes: number): string {
   return parseFloat((bytes / divisor).toFixed(2)) + ' ' + label
 }
 
+/** Total bytes of several files; a plain sum, so it stays exact above 2^32. */
+export function sumFileSizes(sizes: readonly number[]): number {
+  return sizes.reduce((sum, size) => sum + size, 0)
+}
+
 /**
  * A size still counting up, with one fixed decimal so its digits keep their
  * width: "1.2 MB", or against a total in the total's unit: "1.2 of 4.1 MB".
