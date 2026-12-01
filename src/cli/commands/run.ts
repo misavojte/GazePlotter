@@ -24,10 +24,9 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const endBound = values.end === undefined ? { ms: 0 } : bound(values.end)!
   const timeStart = startBound.ms
   const timeEnd = endBound.ms
-  // Seconds given for milliseconds compute over next to nothing: said, since the table would not.
+  // Seconds given for milliseconds compute over next to nothing, and the table would not show it.
   if (!endBound.event && timeEnd > 0 && timeEnd < 100)
     io.stderr(`warning: --end ${timeEnd} is ${timeEnd} ms (${timeEnd} s = ${timeEnd * 1000})\n`)
-  // The range in words, for the console and the run record: event ranges as the codebook words them.
   const events = {
     startEvent: startBound.event,
     endEvent: endBound.event,
@@ -39,35 +38,30 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const rangeText = eventRangeText({ start: timeStart, end: timeEnd, ...events }) ?? timeRangeQualifier(timeStart, timeEnd)
   const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
   const stem = out?.slice(0, -4)
-  // What the run reads is never what it writes.
   const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
   const written = out ? [out, `${stem}.run.json`, ...(values.codebook ? [`${stem}-codebook.csv`] : [])] : []
   const clash = written.find(target => paths.some(source => same(source, target)))
   if (clash) throw new Error(`--out ${values.out} would overwrite ${clash}, which this run reads; choose another name.`)
 
   const { engine, unmatched } = await load(paths, values, io)
-  // The recordings are not read here, but they are what the study came from: never written over.
+  // The recordings are not read here, but must not be overwritten.
   const made = out && engine.metadata!.source?.inputs.find(i => i.name.toLowerCase() === basename(out).toLowerCase())
   if (made) throw new Error(`--out ${values.out} is named like ${made.name}, a recording this study was made from; choose another name.`)
   const instances = engine.metadata!.metricInstances
   const perSelection = values.per === 'selection'
-  // A metric between participants has no value for one of them, so none to reduce across a selection.
+  // A between-participants metric has no per-participant value to reduce across a selection.
   const whyNot = (inst: MetricInstance) =>
     perSelection && projectionOutputShape(inst.projection) === 'participant-pair-matrix'
       ? 'compares participants with each other, so it has no value per selection'
       : unfit(inst, format, engine.capabilities)
-  // A metric in the table is a configured instance (base, parameters,
-  // projection), never "a metric" in the abstract, so the choice is
-  // explicit: named ids, every instance, or the Analysis that lists them.
+  // A table column is a configured instance (base, parameters, projection), so the choice is explicit.
   const fit = instances.filter(i => !whyNot(i))
   const groups = entityGroups(engine, 'participants', values.participants, unmatched)
   const participantIds = [...new Set(groups.flatMap(g => g.keys))]
   const stimulusIds = [...new Set(entityGroups(engine, 'stimuli', values.stimuli, unmatched).flatMap(g => g.keys))]
   const aois = aoiNames(engine, values.aois, unmatched)
-  // The study's design: what the stimulus names say.
   const pattern = engine.metadata!.design?.stimulus
   const by = pattern === undefined ? null : factorsFromNames(engine, stimulusIds, pattern, unmatched)
-  // An event bound names a channel of these files (by displayed name, trimmed).
   const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
   for (const [name, b] of [['start', startBound], ['end', endBound]] as const) {
     if (!b.event || channels.includes(b.event)) continue
@@ -89,13 +83,10 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   let leftOut: MetricInstance[] = []
   let series: MetricInstance[] = []
   let shaped: MetricInstance[] = []
-  // A set of instances by keyword: every one, or those giving one number per trial.
   const keyword = values.metrics?.trim().replace(/[\s,]+$/, '').toLowerCase()
   const scalarOnly = keyword === 'scalar'
   if (values.metrics && keyword !== 'all' && !scalarOnly) {
-    // A key is an instance of this dataset (by id, then label), else a
-    // starter instance, else a base metric, computed as its default
-    // instance. Whichever it is, the table names it by the key.
+    // A key resolves to a dataset instance (id, then label), else a starter instance, else a base metric with default parameters.
     const starters = createDefaultMetricInstances()
     const known = [...instances, ...starters].map(i => i.id).concat(listMetrics().map(m => m.meta.id))
     const askedBy = new Map<string, string>()
@@ -120,9 +111,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     unmatched.push(...resolved.filter(r => typeof r === 'string'))
     chosen = resolved.filter(r => typeof r !== 'string')
   } else {
-    // Every instance the table holds, each named by its id: labels repeat.
-    // `all` leaves time series out, as the app's export does.
-    // `scalar` takes only those giving one number per trial, a table row each.
+    // Named by id because labels repeat. `all` leaves time series out, as the app's export does.
     const wanted = (i: MetricInstance) => !scalarOnly || projectionOutputShape(i.projection) === 'scalar'
     shaped = fit.filter(i => !wanted(i))
     series = fit.filter(i => wanted(i) && !inDefaultExport(i))
@@ -132,7 +121,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const missing = missingReferences(engine, chosen)
   unmatched.push(...missing.map(m => m.why))
   chosen = chosen.filter(inst => !missing.some(m => m.id === inst.id))
-  // Asked to sum what can only be averaged: the mean would come out under the name of a sum.
+  // Summing what can only be averaged would report a mean under a sum's name.
   const unsound = perSelection
     ? chosen.filter(i => i.reduction && !soundReductions(getMetric(i.baseId)?.meta.measurementClass ?? 'relational').includes(i.reduction))
     : []
@@ -140,7 +129,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     unmatched.push(`metric ${inst.id}: reduction ${inst.reduction} does not apply to ${inst.baseId}, which can only be averaged`)
   chosen = chosen.filter(inst => !unsound.includes(inst))
   const notApplied = settle(unmatched, values.lenient, io)
-  // Said, never silent.
   if (leftOut.length > 0)
     io.stderr(
       `warning: not table-shaped, left out: ${leftOut.map(i => i.id).join(', ')}\n`
@@ -179,11 +167,9 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   }
   for (const id of result.refMissing)
     io.stderr(`warning: ${id}: AOI, type or channel missing on some stimuli (empty there)\n`)
-  // Trials a participant did not record have no rows: easy to miss when counting rows per trial.
-  // What happened to the data last: a reader who keeps the tail of the output keeps the facts that change the table.
+  // Last, so a reader who keeps only the tail still gets the facts that change the table.
   if (by) io.stderr(by.note)
-  // One line for the trials: how many are in the table, the time range, and why the others are not. A trial
-  // missing the event the range starts or ends at has no time range, so no rows (not a windowed metric's windows).
+  // A trial missing the event its range starts or ends at has no time range, so no rows.
   const trials = participantIds.length * stimulusIds.length
   const left = result.leftOut[0]
   const why = [
@@ -197,7 +183,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
         (out ? `; ${stem}.run.json lists the rest\n` : '\n')
     )
 
-  // A text file ends with a newline; the app's download has none to add.
   const lines = (text: string) => (text.endsWith('\n') ? text : `${text}\n`)
   if (!out) return io.stdout(lines(result.dataContent))
   const write = (path: string, text: string) =>
@@ -206,7 +191,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     })
   await write(out, lines(result.dataContent))
   if (result.codebookContent !== null) await write(`${stem}-codebook.csv`, lines(result.codebookContent))
-  // `rerun` is the arguments that repeat the run: the study, and the options.
   const kept = (['metrics', 'participants', 'stimuli', 'aois', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
     values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
       ? [`--${name}=${values[name]}`]
@@ -216,19 +200,16 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     `${stem}.run.json`,
     json({
       gazeplotter: GAZEPLOTTER_VERSION,
-      // The study this read, and the recordings it was made from.
       study: { name: basename(paths[0]), bytes: (await stat(paths[0])).size, sha256: await sha256(paths[0]) },
       inputs: engine.metadata!.source?.inputs ?? [],
       participants: participantIds.map(id => getParticipant(engine, id).displayedName),
       stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
     ...(aois ? { aois: [...aois] } : {}),
-      // The pattern and what it made of the names, level by level.
       ...(by ? { design: { stimulus: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
       metrics: chosen.map(i => i.id),
       leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
       timeStart,
       timeEnd,
-      // The time range in words, as the codebook gives it.
       ...(rangeText && (startBound.event || endBound.event) ? { timeRange: rangeText } : {}),
       format,
       per: values.per,

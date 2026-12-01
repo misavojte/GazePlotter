@@ -32,7 +32,7 @@ export type Values = {
         : string | undefined
 }
 
-/** The options each command reads; any other is refused, never ignored. */
+/** Options per command; others are refused, not ignored. */
 export const TAKES: Record<string, string[]> = {
   set: ['do', 'prompt', 'lenient'],
   inspect: [],
@@ -40,15 +40,13 @@ export const TAKES: Record<string, string[]> = {
   run: Object.keys(OPTIONS).filter(name => !['do', 'prompt'].includes(name)),
 }
 
-/** The options whose value is a comma-separated list. */
 export const LISTS = ['metrics', 'participants', 'stimuli', 'aois']
 
-/** A value that is one: not empty, not the next option taken for it, and
- *  for a list not commas alone. */
+/** Not empty, not the next option swallowed, and for a list not commas alone. */
 export const hasValue = (value: string | undefined, inline: boolean | undefined, list: boolean) =>
   !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
 
-/** What is wrong with the values of the options, all of it. */
+/** Every problem with the option values. */
 export function valueProblems({ format, per, decimal, start, end, codebook, out, prompt }: Values): string[] {
   const problems: string[] = []
   if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
@@ -62,18 +60,14 @@ export function valueProblems({ format, per, decimal, start, end, codebook, out,
   const bounds = { start: start === undefined ? undefined : bound(start), end: end === undefined ? undefined : bound(end) }
   for (const [name, b] of Object.entries(bounds))
     if (b === null) problems.push(`--${name} is ms from time 0 or an event with an offset ("Task start+200"), not ${name === 'start' ? start : end}.`)
-  // Only two times can be compared before the data are read.
+  // Only two literal times can be compared before the data are read.
   const [s, e] = [bounds.start, bounds.end]
   if (s && e && !s.event && !e.event && e.ms > 0 && e.ms <= s.ms) problems.push(`--end ${end} is not after --start ${start}.`)
   for (const pair of prompt) if (!pair.includes('=')) problems.push(`--prompt is id=value, not ${pair}.`)
   return problems
 }
 
-/**
- * A bound of the time range: a number of ms from time 0 (not negative), or an
- * event's displayed name with an optional signed offset in ms, `Task start+200`.
- * `null` when it is neither.
- */
+/** A time bound: ms from 0, or an event's displayed name with an optional offset (`Task start+200`); `null` otherwise. */
 export function bound(text: string): { event?: string; occurrence?: number; point?: 'onset' | 'end'; ms: number } | null {
   const t = text.trim()
   if (/^\d+(\.\d+)?$/.test(t)) return { ms: Number(t) }

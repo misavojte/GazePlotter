@@ -5,12 +5,7 @@ import { factorLevels, parseNamePattern } from '$lib/shared/namePattern'
 
 const NUMBER = /^-?\d+(\.\d+)?$/
 
-/**
- * A factor whose values all carry the same text around a number (`10pt`,
- * `12pt`): the text belongs in the pattern, and the column is numbers then.
- * The pattern to write is said, or nothing when the values are numbers
- * already or share no such text.
- */
+/** For a factor like `10pt`, `12pt`: the pattern that moves the shared text out so the column is numeric; else nothing. */
 function literalHint(name: string, values: string[], source: string): string | null {
   const distinct = [...new Set(values)]
   if (distinct.length < 2 || distinct.every(v => NUMBER.test(v))) return null
@@ -19,7 +14,6 @@ function literalHint(name: string, values: string[], source: string): string | n
   while (prefix.length < first.length && distinct.every(v => v.startsWith(first.slice(0, prefix.length + 1)))) prefix = first.slice(0, prefix.length + 1)
   let suffix = ''
   while (suffix.length < first.length && distinct.every(v => v.endsWith(first.slice(first.length - suffix.length - 1)))) suffix = first.slice(first.length - suffix.length - 1)
-  // The digits of a number are not the text around it.
   prefix = prefix.replace(/[-\d.]+$/, '')
   suffix = suffix.replace(/^[\d.]+/, '')
   const core = (v: string) => v.slice(prefix.length, v.length - suffix.length)
@@ -29,11 +23,9 @@ function literalHint(name: string, values: string[], source: string): string | n
 }
 
 /**
- * `--design`: the conditions written into the stimuli's displayed names (after
- * renames) as factors. A name that does not fit the pattern, or fits it in
- * more than one way, cannot be applied: reported once for all of them, and
- * under `--lenient` its factor cells stay empty. `note` is how the names were
- * read, to confirm: each factor's levels, and whether they make a full grid.
+ * `--design`: reads factors from the displayed stimulus names (after renames).
+ * Names that fit the pattern not at all or ambiguously are reported together;
+ * under `--lenient` their cells stay empty. `note` echoes the reading to confirm.
  */
 export function factorsFromNames(engine: DataEngine, stimulusIds: number[], source: string, unmatched: string[]) {
   const pattern = parseNamePattern(source, TABLE_COLUMNS)
@@ -59,7 +51,6 @@ export function factorsFromNames(engine: DataEngine, stimulusIds: number[], sour
   const levels = factorLevels(rows, pattern.factors.length)
   const combinations = new Set(rows.map(row => row.join('\u0000'))).size
   const grid = levels.reduce((product, list) => product * list.length, 1)
-  // A value with text around its number: said once for the factor, with the pattern that would read it as a number.
   const hints = pattern.factors.flatMap((name, i) => literalHint(name, levels[i], source) ?? [])
   const note =
     `note: design ${source}: ${rows.length}/${stimulusIds.length} stimuli; ` +

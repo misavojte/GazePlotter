@@ -11,17 +11,17 @@ import type { Values } from './options'
 
 export const UNREADABLE = 'no such file, or it cannot be read'
 
-/** Paths with `*` in the file name, for shells that leave it to the program. */
+/** Expands `*` in file names for shells that leave it to the program. */
 export function expand(paths: string[]): string[] {
   return paths.flatMap(path => {
     if (!basename(path).includes('*') || existsSync(path)) return [path]
-    // As the file system of the platform compares names.
+    // Case rules of the platform's file system.
     const fold = (name: string) => (process.platform === 'win32' ? name.toLowerCase() : name)
     const matches = matcher(fold(basename(path)))
     const found = existsSync(dirname(path))
       ? readdirSync(dirname(path)).filter(name => matches(fold(name))).sort()
       : []
-    // Nothing matches: the path stays as it is, for `open` to report.
+    // No match: keep the path so `open` reports it.
     return found.length > 0 ? found.map(name => join(dirname(path), name)) : [path]
   })
 }
@@ -38,7 +38,7 @@ export async function open(paths: string[]): Promise<File[]> {
   )
 }
 
-/** The SHA-256 of the file at a path, read in pieces. */
+/** SHA-256 of a file, streamed. */
 export function sha256(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256')
@@ -49,26 +49,24 @@ export function sha256(path: string): Promise<string> {
   })
 }
 
-/** The operations `--do` holds, in order: each value is a file of them, or one. */
+/** `--do` operations in order; each value is a file of them, or one. */
 async function operationsOf(sources: string[]): Promise<string[]> {
   const lines: string[] = []
   for (const source of sources) {
     const bytes = await readFile(source).catch(() => null)
-    // A word alone is a file that is not there, not an operation: said as the former.
+    // A bare word is a missing file, not an operation.
     if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (rename, select, unselect, design, metric, noaoi)`)
     lines.push(...operationLines(bytes ? decode(bytes) : source))
   }
   return lines
 }
 
-/** An operation in a message: long ones (a metric's JSON) cut short. */
 const brief = (line: string) => (line.length > 70 ? `${line.slice(0, 67)}...` : line)
 
 /**
- * Ingests the files and applies `--do` in order. `unmatched` is what could
- * not be done, each with its line, for the command to settle; `said` is what
- * each operation did; `normalised` the operations done, written out in full,
- * and `operations` the lines as given.
+ * Ingests the files and applies `--do` in order. `unmatched`: what failed, with
+ * its line; `said`: what each did; `normalised`: done operations in full form;
+ * `operations`: the lines as given.
  */
 export async function load(paths: string[], values: Values, io: Io) {
   const prompts = Object.fromEntries(
@@ -78,7 +76,7 @@ export async function load(paths: string[], values: Values, io: Io) {
   const files = await open(paths)
   const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
-    // The engine words its prompt hint for a caller in code.
+    // The engine words this hint for code callers.
     const message = (error instanceof Error ? error.message : String(error)).replace(
       /pass prompts: \{ '([^']+)': value \}/,
       'pass --prompt $1=<value>'
@@ -89,7 +87,6 @@ export async function load(paths: string[], values: Values, io: Io) {
   for (const warning of loaded.warnings) io.stderr(`warning: ${warning}\n`)
   const unmatched: string[] = []
   const said: string[] = []
-  // What replays: each operation that was done, in its normal form.
   const normalised: string[] = []
   if (operations.length > 0) {
     let data = loaded.engine.toDataType()!
@@ -102,15 +99,13 @@ export async function load(paths: string[], values: Values, io: Io) {
     }
     loaded.engine.loadDataset(data)
   }
-  // How recordings were read (when they were), and the record a workspace file carries of how it was made.
   const parsed = loaded.parsed ? { ...loaded.parsed, seconds, warnings: loaded.warnings } : null
   return { engine: loaded.engine, files, unmatched, said, operations, normalised, parsed, fileMetadata: loaded.fileMetadata ?? null }
 }
 
 export const sameFile = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
 
-/** The text of a file as an editor or a shell redirect may have written it:
- *  UTF-8, or UTF-16 of either byte order, with or without a byte-order mark. */
+/** File text as UTF-8 or UTF-16 (either order, BOM or not): editors and PowerShell redirects write both. */
 export function decode(bytes: Buffer): string {
   const bigEndian = (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0 && bytes[1] !== 0)
   const littleEndian = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] !== 0 && bytes[1] === 0)

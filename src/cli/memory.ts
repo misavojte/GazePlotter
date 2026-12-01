@@ -3,9 +3,9 @@ import { statSync } from 'node:fs'
 import { totalmem } from 'node:os'
 import { getHeapStatistics } from 'node:v8'
 
-/** Input this large may need more heap than Node's default, so a run is worth restarting for. */
+/** Input this large may need more than Node's default heap. */
 const BIG_INPUT_BYTES = 256 * 1024 * 1024
-/** Share of the machine's memory V8 may use; the rest is for Node's buffers and the OS. */
+/** Share of machine memory V8 may use; the rest is for buffers and the OS. */
 const HEAP_SHARE = 0.85
 const MB = 1024 * 1024
 
@@ -19,10 +19,8 @@ export interface HeapFacts {
 }
 
 /**
- * The heap size (MB) to restart with, or null to run as is. Node caps V8's
- * heap at about 4 GB by default however much memory the machine has, so a
- * multi-gigabyte recording dies (or is cut off) at that cap. The cap is a
- * start-up flag and cannot be raised from inside a running process.
+ * Heap size (MB) to restart with, or null to run as is. V8's default ~4 GB cap
+ * is a start-up flag, so it cannot be raised inside a running process.
  */
 export function heapToRaise(f: HeapFacts): number | null {
   if (/max[-_]old[-_]space[-_]size/.test(f.nodeOptions ?? '')) return null // the user chose
@@ -30,7 +28,7 @@ export function heapToRaise(f: HeapFacts): number | null {
   return wanted > f.limitMB * 1.1 ? wanted : null
 }
 
-/** Total bytes of the paths that are files; anything else counts nothing. */
+/** Total bytes of the paths that are files. */
 export function inputBytes(paths: string[]): number {
   let sum = 0
   for (const path of paths) {
@@ -44,14 +42,10 @@ export function inputBytes(paths: string[]): number {
   return sum
 }
 
-/** Exit codes of a process that V8 aborted: out of memory ends this way (3 on Windows, 134 elsewhere). */
+/** Exit codes of a V8 abort, i.e. out of memory (3 on Windows, 134 elsewhere). */
 const ABORTED = [3, 134]
 
-/**
- * Restarts this script with a larger heap when its input calls for one; returns
- * the exit code, or null when the run should go on in this process (no restart
- * wanted, or none possible: said, and the run goes on with the default heap).
- */
+/** Restarts with a larger heap when the input calls for it; returns the exit code, or null to go on in this process. */
 export function runWithLargerHeap(paths: string[], script: string, args: string[]): number | null {
   const totalMB = Math.floor(totalmem() / MB)
   const mb = heapToRaise({

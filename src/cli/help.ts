@@ -62,8 +62,7 @@ export async function helpCommand(args: string[], _values: Values, io: Io): Prom
   if (topic !== 'metrics')
     throw new Error(`no help on ${topic}.${didYouMean(topic, ['metrics', 'operations'])} help alone lists the commands; help metrics the metrics; help operations the operations.`)
   const all = metricCatalog()
-  // A word is a metric id, or else part of an id or a label; failing those,
-  // of a parameter, a search tag, or the description.
+  // Match order: metric id, part of an id or label, then parameter, tag, description.
   const none: string[] = []
   const wider = new Map(
     listMetrics().map(({ meta }) => [meta.id, [...meta.params.map(p => p.id), ...meta.searchTags, meta.description].join(' ').toLowerCase()])
@@ -81,13 +80,11 @@ export async function helpCommand(args: string[], _values: Values, io: Io): Prom
   })
   if (none.length > 0) throw new Error(none.join('\n'))
   if (words.length > 0) return io.stdout(json([...new Set(found)].map(id => metricDetail(id))))
-  // One line a metric: enough to choose from; `help metrics <word>` has the rest.
   const line = (m: (typeof all)[number]) =>
     `${m.id.padEnd(30)}${m.unit.padEnd(12)}${m.shape.padEnd(24)}${m.description.slice(0, 70)}`
   io.stdout(`${all.map(line).join('\n')}\n\nhelp metrics <word> prints a metric in full: parameters, scopes, and a metric line to copy.\n`)
 }
 
-/** The metric line's clauses, as `help operations metric` prints them. */
 const METRIC_CLAUSES = [
   'Clauses, in any order, each once (the line is stored in full: every clause below is written out):',
   '  name=value                     before the clauses: a parameter of the base metric (help metrics <base> lists them and their defaults)',

@@ -8,11 +8,7 @@ import { datasetCanFeed, instanceMatchesContract, metricRequiredCapability } fro
 import { type MetricInstance } from '$lib/metrics/instances'
 import { nearOrAll } from './entities'
 
-/**
- * Why the table cannot hold this instance, or `null` when it can.
- * `instanceMatchesContract` decides; the reasons below name its gates, the
- * last one standing for any other.
- */
+/** Why the table cannot hold this instance, or `null`. `instanceMatchesContract` decides; the last reason stands for any other gate. */
 export function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataCapabilities): string | null {
   const contract = format === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
   if (instanceMatchesContract(inst, contract, caps)) return null
@@ -29,8 +25,7 @@ export function unfit(inst: MetricInstance, format: 'long' | 'wide', caps: DataC
   )
 }
 
-/** A projection naming an AOI, type, or channel that no stimulus of the files
- *  has. One that only some have is computed, empty on the others. */
+/** A projection naming an AOI, type or channel that no stimulus has; one that only some have is computed, empty on the others. */
 export function missingReferences(engine: DataEngine, chosen: MetricInstance[]): { id: string; why: string }[] {
   const names = (list: readonly { displayedName: string }[]) => list.map(item => item.displayedName)
   const stimulusIds = getStimuli(engine).map(s => s.id)
@@ -48,7 +43,7 @@ export function missingReferences(engine: DataEngine, chosen: MetricInstance[]):
         const ref = leaf[key]
         return typeof ref === 'object' && ref.by === 'name' ? absent(aois, 'AOI', ref.name) : []
       }),
-      // The engine resolves these two trimmed, and an AOI as written.
+      // The engine trims these two, and takes an AOI as written.
       ...absent(categories, 'eye-movement type', typeof leaf.categoryName === 'string' && leaf.categoryName.trim()),
       ...absent(events, 'event channel', typeof leaf.eventName === 'string' && leaf.eventName.trim()),
     ]

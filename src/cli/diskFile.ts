@@ -1,11 +1,9 @@
 import { open, stat } from 'node:fs/promises'
 
 /**
- * A file on disk with the parts of `File` the ingest reads: `size`, `name`,
- * `slice`, `arrayBuffer`, `text`, `bytes`, `stream`. Nothing is read until asked.
- *
- * It replaces `openAsBlob`, which in Node 22 keeps only the low 32 bits of
- * the size: an 8 GB recording was read as its first ~4 GB, silently.
+ * Lazy file with the parts of `File` the ingest reads. Replaces `openAsBlob`,
+ * which in Node 22 keeps only the low 32 bits of the size: an 8 GB file was
+ * silently read as its first ~4 GB.
  */
 export class DiskFile {
   readonly type = ''

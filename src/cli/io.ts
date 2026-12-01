@@ -7,14 +7,13 @@ export interface Io {
 /** Exit 2: something asked for could not be applied. */
 export class Unmatched extends Error {}
 
-/** The same line is said once in a run: a repeat only costs the reader tokens. */
+/** A line is said once per run. */
 export function once(io: Io): Io {
   const said = new Set<string>()
   return { stdout: io.stdout, stderr: text => (said.has(text) ? undefined : (said.add(text), io.stderr(text))) }
 }
 
-/** JSON indented by two spaces; a value that fits the line stays on it, and
- *  so does a list of plain values (names, numbers) of any length. */
+/** JSON, two-space indent; short values and lists of plain values stay on one line. */
 export const json = (value: unknown) => `${layout(value, '')}\n`
 
 export function layout(value: unknown, indent: string): string {
@@ -33,11 +32,7 @@ export function layout(value: unknown, indent: string): string {
   return `${open}\n${lines.join(',\n')}\n${indent}${close}`
 }
 
-/**
- * Nothing is computed over less than was asked for: what could not be
- * applied stops the run, each item named. `--lenient` goes on without them,
- * says so, and returns them for the run record.
- */
+/** Unapplied items stop the run, each named; `--lenient` continues without them and returns them for the record. */
 export function settle(unmatched: string[], lenient: boolean, io: Io): string[] {
   if (unmatched.length === 0) return []
   const list = unmatched.map(item => `  ${item}`).join('\n')

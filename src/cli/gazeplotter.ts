@@ -1,6 +1,6 @@
 /**
- * The program: `main` reads the command line, checks it whole, and runs the
- * command. `bin.ts` wires it to the process so tests can run it in place.
+ * `main` parses and validates the command line, then runs the command.
+ * `bin.ts` wires it to the process so tests can run it in place.
  *
  *   options.ts   what each command takes, and the values' rules
  *   help.ts      the usage text and `help`
@@ -34,7 +34,7 @@ const isStudy = (path: string) => /\.gazeplotter$/i.test(path)
 export async function main(argv: string[], io: Io): Promise<number> {
   io = once(io)
   try {
-    // Not strict: an unknown option is ours to report, with every other one.
+    // Not strict: unknown options are reported with every other problem.
     const { values, positionals, tokens } = parseArgs({
       args: argv,
       allowPositionals: true,
@@ -47,7 +47,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     const [command, ...rest] = positionals
     if (!command) return io.stderr(USAGE), 1
 
-    // Every problem with the command line at once, so that one more try can fix them all.
+    // All problems at once, so one retry fixes them.
     const known = Object.hasOwn(COMMANDS, command)
     const problems: string[] = []
     const given = new Set<string>()
@@ -74,7 +74,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       }
       given.add(name)
     }
-    // The values as their types promise: an option with a flaw is as if not given.
+    // An option with a flaw is treated as not given.
     const clean = Object.fromEntries(
       Object.entries(OPTIONS).map(([name, option]) => {
         const value = values[name]
@@ -87,7 +87,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       problems.unshift(`Unknown command ${command}.${didYouMean(command, Object.keys(COMMANDS))}\n${COMMAND_LINES.trimEnd()}`)
     else {
       problems.push(...valueProblems(clean))
-      // The study comes first for every command but help; only set takes recordings after it.
+      // Study first for every command but help; only set takes recordings after it.
       if (command !== 'help' && problems.length === 0) {
         if (rest.length === 0 || !isStudy(rest[0]))
           problems.push(`${command} takes the study first: ${command} study.gazeplotter${command === 'set' ? ' <recordings...>' : ''}.`)
