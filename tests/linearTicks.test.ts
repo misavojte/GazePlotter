@@ -13,6 +13,14 @@ describe('centeredTicksFor mirrors each value about the centre', () => {
     }
     expect(labels.length).toBeGreaterThanOrEqual(3)
   })
+
+  it('mirrored labels share the step decimals, the centre included', () => {
+    const { positions, labels = [] } = centeredTicksFor(7.5)(800)
+    expect(new Set(labels.map(decimals)).size).toBe(1)
+    expect(decimals(labels[0])).toBe(1)
+    expect(labels[positions.indexOf(0.5)]).toBe('0.0')
+    expect([...new Set(labels)].sort()).toEqual(['0.0', '2.5', '5.0', '7.5'])
+  })
 })
 
 /** Decimals in a label ("2.50" -> 2). */
