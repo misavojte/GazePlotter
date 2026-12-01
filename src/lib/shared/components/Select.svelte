@@ -1,5 +1,7 @@
 <script lang="ts">
   import ChevronDown from 'lucide-svelte/icons/chevron-down'
+  import Pencil from 'lucide-svelte/icons/pencil'
+  import { useTooltipAction } from '$lib/tooltip'
   import { untrack } from 'svelte'
   import { useContextMenuAction } from '$lib/context-menu'
 
@@ -37,6 +39,11 @@
      *  neutral "varies" trigger with nothing highlighted; picking an option
      *  still applies normally (and resolves the divergence). */
     mixed?: boolean
+    /** "Edit…" beside the trigger, opening the library this select picks from.
+     *  `label` names what it edits, for its tooltip and accessible name. */
+    editAction?: { label: string; onclick: () => void }
+    /** A CSS background shown as a small swatch before the label (a colour scale). */
+    swatch?: string
     onchange?: (event: CustomEvent<string | string[]>) => void
   }
 
@@ -52,20 +59,36 @@
     subLabel,
     emptyMessage,
     mixed = false,
+    editAction,
+    swatch,
     onchange = () => {},
   }: Props = $props()
+
+  // The app's tooltip names what the pencil edits. Resolved only for a
+  // select that has one: plain selects also render outside the session.
+  const tooltipAction = untrack(() => editAction) ? useTooltipAction() : undefined
 
   let isOpen = $state(false)
   let wrapperEl = $state<HTMLDivElement | null>(null)
   let wrapperWidth = $state<number | undefined>(undefined)
 
+  // In a pane row the menu reaches from the trigger to the row's right edge,
+  // so a narrow trigger (a time range's event source) still lists its
+  // options on one line each, and the menu stays anchored to its trigger.
+  let rowSpan = $state<number | undefined>(undefined)
+
   $effect(() => {
     if (!wrapperEl) return
-    const ro = new ResizeObserver(entries => {
-      const entry = entries[0]
-      if (entry) wrapperWidth = entry.contentRect.width
-    })
+    const body = wrapperEl.closest<HTMLElement>('[data-pane-body]')
+    const measure = () => {
+      wrapperWidth = wrapperEl!.getBoundingClientRect().width
+      if (!body) return
+      const right = body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight)
+      rowSpan = right - wrapperEl!.getBoundingClientRect().left
+    }
+    const ro = new ResizeObserver(measure)
     ro.observe(wrapperEl)
+    if (body) ro.observe(body)
     return () => ro.disconnect()
   })
 
@@ -175,7 +198,10 @@
     horizontalAlign: 'start' as const,
     offset: 4,
     selectionMode: (multiple ? 'checkbox' : 'radio') as 'radio' | 'checkbox',
-    width: wrapperWidth,
+    // Options with a swatch need room for it beside the name.
+    width: options.some(o => 'thumbnail' in o && o.thumbnail)
+      ? Math.max(rowSpan ?? wrapperWidth ?? 0, 248)
+      : Math.max(rowSpan ?? 0, wrapperWidth ?? 0) || undefined,
     disabled,
     onOpen: () => {
       isOpen = true
@@ -186,7 +212,7 @@
   })
 </script>
 
-<InputScaffold {label} id={triggerId} compact={compact} showLabel={!!label}>
+{#snippet trigger()}
   <div bind:this={wrapperEl} class="select-wrapper" class:compact={compact} use:contextMenuAction={menuConfig}>
     <button
       type="button"
@@ -202,9 +228,15 @@
       onkeydown={handleTriggerKeydown}
     >
       <span class="trigger-content">
+        {#if swatch}<span class="swatch" style:background={swatch} aria-hidden="true"></span>{/if}
         <span class="label" class:placeholder={showPlaceholder} title={triggerLabel}>{triggerLabel}</span>
         <div class="svg-wrap" class:open={isOpen}>
-          <ChevronDown strokeWidth={1} />
+          {#if compact}
+            <!-- The pane's one caret: a 12px chevron, the same stroke as every pane arrow. -->
+            <svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 4.75 L6 7.25 L8.5 4.75" /></svg>
+          {:else}
+            <ChevronDown strokeWidth={1} />
+          {/if}
         </div>
       </span>
     </button>
@@ -212,6 +244,25 @@
       <div class="sub-label">{subLabel}</div>
     {/if}
   </div>
+{/snippet}
+
+<InputScaffold {label} id={triggerId} compact={compact} showLabel={!!label}>
+  {#if editAction && tooltipAction}
+    <div class="with-edit">
+      {@render trigger()}
+      <button
+        type="button"
+        class="edit"
+        aria-label="{editAction.label}…"
+        use:tooltipAction={{ content: `${editAction.label}…`, position: 'bottom', horizontalAlign: 'end' }}
+        onclick={editAction.onclick}
+      >
+        <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </div>
+  {:else}
+    {@render trigger()}
+  {/if}
 </InputScaffold>
 
 <style>
@@ -271,19 +322,16 @@
     cursor: not-allowed;
   }
 
-  .select-wrapper:not(:has(.trigger:disabled)):hover .trigger {
-    background: var(--c-lightgrey);
-    color: var(--c-brand);
-  }
-
+  /* Hover and open are neutral: a tint and a firmer edge, never a colour change. */
+  .select-wrapper:not(:has(.trigger:disabled)):hover .trigger,
   .trigger.open {
     background: var(--c-lightgrey);
-    color: var(--c-brand);
+    border-color: var(--c-darkgrey);
   }
 
   .trigger:not(.disabled):focus-visible {
-    outline: 2px solid var(--c-brand);
-    outline-offset: 2px;
+    outline: 2px solid var(--c-info);
+    outline-offset: 1px;
   }
 
   .trigger-content {
@@ -300,20 +348,120 @@
     text-overflow: ellipsis;
   }
 
+  /* A colour scale's swatch before its name. */
+  .swatch {
+    flex: 0 0 48px;
+    height: 12px;
+    margin-right: 8px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--c-border);
+  }
+
+  .trigger-content:has(.swatch) {
+    justify-content: flex-start;
+  }
+
   .label.placeholder {
     color: var(--c-darkgrey);
   }
 
+  /* Compact = the dense-panel soft well, shared with InputNumber, InputColor and
+     SegmentedControl: one height, radius, fill, edge and text inset. */
   .compact .trigger,
   .trigger.compact {
-    /* Matches compact inputs (InputNumber): one control height, radius, and
-       content inset so pane rows read as one system and text columns align. */
-    height: 26px;
-    border-radius: var(--rounded);
+    height: 28px;
+    border: 0;
+    border-radius: var(--rounded-field);
+    background: var(--c-well);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge);
     font-size: var(--text-sm);
     font-family: var(--font-small);
-    padding-left: 6px;
-    padding-right: 22px;
+    line-height: 16px;
+    letter-spacing: 0;
+    padding-left: 8px;
+    padding-right: 24px;
+    transition: box-shadow var(--transition-fast) var(--ease-standard);
+  }
+
+  .select-wrapper.compact:not(:has(.trigger:disabled)):hover .trigger,
+  .compact .trigger.open {
+    background: var(--c-well);
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+  }
+
+  .caret {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .compact .svg-wrap {
+    right: 8px;
+    width: 12px;
+  }
+
+  .with-edit {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .with-edit > :global(.select-wrapper) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* The pencil opens the library the select picks from: a 28px square in the
+     fields' well (same height, radius, fill and hairline), so the row ends
+     on the same right edge as every control. Named by the app tooltip. */
+  .edit {
+    position: relative;
+    flex: 0 0 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--rounded-field);
+    background: var(--c-well);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge);
+    color: var(--c-darkgrey);
+    cursor: pointer;
+    transition:
+      box-shadow var(--transition-fast) var(--ease-standard),
+      color var(--transition-fast) var(--ease-standard);
+  }
+
+  .edit:hover {
+    color: var(--c-black);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+  }
+
+  .edit::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--c-black);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition-fast) var(--ease-standard);
+  }
+
+  .edit:active::after {
+    opacity: var(--state-pressed);
+  }
+
+  .edit:focus-visible {
+    outline: 2px solid var(--c-info);
+    outline-offset: 1px;
   }
 
   .svg-wrap {
@@ -333,12 +481,9 @@
   }
 
   .select-wrapper:not(:has(.trigger:disabled)):hover .svg-wrap,
-  .trigger:not(.disabled):focus-visible .svg-wrap {
-    color: var(--c-brand);
-  }
-
+  .trigger:not(.disabled):focus-visible .svg-wrap,
   .trigger.open .svg-wrap {
-    color: var(--c-brand);
+    color: var(--c-black);
   }
 
   .svg-wrap.open {

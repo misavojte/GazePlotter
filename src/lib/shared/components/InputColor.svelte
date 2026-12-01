@@ -151,12 +151,24 @@
     transition: all var(--transition-normal);
   }
 
+  /* Compact: the dense-panel well's height, radius and hairline; the swatch is the fill. */
   .color-preview.compact {
-    height: 24px;
+    height: 28px;
     font-size: var(--text-2xs);
     font-family: var(--font-small);
     padding: 0 4px;
-    border-radius: var(--rounded);
+    border: 0;
+    border-radius: var(--rounded-field);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+  }
+
+  .color-preview.compact:hover {
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-strong);
+  }
+
+  .color-preview:focus-visible {
+    outline: 2px solid var(--c-info);
+    outline-offset: 1px;
   }
 
   .color-preview:hover {
