@@ -48,9 +48,9 @@ async function archiveBatch(
     await reportProgress(onProgress, count, total, `Packaging ${item.fileName}`)
     const base = sanitizeFileName(`${item.fileName}_${zipFileName}`)
     let name = `${base}.csv`
-    // Distinct names can sanitise to the same entry; extractors would overwrite one.
-    for (let n = 2; taken.has(name); n++) name = `${base} (${n}).csv`
-    taken.add(name)
+    // Names that sanitise to the same entry, or differ only by case, are one file to extractors.
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n}).csv`
+    taken.add(name.toLowerCase())
     entries.push({ name, content: item.content })
   }
 
