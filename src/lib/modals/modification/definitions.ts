@@ -1,6 +1,7 @@
 export { aoiModificationModal } from './aoi-modification/definition'
 export { eventChannelModificationModal } from './event-channel-modification/definition'
 export { metricLibraryModal } from './metric-library/definition'
+export { paletteLibraryModal } from './palette-library/definition'
 export { pickMetricModal, configureMetricModal } from './metric-library/definition-steps'
 export { participantModificationModal } from './participant-modification/definition'
 export { stimulusModificationModal } from './stimulus-modification/definition'
