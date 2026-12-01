@@ -13,7 +13,7 @@ import {
   getParticipantEndTime,
   getStimuli,
 } from '../engine/selectors'
-import type { DataCapabilities, DatasetHistoryEntry, StudyDesign } from '../types'
+import type { DataCapabilities, DataType, DatasetHistoryEntry, StudyDesign } from '../types'
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import { soundReductions } from '$lib/metrics/core/measurement'
@@ -53,6 +53,12 @@ export interface Inspection {
   /** Why a table has fewer rows than participants × stimuli: a trial with no fixation has none. */
   trials: { total: number; withoutFixation: number }
   selections: Analysis['selections']
+  /**
+   * Per axis, a name shown that is not just its name in the file, with the
+   * names in the file it stands for (`"Women faces": ["Maid-head", "Wife-head"]`):
+   * where a name came from, for a Methods section. Absent when none is.
+   */
+  renamed?: Partial<Record<'participants' | 'stimuli' | 'categories' | 'aois' | 'events', Record<string, string[]>>>
   /**
    * The metric instances these data can feed, to name in `--metrics`; `table: false` marks one a
    * metrics table cannot hold as it is.
@@ -117,10 +123,34 @@ export function inspect(engine: DataEngine): Inspection {
     categories: getAllCategories(engine).map(c => c.displayedName),
     trials: { total: participants.length * rows.length, withoutFixation: rows.reduce((n, row) => n + (row.missing?.length ?? 0), 0) },
     selections: exportAnalysis(data).selections,
+    ...renamedOf(data),
     metrics: metricInstances(engine).map(({ id, shape, table }) => ({ id, shape, ...(table === false ? { table } : {}) })),
     ...(data.design ? { design: data.design } : {}),
     ...(data.history ? { history: data.history } : {}),
   }
+}
+
+/** `renamed`: each name shown with the names in the file under it, where those are not just itself. */
+function renamedOf(data: DataType): Pick<Inspection, 'renamed'> {
+  const rowsOf = {
+    participants: [data.participants.data],
+    stimuli: [data.stimuli.data],
+    categories: [data.categories.data],
+    aois: data.aois.data,
+    events: data.eventData.data,
+  }
+  const renamed: NonNullable<Inspection['renamed']> = {}
+  for (const [axis, tables] of Object.entries(rowsOf) as [keyof typeof rowsOf, (string[][] | null | undefined)[]][]) {
+    const files = new Map<string, Set<string>>()
+    for (const row of tables.flatMap(rows => rows ?? [])) {
+      if (!row) continue
+      const name = row[1] || row[0]
+      files.set(name, (files.get(name) ?? new Set()).add(row[0]))
+    }
+    const differ = [...files].filter(([name, from]) => from.size > 1 || !from.has(name))
+    if (differ.length > 0) renamed[axis] = Object.fromEntries(differ.map(([name, from]) => [name, [...from]]))
+  }
+  return Object.keys(renamed).length > 0 ? { renamed } : {}
 }
 
 export function metricInstances(engine: DataEngine): MetricInstances['metrics'] {

@@ -912,6 +912,15 @@ describe('a study made in the app', () => {
     expect(sizes(after.mediaBlobs)).toEqual(sizes(before.mediaBlobs))
     expect(await bytes(after.mediaBlobs![0])).toEqual(first)
   })
+
+  it('says which names in the file a name shown stands for', async () => {
+    const seen = JSON.parse((await call(['inspect', join(__dirname, '../static/data/demo.gazeplotter')])).out)
+    expect(seen.renamed.aois['Women faces']).toEqual(['Maid-head', 'Mother-head', 'Wife-head', 'Cook'])
+    expect(seen.renamed.stimuli['Promo video']).toEqual(['Video'])
+    // The lists of names stay lists of names.
+    expect(seen.participants.every((p: unknown) => typeof p === 'string')).toBe(true)
+    expect(seen.renamed.participants).toBeUndefined()
+  })
 })
 
 describe('heap for large input', () => {
