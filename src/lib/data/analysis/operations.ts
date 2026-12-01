@@ -76,8 +76,11 @@ interface Verb {
   does: string
   examples: readonly string[]
   /** The change a line makes; `toks` are its words after the verb. */
-  apply: (data: DataType, toks: Tok[], line: string) => Applied
+  apply: (data: DataType, toks: Tok[], line: string, reserved?: Reserved) => Applied
 }
+
+/** Selection ids plots still point at, per axis: a new selection never takes one. */
+export type Reserved = Parameters<typeof applyAnalysis>[2]
 
 /** The lines of a text of operations: blank lines and `#` comments left out. */
 export const operationLines = (text: string): string[] =>
@@ -214,9 +217,9 @@ const selectionLine = (axis: string, name: string, members: string[]) =>
  * `normal`. A line is done whole or not at all: with any part not applied the
  * study stays as it was, so its history replays to what it holds.
  */
-function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string): Applied {
+function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string, reserved?: Reserved): Applied {
   try {
-    const applied = applyAnalysis(data, input)
+    const applied = applyAnalysis(data, input, reserved)
     if (applied.unmatched.length > 0) return { data, unmatched: applied.unmatched, said: '', normal: '' }
     return { data: applied.data, unmatched: [], said: said(applied.data), normal }
   } catch (error) {
@@ -229,7 +232,7 @@ const fail = (data: DataType, why: string): Applied => ({ data, unmatched: [why]
 const pointer = (verb: string) => ` (help operations ${verb})`
 
 /** A selection, made or replaced in place; or removed. */
-function select(data: DataType, axis: Axis, name: string, members: string[] | null, normal: string): Applied {
+function select(data: DataType, axis: Axis, name: string, members: string[] | null, normal: string, reserved?: Reserved): Applied {
   const all: Members[] = exportAnalysis(data).selections[axis]
   const exists = all.some(s => s.name === name)
   if (members === null && !exists)
@@ -245,7 +248,8 @@ function select(data: DataType, axis: Axis, name: string, members: string[] | nu
     data,
     { selections: { [axis]: list } },
     after => (members === null ? 'removed' : `${exists ? 'replaced' : 'made'}, ${countText(sizeOf(after, axis, name) ?? 0, SINGULAR[axis], NOUN[axis])}`),
-    normal
+    normal,
+    reserved
   )
 }
 
@@ -293,12 +297,12 @@ export const OPERATIONS: readonly Verb[] = [
       'Makes the selection of that name, or replaces it. Members are names or * patterns. A selection filters: ' +
       'run --participants, --stimuli, --aois take it by its name. It does not pool: AOIs renamed to one name count as one.',
     examples: ['selection participants Experts = P03 P07', 'selection aois Branding = Logo Slogan'],
-    apply(data, toks) {
+    apply(data, toks, _line, reserved) {
       const [axis, name] = toks.map(t => t.text)
       if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('selection'))
       if (name === undefined || !isEquals(toks[2])) return fail(data, `usage: ${this.grammar}${pointer('selection')}`)
       const members = toks.slice(3).map(t => t.text)
-      return select(data, axis, name, members, selectionLine(axis, name, members))
+      return select(data, axis, name, members, selectionLine(axis, name, members), reserved)
     },
   },
   {
@@ -431,7 +435,7 @@ const nearVerb = (verb: string) => {
  * Applies one operation to `data`. A line that cannot be done changes nothing
  * and says why in `unmatched`, so the lines after it still run.
  */
-export function applyOperation(data: DataType, line: string): Applied {
+export function applyOperation(data: DataType, line: string, reserved?: Reserved): Applied {
   let toks: Tok[]
   try {
     toks = tokens(line)
@@ -441,7 +445,7 @@ export function applyOperation(data: DataType, line: string): Applied {
   const [first, ...rest] = toks
   const verb = first?.text
   const op = OPERATIONS.find(o => o.verb === verb)
-  if (op) return op.apply(data, rest, line)
+  if (op) return op.apply(data, rest, line, reserved)
   if (verb !== undefined && Object.hasOwn(RETIRED, verb)) return fail(data, `${verb} is now written: ${RETIRED[verb].line(rest)}`)
   return fail(
     data,

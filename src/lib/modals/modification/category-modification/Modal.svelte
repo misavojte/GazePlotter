@@ -11,9 +11,9 @@
   import { createSelectionSession } from '../shared/selectionSession.svelte'
   import {
     idKeyedSelection,
-    referencedSelectionIds,
     selectionChips,
   } from '../shared/selectionAdapters'
+  import { referencedSelectionIds } from '$lib/data/selectionIds'
   import {
     FIXATION_CATEGORY_ID,
     type BaseInterpretedDataType,

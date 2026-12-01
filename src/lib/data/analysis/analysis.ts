@@ -554,7 +554,9 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
  */
 export function applyAnalysis(
   data: DataType,
-  analysis: AnalysisInput
+  analysis: AnalysisInput,
+  /** Selection ids plots still point at, per axis: a new selection never takes one. */
+  reserved?: Partial<Record<'participants' | 'stimuli' | 'categories' | 'aois' | 'events', number[]>>
 ): { data: DataType; unmatched: string[] } {
   const unmatched: string[] = []
   const wrong: string[] = []
@@ -808,19 +810,21 @@ export function applyAnalysis(
   const once = (list: Members[], _axis: string) => list
   /**
    * The id of each selection: the one it had, by name, so that a plot showing
-   * a selection keeps showing it when another is removed; a new one takes the
-   * next free id. Two of one name take theirs in order.
+   * a selection keeps showing it when another is removed; a new one takes an
+   * id past every id it had and every id a plot still points at (`reserved`),
+   * as the app's dialogs do: a removed selection's id is never handed on.
+   * Two of one name take theirs in order.
    */
-  const selectionIds = (had: readonly { id: number; name: string }[] = []) => {
+  const selectionIds = (had: readonly { id: number; name: string }[] = [], axis: keyof NonNullable<typeof reserved>) => {
     const left = [...had]
-    let last = Math.max(0, ...had.map(s => s.id))
+    let last = Math.max(0, ...had.map(s => s.id), ...(reserved?.[axis] ?? []))
     return (name: string) => {
       const at = left.findIndex(s => s.name === name)
       return at < 0 ? ++last : left.splice(at, 1)[0].id
     }
   }
-  const entitySelections = (table: Table, list: Members[], axis: string, what: string, had?: readonly { id: number; name: string }[]): EntitySelection[] => {
-    const idOf = selectionIds(had)
+  const entitySelections = (table: Table, list: Members[], axis: 'participants' | 'stimuli' | 'categories', what: string, had?: readonly { id: number; name: string }[]): EntitySelection[] => {
+    const idOf = selectionIds(had, axis)
     return once(list, axis).map(s => ({
       id: idOf(s.name),
       name: s.name,
@@ -828,9 +832,9 @@ export function applyAnalysis(
     }))
   }
   /** AOIs and event channels are selected by name, across stimuli. */
-  const nameSelections = (tables: Rows[], list: Members[], axis: string, what: string, had?: readonly { id: number; name: string }[]): NameSelection[] => {
+  const nameSelections = (tables: Rows[], list: Members[], axis: 'aois' | 'events', what: string, had?: readonly { id: number; name: string }[]): NameSelection[] => {
     const known = new Set(tables.flatMap(rows => (rows ?? []).map(shown)))
-    const idOf = selectionIds(had)
+    const idOf = selectionIds(had, axis)
     return once(list, axis).map(s => {
       const names = s.members.flatMap(name => {
         const found = known.has(name) ? [name] : [...known].filter((k): k is string => k !== undefined && matcher(name)(k))

@@ -3,7 +3,8 @@ import { createReadStream, existsSync, readdirSync } from 'node:fs'
 import { open as openFile, readFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { analysisToOperations, exportAnalysis, matcher } from '$lib/data/analysis'
-import { VERBS, applyOperation, operationLines } from '$lib/data/analysis/operations'
+import { VERBS, applyOperation, operationLines, type Reserved } from '$lib/data/analysis/operations'
+import { SELECTION_SETTING, referencedSelectionIds } from '$lib/data/selectionIds'
 import { ingest } from '$lib/data/ingest/ingest'
 import { DiskFile } from './diskFile'
 import type { Io } from './io'
@@ -158,8 +159,13 @@ export async function load(paths: string[], values: Values, io: Io) {
   const normalised: string[] = []
   if (operations.length > 0) {
     let data = loaded.engine.toDataType()!
+    // The selection ids the study's plots point at stay spent, as in the app.
+    const plots = loaded.gridItems ?? []
+    const reserved = Object.fromEntries(
+      Object.entries(SELECTION_SETTING).map(([axis, key]) => [axis, referencedSelectionIds(plots, key)])
+    ) as Reserved
     for (const line of operations) {
-      const applied = applyOperation(data, line)
+      const applied = applyOperation(data, line, reserved)
       data = applied.data
       if (applied.normal && applied.unmatched.length === 0) normalised.push(applied.normal)
       unmatched.push(...applied.unmatched.map(why => `${brief(line)}: ${why}`))

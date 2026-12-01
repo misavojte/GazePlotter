@@ -121,6 +121,13 @@ describe('applyOperation', () => {
     expect(data.aois.selections?.map(s => [s.name, s.id])).toEqual([['Y', 2]])
   })
 
+  it('never hands on the id of a removed selection a plot still points at', async () => {
+    const { data } = await play(['selection participants A = P1', 'selection participants B = P2', 'remove selection participants B'])
+    // A plot still shows B (id 2): the next selection takes 3, as the app's dialogs do.
+    const next = applyOperation(data, 'selection participants C = P1', { participants: [2] }).data
+    expect(next.participantsSelections.map(s => [s.name, s.id])).toEqual([['A', 1], ['C', 3]])
+  })
+
   it('does a line whole or not at all, so the history replays what the study holds', async () => {
     const part = await play(['selection participants E = P1 P99'])
     expect(part.failed[0]).toContain('no participant P99')

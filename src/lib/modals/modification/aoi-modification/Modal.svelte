@@ -25,7 +25,7 @@
     commitNameSelections,
     stagedDomainNames,
   } from '../shared/nameKeyedSelection'
-  import { referencedSelectionIds } from '../shared/selectionAdapters'
+  import { referencedSelectionIds } from '$lib/data/selectionIds'
   import {
     allStimuliRenamePairs,
     buildAllStimuliUnion,
