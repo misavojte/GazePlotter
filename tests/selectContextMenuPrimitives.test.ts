@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Component } from 'svelte'
 import {
   highlightMenuItem,
@@ -20,6 +20,8 @@ import {
   createSelectMenuItems,
   getSelectLabel,
   steppedSelectOption,
+  createTypeAhead,
+  typeAheadMatch,
   typedSelectOption,
   type SelectOption,
 } from '../src/lib/shared/components/select'
@@ -142,6 +144,45 @@ describe('steppedSelectOption', () => {
   it('enters from either end when nothing matches (Mixed)', () => {
     expect(steppedSelectOption(options, '', 1)?.value).toBe('a')
     expect(steppedSelectOption(options, '', -1)?.value).toBe('c')
+  })
+})
+
+describe('typeAheadMatch', () => {
+  const items = ['P1', 'P2', 'Q1', 'P10']
+  const match = (current: number, typed: string) =>
+    typeAheadMatch(items, current, typed, s => s)
+
+  it('moves past the current item for a fresh letter', () => {
+    expect(match(0, 'p')).toBe('P2')
+    expect(match(3, 'p')).toBe('P1')
+  })
+
+  it('stays on the current item for a longer prefix', () => {
+    expect(match(0, 'p1')).toBe('P1')
+    expect(match(0, 'p10')).toBe('P10')
+  })
+
+  it('starts from the top with no current item', () => {
+    expect(match(-1, 'p')).toBe('P1')
+    expect(match(-1, 'p1')).toBe('P1')
+  })
+
+  it('returns null when nothing matches', () => {
+    expect(match(0, 'z')).toBeNull()
+  })
+})
+
+describe('createTypeAhead', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('extends the prefix at 599 ms and starts over at 600 ms', () => {
+    vi.useFakeTimers()
+    const typeAhead = createTypeAhead()
+    expect(typeAhead('P')).toBe('p')
+    vi.advanceTimersByTime(599)
+    expect(typeAhead('4')).toBe('p4')
+    vi.advanceTimersByTime(600)
+    expect(typeAhead('P')).toBe('p')
   })
 })
 

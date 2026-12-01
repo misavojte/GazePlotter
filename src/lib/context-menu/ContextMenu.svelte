@@ -6,6 +6,7 @@
   import { cubicOut } from 'svelte/easing'
   import MenuList from './MenuList.svelte'
   import { filterMenuItems } from './search'
+  import { createTypeAhead, typeAheadMatch } from '$lib/shared/components/select'
   import Search from 'lucide-svelte/icons/search'
 
   const contextMenuState = useContextMenu()
@@ -77,24 +78,13 @@
     }
   }
 
-  // Type-ahead: keys typed within TYPE_AHEAD_MS of each other spell one
-  // prefix ("P4"), and the first item it starts goes into focus.
-  const TYPE_AHEAD_MS = 600
-  let typed = ''
-  let typedAt = 0
+  // Type-ahead: typed keys spell one prefix ("P4"), and the first item it starts goes into focus.
+  const typeAhead = createTypeAhead()
 
   const focusTyped = (key: string) => {
-    const now = Date.now()
-    typed = (now - typedAt < TYPE_AHEAD_MS ? typed : '') + key.toLowerCase()
-    typedAt = now
     const buttons = menuButtons()
     const idx = buttons.findIndex(b => b === document.activeElement)
-    // A fresh letter moves past the current item; a longer prefix may stay.
-    const from = typed.length === 1 ? idx + 1 : Math.max(idx, 0)
-    const ordered = [...buttons.slice(from), ...buttons.slice(0, from)]
-    ordered
-      .find(b => b.textContent?.trim().toLowerCase().startsWith(typed))
-      ?.focus()
+    typeAheadMatch(buttons, idx, typeAhead(key), b => b.textContent?.trim() ?? '')?.focus()
   }
 
   const menuButtons = (): HTMLButtonElement[] =>

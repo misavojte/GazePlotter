@@ -16,6 +16,7 @@
     createSelectMenuItems,
     getSelectLabel,
     isSelectionEmpty,
+    createTypeAhead,
     steppedSelectOption,
     typedSelectOption,
     type SelectOption,
@@ -134,10 +135,7 @@
     }
   }
 
-  // Keys typed within TYPE_AHEAD_MS spell one prefix, as in the open menu.
-  const TYPE_AHEAD_MS = 600
-  let typed = ''
-  let typedAt = 0
+  const typeAhead = createTypeAhead()
 
   function pick(option: SelectOption) {
     handleSelectionChange(option.value)
@@ -166,10 +164,7 @@
       return
     }
     if (event.key.length !== 1 || event.key === ' ') return
-    const now = Date.now()
-    typed = (now - typedAt < TYPE_AHEAD_MS ? typed : '') + event.key.toLowerCase()
-    typedAt = now
-    const match = typedSelectOption(options, String(currentSelection), typed)
+    const match = typedSelectOption(options, String(currentSelection), typeAhead(event.key))
     if (!match) return
     event.preventDefault()
     if (match.value !== currentSelection) pick(match)

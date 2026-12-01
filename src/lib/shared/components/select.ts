@@ -73,11 +73,37 @@ export function steppedSelectOption(
   return steppable[index + direction] ?? null
 }
 
+const TYPE_AHEAD_MS = 600
+
+/** Keys typed within 600 ms of each other spell one prefix; returns the lowercase prefix so far. */
+export function createTypeAhead(): (key: string) => string {
+  let typed = ''
+  let typedAt = -Infinity
+  return key => {
+    const now = Date.now()
+    typed = (now - typedAt < TYPE_AHEAD_MS ? typed : '') + key.toLowerCase()
+    typedAt = now
+    return typed
+  }
+}
+
 /**
- * The option typing on a closed single select picks, as in the open menu: the
- * first whose label starts with the typed prefix, searching after the current
- * option for a fresh single letter (so repeating "p" cycles the P options).
+ * The first item whose label starts with the typed prefix, searching after the
+ * current item for a fresh single letter (so repeating "p" cycles the P items)
+ * and from it for a longer prefix.
  */
+export function typeAheadMatch<T>(
+  items: readonly T[],
+  currentIndex: number,
+  typed: string,
+  label: (item: T) => string
+): T | null {
+  const from = typed.length === 1 ? currentIndex + 1 : Math.max(currentIndex, 0)
+  const ordered = [...items.slice(from), ...items.slice(0, from)]
+  return ordered.find(i => label(i).toLowerCase().startsWith(typed)) ?? null
+}
+
+/** The option typing on a closed single select picks, as in the open menu. */
 export function typedSelectOption(
   optionList: readonly SelectOption[],
   selection: string,
@@ -85,9 +111,7 @@ export function typedSelectOption(
 ): SelectOption | null {
   const options = pickable(optionList)
   const index = options.findIndex(o => o.value === selection)
-  const from = typed.length === 1 ? index + 1 : Math.max(index, 0)
-  const ordered = [...options.slice(from), ...options.slice(0, from)]
-  return ordered.find(o => o.label.toLowerCase().startsWith(typed)) ?? null
+  return typeAheadMatch(options, index, typed, o => o.label)
 }
 
 /**
