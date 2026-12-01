@@ -210,7 +210,7 @@ describe('AOI Timeline kit', () => {
     expect(hit?.content.slice(2)).toEqual([
       { key: 'AOI 1', value: '123 ms' },
       { key: 'AOI 2', value: '1.3 ms' },
-      { key: 'AOI 3', value: '0.040 ms' },
+      { key: 'AOI 3', value: '0.04 ms' },
     ])
   })
 

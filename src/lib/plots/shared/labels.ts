@@ -205,9 +205,9 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
 /** Gaze units: whole numbers at pixel scale, three significant digits for normalized data. */
 export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
 
-/** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below. */
+/** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below, trailing zeros trimmed (0.04, 1e-7). */
 export const formatAmount = (v: number) =>
-  Math.abs(v) >= 100 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toPrecision(2)
+  Math.abs(v) >= 100 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
 
 /** One tooltip row for a gaze point, shared so every plot words it the same. */
 export const gazePositionRow = (x: number, y: number) => ({

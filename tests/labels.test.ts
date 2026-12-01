@@ -9,13 +9,15 @@ describe('shared label formatters', () => {
     expect(formatAmount(-100.5)).toBe('-101') // ties round away from zero
     expect(formatAmount(8.32)).toBe('8.3')
     expect(formatAmount(0.0123)).toBe('0.012')
+    expect(formatAmount(0.04)).toBe('0.04')
+    expect(formatAmount(1e-7)).toBe('1e-7')
   })
 
   it('formatCompact keeps integers bare and otherwise follows the amount rule', () => {
     expect(formatCompact(5)).toBe('5')
     expect(formatCompact(5, 'ms')).toBe('5 ms')
     expect(formatCompact(8.32)).toBe('8.3')
-    expect(formatCompact(0.04)).toBe('0.040')
+    expect(formatCompact(0.04)).toBe('0.04')
     expect(formatCompact(1234.56)).toBe('1235')
   })
 
@@ -38,7 +40,7 @@ describe('shared label formatters', () => {
     expect(formatCompact(0)).toBe('0')
     expect(formatCompact(-3)).toBe('-3')
     expect(formatCompact(2.5, 'px')).toBe('2.5 px')
-    expect(formatCompact(0.04, 'ms')).toBe('0.040 ms')
+    expect(formatCompact(0.04, 'ms')).toBe('0.04 ms')
     expect(formatCompact(5, '')).toBe('5')
     expect(formatCompact(NaN)).toBe('NaN')
     expect(formatCompact(NaN, 'ms')).toBe('NaN ms')
