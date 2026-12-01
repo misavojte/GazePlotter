@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  countText,
   formatDuration,
   formatFileSize,
   formatPlaybackTime,
@@ -133,5 +134,19 @@ describe('groupThousands', () => {
     expect(groupThousands(12500)).toBe('12 500')
     expect(groupThousands(-12500)).toBe('−12 500')
     expect(groupThousands(0)).toBe('0')
+  })
+})
+
+describe('countText', () => {
+  it('uses the singular only for exactly one', () => {
+    expect(countText(0, 'row')).toBe('0 rows')
+    expect(countText(1, 'row')).toBe('1 row')
+    expect(countText(2, 'row')).toBe('2 rows')
+  })
+
+  it('takes an irregular plural', () => {
+    expect(countText(1, 'stimulus', 'stimuli')).toBe('1 stimulus')
+    expect(countText(0, 'stimulus', 'stimuli')).toBe('0 stimuli')
+    expect(countText(3, 'stimulus', 'stimuli')).toBe('3 stimuli')
   })
 })

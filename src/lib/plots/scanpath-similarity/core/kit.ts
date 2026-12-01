@@ -5,7 +5,7 @@
  * (clicked nodes) and the selected clique are emphasised in the data layer; the
  * hover and the PLOT CURSOR mark a node's neighbourhood in the overlay.
  */
-import { toFixedMinus } from '$lib/shared/format'
+import { countText, toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
@@ -224,7 +224,7 @@ function getConnectionItems(
   }
   const remaining = connections.length - shown
   if (remaining > 0) {
-    items.push({ key: '', value: `+ ${remaining} connection${remaining > 1 ? 's' : ''} …` })
+    items.push({ key: '', value: `+ ${countText(remaining, 'connection')} …` })
   }
   return items
 }

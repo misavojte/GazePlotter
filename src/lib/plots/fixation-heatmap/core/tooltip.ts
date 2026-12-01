@@ -1,4 +1,5 @@
 import { formatAmount, formatGaze, gazePositionRow } from '$lib/plots/shared/labels'
+import { countText } from '$lib/shared/format'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { FixationHeatmapAccumulate, FixationHeatmapNormalization } from '../types'
 
@@ -31,7 +32,7 @@ export function buildHeatmapTooltipContent(
     { key: 'Map value', value: `${formatAmount(c.value)}${unit}` },
     {
       key: `Within R = ${formatGaze(c.radius)}`,
-      value: `${c.fixations} fixation${c.fixations === 1 ? '' : 's'}${duration ? `, ${formatAmount(c.rawSum)} ms` : ''}`,
+      value: `${countText(c.fixations, 'fixation')}${duration ? `, ${formatAmount(c.rawSum)} ms` : ''}`,
     },
     {
       key: duration ? 'Share of fixation time' : 'Share of fixations',

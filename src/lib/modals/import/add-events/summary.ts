@@ -1,3 +1,5 @@
+import { countText } from '$lib/shared/format'
+
 /** Up to three names, then how many more. */
 export function listNames(names: string[], shown = 3): string {
   if (names.length <= shown) return names.join(', ')
@@ -42,5 +44,5 @@ export function describeEventFiles({
     parts.push(
       `${toMap.length} ${toMap.length === 1 ? 'is' : 'are'} assigned to a stimulus in the next step`
     )
-  return `${total} event file${total === 1 ? '' : 's'}: ${parts.join(', ')}.`
+  return `${countText(total, 'event file')}:${parts.join(', ')}.`
 }

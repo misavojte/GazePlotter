@@ -29,6 +29,7 @@ import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { namedReferences } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
 import { plainClone } from '$lib/data/plainClone'
+import { countText } from '$lib/shared/format'
 import { quote,tokens, words } from './words'
 
 export { words }
@@ -51,9 +52,6 @@ const SINGULAR: Record<Axis, string> = {
   aois: 'AOI',
   events: 'event channel',
 }
-
-/** `1 AOI`, `2 AOIs`. */
-const count = (n: number, axis: Axis) => `${n} ${n === 1 ? SINGULAR[axis] : NOUN[axis]}`
 
 /** The operations, as `help operations` tells them: grammar, what it does, and lines to copy. */
 export const OPERATION_HELP = [
@@ -217,7 +215,7 @@ export function applyOperation(data: DataType, line: string): Applied {
         const changed = names(after, axis).filter(([, , name], at) => name !== before[at]?.[2])
         if (changed.length === 0) return ''
         const trials = new Set(changed.map(c => c[0])).size
-        return `${count(changed.length, axis)}${scoped ? ` in ${trials} ${trials === 1 ? 'stimulus' : 'stimuli'}` : ''}`
+        return `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}`
       }, normal)
     }
     case 'select':
@@ -238,7 +236,7 @@ export function applyOperation(data: DataType, line: string): Applied {
       if (verb === 'select' && !exists) list.push({ name, members })
       const normal = [verb, axis, quote(name), ...members.map(quote)].join(' ')
       return done({ selections: { [axis]: list } }, after =>
-        verb === 'unselect' ? 'removed' : `${exists ? 'replaced' : 'made'}, ${count(sizeOf(after, axis, name) ?? 0, axis)}`
+        verb === 'unselect' ? 'removed' : `${exists ? 'replaced' : 'made'}, ${countText(sizeOf(after, axis, name) ?? 0, SINGULAR[axis], NOUN[axis])}`
       , normal)
     }
     case 'design': {

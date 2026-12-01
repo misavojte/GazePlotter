@@ -1,5 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { withFreeSuffix } from '$lib/shared/namePattern'
+import { countText } from '$lib/shared/format'
 import { reportProgress, type ExportProgress } from '../progress'
 import {
   getParticipant,
@@ -316,7 +317,7 @@ export function longFormatMetricColumns(
 
 /** The trials the table leaves out for want of a fixation, in words: the app's toast and the CLI's note say it alike. */
 export const noFixationText = (count: number) =>
-  `${count} ${count === 1 ? 'trial' : 'trials'} with no fixation (not recorded)`
+  `${countText(count, 'trial')} with no fixation (not recorded)`
 
 export async function exportMetrics(
   engine: DataEngine,

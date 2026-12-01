@@ -4,7 +4,7 @@
   import Select from '$lib/shared/components/Select.svelte'
   import { HelpText, Section, ModalButtons } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
-  import { formatSecondsAt } from '$lib/shared/format'
+  import { countText, formatSecondsAt } from '$lib/shared/format'
   import type { IntervalDraftPreview } from '$lib/data/engine'
   import {
     buildEventDataWithIntervalChannels,
@@ -138,7 +138,7 @@
     if (policy === 'lenient') {
       return `⚠ ${preview.pairedCount} paired · ${preview.skippedCount} skipped`
     }
-    return `✗ ${preview.skippedCount} error${preview.skippedCount === 1 ? '' : 's'}`
+    return `✗ ${countText(preview.skippedCount, 'error')}`
   }
 
   const describeDetail = (preview: IntervalDraftPreview, index: number) => {
@@ -163,7 +163,7 @@
       workspace.apply({ type: 'updateEventData', ...update, source })
     }
     toastState.addSuccess(
-      `Created ${drafts.length} interval channel${drafts.length === 1 ? '' : 's'}`
+      `Created ${countText(drafts.length, 'interval channel')}`
     )
     // Resolve `true` so the host modal knows the data changed underneath
     // it; an untouched Back resolves `null` via plain close().
@@ -419,7 +419,7 @@
     ? [{ label: 'Back', onclick: handleBack }]
     : [
         {
-          label: `Create ${includedRows.length} interval${includedRows.length === 1 ? '' : 's'}`,
+          label: `Create ${countText(includedRows.length, 'interval')}`,
           onclick: handleCreate,
           variant: 'primary',
           isDisabled: includedRows.length === 0,

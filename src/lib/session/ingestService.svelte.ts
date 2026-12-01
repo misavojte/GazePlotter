@@ -37,7 +37,7 @@ import { GAZEPLOTTER_VERSION } from '$lib/version'
 import type { OpenFiles } from './openFiles'
 import type { ErrorService } from '$lib/errors'
 import { formatDuration } from '$lib/shared/format'
-import { formatFileSize, sumFileSizes } from '$lib/shared/format'
+import { countText, formatFileSize, sumFileSizes } from '$lib/shared/format'
 import type { DataType, ParsedData } from '$lib/data/types'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import type {
@@ -102,8 +102,7 @@ function formatEntityCounts(data: DataType): string {
   const participants = data.participants?.data?.length
   const stimuli = data.stimuli?.data?.length
   if (participants === undefined || stimuli === undefined) return ''
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-  return `${plural(participants, 'participant', 'participants')}, ${plural(stimuli, 'stimulus', 'stimuli')}`
+  return `${countText(participants, 'participant')}, ${countText(stimuli, 'stimulus', 'stimuli')}`
 }
 
 /**
@@ -860,7 +859,7 @@ export class IngestService {
         this.deps.grid.triggerRedraw()
       }
       const n = updates.length
-      const attachedMsg = `Attached ${n} image or video file${n > 1 ? 's' : ''} to stimuli.`
+      const attachedMsg = `Attached ${countText(n, 'image or video file')} to stimuli.`
       if (replaced.length > 0) {
         const names = replaced.slice(0, 3).join(', ') + (replaced.length > 3 ? '…' : '')
         this.deps.toastState.addSuccess(
@@ -872,7 +871,7 @@ export class IngestService {
     }
     if (failed.length > 0) {
       this.deps.toastState.addWarning(
-        `${failed.length} media file${failed.length > 1 ? 's' : ''} could not be decoded (${failed
+        `${countText(failed.length, 'media file')} could not be decoded (${failed
           .slice(0, 3)
           .join(', ')}${failed.length > 3 ? '…' : ''}).`
       )
@@ -909,7 +908,7 @@ export class IngestService {
         legacyFiles.slice(0, 3).map(f => f.name).join(', ') +
         (legacyFiles.length > 3 ? ', ...' : '')
       this.deps.toastState.addWarning(
-        `${legacyFiles.length} XML/JSON event file${legacyFiles.length > 1 ? 's' : ''} ignored (${names}): they annotate eye-tracking data, so upload them together with it.`
+        `${countText(legacyFiles.length, 'XML/JSON event file')} ignored (${names}): they annotate eye-tracking data, so upload them together with it.`
       )
     }
 
@@ -934,7 +933,7 @@ export class IngestService {
     warnings.push(...built.warnings)
     if (warnings.length > 0) {
       this.deps.toastState.addWarning(
-        `Event CSV: ${warnings.length} warning${warnings.length > 1 ? 's' : ''} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
+        `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
       )
     }
 
@@ -1016,7 +1015,7 @@ export class IngestService {
           `participant ${listNames(participants.map(name => `"${name}"`))}`,
       ].filter(Boolean)
       this.deps.toastState.addWarning(
-        `Skipped ${rows} event row${rows === 1 ? '' : 's'} with no loaded ${named.join(' or ')}.`
+        `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
       )
     }
 
@@ -1038,7 +1037,7 @@ export class IngestService {
     }
     const { channels, stimuli: stimulusCount } = merged
     this.deps.toastState.addSuccess(
-      `Added ${channels} event channel${channels === 1 ? '' : 's'} to ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'}.`
+      `Added ${countText(channels, 'event channel')} to ${countText(stimulusCount, 'stimulus', 'stimuli')}.`
     )
     return true
   }
@@ -1087,7 +1086,7 @@ export class IngestService {
   private warnCsvParse(warnings: string[]): void {
     if (warnings.length === 0) return
     this.deps.toastState.addWarning(
-      `Event CSV: ${warnings.length} warning${warnings.length > 1 ? 's' : ''} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
+      `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
     )
   }
 
@@ -1139,7 +1138,7 @@ export class IngestService {
     this.deps.grid.triggerRedraw()
     const totalProcessed = csvFiles.length + legacyFiles.length
     this.deps.toastState.addSuccess(
-      `${totalProcessed} event file${totalProcessed > 1 ? 's' : ''} processed successfully`
+      `${countText(totalProcessed, 'event file')} processed successfully`
     )
   }
 }

@@ -18,6 +18,7 @@ import { blankDataset, mergeEvents, type EventContribution } from '../kernel/sin
 import type { DataType } from '$lib/data/types'
 import { seededEventsSelection } from '$lib/data/types'
 import { csvDelimiterOfHeader } from './lib/rows/csvDelimiter'
+import { countText } from '$lib/shared/format'
 
 const REQUIRED_COLUMNS = [
   'stimulus',
@@ -219,7 +220,7 @@ export function resolveContributionsForEngine(
 
   for (const kind of ['stimulus', 'participant'] as const)
     for (const [name, count] of skipped[kind])
-      warnings.push(`${kind === 'stimulus' ? 'Stimulus' : 'Participant'} "${name}" not found, ${count} event row${count === 1 ? '' : 's'} skipped`)
+      warnings.push(`${kind === 'stimulus' ? 'Stimulus' : 'Participant'} "${name}" not found, ${countText(count, 'event row')} skipped`)
 
   return { stimulusMap, warnings, unmatched }
 }

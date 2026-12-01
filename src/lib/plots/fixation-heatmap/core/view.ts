@@ -2,6 +2,7 @@ import { scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView } from '$lib/plots/definePlot'
 import { formatGaze, formatQuantity, withQualifiers } from '$lib/plots/shared/labels'
+import { countText } from '$lib/shared/format'
 import { hasEventBound, noWindowPlaceholder, rangeQualifierOf, timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveWindows } from '$lib/data/engine/timeWindow'
 import { getParticipantsIds } from '$lib/data/engine'
@@ -81,8 +82,6 @@ export function heatmapUnit(settings: Pick<FixationHeatmapPlotSettings, 'accumul
   return settings.accumulate === 'duration' ? 'ms' : ''
 }
 
-const fixations = (n: number) => `${n} fixation${n === 1 ? '' : 's'}`
-
 /** Auto scale top: the peak rounded up at the third significant digit, so the key reads cleanly. */
 export function niceCeil(v: number): number {
   if (!(v > 0)) return 0
@@ -120,8 +119,8 @@ export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean): strin
   const notes = [
     isVideo && 'Video frame drawn only under a map of its moment',
     data.coarse && 'R below grid resolution, peaks read low',
-    s.outside > 0 && `${fixations(s.outside)} outside the ${data.clip ? 'media' : 'view'}`,
-    s.withoutCoordinates > 0 && `${fixations(s.withoutCoordinates)} without coordinates`,
+    s.outside > 0 && `${countText(s.outside, 'fixation')} outside the ${data.clip ? 'media' : 'view'}`,
+    s.withoutCoordinates > 0 && `${countText(s.withoutCoordinates, 'fixation')} without coordinates`,
     s.participantsWithout > 0 &&
       `${s.participantsWithout} of ${s.selected} participants without located fixations`,
   ]

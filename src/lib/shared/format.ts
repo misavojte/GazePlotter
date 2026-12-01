@@ -9,6 +9,9 @@ export const typographicMinus = (text: string): string => text.replace(/^-/, 'âˆ
 export const toFixedMinus = (value: number, decimals: number): string =>
   typographicMinus(value.toFixed(decimals).replace(/^-(?=0(\.0+)?$)/, ''))
 
+/** A count with its noun: `countText(1, 'row')` -> "1 row", `countText(0, 'stimulus', 'stimuli')` -> "0 stimuli". */
+export const countText = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
+
 /** Thin space (U+2009): the SI digit-group separator. */
 const THIN_SPACE = String.fromCharCode(0x2009)
 

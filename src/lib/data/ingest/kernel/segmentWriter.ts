@@ -12,6 +12,7 @@ import {
 } from '$lib/data/types'
 import type { SegmentRow } from '../types'
 import { naturalCompare } from '$lib/shared/naturalCompare'
+import { countText } from '$lib/shared/format'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
@@ -372,7 +373,7 @@ export class SegmentWriter {
   /** One import warning per reason a segment was rejected; empty when none. */
   skippedSegmentWarnings(): string[] {
     const skipped = (count: number, why: string) =>
-      count > 0 ? [`${count} ${count === 1 ? 'segment' : 'segments'} skipped: ${why}`] : []
+      count > 0 ? [`${countText(count, 'segment')} skipped: ${why}`] : []
     return [
       ...skipped(this.skippedNotFinite, 'start or end time is not a number'),
       ...skipped(this.skippedReversed, 'end time before start time'),

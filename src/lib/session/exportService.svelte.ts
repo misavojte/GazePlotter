@@ -26,6 +26,7 @@ import type { SaveFile } from './download'
 import type { ExportProgress } from '$lib/data/export/progress'
 import { analysisToOperations, exportAnalysis } from '$lib/data/analysis'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
+import { countText } from '$lib/shared/format'
 
 type ExportServiceDeps = {
   engine: DataEngine
@@ -301,7 +302,7 @@ export class ExportService {
       () => {
         const count = options.files.length
         return count === options.requestedCount
-          ? `Exported ${count} ${count === 1 ? 'figure' : 'figures'}`
+          ? `Exported ${countText(count, 'figure')}`
           : `Exported ${count} of ${options.requestedCount} figures`
       },
       {
@@ -401,11 +402,11 @@ export class ExportService {
         const stimulusCount = options.stimulusIds.length
         // Never silent: trials an event range found no window in are said.
         const left = leftOutTrials.length
-          ? `; ${leftOutTrials.length} ${leftOutTrials.length === 1 ? 'trial' : 'trials'} left out (${leftOutTrials[0].reason})`
+          ? `; ${countText(leftOutTrials.length, 'trial')} left out (${leftOutTrials[0].reason})`
           : ''
         // Trials with no fixation (not recorded) have no rows, as in the CLI.
         const none = unrecorded ? `; ${noFixationText(unrecorded)} left out` : ''
-        return `Exported ${exportedRows} rows (${metricCount} ${metricCount === 1 ? 'metric' : 'metrics'} across ${stimulusCount} ${stimulusCount === 1 ? 'stimulus' : 'stimuli'})${left}${none}`
+        return `Exported ${exportedRows} rows (${countText(metricCount, 'metric')} across ${countText(stimulusCount, 'stimulus', 'stimuli')})${left}${none}`
       },
       {
         exportType: 'metric-data',
