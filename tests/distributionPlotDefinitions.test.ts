@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
 import type { BeeswarmInput } from '../src/lib/plots/shared/distribution/beeswarm/kit'
 import type { DistributionView } from '../src/lib/plots/shared/distribution/figure'
+import { applySorting } from '../src/lib/plots/shared/distribution/data'
+import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
 import { timelineDomain } from '../src/lib/plots/shared/timelineUtils'
 
 // Loaded through the registry, the comparison definitions run inside its import
@@ -56,5 +58,15 @@ describe('comparison plots defined by defineDistributionPlot', () => {
     expect(offer({}, { ...view, meta: { syncKey: null, dataMax: 40 } })).toBeNull()
     expect(offer({}, null)).toBeNull()
     expect(sync.input!(view, 90).timeline?.maxValue).toBe(timelineDomain(0, 90).maxValue)
+  })
+})
+
+describe('applySorting', () => {
+  it('orders by the exact value when two means round to the same tenth', () => {
+    const bar = (label: string, value: number) =>
+      ({ label, value }) as CategoryDistribution
+    const data = [bar('a', 3.04), bar('b', 3.01)]
+    expect(applySorting(data, 'value', 'asc').map(d => d.label)).toEqual(['b', 'a'])
+    expect(applySorting(data, 'value', 'desc').map(d => d.label)).toEqual(['a', 'b'])
   })
 })

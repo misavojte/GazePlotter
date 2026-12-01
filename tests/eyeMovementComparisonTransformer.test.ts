@@ -16,8 +16,6 @@ import { describe, it, expect } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
 import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison'
 import { seededCategoriesSelection } from '../src/lib/data/types'
-import { applySorting } from '../src/lib/plots/shared/distribution/data'
-import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
 
 const getEyeMovementComparisonData = eyeMovementComparisonDefinition.collect
 
@@ -208,14 +206,6 @@ describe('eye-movement comparison transformer', () => {
       makeSettings({ orderBy: 'value', orderDirection: 'asc' })
     )
     expect(result.data.map(d => d.label)).toEqual(['Blink', 'Saccade', 'Fixation'])
-  })
-
-  it('applySorting orders by the exact value when two means round to the same tenth', () => {
-    const bar = (label: string, value: number) =>
-      ({ label, value }) as CategoryDistribution
-    const data = [bar('a', 3.04), bar('b', 3.01)]
-    expect(applySorting(data, 'value', 'asc').map(d => d.label)).toEqual(['b', 'a'])
-    expect(applySorting(data, 'value', 'desc').map(d => d.label)).toEqual(['a', 'b'])
   })
 
 })
