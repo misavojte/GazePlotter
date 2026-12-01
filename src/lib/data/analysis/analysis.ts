@@ -838,7 +838,7 @@ export function applyAnalysis(
       // An entry with a field this schema lacks (reported above) is not the metric that was meant.
       if (problems.length > 0 || strayKey(raw, Object.keys(METRIC))) return []
       ids.add(id)
-      const inst = carrySummaryStatistic(plainClone(raw))
+      const inst = carrySummaryStatistic(plainClone(raw)) as typeof raw
       return [createMetricInstance({ ...inst, id, label: inst.label ?? id })!]
     }) ?? data.metricInstances
 

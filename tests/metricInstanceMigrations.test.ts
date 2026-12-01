@@ -5,6 +5,7 @@ import {
   carrySummaryStatistic,
   createDefaultMetricInstances,
   isStrandedAoiAggregate,
+  picksUnnamed,
   resolveInstance,
   type MetricInstance,
 } from '../src/lib/metrics/instances'
@@ -870,6 +871,12 @@ describe('raw-JSON projection helpers without a projection', () => {
     const inst = { baseId: 'fixationDuration', params: {} }
     expect(isStrandedAoiAggregate(inst)).toBe(false)
     expect(carrySummaryStatistic(inst)).toBe(inst)
+  })
+
+  it.each([null, 'text', {}, { baseId: 'fixationDuration' }])('all three treat %j as a no-op', raw => {
+    expect(isStrandedAoiAggregate(raw)).toBe(false)
+    expect(picksUnnamed(raw)).toBe(false)
+    expect(carrySummaryStatistic(raw)).toBe(raw)
   })
 
   it('carrySummaryStatistic only consumes the stale param, inventing no projection', () => {

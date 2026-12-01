@@ -3,6 +3,8 @@
  * @category Services
  * @module services/aoiVisibilityServices
  */
+import { isRecord } from '$lib/metrics/instances'
+
 type AoiVisibilityResult = {
   multipleAoiNames: string[]
   multipleAoiVisibilityArrays: number[][]
@@ -117,9 +119,6 @@ type TobiiJson = {
     }
   >
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 /** Whether the JSON is in the Tobii AOI visibility format. */
 export const isTobiiJson = (json: unknown): json is TobiiJson => {

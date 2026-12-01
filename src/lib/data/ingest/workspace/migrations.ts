@@ -913,7 +913,7 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
       .map(carryReduction)
       .map(carrySummaryStatistic)
       .map(migrateLegacyParticipantPairSimilarity)
-      .filter((inst: any) => !isStrandedAoiAggregate(inst) && !picksUnnamed(inst))
+      .filter(inst => !isStrandedAoiAggregate(inst) && !picksUnnamed(inst))
   }
 
   // Version-independent normalization: the participant selection field was
