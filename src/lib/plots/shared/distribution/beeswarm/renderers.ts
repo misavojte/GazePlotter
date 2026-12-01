@@ -474,7 +474,7 @@ export function drawStatisticalOverlay(
     } else {
       const meanPx = valueToPixel(layout, stats.mean)
       // The CI is undefined with one participant, however many fixations.
-      const spread = overlayType === 'meanSd' ? (stats.count >= 2 ? stats.sd : Number.NaN) : stats.ci95
+      const spread = overlayType === 'meanSd' ? stats.sd :stats.ci95
       const hasError = Number.isFinite(spread)
       const error = hasError ? spread : 0
       if (hasError) {

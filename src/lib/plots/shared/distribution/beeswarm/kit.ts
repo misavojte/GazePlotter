@@ -116,10 +116,10 @@ function pushStats(
       value: stats.participants < stats.count ? `n = ${stats.count} (${stats.participants} participants)` : `n = ${stats.count}`,
     },
     { key: '', value: `Mean = ${formatCompact(stats.mean, unit)}` },
-    { key: '', value: `Median = ${formatCompact(stats.median, unit)}` },
-    { key: '', value: `SD = ${formatCompact(stats.sd, unit)}` }
+    { key: '', value: `Median = ${formatCompact(stats.median, unit)}` }
   )
-  // One participant has no interval; ±0 would read as a certain mean.
+  // Below two values SD and the interval are undefined; 0 would read as perfect agreement.
+  if (Number.isFinite(stats.sd)) content.push({ key: '', value: `SD = ${formatCompact(stats.sd, unit)}` })
   if (Number.isFinite(stats.ci95)) content.push({ key: '', value: `95% CI = ±${formatCompact(stats.ci95, unit)}` })
 }
 

@@ -25,9 +25,16 @@ describe('95 % confidence interval of a mean', () => {
     expect(stats.ci95 / ((stats.sd / Math.sqrt(5)) * 1.96)).toBeGreaterThan(1.41)
   })
 
-  it('has no interval for fewer than two values', () => {
+  it('has no interval and no SD for fewer than two values', () => {
     expect(computeSummaryStatistics([3]).ci95).toBeNaN()
     expect(computeSummaryStatistics([]).ci95).toBeNaN()
+    expect(computeSummaryStatistics([3]).sd).toBeNaN()
+    expect(computeSummaryStatistics([]).sd).toBeNaN()
+  })
+
+  it('uses n - 1 in the sample SD', () => {
+    // squared deviations from 4.8 sum to 26.8; 26.8 / 4 = 6.7
+    expect(computeSummaryStatistics([9, 2, 4, 5, 4]).sd).toBeCloseTo(Math.sqrt(6.7), 12)
   })
 
   it('treats several values of one participant as one cluster', () => {

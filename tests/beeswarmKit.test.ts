@@ -141,6 +141,15 @@ describe('beeswarm kit', () => {
     expect(rows).toContain('Median = 0.012 ms')
   })
 
+  it('shows no SD row for a single value: it is undefined, not zero', () => {
+    const i = input({ data: [slot('AOI A', [450])] })
+    const { scene, ctx } = sceneOf(i)
+    const hit = beeswarmKit.hit!(scene, valueToPixel(scene.layout, 90, true), scene.layout.items[0].categoryCenter, ctx.frame, i)
+    const rows = hit!.content.map(r => r.value)
+    expect(rows).toContain('Mean = 450 ms')
+    expect(rows.some(r => r.startsWith('SD ='))).toBe(false)
+  })
+
   it('has no cursor marks: the overlay repaints for its own hover only', () => {
     expect(beeswarmKit.overlay?.key).toBeUndefined()
     expect(beeswarmKit.hover).toBeUndefined()

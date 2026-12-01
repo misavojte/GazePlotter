@@ -22,7 +22,7 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
     q3: 0,
     min: 0,
     max: 0,
-    sd: 0,
+    sd: Number.NaN,
     ci95: Number.NaN,
     participants: 0,
     whiskerLow: 0,
@@ -56,7 +56,7 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
     const diff = sorted[i] - mean
     sumSqDiff += diff * diff
   }
-  const sd = n > 1 ? Math.sqrt(sumSqDiff / (n - 1)) : 0
+  const sd = n > 1 ? Math.sqrt(sumSqDiff / (n - 1)) : Number.NaN
 
   // Residuals summed per participant (each value its own when unnamed).
   const residualSums = new Map<string | number, number>()
