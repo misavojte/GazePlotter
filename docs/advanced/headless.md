@@ -279,6 +279,9 @@ AOI, a count of switches), add the instance with a `metric` operation.
 
 Reading the table:
 
+- Whole numbers are written whole, any other value to 7 significant digits
+  and never in exponent form: times are stored as 32-bit floats, which hold
+  about 7 digits (see [Number Format](/docs/export/metric-data/#number-format)).
 - Per-AOI metrics have one row per AOI plus `No_AOI` for fixations outside
   every AOI, and `Any_Fixation` for all fixations together where the metric has
   a whole-stimulus value (counts, durations, latencies; not *Was fixated* or
@@ -343,7 +346,7 @@ Options for `run`:
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
 | `--codebook` | Also write the codebook beside the table. Needs `--out` |
-| `--decimal ,` | Decimal comma instead of point |
+| `--decimal ,` | Decimal comma instead of point, as Excel writes CSV in comma-decimal locales: `;` between columns and a byte-order mark first |
 | `--out <file.csv>` | Write to that file (a name, not a folder); `<stem>.run.json` records the run |
 | `--lenient` | Go on without what could not be applied, and exit 0 (also for an empty table) |
 

@@ -36,7 +36,7 @@ Options for run:
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
   --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
-  --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .)
+  --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .); , writes Excel's CSV: ; and a BOM
 Both: --lenient goes on without what could not be applied, and exits 0. --help, --version
 
 Long table: Participant_ID, Participant, Stimulus, design columns, Metric, Unit, Value, plus as needed AOI, From_AOI,

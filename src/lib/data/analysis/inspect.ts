@@ -26,6 +26,7 @@ import {
 import { recipeSupports } from '$lib/metrics/core/validation'
 import { datasetCanFeed, instanceMatchesContract } from '$lib/metrics/filters'
 import { METRIC_EXPORT_CONTRACT_LONG, baseEmptyWhen } from '../export/mappers/metrics'
+import { significant } from '../export/encoders/csv'
 import type { OutputShape } from '$lib/metrics/core/dsl'
 import { createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
@@ -102,7 +103,8 @@ export function inspect(engine: DataEngine): Inspection {
       ...(!sharedAois && aois.length > 0 ? { aois } : {}),
       ...(!sharedEvents && events.length > 0 ? { events } : {}),
       ...(missing.length > 0 ? { missing } : {}),
-      endMs: Math.max(0, ...participants.map(p => getParticipantEndTime(engine, s.id, p.id))),
+      // To the digits float32 storage holds, as the tables write it.
+      endMs: Number(significant(Math.max(0, ...participants.map(p => getParticipantEndTime(engine, s.id, p.id))))),
     }
   })
   return {

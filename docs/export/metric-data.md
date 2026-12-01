@@ -56,6 +56,10 @@ Missing values (for example, a participant who never fixated on an AOI when comp
 
 > **No Sentinel Values**: Sentinel values like `-1` are never used, preventing downstream statistical models (such as group means) from being silently poisoned by negative numbers.
 
+## Number Format
+
+Whole numbers are written as they are; any other value to 7 significant digits, and never in exponent form (`479.995`, `0.0001234568`). Times are stored as 32-bit floats, which hold about 7 digits: more digits would print storage noise (`479.9949951171875`), not precision. With a decimal comma, the file starts with a byte-order mark, so Excel reads names such as *Sofía* as UTF-8.
+
 ## Sidecar Codebook
 
 Checking the **Include metric codebook** option downloads the export as a ZIP archive containing three files, named after the loaded data file (`data` below; `GazePlotter` when there is none):

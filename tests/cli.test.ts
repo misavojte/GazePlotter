@@ -236,7 +236,9 @@ describe('cli', () => {
     expect(again.code).toBe(0)
     expect(again.out).toBe(await readFile(loose, 'utf8'))
     // No Any_Fixation column: a share of the whole is 100 % by definition.
-    expect(again.out).toContain('0,P1,Map_A,100,0,0\n')
+    expect(again.out).toContain('0;P1;Map_A;100;0;0\n')
+    // A decimal comma is Excel's CSV: a BOM and `;` between columns.
+    expect(again.out.startsWith('﻿Participant_ID;Participant;Stimulus;')).toBe(true)
     // With `all`, a metric is named by its instance id, never by a label that others share.
     const every = await run(['run', rec, '--metrics', 'all'])
     const all = every.out

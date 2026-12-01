@@ -215,7 +215,8 @@ describe('Metric Data Export Mapping', () => {
     // Nav dwell is 1000 and 500: sum 1500, mean 750, sample SD = sqrt(2 * 250^2) = 250 * sqrt(2)
     const nav = res.dataContent.split('\n').find(l => l.split(',')[2] === 'Nav')!.split(',')
     expect(nav.slice(5, 8)).toEqual(['sum', '1500', '2'])
-    expect(Number(nav[8])).toBeCloseTo(250 * Math.SQRT2, 6)
+    // Written to 7 significant digits.
+    expect(nav[8]).toBe('353.5534')
   })
 
   it('exports long format with windowed instances, adding Window_Start and Window_End columns', async () => {
@@ -374,7 +375,8 @@ describe('Metric Data Export Mapping', () => {
     })
 
     const lines = res.dataContent.split('\n')
-    expect(lines[0]).toBe('Participant_ID;Participant;Stimulus;AOI;Metric;Unit;Value')
+    // A BOM, so Excel reads the names as UTF-8.
+    expect(lines[0]).toBe('﻿Participant_ID;Participant;Stimulus;AOI;Metric;Unit;Value')
     expect(lines).toContain('0;ParticipantOne;StimulusOne;Nav;Absolute Dwell Time;ms;1000')
   })
 
