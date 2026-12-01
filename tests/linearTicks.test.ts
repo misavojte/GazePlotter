@@ -41,6 +41,11 @@ describe('linearTicksFor labels share one precision per axis', () => {
     expect(linearTicksFor(-3, -3, 400).labels).toEqual(['−3'])
   })
 
+  it('groups thousands with a thin space', () => {
+    const { labels } = linearTicksFor(0, 20000, 400)
+    expect(labels).toContain('20 000')
+  })
+
   it('a symmetric axis labels its centre 0.0, never a signed zero', () => {
     const { labels } = linearTicksFor(-0.3, 0.3, 400)
     expect(labels).toContain('0.0')
