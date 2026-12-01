@@ -24,6 +24,7 @@ import {
   type PlotFrame,
 } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import {
   computeGroupedLegendGeometry,
   drawLegend,
@@ -480,7 +481,7 @@ const round3 = (v: number) => Math.round(v * 1000) / 1000
  */
 function panStep(
   settings: ScarfPlotSettings,
-  timeline: { minValue: number; maxValue: number },
+  timeline: TimelineDomain,
   dx: number,
   width: number
 ): PanPatch {

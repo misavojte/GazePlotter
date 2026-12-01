@@ -60,7 +60,7 @@ export function formatTimelineLabel(value: number): string {
  * @returns A value between 0 and 1 representing the position
  */
 export function getTimelinePositionRatio(
-  timeline: { minValue: number; maxValue: number },
+  timeline: TimelineDomain,
   value: number,
   clampToRange: boolean = true
 ): number {

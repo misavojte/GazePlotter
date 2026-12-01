@@ -172,7 +172,7 @@ function calculateTimelineRange(
   stimulusId: number,
   settings: ScarfPlotSettings,
   locked?: LockedRows
-): { minValue: number; maxValue: number } {
+): TimelineDomain {
   if (settings.timeline === 'relative') {
     return { minValue: 0, maxValue: 100 }
   }
