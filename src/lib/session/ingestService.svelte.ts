@@ -36,8 +36,12 @@ import { defaultLayoutFor } from '$lib/workspace'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import type { OpenFiles } from './openFiles'
 import type { ErrorService } from '$lib/errors'
-import { formatDuration } from '$lib/shared/format'
-import { countText, formatFileSize, sumFileSizes } from '$lib/shared/format'
+import {
+  countText,
+  formatDuration,
+  formatFileSize,
+  sumFileSizes,
+} from '$lib/shared/format'
 import type { DataType, ParsedData } from '$lib/data/types'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import type {
