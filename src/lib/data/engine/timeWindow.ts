@@ -227,7 +227,8 @@ export const relMs = (v: number): string => {
 
 /** A recording-ms bound as `200 ms`; a bound that rounds to 0 ms (or is absent) is `null`. */
 export const recordingMsText = (v: number | undefined): string | null => {
-  const rounded = relMs(v ?? 0)
+  if (v === undefined || !Number.isFinite(v)) return null
+  const rounded = relMs(v)
   return rounded === '0' ? null : `${rounded} ms`
 }
 

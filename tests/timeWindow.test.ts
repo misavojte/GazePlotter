@@ -68,6 +68,7 @@ const window = (range: Parameters<typeof resolveTimeWindow>[3], participant = 0)
 describe('recordingMsText', () => {
   it('rounds once and drops a bound that rounds to 0 ms', () => {
     expect(recordingMsText(undefined)).toBeNull()
+    expect(recordingMsText(NaN)).toBeNull()
     expect(recordingMsText(0.4)).toBeNull()
     expect(recordingMsText(0.5)).toBe('1 ms')
     expect(recordingMsText(1200.4)).toBe('1200 ms')
