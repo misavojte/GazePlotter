@@ -9,7 +9,8 @@ import {
   type BeeswarmLayout,
 } from '../src/lib/plots/shared/distribution/beeswarm/renderers'
 import { timelineDomain } from '../src/lib/plots/shared'
-import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
+import type { CategoryDistribution, SummaryStatistics } from '../src/lib/plots/shared/distribution/types'
+import { computeSummaryStatistics } from '../src/lib/plots/shared/distribution/summaryStatistics'
 import { canvasRecorder } from './helpers/canvasRecorder'
 
 /**
@@ -160,7 +161,7 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
     const l = layoutWith([[100, 500, 900]])
     return { ...l, timeline: timelineDomain(300, 600) }
   }
-  function recordOverlay(stats: Record<string, number>, overlay: 'boxplot' | 'meanSd') {
+  function recordOverlay(stats: Partial<SummaryStatistics>, overlay: 'boxplot' | 'meanSd') {
     const layout = narrowLayout()
     layout.items[0].data = {
       individualValues: [400, 450, 500],
@@ -203,16 +204,8 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   })
 
   it('drops the mean line when the mean itself is off the axis', () => {
-    const on = recordOverlay(
-      { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 0, ci95: 0, participants: 1, whiskerLow: 450, whiskerHigh: 450 },
-      'meanSd'
-    )
-    const off = recordOverlay(
-      { count: 3, mean: 900, median: 900, q1: 400, q3: 500,
-        sd: 0, ci95: 0, participants: 1, whiskerLow: 900, whiskerHigh: 900 },
-      'meanSd'
-    )
+    const on = recordOverlay(computeSummaryStatistics([450, 450, 450]),'meanSd')
+    const off = recordOverlay(computeSummaryStatistics([900, 900, 900]),'meanSd')
     expect(on.some(s => s.lw === 3)).toBe(true)
     expect(off.some(s => s.lw === 3)).toBe(false)
   })
