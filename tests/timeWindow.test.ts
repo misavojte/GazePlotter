@@ -168,6 +168,9 @@ describe('time windows from events', () => {
     expect(text({ startEvent: 'Task start', start: 200, endEvent: 'Response' })).toBe('t ∈ [Task start + 200 ms, next Response]')
     expect(text({ startEvent: 'Task start', endEvent: 'Task start', end: 2000 })).toBe('t ∈ [Task start, Task start + 2000 ms]')
     expect(text({ startEvent: 'Task start', start: -500, endEvent: 'Task start' })).toBe('t ∈ [Task start − 500 ms, Task start]')
+    // Negative ties round away from zero (Math.round would give 500).
+    expect(text({ startEvent: 'Task start', start: -500.5 })).toBe('t ≥ Task start − 501 ms')
+    expect(text({ startEvent: 'Task start', endEvent: 'Response', end: -500.5 })).toBe('t ∈ [Task start, next Response − 501 ms]')
     expect(text({ startEvent: 'Question', startOccurrence: 2, endEvent: 'Answer', endOccurrence: 2 })).toBe(
       't ∈ [2nd Question, 2nd following Answer]'
     )
@@ -211,6 +214,9 @@ describe('time windows from events', () => {
     expect(locked({ timelineEndEvent: 'Response' })).toBe('t ∈ [0, next Response]')
     expect(locked({ timelineEndEvent: 'Task start', timelineEnd: 2000 })).toBe('t ∈ [0, 2000] ms')
     expect(locked({ timelineStart: -500, timelineEndEvent: 'Task start' })).toBe('t ∈ [−500, 0] ms')
+    // Negative ties round away from zero.
+    expect(locked({ timelineStart: -500.5, timelineEndEvent: 'Task start' })).toBe('t ∈ [−501, 0] ms')
+    expect(locked({ timelineEndEvent: 'Response', timelineEnd: -500.5 })).toBe('t ∈ [0, next Response − 501 ms]')
     expect(locked({ timelineStart: 200 })).toBe('t ≥ 200 ms')
     expect(locked({ timelineStart: 200, timelineEndEvent: 'Response' })).toBe('t ∈ [200 ms, next Response]')
   })

@@ -6,7 +6,7 @@ import { roundHalfAway } from './math'
 
 /**
  * Formats a number to a specific number of decimal places
- * Uses a rounding behavior that rounds 0.5 and above up
+ * Ties round away from zero (-10.5 gives -11, like 10.5 gives 11)
  *
  * @param value The number to format
  * @param decimalPlaces Number of decimal places (default: 1)

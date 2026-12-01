@@ -8,7 +8,7 @@
  * value axis feed both the gutters and the scene, so the chrome computes them
  * and the scene reads them back from `ctx.chrome`.
  */
-import { clamp } from '$lib/shared/math'
+import { clamp, roundHalfAway } from '$lib/shared/math'
 import { samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { percentileSorted } from '$lib/metrics/core/numeric'
@@ -389,8 +389,8 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
         {
           key: w ? 'Window' : 'Time',
           value: w
-            ? `${Math.round(w.windowStartMs)}–${Math.round(w.windowEndMs)} ms`
-            : `${Math.round(t)} ms`,
+            ? `${roundHalfAway(w.windowStartMs)}–${roundHalfAway(w.windowEndMs)} ms`
+            : `${roundHalfAway(t)} ms`,
         },
         { key: data.yAxisLabel, value: w ? w.value.toFixed(2) : 'No data' },
       ],
