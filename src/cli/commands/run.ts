@@ -119,12 +119,12 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     if (!(error instanceof RangeError && /string length/i.test(error.message))) throw error
     throw new Error(
       'The table is too large to build. Ask for fewer metrics, participants, or stimuli; ' +
-        'a transition matrix has a row for every pair of AOIs, so grouping AOIs (renames in an Analysis) shrinks it most.'
+        'a transition matrix has a row for every pair of AOIs, so grouping AOIs (renaming them to one name) shrinks it most.'
     )
   })
   if (result.rows === 0) {
-    if (!values.lenient) throw new Unmatched('the table has no rows')
-    io.stderr('warning: no rows\n')
+    // Never done, --lenient or not: exit 0 is read as a result.
+    throw new Unmatched('the table has no rows')
   }
   for (const id of result.refMissing)
     io.stderr(`warning: ${id}: AOI, type or channel missing on some stimuli (empty there)\n`)

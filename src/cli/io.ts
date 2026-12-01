@@ -39,7 +39,7 @@ export function settle(unmatched: string[], lenient: boolean, io: Io, undone: 'w
   if (unmatched.length === 0) return []
   const list = unmatched.map(item => `  ${item}`).join('\n')
   if (!lenient)
-    throw new Unmatched(`could not apply, so nothing was ${undone}:\n${list}\n--lenient goes on without these.`)
+    throw new Unmatched(`could not apply, so nothing was ${undone}:\n${list}\n--lenient goes on without these; it does not correct them.`)
   io.stderr(`warning: went on without:\n${list}\n`)
   return unmatched
 }

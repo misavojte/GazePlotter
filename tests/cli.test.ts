@@ -382,7 +382,7 @@ describe('cli', () => {
         '  metric eventCount needs event data, which these files do not have\n' +
         '  metric fixationCount-any-windowed is cut into time windows, which only --format long holds\n' +
         '  metric Recurrence rate is rqaRec again\n' +
-        '--lenient goes on without these.\n'
+        '--lenient goes on without these; it does not correct them.\n'
     )
   })
 
@@ -416,7 +416,7 @@ describe('cli', () => {
     expect(ghost.err).toBe(
       'gazeplotter: could not apply, so nothing was computed:\n' +
         '  no participant Ghost. There is P1, P2.\n  no participant P3. Did you mean P1, P2?\n' +
-        '--lenient goes on without these.\n'
+        '--lenient goes on without these; it does not correct them.\n'
     )
     const lenient = await run(['run', rec, '--metrics', 'fixationCount-any', '--participants', 'P1,Ghost', '--lenient'])
     expect(lenient.code).toBe(0)
@@ -426,9 +426,10 @@ describe('cli', () => {
     const none = await run(['run', rec, '--metrics', 'all', '--participants', 'P2', '--stimuli', 'Map_B'])
     expect(none.code).toBe(2)
     expect(none.err).toMatch(/^warning: not table-shaped, left out: .*\ngazeplotter: the table has no rows\n$/)
+    // An empty table is never done, --lenient or not: an agent reads exit 0 as a result.
     const empty = await run(['run', rec, '--metrics', 'visitCount', '--participants', 'P2', '--stimuli', 'Map_B', '--lenient'])
-    expect(empty.code).toBe(0)
-    expect(empty.err).toBe('warning: no rows\n')
+    expect(empty.code).toBe(2)
+    expect(empty.err).toBe('gazeplotter: the table has no rows\n')
     // A selection without members is said to be one, and a missing stimulus brings no false report with it.
     const hollow = ['--do', 'selection participants Nobody =', '--do', 'metric r1 = visitCount of aoi Region_1 across mean']
     expect((await run(['run', rec, ...hollow, '--participants', 'Nobody', '--stimuli', 'Ghost'])).err).toBe(
@@ -436,7 +437,7 @@ describe('cli', () => {
         'metric r1 = visitCount of aoi Region_1 across mean: added\n' +
         'gazeplotter: could not apply, so nothing was computed:\n' +
         '  selection Nobody has no participants\n  no stimulus Ghost. There is Map_A, Map_B.\n' +
-        '--lenient goes on without these.\n'
+        '--lenient goes on without these; it does not correct them.\n'
     )
   })
 
@@ -515,7 +516,7 @@ describe('cli', () => {
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean selection?')
     expect(refused.err).toContain(': metric sum: no parameter mode (it has none)\n')
-    expect(refused.err).toContain('--lenient goes on without these.\n')
+    expect(refused.err).toContain('--lenient goes on without these; it does not correct them.\n')
     await expect(readFile(out, 'utf8')).rejects.toThrow()
 
     const lenient = await run(['run', rec, '--metrics', 'all', ...flawed, '--out', out, '--lenient', '--stimuli', 'Map_A'])
