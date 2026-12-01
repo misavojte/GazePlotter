@@ -72,6 +72,13 @@ export function parseNamePattern(source: string, reserved: readonly string[] = [
   }
 }
 
+/** The first `base (n)` with n >= from that `isTaken` does not claim. */
+export function withFreeSuffix(base: string, isTaken: (name: string) => boolean, from = 2): string {
+  let n = from
+  while (isTaken(`${base} (${n})`)) n++
+  return `${base} (${n})`
+}
+
 /** The levels of each factor over some rows, in first-seen order, or
  *  numerically where all are numbers (`1, 2, 10`, not `1, 10, 2`). */
 export function factorLevels(rows: readonly (readonly string[])[], count: number): string[][] {

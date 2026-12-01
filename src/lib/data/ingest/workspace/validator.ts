@@ -1,5 +1,5 @@
 import type { DataCapabilities, DataType, RawIngestPayload, BinarySegmentBuffers } from '$lib/data/types'
-import { withFreeSuffix } from '$lib/shared/format'
+import { withFreeSuffix } from '$lib/shared/namePattern'
 import {
   jsonSegmentsToBinary,
   reservedFixationName,
