@@ -552,48 +552,13 @@ describe('cli', () => {
     const padded = ops('metric p = visitCount of aoi " Region_1 " across mean')
     expect((await run(['run', rec, '--metrics', 'all', ...padded])).err).toContain('no AOI  Region_1 . Did you mean Region_1')
 
-    // One row per item of --participants: the mean across its participants, with N and SD.
-    const groups = ops(
-      'select participants Pair P1 P2',
-      'metric n = fixationCount of any fixation across mean',
-      'metric total = fixationCount of any fixation across sum'
-    )
-    const each = await run(['run', rec, '--metrics', 'n,total', ...groups, '--participants', 'P1,P2'])
-    const table = (text: string) => text.trim().split('\n').map(line => line.split(','))
-    const perParticipant = table(each.out)
-    const value = (name: string, stimulus: string, metric: string) =>
-      Number(perParticipant.find(r => r[1] === name && r[2] === stimulus && r[3] === metric)?.at(-1))
-    const summary = await run(['run', rec, '--metrics', 'n,total', ...groups, '--participants', 'Pair,P1', '--per', 'selection'])
-    expect(summary.code).toBe(0)
-    const rows = table(summary.out)
-    expect(rows[0]).toEqual(['Selection', 'Stimulus', 'Metric', 'Unit', 'Reduction', 'Value', 'N', 'SD'])
-    const stimulus = rows[1][1]
-    const [a, b] = [value('P1', stimulus, 'n'), value('P2', stimulus, 'n')]
-    const row = (selection: string, metric: string) => rows.find(r => r[0] === selection && r[1] === stimulus && r[2] === metric)!
-    expect(row('Pair', 'n')[4]).toBe('mean')
-    expect(Number(row('Pair', 'n')[5])).toBeCloseTo((a + b) / 2)
-    expect(row('Pair', 'n')[6]).toBe('2')
-    expect(Number(row('Pair', 'n')[7])).toBeCloseTo(Math.abs(a - b) / Math.SQRT2)
-    expect(row('Pair', 'total').slice(4, 6)).toEqual(['sum', String(a + b)])
-    expect(row('P1', 'n').slice(4)).toEqual(['mean', String(a), '1', ''])
     // A duration can only be averaged across participants: a sum of it is refused where it is written, with the way out.
     const summed = ops('metric d = fixationDuration of any fixation across sum')
     const noSum = await run(['run', rec, '--metrics', 'd', ...summed])
     expect(noSum.code).toBe(2)
     expect(noSum.err).toContain('across sum does not apply to fixationDuration, which can only be averaged across participants: write across mean (help operations metric)\n')
-    // An item asked for twice is one item; every instance is asked for, and those between participants are left out, said.
-    const twiceAsked = await run(['run', rec, '--metrics', 'n,total', ...groups, '--participants', 'Pair,Pair', '--per', 'selection'])
-    expect(table(twiceAsked.out).filter(r => r[0] === 'Pair' && r[1] === stimulus && r[2] === 'n').length).toBe(1)
-    const every = await run(['run', rec, '--metrics', 'all', '--per', 'selection'])
-    expect(every.code).toBe(0)
-    expect(every.err).toMatch(/warning: not table-shaped, left out: .*participantPairSimilarity/)
-    // It is a long table, and a metric between participants has no value for one selection.
-    expect((await run(['run', rec, '--metrics', 'visitCount', '--per', 'selection', '--format', 'wide'])).err).toContain(
-      '--per selection needs --format long'
-    )
-    expect((await run(['run', rec, '--metrics', 'visitCount', '--per', 'group'])).err).toContain(
-      '--per is participant or selection, not group.'
-    )
+    // No table across participants (yet): --per is not an option.
+    expect((await run(['run', rec, '--metrics', 'visitCount', '--per', 'selection'])).err).toContain('Unknown option --per.')
 
     // An AOI that only some stimuli have is a warning: its value is empty there.
     const partly = await run(['run', rec, ...flawed, '--lenient', '--metrics', 'partly', '--participants', 'P2'])
@@ -644,9 +609,6 @@ describe('cli', () => {
     // Said for the person to confirm: the levels, and that the grid is not full.
     expect(long.notes).toContain('task: Map, Photo, Text; difficulty: easy, hard; 4/6 combinations')
 
-    // Wide, and a summary per selection: the same columns after Stimulus.
-    expect((await run(['run', rec, '--metrics', 'scalar', '--format', 'wide', ...by])).out).toMatch(/^Participant_ID,Participant,Stimulus,task,difficulty,/)
-    expect((await run([...metric, '--per', 'selection', ...by])).out).toMatch(/^Selection,Stimulus,task,difficulty,/)
 
     // Names that do not fit stop the study from being made, each said once; --lenient leaves their cells empty.
     const odd = await run([...metric, ...design('{task}_easy')])

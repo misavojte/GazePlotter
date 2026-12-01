@@ -193,7 +193,7 @@ export function metricDetail(id: string) {
         (kind === 'matrix-aggregate' ? '; add `excluding self-transitions` to leave out self-transitions' : ''),
       ...(fitsKind(kind) ? {} : { table: false }),
     })),
-    /** The values `across` takes: how participants' values become one, in a table per selection and in plots. */
+    /** The values `across` takes: how participants' values become one in the plots that summarise participants. */
     reductions: soundReductions(meta.measurementClass),
     /** The one used when an entry sets none. */
     ...(soundReductions(meta.measurementClass).length > 0 ? { reduction: effectiveReduction(meta, undefined) } : {}),

@@ -116,7 +116,7 @@ eye-movement types, as saved in the app's libraries. Make one with `select`,
 and use it by its name:
 
 - `--participants` and `--stimuli` take selection names, names and patterns
-  mixed (see `--per selection` for one row per selection).
+  mixed.
 - `--aois` takes AOI selection names, AOI names and patterns. It narrows the
   table as an AOI selection narrows a plot: fixations on the AOIs left out
   count as `No_AOI`, so nothing is dropped and `Any_Fixation` stays the same.
@@ -154,9 +154,9 @@ metric early = fixationCount of any fixation window 1000ms step 500ms across mea
   one number, where the scope gives one (`any fixation`, `aoi`, `type`,
   `channel`). It is *within* a participant.
 - **`across mean|sum`** then reduces the participants' values to one. It is
-  *between* participants, and `run` applies it with `--per selection` (one row
-  per selection, with `N` and `SD`); the default table has a row per
-  participant, so `across` is not applied there. `across sum` is only for what adds up (counts,
+  *between* participants, where the app's plots summarise participants (the
+  [Stimulus Comparison](/docs/visualizations/stimulus-comparison/), for one);
+  the table has a row per participant, so `run` never applies it. `across sum` is only for what adds up (counts,
   durations in total); a duration, a share, a probability or a latency is
   averaged, and `across sum` on one is refused with the way out. A median
   fixation duration is therefore the mean, across participants, of each
@@ -342,7 +342,6 @@ Options for `run`:
 | `--stimuli <names>` | The same for stimuli. Default: all |
 | `--aois <names>` | AOI selections, AOI names or `*` patterns, comma-separated: the other AOIs count as `No_AOI`, as in a plot with an AOI selection. Default: every AOI |
 | `--hide-no-aoi` | Leave out the `No_AOI` rows and columns, as a plot's Hide No AOI toggle does; no other value changes |
-| `--per participant` or `selection` | One row per participant and stimulus, or one per item of `--participants` and stimulus. See [Summaries across participants](#summaries-across-participants). Default: participant |
 | `--format long` or `wide` | Table layout, as in the app. Default: long |
 | `--start`, `--end` (ms, or event+ms) | Time range in milliseconds of recording time, or from an event's first onset in each trial (`"Task start+200"`). Omitting `--end` means the recording end; `--start` alone is allowed |
 | `--codebook` | Also write the codebook beside the table. Needs `--out` |
@@ -386,7 +385,7 @@ gazeplotter run study.gazeplotter --metrics scalar --out trials.csv
 The design is stored in the study, so `run` needs nothing more.
 
 `Map_easy` becomes `task = Map`, `difficulty = easy`. The columns follow `Stimulus` in every layout
-(long, wide, `--per selection`); rows are still one per participant and stimulus.
+(long and wide); rows are still one per participant and stimulus.
 
 - The text outside the braces (here `_`) must match exactly, case included, over the whole name. It is
   how the tool finds where one part ends. A part takes one or more characters.
@@ -399,36 +398,6 @@ The design is stored in the study, so `run` needs nothing more.
 - A note shows how the names were read: each factor's levels, and how many of their combinations the
   stimuli fill, so a design that is not a full grid shows before it is analysed. `<stem>.run.json` keeps
   the pattern and the levels (`design`).
-
-### Summaries across participants
-
-`--per selection` gives one row per item of `--participants` and stimulus
-where there would be one per participant: an item is a saved participant
-selection, a name, or a pattern, and without `--participants` all
-participants are one row named `All`.
-
-```sh
-gazeplotter run study.gazeplotter --metrics all --participants Experts,Novices --per selection --out groups.csv
-```
-
-The `Selection` column takes the place of the participant columns, and each
-`Value` has `Reduction`, `N` and `SD` beside it. The value reduces the
-participants' values, each computed as in the table per participant:
-`Reduction` says whether it is their `mean` or their `sum`. A metric has a
-default (`help metrics <metric>` prints `reduction`, and `reductions` for what it
-allows: a count can be summed, a duration only averaged), and a metric entry
-sets its own with `across sum` or `across mean`.
-`N` is the number of participants with a value: one with no fixation on a
-stimulus is not among them, and neither is one for whom the value is
-undefined. `SD` is the sample standard deviation (n − 1) of their values,
-also beside a sum, and empty for fewer than two. Where `Reduction` is
-`mean`, these are the numbers the [Stimulus Comparison](/docs/visualizations/stimulus-comparison/)
-plot draws; the plot always draws the mean. The table is long only (pivot it
-for a wide one). A metric that compares participants with each other has no
-value per selection: asked for by name it is not applied, and with `all` it
-is left out with a warning. A member of a
-selection may be a pattern (`select participants Early "P0*"`). For a median, an interval,
-or a model, take the table per participant.
 
 The run record lists the study with its SHA-256, the recordings it was
 made from with their size and SHA-256, the participants, stimuli, and metric ids

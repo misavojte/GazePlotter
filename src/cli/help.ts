@@ -32,7 +32,6 @@ Options for run:
   --stimuli <names>        The same for stimuli
   --aois <names>           AOI selections or AOI names (or patterns), comma-separated: the other AOIs count as No_AOI (default: all)
   --hide-no-aoi            Leave out the No_AOI rows and columns; no value changes, as a plot's Hide No AOI
-  --per <participant|selection>  Rows per participant (default: no across), or per item of --participants: each metric's across (mean or sum), N, SD
   --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
   --format <long|wide>     Table layout (default: long)
   --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
@@ -92,9 +91,9 @@ const METRIC_CLAUSES = [
   '  stat mean|median|max|min       after of any fixation, aoi, type or channel: collapses each participant\'s values to one number (within participant)',
   '  excluding self-transitions     after of total',
   '  window <n>ms [step <n>ms]      time windows; the unit is the metric\'s own and is written: ms, or fix (fixations) for the recurrence metrics',
-  '  across mean|sum                then reduces the participants\' values to one (between participants); sum only for what adds up (counts, durations),',
-  '                                 a share, a probability or a latency is averaged: across mean. run applies it with --per selection (one row per',
-  '                                 selection, with N and SD); the default table has a row per participant and no across',
+  '  across mean|sum                then reduces the participants\' values to one (between participants), where the app\'s plots summarise',
+  '                                 participants; sum only for what adds up (counts, durations), a share, a probability or a latency is',
+  '                                 averaged: across mean. The table has a row per participant: run never applies across',
   '  label <text>                   the name shown for it (default: the id)',
   'A name that is also a keyword (all, stat, to, window, ...) goes in quotes: of aoi "stat". #3 is the AOI in position 3.',
   'A metric of an id that exists is replaced.',

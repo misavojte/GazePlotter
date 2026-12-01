@@ -7,7 +7,6 @@ export const OPTIONS = {
   stimuli: { type: 'string' },
   aois: { type: 'string' },
   'hide-no-aoi': { type: 'boolean', default: false },
-  per: { type: 'string', default: 'participant' },
   format: { type: 'string', default: 'long' },
   start: { type: 'string' },
   end: { type: 'string' },
@@ -47,12 +46,9 @@ export const hasValue = (value: string | undefined, inline: boolean | undefined,
   !!value && (inline || !value.startsWith('--')) && (!list || /[^,\s]/.test(value))
 
 /** Every problem with the option values. */
-export function valueProblems({ format, per, decimal, start, end, codebook, out, prompt }: Values): string[] {
+export function valueProblems({ format, decimal, start, end, codebook, out, prompt }: Values): string[] {
   const problems: string[] = []
   if (format !== 'long' && format !== 'wide') problems.push(`--format is long or wide, not ${format}.`)
-  if (per !== 'participant' && per !== 'selection') problems.push(`--per is participant or selection, not ${per}.`)
-  else if (per === 'selection' && format === 'wide')
-    problems.push('--per selection needs --format long: each value has its N and SD beside it (pivot that table for a wide one).')
   if (decimal !== '.' && decimal !== ',') problems.push(`--decimal is . or , not ${decimal}`)
   if (codebook && !out) problems.push('--codebook needs --out: the codebook is a second file.')
   if (out && (/(^|[\\/])\.?(\.csv)?$/i.test(out) || out.includes('*')))

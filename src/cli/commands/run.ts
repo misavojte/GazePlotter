@@ -5,8 +5,7 @@ import { getEventChannels, getParticipant, getStimuli, getStimulus } from '$lib/
 import { exportMetrics, inDefaultExport, noFixationText } from '$lib/data/export/mappers/metrics'
 import { eventRangeText } from '$lib/data/engine/timeWindow'
 import { timeRangeQualifier } from '$lib/plots/shared/labels'
-import { getMetric, listMetrics } from '$lib/metrics/core/defineMetric'
-import { soundReductions } from '$lib/metrics/core/measurement'
+import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { projectionOutputShape } from '$lib/metrics/core/projection'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { createDefaultMetricInstances, createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
@@ -48,16 +47,10 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const made = out && engine.metadata!.source?.inputs.find(i => i.name.toLowerCase() === basename(out).toLowerCase())
   if (made) throw new Error(`--out ${values.out} is named like ${made.name}, a recording this study was made from; choose another name.`)
   const instances = engine.metadata!.metricInstances
-  const perSelection = values.per === 'selection'
-  // A between-participants metric has no per-participant value to reduce across a selection.
-  const whyNot = (inst: MetricInstance) =>
-    perSelection && projectionOutputShape(inst.projection) === 'participant-pair-matrix'
-      ? 'compares participants with each other, so it has no value per selection'
-      : unfit(inst, format, engine.capabilities)
+  const whyNot = (inst: MetricInstance) => unfit(inst, format, engine.capabilities)
   // A table column is a configured instance (base, parameters, projection), so the choice is explicit.
   const fit = instances.filter(i => !whyNot(i))
-  const groups = entityGroups(engine, 'participants', values.participants, unmatched)
-  const participantIds = [...new Set(groups.flatMap(g => g.keys))]
+  const participantIds = [...new Set(entityGroups(engine, 'participants', values.participants, unmatched).flatMap(g => g.keys))]
   const stimulusIds = [...new Set(entityGroups(engine, 'stimuli', values.stimuli, unmatched).flatMap(g => g.keys))]
   const aois = aoiNames(engine, values.aois, unmatched)
   const pattern = engine.metadata!.design?.stimulus
@@ -121,13 +114,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const missing = missingReferences(engine, chosen)
   unmatched.push(...missing.map(m => m.why))
   chosen = chosen.filter(inst => !missing.some(m => m.id === inst.id))
-  // Summing what can only be averaged would report a mean under a sum's name.
-  const unsound = perSelection
-    ? chosen.filter(i => i.reduction && !soundReductions(getMetric(i.baseId)?.meta.measurementClass ?? 'relational').includes(i.reduction))
-    : []
-  for (const inst of unsound)
-    unmatched.push(`metric ${inst.id}: reduction ${inst.reduction} does not apply to ${inst.baseId}, which can only be averaged`)
-  chosen = chosen.filter(inst => !unsound.includes(inst))
   const notApplied = settle(unmatched, values.lenient, io, 'computed')
   if (leftOut.length > 0)
     io.stderr(
@@ -142,7 +128,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const result = await exportMetrics(engine, {
     fileName: 'metrics',
     participantIds,
-    ...(perSelection ? { groups: groups.map(g => ({ name: g.name, participantIds: g.keys })) } : {}),
     stimulusIds,
     ...(aois ? { aoiNames: aois } : {}),
     ...(by ? { factors: by } : {}),
@@ -191,7 +176,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     })
   await write(out, lines(result.dataContent))
   if (result.codebookContent !== null) await write(`${stem}-codebook.csv`, lines(result.codebookContent))
-  const kept = (['metrics', 'participants', 'stimuli', 'aois', 'per', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+  const kept = (['metrics', 'participants', 'stimuli', 'aois', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
     values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
       ? [`--${name}=${values[name]}`]
       : []
@@ -212,7 +197,6 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
       timeEnd,
       ...(rangeText && (startBound.event || endBound.event) ? { timeRange: rangeText } : {}),
       format,
-      per: values.per,
       decimal,
       rows: result.rows,
       noFixation: result.noFixation,

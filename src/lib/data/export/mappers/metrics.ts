@@ -26,10 +26,7 @@ import {
   projectionOutputShape,
   windowLabel,
   windowOf,
-  reduceFinite,
-  resolveReduction,
 } from '$lib/metrics'
-import { sampleSd } from '$lib/metrics/core/numeric'
 import {
   formatNumberForCsv,
   generateCsvString,
@@ -86,14 +83,6 @@ export type MetricDataExportOptions = {
    *  presets in the modal, never an export parameter: the export
    *  receives exactly the participants it emits. */
   participantIds: number[]
-  /**
-   * Long format only: one row per group and stimulus where there would be one
-   * per participant. The value is the metric's reduction across the group's
-   * participants (the mean of their values or their sum: the instance's, else
-   * the metric's default), the same as a plot that reduces across participants
-   * draws, named in `Reduction`, with `N` (participants with a value) and `SD`.
-   */
-  groups?: { name: string; participantIds: number[] }[]
   stimulusIds: number[]
   /**
    * Conditions of each stimulus as columns right after `Stimulus`, in every
@@ -283,7 +272,7 @@ export const KEY_COLUMNS = ['Participant_ID', 'Participant', 'Stimulus'] as cons
 /** Every column a table can have besides one per metric: a factor may not be named like one. */
 export const TABLE_COLUMNS = [
   ...KEY_COLUMNS, 'Window_Start', 'Window_End', 'AOI', 'From_AOI', 'To_AOI',
-  'Participant_B', 'Metric', 'Unit', 'Value', 'Selection', 'Reduction', 'N', 'SD',
+  'Participant_B', 'Metric', 'Unit', 'Value',
 ] as const
 
 const sanitizeColumnName = (name: string): string => name.replace(/\s+/g, '_')
@@ -483,68 +472,6 @@ export async function exportMetrics(
       if (cols.needParticipantB) row.push(cell.participantB ?? '')
       row.push(label, unit, formatNumberForCsv(cell.value, decimalSeparator))
       dataRows.push(row)
-    }
-
-    if (options.groups) {
-      if (relationalInstances.length > 0)
-        throw new Error('A metric that compares participants with each other has no value per group')
-      // The participant columns give way to the group's name; N and SD follow the value.
-      // Which reduction a value is goes beside it: a metric's own default may be the sum.
-      const groupHeader = ['Selection', ...header.slice(2, -1), 'Reduction', 'Value', 'N', 'SD']
-      for (const stimulusId of options.stimulusIds) {
-        const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-        for (const group of options.groups) {
-          const participantIds = recorded(stimulusId, group.participantIds)
-          // Each participant's cells first, as in the table per participant;
-          // then one row per cell, reduced across those who have a value there.
-          const cells = new Map<string, { inst: MetricInstance; unit: string; cell: ExportCell; values: number[] }>()
-          for (const participantId of participantIds) {
-            const window = windowOf(stimulusId, participantId)
-            if (!window) continue
-            const scope: Scope = {
-              engine,
-              stimulusId,
-              participantId,
-              ...window,
-              aoiSelectionId,
-            }
-            const batchResult = queryBatch(perParticipantInstances, scope)
-            for (const inst of perParticipantInstances) {
-              const result = batchResult.get(inst.id)
-              if (!result) continue
-              if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
-              for (const cell of resultCells(result, inst, aoiNames)) {
-                if (!keepCell(cell)) continue
-                const key = `${wideColId(inst.id, cell)}|${cell.window?.start ?? ''}`
-                const entry = cells.get(key) ?? { inst, unit: result.unit, cell, values: [] }
-                if (Number.isFinite(cell.value)) entry.values.push(cell.value)
-                cells.set(key, entry)
-              }
-            }
-          }
-          for (const { inst, unit, cell, values } of cells.values()) {
-            const n = values.length
-            const reduction = resolveReduction(inst)
-            const value = reduceFinite(values, reduction)
-            const sd = sampleSd(values, reduceFinite(values, 'mean'))
-            const row = [group.name, ...stimulusCells(stimulusId)]
-            if (cols.needWindow)
-              row.push(cell.window ? cell.window.start.toString() : '', cell.window ? cell.window.end.toString() : '')
-            if (cols.needAoi) row.push(cell.aoi ? slotText(cell.aoi) : '')
-            if (cols.needMatrix) row.push(cell.fromAoi ? slotText(cell.fromAoi) : '', cell.toAoi ? slotText(cell.toAoi) : '')
-            row.push(
-              resolvedLabels.get(inst.id) ?? inst.label,
-              unit,
-              reduction,
-              formatNumberForCsv(value, decimalSeparator),
-              n.toString(),
-              formatNumberForCsv(sd, decimalSeparator)
-            )
-            dataRows.push(row)
-          }
-        }
-      }
-      return buildResponse(generateCsvString(groupHeader, dataRows, options.csvOptions))
     }
 
     for (const stimulusId of options.stimulusIds) {

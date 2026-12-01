@@ -203,22 +203,6 @@ describe('Metric Data Export Mapping', () => {
     expect(header).toContain('Fixated_No_AOI')
   })
 
-  it('grouped export: SD is about the mean even when the group value is a sum', async () => {
-    const data = createTestData()
-    data.metricInstances.find(i => i.id === 'absoluteTime-inst')!.reduction = 'sum'
-
-    const res = await exportWith(loadedEngine(data), {
-      metricInstanceIds: ['absoluteTime-inst'],
-      groups: [{ name: 'All', participantIds: [0, 1] }],
-    })
-
-    // Nav dwell is 1000 and 500: sum 1500, mean 750, sample SD = sqrt(2 * 250^2) = 250 * sqrt(2)
-    const nav = res.dataContent.split('\n').find(l => l.split(',')[2] === 'Nav')!.split(',')
-    expect(nav.slice(5, 8)).toEqual(['sum', '1500', '2'])
-    // Written to 7 significant digits.
-    expect(nav[8]).toBe('353.5534')
-  })
-
   it('exports long format with windowed instances, adding Window_Start and Window_End columns', async () => {
     const engine = loadedEngine()
 
