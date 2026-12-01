@@ -32,6 +32,16 @@ describe('colorUtils', () => {
       )
     })
 
+    it('should interpolate at fractional factors', () => {
+      expect(interpolateColor('#000000', '#FF6432', 0.25)).toBe('#40190d')
+      expect(interpolateColor('#000000', '#FF6432', 0.75)).toBe('#bf4b26')
+    })
+
+    it('should accept 3-digit shorthand on either end', () => {
+      expect(interpolateColor('#03F', '#FFF', 0.5)).toBe('#8099ff')
+      expect(interpolateColor('#000000', '#0F0', 0.5)).toBe('#008000')
+    })
+
     it('should handle same color interpolation', () => {
       expect(normalizeHex(interpolateColor('#FF0000', '#FF0000', 0.5))).toBe(
         '#ff0000'
@@ -117,6 +127,14 @@ describe('colorUtils', () => {
     it('should handle edge cases', () => {
       // Gray at exactly 50% brightness
       expect(isDarkColor('#7F7F7F')).toBe(true)
+    })
+  })
+
+  describe('3-digit shorthand contrast', () => {
+    it('should classify shorthand like its expanded form', () => {
+      expect(isDarkColor('#03F')).toBe(true)
+      expect(isDarkColor('#FF0')).toBe(false)
+      expect(getContrastTextColor('#03F')).toBe('#FFFFFF')
     })
   })
 

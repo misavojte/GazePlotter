@@ -15,21 +15,14 @@ export function interpolateColor(
   if (factor <= 0) return color1
   if (factor >= 1) return color2
 
-  // Parse hex colors once and interpolate
-  // Using a slightly more efficient parsing approach if it's always #RRGGBB
-  const r1 = parseInt(color1.substring(1, 3), 16)
-  const g1 = parseInt(color1.substring(3, 5), 16)
-  const b1 = parseInt(color1.substring(5, 7), 16)
+  const c1 = hexToRgb(color1)
+  const c2 = hexToRgb(color2)
 
-  const r2 = parseInt(color2.substring(1, 3), 16)
-  const g2 = parseInt(color2.substring(3, 5), 16)
-  const b2 = parseInt(color2.substring(5, 7), 16)
-
-  const r = Math.round(r1 + factor * (r2 - r1))
-  const g = Math.round(g1 + factor * (g2 - g1))
-  const b = Math.round(b1 + factor * (b2 - b1))
-
-  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`
+  return rgbToHex(
+    c1.r + factor * (c2.r - c1.r),
+    c1.g + factor * (c2.g - c1.g),
+    c1.b + factor * (c2.b - c1.b)
+  )
 }
 
 /**
