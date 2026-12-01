@@ -37,7 +37,7 @@ export const toNested = (data: DataType): NestedDataset => {
     spatialData,
     eventData: {
       ...data.eventData,
-      events: cloneEvents(data.eventData.events ?? []),
+      events: cloneSegments(data.eventData.events ?? []),
     },
   }
 }
@@ -56,7 +56,7 @@ export const fromNested = (nested: NestedDataset): DataType => {
 export const displayedNameOf = (row: string[] | undefined): string =>
   (row?.[1] ?? row?.[0] ?? '').trim()
 
-/** Deep clone of `segments[stimulus][participant][segment][field]`. */
+/** Deep clone of `segments[stimulus][participant][segment][field]`; also fits `events[stimulus][channel][participant][i]`. */
 export const cloneSegments = (g: number[][][][]): number[][][][] =>
   g.map(stim => stim.map(cell => cell.map(seg => seg.slice())))
 
@@ -65,10 +65,6 @@ export const cloneSpatial = (
   g: (number[] | null)[][][]
 ): (number[] | null)[][][] =>
   g.map(stim => stim.map(cell => cell.map(pt => (pt ? pt.slice() : null))))
-
-/** Deep clone of `events[stimulus][channel][participant]` flat occurrence buffers. */
-const cloneEvents = (e: number[][][][]): number[][][][] =>
-  e.map(stim => stim.map(ch => ch.map(p => p.slice())))
 
 /**
  * Drop the merge entry being inverted by its natural key, not reference
