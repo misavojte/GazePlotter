@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatAmount, formatCompact } from '../src/lib/plots/shared/labels'
+import { formatAmount, formatCompact, formatGaze } from '../src/lib/plots/shared/labels'
 
 describe('shared label formatters', () => {
   it('formats amounts in plain digits, never grouping thousands', () => {
@@ -16,5 +16,30 @@ describe('shared label formatters', () => {
     expect(formatCompact(8.32)).toBe('8.3')
     expect(formatCompact(0.04)).toBe('0.040')
     expect(formatCompact(1234.56)).toBe('1235')
+  })
+
+  it('formatGaze rounds to whole numbers from 10 up and keeps three significant digits below', () => {
+    expect(formatGaze(0)).toBe('0')
+    expect(formatGaze(-0)).toBe('0')
+    expect(formatGaze(0.12345)).toBe('0.123')
+    expect(formatGaze(9.99)).toBe('9.99')
+    expect(formatGaze(9.996)).toBe('10')
+    expect(formatGaze(10)).toBe('10')
+    expect(formatGaze(10.4)).toBe('10')
+    expect(formatGaze(10.5)).toBe('11')
+    expect(formatGaze(-5.5)).toBe('-5.5')
+    expect(formatGaze(-9.99)).toBe('-9.99')
+    expect(formatGaze(-10.5)).toBe('-10')
+    expect(formatGaze(NaN)).toBe('NaN')
+  })
+
+  it('formatCompact handles zero, negatives, NaN and the unit argument', () => {
+    expect(formatCompact(0)).toBe('0')
+    expect(formatCompact(-3)).toBe('-3')
+    expect(formatCompact(2.5, 'px')).toBe('2.5 px')
+    expect(formatCompact(0.04, 'ms')).toBe('0.040 ms')
+    expect(formatCompact(5, '')).toBe('5')
+    expect(formatCompact(NaN)).toBe('NaN')
+    expect(formatCompact(NaN, 'ms')).toBe('NaN ms')
   })
 })
