@@ -92,6 +92,9 @@ export function deriveScanpathSimilarityView(
       yAxisTitle: 'Participant',
       colorScale: resolveScale(settings.colorScale, 'blues'),
       colorValueRange: settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0],
+      // Every pair metric here is a [0, 1] score: auto spans the whole score,
+      // so 0.47 never borrows the colour of "identical". A typed max still wins.
+      boundedMax: 1,
       belowMinColor: settings.belowMinColor,
       aboveMaxColor: settings.aboveMaxColor,
       showBelowMinLabels: settings.showBelowMinLabels,

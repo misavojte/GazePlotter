@@ -72,6 +72,10 @@ export interface MatrixInput {
   /** [min, max]; max 0 = auto (data max, ceiled to `autoMaxDecimals`). */
   colorValueRange?: [number, number]
   autoMaxDecimals?: number
+  /** The metric's upper bound (a [0, 1] score: 1). Auto then means this bound,
+   *  not the data max, so a colour means the same value in every stimulus and
+   *  study; nothing can exceed it, so no above-max cap. */
+  boundedMax?: number
   /** When set, below-range cells paint this instead of clamping to the scale. */
   belowMinColor?: string
   /** When set, cells above an explicit range max paint this instead of clamping. */
@@ -147,7 +151,9 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     const maskDiagonal = input.maskDiagonal ?? false
     const isMasked = (row: number, col: number) => maskDiagonal && row === col
     let max = rangeMax
-    if (max === 0) {
+    if (max === 0 && input.boundedMax !== undefined) {
+      max = input.boundedMax
+    } else if (max === 0) {
       for (let i = 0; i < matrix.length; i++) {
         if (isMasked(Math.floor(i / cols.length), i % cols.length)) continue
         if (matrix[i] > max) max = matrix[i]
