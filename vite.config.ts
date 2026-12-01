@@ -24,6 +24,8 @@ export default defineConfig({
     // Node globals, but modules compiled for the CLIENT (the code the app
     // runs) instead of SSR — see tests/env/nodeClient.js.
     environment: './tests/env/nodeClient.js',
+    // Keeps compiled modules on disk between runs (keyed by file content, config and lockfile): a warm run is ~2x faster.
+    experimental: { fsModuleCache: true },
   },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

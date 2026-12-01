@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, open, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +22,10 @@ describe('DiskFile', () => {
   // Node's openAsBlob reports a 5 GiB file as 1 GiB; a sparse file keeps this cheap.
   it('keeps the whole size of a file past 4 GiB', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'gp-')), 'big.bin')
-    const handle = await open(path, 'w')
+    await writeFile(path, '')
+    // NTFS zero-fills a non-sparse file up to the write offset (5 GiB of disk writes, ~1 min); POSIX is sparse already.
+    if (process.platform === 'win32') execFileSync('fsutil', ['sparse', 'setflag', path])
+    const handle = await open(path, 'r+')
     await handle.write('tail', 5 * 2 ** 30)
     await handle.close()
     const f = await DiskFile.open(path, 'big.bin')
