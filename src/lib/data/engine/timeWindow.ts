@@ -140,6 +140,9 @@ export function isDuring(range: TimeRange): boolean {
 }
 
 
+/** A non-finite bound is absent: the engine and the labels both read it this way. */
+export const finiteBound = (v: number | undefined): number | undefined => (Number.isFinite(v) ? v : undefined)
+
 /**
  * The window of one trial. A window that would start before time 0 starts at
  * 0. See the module comment for how the bounds resolve.
@@ -154,10 +157,8 @@ export function resolveTimeWindow(
   const pick = <T>(list: T[], occurrence: number | undefined): T | undefined =>
     occurrence === -1 ? list.at(-1) : list[(occurrence ?? 1) - 1]
 
-  // A non-finite bound is absent, as the labels read it.
-  const finite = (v: number | undefined) => (Number.isFinite(v) ? v! : 0)
-  const startOffset = finite(range.start)
-  const endOffset = finite(range.end)
+  const startOffset = finiteBound(range.start) ?? 0
+  const endOffset = finiteBound(range.end) ?? 0
   let timeStart = startOffset
   if (range.startEvent) {
     const all = eventOccurrences(engine, stimulusId, participantId, range.startEvent)

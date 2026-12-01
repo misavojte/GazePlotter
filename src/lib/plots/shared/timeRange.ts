@@ -8,6 +8,7 @@ import {
   endIsSameOccurrence,
   eventRangeText,
   eventOccurrences,
+  finiteBound,
   isDuring,
   occurrenceWord,
   offsetText,
@@ -247,8 +248,8 @@ export function axisRangeQualifierOf(s: TimelineRangeSettings): string | null {
   // A non-finite bound is absent, cleaned once so every decision and print sees the same window.
   const range: TimeRange = {
     ...raw,
-    start: Number.isFinite(raw.start) ? raw.start : undefined,
-    end: Number.isFinite(raw.end) ? raw.end : undefined,
+    start: finiteBound(raw.start),
+    end: finiteBound(raw.end),
   }
   const start = range.start ?? 0
   if (isDuring(range)) return 't ∈ [onset, offset]'
