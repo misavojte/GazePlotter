@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import { clamp } from '$lib/shared/math'
+  import { formatPlaybackTime } from '$lib/shared/format'
   import Play from 'lucide-svelte/icons/play'
   import Pause from 'lucide-svelte/icons/pause'
   import { isTextEntryTarget } from '$lib/workspace/keys'
@@ -63,16 +64,6 @@
   )
 
   const toggle = () => playback?.toggle()
-
-  /** Tenths under a minute (trials are often 3 to 10 s), m:ss beyond. */
-  function formatTime(ms: number): string {
-    const seconds = ms / 1000
-    if (!Number.isFinite(seconds) || seconds < 0) return '0.0 s'
-    if (seconds < 60) return `${seconds.toFixed(1)} s`
-    const m = Math.floor(seconds / 60)
-    const s = Math.floor(seconds % 60)
-    return `${m}:${String(s).padStart(2, '0')}`
-  }
 
   const railPos = (t: number) => (spanMs > 0 ? clamp((t - span.start) / spanMs, 0, 1) : 0)
 
@@ -221,9 +212,9 @@
   {/if}
   <span class="pill-time">
     {#if windowDraft !== null}
-      Trail {windowDraft > 0 ? formatTime(windowDraft) : 'All'}
+      Trail {windowDraft > 0 ? formatPlaybackTime(windowDraft) : 'All'}
     {:else}
-      {formatTime(shownTime)} / {formatTime(span.end)}
+      {formatPlaybackTime(shownTime)} / {formatPlaybackTime(span.end)}
     {/if}
   </span>
 </div>

@@ -3,9 +3,26 @@ import {
   formatDecimal,
   formatDuration,
   formatFileSize,
+  formatPlaybackTime,
   formatSizeProgress,
   sumFileSizes,
 } from '$lib/shared/format'
+
+describe('formatPlaybackTime', () => {
+  it.each([
+    [0, '0.0 s'],
+    [59_940, '59.9 s'],
+    [59_949, '59.9 s'],
+    [59_950, '0:59'],
+    [59_960, '0:59'],
+    [60_000, '1:00'],
+    [61_000, '1:01'],
+    [-5, '0.0 s'],
+    [NaN, '0.0 s'],
+  ])('%s ms -> %s', (ms, expected) => {
+    expect(formatPlaybackTime(ms)).toBe(expected)
+  })
+})
 
 describe('formatDuration', () => {
   it.each([

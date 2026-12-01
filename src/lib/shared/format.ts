@@ -55,6 +55,15 @@ export function formatSizeProgress(loaded: number, total: number | null): string
     : `${part(loaded)} of ${part(total)} ${label}`
 }
 
+/** Tenths under a minute (trials are often 3 to 10 s), m:ss beyond. */
+export function formatPlaybackTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0.0 s'
+  // from 59 950 ms toFixed(1) would print "60.0 s", so the clock form starts there
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`
+  const seconds = Math.floor(ms / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 /**
  * Formats duration in milliseconds to human-readable format
  */
