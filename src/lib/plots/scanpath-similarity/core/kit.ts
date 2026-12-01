@@ -33,9 +33,6 @@ import {
 } from './forceLayout'
 import type { ScangraphInput } from './view'
 
-const HIGHLIGHT_COLOR = '#e53e3e'
-const HIGHLIGHT_FILL = '#fbbf24'
-const HIGHLIGHT_CONNECTED_STROKE = '#e53e3e'
 /** Alpha for everything outside an active clique — the clique reads by the
  *  rest receding, not by extra marks on non-members. */
 const DIM_ALPHA = 0.25
@@ -351,7 +348,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     }
     // Centre-to-centre: both endpoints of an emphasised edge are themselves
     // emphasised, so they stay opaque and occlude the stroke.
-    ctx.strokeStyle = HIGHLIGHT_COLOR
+    ctx.strokeStyle = SCANGRAPH_LAYOUT.highlightColor
     ctx.globalAlpha = 0.8
     for (const link of emphasised) {
       const s = nodes[link.source]
@@ -373,12 +370,14 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
       ctx.beginPath()
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2)
       ctx.fillStyle = isFilled
-        ? HIGHLIGHT_FILL
+        ? SCANGRAPH_LAYOUT.highlightFill
         : node.degree > 0
-          ? '#4a90d9'
+          ? SCANGRAPH_LAYOUT.nodeFill
           : UI_COLORS.TEXT_SECONDARY
       ctx.fill()
-      ctx.strokeStyle = isStroked ? HIGHLIGHT_CONNECTED_STROKE : '#fff'
+      ctx.strokeStyle = isStroked
+        ? SCANGRAPH_LAYOUT.highlightColor
+        : SCANGRAPH_LAYOUT.nodeRim
       ctx.lineWidth = isStroked ? 2 : 1.5
       ctx.stroke()
     }

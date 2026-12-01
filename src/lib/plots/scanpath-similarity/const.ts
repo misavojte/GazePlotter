@@ -11,6 +11,10 @@ export const SCANGRAPH_LAYOUT = {
   nodeRadius: 6,
   linkColor: UI_COLORS.MUTED_MARK,
   linkOpacity: 0.6,
+  highlightColor: '#e53e3e',
+  highlightFill: '#fbbf24',
+  nodeFill: '#4a90d9',
+  nodeRim: '#fff',
   chargeStrength: -120,
   linkDistance: 60,
 } as const
