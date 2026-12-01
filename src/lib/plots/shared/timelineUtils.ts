@@ -20,10 +20,9 @@ const THIN_SPACE = String.fromCharCode(0x2009)
  * (`12500` -> `12 500`); four-digit numbers stay whole, as SI advises.
  */
 export function groupThousands(value: number): string {
-  const s = Math.abs(value).toString()
-  if (s.length < 5) return typographicMinus(value.toString())
-  const grouped = s.replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
-  return value < 0 ? typographicMinus('-' + grouped) : grouped
+  const digits = Math.abs(value).toString()
+  const body = digits.length < 5 ? digits : digits.replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
+  return typographicMinus(value < 0 ? '-' + body : body)
 }
 
 /**
