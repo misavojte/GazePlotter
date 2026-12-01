@@ -3,6 +3,7 @@
  * here: they are chosen for the axis's real length when the frame is laid out
  * (`extendedTicks`, via `FrameAxis.ticksFor`).
  */
+import { typographicMinus } from '$lib/shared/format'
 import { clamp, roundHalfAway } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
@@ -20,9 +21,9 @@ const THIN_SPACE = String.fromCharCode(0x2009)
  */
 export function groupThousands(value: number): string {
   const s = Math.abs(value).toString()
-  if (s.length < 5) return value.toString()
+  if (s.length < 5) return typographicMinus(value.toString())
   const grouped = s.replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
-  return value < 0 ? '-' + grouped : grouped
+  return value < 0 ? typographicMinus('-' + grouped) : grouped
 }
 
 /**
@@ -45,11 +46,13 @@ export function formatTimelineLabel(value: number): string {
   const magnitude = Math.floor(Math.log10(Math.abs(value)))
   const digitsAfterDecimal = clamp(-magnitude + 1, 1, 20)
 
-  return value.toLocaleString('en-US', {
-    maximumFractionDigits: digitsAfterDecimal,
-    minimumFractionDigits: 0,
-    useGrouping: false,
-  })
+  return typographicMinus(
+    value.toLocaleString('en-US', {
+      maximumFractionDigits: digitsAfterDecimal,
+      minimumFractionDigits: 0,
+      useGrouping: false,
+    })
+  )
 }
 
 /**

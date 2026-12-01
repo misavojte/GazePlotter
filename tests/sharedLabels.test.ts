@@ -112,7 +112,7 @@ describe('msText', () => {
     expect(msText(1234.6)).toBe('1235 ms')
     expect(msText(0.5)).toBe('1 ms')
     expect(msText(2.5)).toBe('3 ms')
-    expect(msText(-0.5)).toBe('-1 ms')
+    expect(msText(-0.5)).toBe('−1 ms')
   })
   it('never prints a negative zero', () => {
     expect(msText(-0.4)).toBe('0 ms')
@@ -134,13 +134,13 @@ describe('windowRow', () => {
     expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100 to 600 ms' })
   })
   it('keeps a negative (event-locked) start legible', () => {
-    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '-200 to 300 ms' })
+    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '−200 to 300 ms' })
   })
   it('keeps a both-negative range legible', () => {
-    expect(windowRow(-300, -100)).toEqual({ key: 'Window', value: '-300 to -100 ms' })
+    expect(windowRow(-300, -100)).toEqual({ key: 'Window', value: '−300 to −100 ms' })
   })
   it('rounds a negative tie away from zero', () => {
-    expect(windowRow(-200.5, 300).value).toBe('-201 to 300 ms')
+    expect(windowRow(-200.5, 300).value).toBe('−201 to 300 ms')
   })
 })
 

@@ -18,10 +18,10 @@ describe('timelineUtils', () => {
       const thin = String.fromCharCode(0x2009)
       expect(formatTimelineLabel(20000)).toBe(`20${thin}000`)
       expect(formatTimelineLabel(1234567)).toBe(`1${thin}234${thin}567`)
-      expect(formatTimelineLabel(-5000)).toBe('-5000')
+      expect(formatTimelineLabel(-5000)).toBe('−5000')
       // Ties round away from zero.
-      expect(formatTimelineLabel(-1000.5)).toBe('-1001')
-      expect(formatTimelineLabel(-12500)).toBe(`-12${thin}500`)
+      expect(formatTimelineLabel(-1000.5)).toBe('−1001')
+      expect(formatTimelineLabel(-12500)).toBe(`−12${thin}500`)
       expect(formatTimelineLabel(20086.52)).toBe(`20${thin}087`)
       expect(formatTimelineLabel(9999)).toBe('9999')
     })

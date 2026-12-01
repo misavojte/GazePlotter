@@ -10,6 +10,7 @@
 // TYPES
 // ============================================================================
 
+import { typographicMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { LEGEND_FONT } from './const'
@@ -33,7 +34,7 @@ function legendDecimals(span: number): number {
 /** A legend value at `decimals`, trailing zeros stripped, large integers grouped. */
 function formatLegendValue(val: number, decimals: number): string {
   const rounded = Number(val.toFixed(decimals))
-  return Number.isInteger(rounded) ? groupThousands(rounded) : rounded.toString()
+  return Number.isInteger(rounded) ? groupThousands(rounded) : typographicMinus(rounded.toString())
 }
 
 export interface GradientLegendConfig {

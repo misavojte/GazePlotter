@@ -6,6 +6,7 @@ import {
   type MetricInstance,
   type ProjectionLabelPart,
 } from '$lib/metrics'
+import { typographicMinus } from '$lib/shared/format'
 import { roundHalfAway } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
@@ -203,12 +204,15 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
 }
 
 /** Gaze units: whole numbers at pixel scale, three significant digits for normalized data. */
-export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
+export const formatGaze = (v: number) =>
+  typographicMinus(Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
 
 /** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below, trailing zeros trimmed (0.04, 1e-7). */
 // 99.95 is the cut, not 100: below it toFixed(1) would print "100.0" in the whole-number band.
 export const formatAmount = (v: number) =>
-  Math.abs(v) >= 99.95 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
+  typographicMinus(
+    Math.abs(v) >= 99.95 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
+  )
 
 /** One tooltip row for a gaze point, shared so every plot words it the same. */
 export const gazePositionRow = (x: number, y: number) => ({
@@ -217,7 +221,7 @@ export const gazePositionRow = (x: number, y: number) => ({
 })
 
 /** A tooltip millisecond value: whole ms, ties away from zero (finer is false precision at eye-tracker rates). */
-export const msText = (ms: number) => `${roundHalfAway(ms)} ms`
+export const msText = (ms: number) => typographicMinus(`${roundHalfAway(ms)} ms`)
 
 /** The Start / End / Duration tooltip rows, shared so every plot words them the same. */
 export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
@@ -229,11 +233,11 @@ export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
 /** The sliding-window tooltip row; "to" separates because a dash next to a negative bound reads as a minus sign. */
 export const windowRow = (start: number, end: number): TooltipRow => ({
   key: 'Window',
-  value: `${roundHalfAway(start)} to ${roundHalfAway(end)} ms`,
+  value: `${typographicMinus(String(roundHalfAway(start)))} to ${typographicMinus(String(roundHalfAway(end)))} ms`,
 })
 
 /** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
 export function formatCompact(v: number, unit = ''): string {
-  const num = Number.isInteger(v) ? String(v) : formatAmount(v)
+  const num = Number.isInteger(v) ? typographicMinus(String(v)) : formatAmount(v)
   return unit ? `${num} ${unit}` : num
 }
