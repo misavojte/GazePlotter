@@ -1,7 +1,7 @@
 import type { AttributeDataType, DataType, EntitySelection, NameSelection } from '$lib/data/types'
 import { binarySegmentsToJsonWithSpatial, jsonSegmentsToBinary } from '$lib/data/binary'
 import { displayedNameOf } from '$lib/data/merge/shared'
-import { withFreeSuffix } from '$lib/shared/uniqueName'
+import { withFreeSuffix } from '$lib/shared/format'
 import type { IngestResult } from '../kernel/result'
 
 type Workspace = Extract<IngestResult, { kind: 'workspace' }>

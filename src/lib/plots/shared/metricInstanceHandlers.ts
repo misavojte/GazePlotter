@@ -1,7 +1,7 @@
 import type { DataEngine } from '$lib/data/engine'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { createMetricInstance } from '$lib/metrics'
-import { withFreeSuffix } from '$lib/shared/uniqueName'
+import { withFreeSuffix } from '$lib/shared/format'
 import type { GroupReduction, MetricInstance, Projection } from '$lib/metrics'
 
 /**

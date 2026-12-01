@@ -1,5 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { withFreeSuffix } from '$lib/shared/uniqueName'
+import { withFreeSuffix } from '$lib/shared/format'
 import { reportProgress, type ExportProgress } from '../progress'
 import {
   getParticipant,
