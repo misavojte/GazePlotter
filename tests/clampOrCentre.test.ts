@@ -13,10 +13,15 @@ describe('clampOrCentre', () => {
     expect(clampOrCentre(0, 16, 4)).toBe(10)
     expect(clampOrCentre(99, 16, 4)).toBe(10)
   })
+
+  it('returns the bound when lo equals hi', () => {
+    expect(clampOrCentre(0, 7, 7)).toBe(7)
+    expect(clampOrCentre(99, 7, 7)).toBe(7)
+  })
 })
 
 describe('computeForceLayout in a frame narrower than its margins', () => {
-  it('centres nodes on that axis instead of pinning them to the minimum edge', () => {
+  it('centres nodes on both axes instead of pinning them to the minimum edge', () => {
     const data = {
       nodes: [
         { id: 0, label: 'A', group: 0 },
@@ -24,8 +29,13 @@ describe('computeForceLayout in a frame narrower than its margins', () => {
       ],
       links: [],
     } as unknown as ScangraphData
-    // width 20 -> xMin 16, xMax 4: no valid range, midpoint is 10
-    const { nodes } = computeForceLayout(data, 20, 400, 20)
-    for (const node of nodes) expect(node.x).toBe(10)
+    // 20x20: internalPad = max(16, 1) = 16, so min 16 > max 4 on both axes (old code gave 16); midpoint is 10
+    const { nodes } = computeForceLayout(data, 20, 20, 20)
+    for (const node of nodes) {
+      expect(Number.isFinite(node.x)).toBe(true)
+      expect(Number.isFinite(node.y)).toBe(true)
+      expect(node.x).toBe(10)
+      expect(node.y).toBe(10)
+    }
   })
 })
