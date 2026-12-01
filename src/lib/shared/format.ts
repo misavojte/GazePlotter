@@ -2,24 +2,6 @@
  * Human-readable formatting: numbers, byte sizes, durations.
  */
 
-import { roundHalfAway } from './math'
-
-/**
- * Formats a number to a specific number of decimal places
- * Ties round away from zero (-10.5 gives -11, like 10.5 gives 11)
- *
- * @param value The number to format
- * @param decimalPlaces Number of decimal places (default: 1)
- * @returns Formatted number
- */
-export function formatDecimal(
-  value: number,
-  decimalPlaces: number = 1
-): number {
-  const factor = Math.pow(10, decimalPlaces)
-  return roundHalfAway(value * factor) / factor
-}
-
 /** A plotted number's sign as the typographic minus (U+2212), which matches the plus sign's width and sits at the digits' mid-height. */
 export const typographicMinus = (text: string): string => text.replace(/^-/, '−')
 

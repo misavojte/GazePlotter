@@ -9,7 +9,6 @@ import {
   resolveMetric,
   type MetricResolutionEngine,
 } from '$lib/plots/shared/metricResolver'
-import { formatDecimal } from '$lib/shared/format'
 import { applySorting, valueAxisTimeline } from './data'
 import { computeSummaryStatistics } from './summaryStatistics'
 import type {
@@ -113,7 +112,7 @@ export function collectDistribution(args: {
     const values = pooled.values[i]
     const stats = computeSummaryStatistics(values, pooled.names[i])
     return {
-      value: formatDecimal(stats.mean),
+      value: stats.mean,
       id: slot.id,
       label: slot.label,
       color: slot.color,

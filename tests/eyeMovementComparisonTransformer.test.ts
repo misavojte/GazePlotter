@@ -16,6 +16,8 @@ import { describe, it, expect } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
 import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison'
 import { seededCategoriesSelection } from '../src/lib/data/types'
+import { applySorting } from '../src/lib/plots/shared/distribution/data'
+import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
 
 const getEyeMovementComparisonData = eyeMovementComparisonDefinition.collect
 
@@ -123,10 +125,9 @@ describe('eye-movement comparison transformer', () => {
       createEngine(),
       makeSettings({ metricInstanceIds: ['share'] })
     )
-    // P0: 70 of 400 ms = 17.5 %; P1: 50 of 250 ms = 20 %. The bar value is
-    // the display-formatted mean (formatDecimal → one decimal).
+    // P0: 70 of 400 ms = 17.5 %; P1: 50 of 250 ms = 20 %.
     expect(share.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([17.5, 20])
-    expect(share.data.find(d => d.label === 'Saccade')?.value).toBe(18.8)
+    expect(share.data.find(d => d.label === 'Saccade')?.value).toBe(18.75)
     // movementTimeShare is INTENSIVE, not proportion: a continuous
     // per-participant percentage (like relativeTime), so it keeps its
     // beeswarm and overlay, and the axis scans the DOTS across all types
@@ -207,6 +208,14 @@ describe('eye-movement comparison transformer', () => {
       makeSettings({ orderBy: 'value', orderDirection: 'asc' })
     )
     expect(result.data.map(d => d.label)).toEqual(['Blink', 'Saccade', 'Fixation'])
+  })
+
+  it('applySorting orders by the exact value when two means round to the same tenth', () => {
+    const bar = (label: string, value: number) =>
+      ({ label, value }) as CategoryDistribution
+    const data = [bar('a', 3.04), bar('b', 3.01)]
+    expect(applySorting(data, 'value', 'asc').map(d => d.label)).toEqual(['b', 'a'])
+    expect(applySorting(data, 'value', 'desc').map(d => d.label)).toEqual(['a', 'b'])
   })
 
 })
