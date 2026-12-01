@@ -205,9 +205,9 @@ describe('scarf kit', () => {
     expect(hit?.content).toEqual([
       { key: 'Participant', value: 'P0' },
       { key: 'Event', value: 'Ev' },
-      { key: 'Start', value: '50.0 ms' },
-      { key: 'End', value: '150.0 ms' },
-      { key: 'Duration', value: '100.0 ms' },
+      { key: 'Start', value: '50 ms' },
+      { key: 'End', value: '150 ms' },
+      { key: 'Duration', value: '100 ms' },
     ])
     expect(hit?.data?.row).toBe(0)
   })
@@ -332,7 +332,7 @@ describe('scarf kit', () => {
     expect(scarfOwnMax(engine, { ...SETTINGS, timeline: 'ordinal' })).toBe(3)
     expect(scarfOwnMax(engine, { ...SETTINGS, timeline: 'relative' })).toBe(0)
     const pid = view.input.data.participants[0].id
-    expect(view.input.getTooltipContent(pid, 0)).toContainEqual({ key: 'Duration', value: '100.0 ms' })
+    expect(view.input.getTooltipContent(pid, 0)).toContainEqual({ key: 'Duration', value: '100 ms' })
     // `highlights` are the platform's to merge (`view.viewOnly`).
     expect(view.input).not.toHaveProperty('highlights')
   })
