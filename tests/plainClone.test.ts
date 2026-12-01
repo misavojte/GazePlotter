@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plainClone } from '../src/lib/shared/plainClone'
+import { plainClone } from '../src/lib/data/plainClone'
 
 describe('plainClone', () => {
   it('deep-copies a proxied object with nested arrays', () => {

@@ -27,7 +27,7 @@ import {
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { leafOf } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
-import { plainClone } from '$lib/shared/plainClone'
+import { plainClone } from '$lib/data/plainClone'
 import { quote,tokens, words } from './words'
 
 export { words }

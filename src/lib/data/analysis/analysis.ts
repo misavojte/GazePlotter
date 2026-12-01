@@ -24,7 +24,7 @@ import {
   type MetricInstance,
 } from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
-import { plainClone } from '$lib/shared/plainClone'
+import { plainClone } from '$lib/data/plainClone'
 
 export const ANALYSIS_SCHEMA = 1
 
