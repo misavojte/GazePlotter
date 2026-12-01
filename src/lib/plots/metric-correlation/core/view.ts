@@ -9,10 +9,14 @@ import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getMetricCorrelationData } from './transformer'
 import { createSplomCellRenderer, createSplomCursorRing } from './splom'
-import { MIN_CORRELATION_SAMPLES } from '../const'
+import {
+  CORRELATION_NEGATIVE_COLOR,
+  CORRELATION_POSITIVE_COLOR,
+  MIN_CORRELATION_SAMPLES,
+} from '../const'
 import type { MetricCorrelationResult, MetricCorrelationSettings } from '../types'
 
-const HEATMAP_COLOR_SCALE = ['#2166ac', '#ffffff', '#ca0020']
+const HEATMAP_COLOR_SCALE = [CORRELATION_NEGATIVE_COLOR, '#ffffff', CORRELATION_POSITIVE_COLOR]
 
 /**
  * Cells with missing data rest on fewer pairs than the selection's N, so the

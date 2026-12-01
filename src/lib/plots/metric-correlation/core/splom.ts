@@ -1,10 +1,16 @@
 import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
-import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
+import { INACTIVE_COLOR, UI_COLORS, hexToRgb } from '$lib/color'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { MatrixLayout } from '$lib/plots/shared/matrixLayout'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
+import {
+  CORRELATION_NEGATIVE_COLOR,
+  CORRELATION_NEGATIVE_TEXT_COLOR,
+  CORRELATION_POSITIVE_COLOR,
+  CORRELATION_POSITIVE_TEXT_COLOR,
+} from '../const'
 import type { MetricCorrelationResult } from '../types'
 
 function rangeOf(values: number[]): { min: number; max: number } {
@@ -45,17 +51,19 @@ function fitCellFont(
   return true
 }
 
-function cellBackground(r: number | null): string {
+export function cellBackground(r: number | null): string {
   if (r === null) return INACTIVE_COLOR
   const clamped = clamp(r, -1, 1)
   const alpha = Math.abs(clamped) * 0.12
-  if (clamped >= 0) return `rgba(202, 0, 32, ${alpha.toFixed(3)})`
-  return `rgba(33, 102, 172, ${alpha.toFixed(3)})`
+  const { r: red, g, b } = hexToRgb(
+    clamped >= 0 ? CORRELATION_POSITIVE_COLOR : CORRELATION_NEGATIVE_COLOR
+  )
+  return `rgba(${red}, ${g}, ${b}, ${alpha.toFixed(3)})`
 }
 
 function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
-  return r > 0 ? '#a00015' : '#1a4a8a'
+  return r > 0 ? CORRELATION_POSITIVE_TEXT_COLOR : CORRELATION_NEGATIVE_TEXT_COLOR
 }
 
 /**
