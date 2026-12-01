@@ -54,10 +54,10 @@ export function formatSizeProgress(loaded: number, total: number | null): string
  * Formats duration in milliseconds to human-readable format
  */
 export function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms} ms`
-  const seconds = ms / 1000
-  if (seconds < 60) return `${seconds.toFixed(2)} seconds`
-  const minutes = Math.floor(seconds / 60)
-  const remainingSeconds = (seconds % 60).toFixed(0)
-  return `${minutes}m ${remainingSeconds}s`
+  const wholeMs = Math.round(ms)
+  if (wholeMs < 1000) return `${wholeMs} ms`
+  // 59 995 ms would print "60.00 seconds", so the minute form starts there
+  if (wholeMs < 59_995) return `${(wholeMs / 1000).toFixed(2)} seconds`
+  const totalSeconds = Math.round(wholeMs / 1000)
+  return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`
 }

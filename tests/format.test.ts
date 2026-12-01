@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { formatDecimal, formatFileSize, formatSizeProgress } from '$lib/shared/format'
+import {
+  formatDecimal,
+  formatDuration,
+  formatFileSize,
+  formatSizeProgress,
+} from '$lib/shared/format'
+
+describe('formatDuration', () => {
+  it.each([
+    [0, '0 ms'],
+    [123.456789, '123 ms'],
+    [999.6, '1.00 seconds'],
+    [1500, '1.50 seconds'],
+    [59_999, '1m 0s'],
+    [60_000, '1m 0s'],
+    [119_600, '2m 0s'],
+    [3_600_000, '60m 0s'],
+  ])('%d ms -> %s', (ms, text) => {
+    expect(formatDuration(ms).replaceAll(' ', ' ')).toBe(text)
+  })
+})
 
 describe('formatDecimal', () => {
   it('should format to specified decimal places', () => {
