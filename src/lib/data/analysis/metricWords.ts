@@ -27,6 +27,7 @@ import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import {
   MATRIX_REDUCERS,
   identityFor,
+  inWindow,
   isSummaryLeafKind,
   leafOf,
   type LeafKind,
@@ -387,7 +388,7 @@ export function parseMetric(input: Tok[]): ParsedMetric {
   }
   let projection: Projection | undefined = leaf
   if (window) {
-    projection = { kind: 'windowed', window, inner: leaf ?? identityFor(recipe.rawShape) }
+    projection = inWindow(leaf ?? identityFor(recipe.rawShape), window)
     if (recipeSupports(recipe, projection) !== true)
       return { error: `${baseId} cannot be cut into time windows${leaf ? ' with this scope' : ''}: help metrics ${baseId} says whether it can (windowed)` }
   }

@@ -3,10 +3,13 @@ import { getMetric, getRecipe } from './core/defineMetric'
 import { resolveParams, paramToLabel } from './core/params'
 import {
   identityFor,
+  inWindow,
   isSummaryLeaf,
   leafOf,
   leafSummaryStatistic,
   projectionToLabel,
+  windowOf,
+  type LeafProjection,
   type Projection,
   type ProjectionLabelPart,
 } from './core/projection'
@@ -151,11 +154,11 @@ export function carrySummaryStatistic(inst: any): any {
   if (!leaf || !isSummaryLeaf(leaf) || leaf.statistic !== undefined) {
     return { ...inst, params }
   }
-  const next = { ...leaf, statistic }
+  const next = { ...leaf, statistic } as LeafProjection // statistic is raw, unvalidated JSON here
   return {
     ...inst,
     params,
-    projection: proj.kind === 'windowed' ? { ...proj, inner: next } : next,
+    projection: inWindow(next, windowOf(proj)),
   }
 }
 

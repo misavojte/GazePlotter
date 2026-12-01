@@ -15,6 +15,7 @@
     PROJECTION_LEAVES,
     MATRIX_REDUCERS,
     identityFor,
+    inWindow,
     isSummaryLeaf,
     isSummaryLeafKind,
     type Projection,
@@ -219,10 +220,6 @@
     return { windowSize: 2000, stepSize: 2000 }
   }
 
-  function buildProjection(leaf: LeafProjection, window: WindowSpec | null): Projection {
-    return window ? { kind: 'windowed', window, inner: leaf } : leaf
-  }
-
   function handleCancel() {
     modalState.close()
   }
@@ -234,7 +231,7 @@
     const metricDefault = metric!.meta.defaultReduction
     const chosenRed = reductionOptions.includes(reductionDraft) ? reductionDraft : metricDefault
     return {
-      projection: buildProjection(leafDraft, windowDraft),
+      projection: inWindow(leafDraft, windowDraft),
       params: { ...paramDraft },
       label: labelDraft.trim() || defaultInstanceLabel(currentBaseId),
       reduction: chosenRed !== metricDefault ? chosenRed : undefined,

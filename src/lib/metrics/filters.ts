@@ -9,6 +9,7 @@ import type { MetricInstance } from './instances'
 import { getRecipe } from './core/defineMetric'
 import {
   PROJECTION_LEAVES,
+  inWindow,
   leafOf,
   type LeafKind,
   type LeafProjection,
@@ -108,9 +109,7 @@ export function metricLeafKindsInContract(m: Metric, c: PlotMetricContract): Lea
   const windowed = c.windowing === 'required'
   return contractLeafKinds(c).filter(kind => {
     const leaf = representativeLeaf(m.meta, kind)
-    const projection: Projection = windowed
-      ? { kind: 'windowed', window: { windowSize: 500, stepSize: 500 }, inner: leaf }
-      : leaf
+    const projection = inWindow(leaf, windowed ? { windowSize: 500, stepSize: 500 } : undefined)
     return recipeSupports(recipe, projection) === true
   })
 }

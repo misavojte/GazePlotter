@@ -5,6 +5,7 @@ import {
   type MetricInstance,
   type PlotMetricContract,
   type WindowedProjection,
+  windowOf,
   type WindowSpec,
 } from '$lib/metrics'
 import type { DataCapabilities } from '$lib/data/types'
@@ -92,7 +93,6 @@ export function resolveMetric<C extends PlotMetricContract>(args: {
   if (!instance) return { ok: false }
   if (!instanceMatchesContract(instance, args.contract, args.engine.capabilities))
     return { ok: false }
-  const window =
-    instance.projection.kind === 'windowed' ? instance.projection.window : undefined
+  const window = windowOf(instance.projection)
   return { ok: true, instance, window } as ResolvedMetric<C>
 }

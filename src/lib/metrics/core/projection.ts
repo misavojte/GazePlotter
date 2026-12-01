@@ -106,6 +106,14 @@ export function leafOf(p: Projection): LeafProjection {
   return p.kind === 'windowed' ? p.inner : p
 }
 
+export function windowOf(p: Projection): WindowSpec | undefined {
+  return p.kind === 'windowed' ? p.window : undefined
+}
+
+export function inWindow(leaf: LeafProjection, window?: WindowSpec | null): Projection {
+  return window ? { kind: 'windowed', window, inner: leaf } : leaf
+}
+
 /** The AOIs (by name), eye-movement type and event channel a projection names, as written, in that order. */
 export function namedReferences(p: Projection): { what: 'AOI' | 'eye-movement type' | 'event channel'; name: string }[] {
   const leaf = leafOf(p)

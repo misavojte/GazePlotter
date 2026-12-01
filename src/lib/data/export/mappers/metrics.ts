@@ -24,6 +24,7 @@ import {
   instanceMatchesContract,
   projectionOutputShape,
   windowLabel,
+  windowOf,
   reduceFinite,
   resolveReduction,
 } from '$lib/metrics'
@@ -172,11 +173,6 @@ function matrixSlotRef(slotIndex: number, aoiNames: readonly string[]): SlotRef 
   return { kind: 'name', name: aoiNames[slotIndex] ?? `Slot_${slotIndex}` }
 }
 
-/** Windowed projections carry a window size; everything else is unwindowed. */
-function windowSizeOf(inst: MetricInstance): number {
-  return inst.projection.kind === 'windowed' ? inst.projection.window.windowSize : 0
-}
-
 /**
  * One flattened output cell of a per-participant metric result: a value plus
  * whichever coordinates its shape carries (window, AOI slot, matrix pair). This
@@ -211,7 +207,7 @@ function* resultCells(
   inst: MetricInstance,
   aoiNames: readonly string[]
 ): Generator<ExportCell> {
-  const windowSize = windowSizeOf(inst)
+  const windowSize = windowOf(inst.projection)?.windowSize ?? 0
   const skipSlot = (s: number, slots: AoiSlotInfo) =>
     s === slots.anyFixationSlot && !providesAnyFixation(inst)
   switch (result.shape) {
