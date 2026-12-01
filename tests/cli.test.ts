@@ -918,6 +918,27 @@ describe('what the reviewers found, in the command', () => {
   })
 })
 
+describe('a study made in the app', () => {
+  it('keeps its plots and media through a change', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-app-'))
+    const made = join(dir, 'app.gazeplotter')
+    await copyFile(join(__dirname, '../static/data/demo.gazeplotter'), made)
+    const open = async () => ingest([(await DiskFile.open(made, 'app.gazeplotter')) as unknown as File])
+    const before = await open()
+    const sizes = (blobs: Record<number, Blob> = {}) => Object.fromEntries(Object.entries(blobs).map(([id, b]) => [id, b.size]))
+    expect(before.gridItems?.length).toBeGreaterThan(0)
+    expect(Object.keys(before.mediaBlobs ?? {}).length).toBeGreaterThan(0)
+    // Read now: the blobs are slices of the file that the change replaces.
+    const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer())
+    const first = await bytes(before.mediaBlobs![0])
+    expect((await call(['set', made, '--do', 'select participants Pair Astrid Luca'])).code).toBe(0)
+    const after = await open()
+    expect(after.gridItems).toEqual(before.gridItems)
+    expect(sizes(after.mediaBlobs)).toEqual(sizes(before.mediaBlobs))
+    expect(await bytes(after.mediaBlobs![0])).toEqual(first)
+  })
+})
+
 describe('heap for large input', () => {
   const base = { limitMB: 4096, totalMB: 16000, inputBytes: 0 }
   it('stays put for small input', () => expect(heapToRaise(base)).toBeNull())

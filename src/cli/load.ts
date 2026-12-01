@@ -100,7 +100,19 @@ export async function load(paths: string[], values: Values, io: Io) {
     loaded.engine.loadDataset(data)
   }
   const parsed = loaded.parsed ? { ...loaded.parsed, seconds, warnings: loaded.warnings } : null
-  return { engine: loaded.engine, files, unmatched, said, operations, normalised, parsed, fileMetadata: loaded.fileMetadata ?? null }
+  return {
+    engine: loaded.engine,
+    files,
+    unmatched,
+    said,
+    operations,
+    normalised,
+    parsed,
+    fileMetadata: loaded.fileMetadata ?? null,
+    // A study made in the app keeps its plots and media through a change.
+    gridItems: loaded.gridItems ?? [],
+    mediaBlobs: loaded.mediaBlobs ?? {},
+  }
 }
 
 export const sameFile = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()

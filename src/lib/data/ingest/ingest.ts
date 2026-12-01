@@ -209,6 +209,8 @@ export interface Ingested {
   warnings: string[]
   /** The saved plot layout of a workspace file. */
   gridItems?: WorkspaceLayoutItem[]
+  /** A workspace file's stimulus media, by stimulus id: slices of the file, read when written. */
+  mediaBlobs?: Record<number, Blob>
   /**
    * Recordings: how they were read. `files` are the gaze recordings, with the
    * sizes their `File`s report; `bytesRead` is counted by the parser as it
@@ -281,7 +283,7 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     engine,
     kind: result.kind,
     warnings,
-    gridItems: result.kind === 'workspace' ? result.gridItems : undefined,
+    ...(result.kind === 'workspace' ? { gridItems: result.gridItems, mediaBlobs: result.mediaBlobs } : {}),
     ...(result.kind === 'dataset'
       ? { parsed: { settings: result.settings, bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
       : { fileMetadata: result.fileMetadata }),
