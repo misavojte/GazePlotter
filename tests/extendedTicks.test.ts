@@ -16,6 +16,12 @@ describe('extendedTicks (Extended Wilkinson)', () => {
     expect(values[values.length - 1]).toBeLessThanOrEqual(15200)
   })
 
+  it('a symmetric axis centres on an exact +0, never -0 or float noise', () => {
+    const { values } = ticks(-0.3, 0.3, 400)
+    expect(values.some(v => Object.is(v, 0))).toBe(true)
+    expect(values.some(v => Object.is(v, -0) || (v !== 0 && Math.abs(v) < 1e-9))).toBe(false)
+  })
+
   it('puts more labels on a longer axis, fewer on a shorter one', () => {
     const narrow = ticks(0, 15200, 200).values.length
     const wide = ticks(0, 15200, 1200).values.length
