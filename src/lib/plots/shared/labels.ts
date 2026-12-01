@@ -206,8 +206,9 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
 export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
 
 /** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below, trailing zeros trimmed (0.04, 1e-7). */
+// 99.95 is the cut, not 100: below it toFixed(1) would print "100.0" in the whole-number band.
 export const formatAmount = (v: number) =>
-  Math.abs(v) >= 100 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
+  Math.abs(v) >= 99.95 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
 
 /** One tooltip row for a gaze point, shared so every plot words it the same. */
 export const gazePositionRow = (x: number, y: number) => ({

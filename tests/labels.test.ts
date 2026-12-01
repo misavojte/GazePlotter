@@ -13,6 +13,27 @@ describe('shared label formatters', () => {
     expect(formatAmount(1e-7)).toBe('1e-7')
   })
 
+  it('formatAmount band edges: 99.96 prints whole, 99.94 keeps a decimal, 1 and 100 sit in the upper band', () => {
+    expect(formatAmount(99.96)).toBe('100')
+    expect(formatAmount(-99.96)).toBe('-100')
+    expect(formatAmount(99.94)).toBe('99.9')
+    expect(formatAmount(-99.94)).toBe('-99.9')
+    expect(formatAmount(100)).toBe('100')
+    expect(formatAmount(1)).toBe('1.0')
+    expect(formatAmount(-1)).toBe('-1.0')
+    expect(formatAmount(0.99)).toBe('0.99')
+    expect(formatAmount(-0.04)).toBe('-0.04')
+  })
+
+  it('formatCompact at the band edges and for negatives', () => {
+    expect(formatCompact(99.96)).toBe('100')
+    expect(formatCompact(-99.96, 'ms')).toBe('-100 ms')
+    expect(formatCompact(99.94)).toBe('99.9')
+    expect(formatCompact(100)).toBe('100')
+    expect(formatCompact(1)).toBe('1')
+    expect(formatCompact(-0.04)).toBe('-0.04')
+  })
+
   it('formatCompact keeps integers bare and otherwise follows the amount rule', () => {
     expect(formatCompact(5)).toBe('5')
     expect(formatCompact(5, 'ms')).toBe('5 ms')
