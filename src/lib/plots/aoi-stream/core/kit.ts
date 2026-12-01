@@ -4,7 +4,7 @@
  * (one row per AOI). The scene carries the stream coordinates, so the draw,
  * the marks above the axes and the hover all read one geometry.
  */
-import { clamp, roundHalfAway } from '$lib/shared/math'
+import { clamp } from '$lib/shared/math'
 import { desaturateToWhite } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { AXIS_CONFIG, drawRowLabels, truncatedRowLabels } from '$lib/plots/shared/axisUtils'
@@ -30,7 +30,7 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameAxes, FrameHit, GradientLegendSlot } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
-import { formatCompact } from '$lib/plots/shared/labels'
+import { formatCompact, windowRow } from '$lib/plots/shared/labels'
 import {
   LEGEND_CONFIG,
   calculateFlatLegendHeight,
@@ -444,7 +444,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     const binStartTime = data.timeline.minValue + binIndex * data.stepSize
     const binEndTime = binStartTime + data.windowSize
     const content: FrameHit['content'] = [
-      { key: 'Window', value: `${roundHalfAway(binStartTime)} ms – ${roundHalfAway(binEndTime)} ms` },
+      windowRow(binStartTime, binEndTime),
       { key: 'Bin', value: `${binIndex + 1} of ${data.binCount}` },
     ]
 

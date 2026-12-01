@@ -226,6 +226,12 @@ export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
   { key: 'Duration', value: msText(end - start) },
 ]
 
+/** The sliding-window tooltip row, shared so every plot words it the same (unit once, unspaced en dash). */
+export const windowRow = (start: number, end: number): TooltipRow => ({
+  key: 'Window',
+  value: `${roundHalfAway(start)}–${roundHalfAway(end)} ms`,
+})
+
 /** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
 export function formatCompact(v: number, unit = ''): string {
   const num = Number.isInteger(v) ? String(v) : formatAmount(v)

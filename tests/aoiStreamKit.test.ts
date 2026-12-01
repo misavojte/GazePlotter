@@ -188,7 +188,7 @@ describe('AOI Timeline kit', () => {
     const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, many)
     expect(hit?.data).toEqual({ kind: 'bin', binIndex: 0, x: frame.x + 5 })
     expect(hit?.content).toEqual([
-      { key: 'Window', value: '0 ms – 100 ms' },
+      { key: 'Window', value: '0–100 ms' },
       { key: 'Bin', value: '1 of 1' },
       { key: 'AOI 6', value: '6.5 ms' },
       { key: 'AOI 5', value: '5 ms' },

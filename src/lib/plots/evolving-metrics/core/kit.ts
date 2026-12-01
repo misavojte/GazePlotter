@@ -8,11 +8,11 @@
  * value axis feed both the gutters and the scene, so the chrome computes them
  * and the scene reads them back from `ctx.chrome`.
  */
-import { clamp, roundHalfAway } from '$lib/shared/math'
+import { clamp } from '$lib/shared/math'
 import { samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { percentileSorted } from '$lib/metrics/core/numeric'
-import { msText } from '$lib/plots/shared/labels'
+import { msText, windowRow } from '$lib/plots/shared/labels'
 import {
   AXIS_CONFIG,
   drawParticipantRowAxis,
@@ -387,12 +387,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
         // The WINDOW, so the number matches the band drawn behind the pointer —
         // the paint span is narrower than the measurement and reading it as the
         // measurement understates it by up to windowSize/stepSize.
-        {
-          key: w ? 'Window' : 'Time',
-          value: w
-            ? `${roundHalfAway(w.windowStartMs)}–${roundHalfAway(w.windowEndMs)} ms`
-            : msText(t),
-        },
+        w ? windowRow(w.windowStartMs, w.windowEndMs) : { key: 'Time', value: msText(t) },
         { key: data.yAxisLabel, value: w ? w.value.toFixed(2) : 'No data' },
       ],
       anchorX: mx,

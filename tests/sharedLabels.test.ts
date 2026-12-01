@@ -7,6 +7,7 @@ import {
   timeRangeQualifier,
   msText,
   timeSpanRows,
+  windowRow,
 } from '../src/lib/plots/shared/labels'
 import type { MetricInstance } from '../src/lib/metrics'
 
@@ -125,6 +126,15 @@ describe('timeSpanRows', () => {
       { key: 'End', value: '1480 ms' },
       { key: 'Duration', value: '246 ms' },
     ])
+  })
+})
+
+describe('windowRow', () => {
+  it('words the window compactly with the unit once, in whole ms', () => {
+    expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100–600 ms' })
+  })
+  it('keeps a negative (event-locked) start legible', () => {
+    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '-200–300 ms' })
   })
 })
 
