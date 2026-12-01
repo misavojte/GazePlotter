@@ -79,6 +79,9 @@ export type MatrixLayoutInput = {
   margin?: number
   /** Default `square`. */
   cells?: MatrixCellShape
+  /** Height of the legend block below the grid (0: none); the gap above it
+   *  is added here. Default: a full gradient legend with a 2-line title. */
+  legendHeight?: number
 }
 
 export type MatrixLayout = {
@@ -251,7 +254,8 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
     }
   }
 
-  const legendSpace = MATRIX_LEGEND_GAP + getGradientLegendRequiredHeight() + margin
+  const legendHeight = input.legendHeight ?? getGradientLegendRequiredHeight()
+  const legendSpace = (legendHeight > 0 ? MATRIX_LEGEND_GAP + legendHeight : 0) + margin
 
   // Axis space = outer margin + title + title gap + labels + label gap. Title
   // space defaults to one line; the second pass below re-reserves the real

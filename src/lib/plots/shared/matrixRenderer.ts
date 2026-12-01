@@ -31,9 +31,9 @@ export type MatrixRenderConfig = {
   maskCell?: (row: number, col: number) => boolean
   hasLastRowSentinel?: boolean
   /**
-   * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells).
-   * Replaces the heat-cell field + per-cell value text and draws its own cell
-   * shapes; axis/row/column labels render as usual.
+   * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells),
+   * drawn on top of the shared field in place of the per-cell value text;
+   * axis/row/column labels render as usual.
    */
   drawCells?: (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => void
 }
@@ -458,12 +458,9 @@ export function renderMatrixContent(
   ctx: CanvasRenderingContext2D,
   config: MatrixRenderConfig
 ) {
-  if (config.drawCells) {
-    // Custom cells (the SPLOM's panels) draw their own shapes.
-    config.drawCells(ctx, config.layout)
-  } else {
-    drawMatrixCells(ctx, config)
-  }
+  drawMatrixCells(ctx, config)
+  // Custom content (the SPLOM's dots and r values) on top of the same field.
+  config.drawCells?.(ctx, config.layout)
   setUpFont(ctx)
   drawMatrixAxisLabels(ctx, config)
   ctx.font = `${config.layout.fontSize}px ${SYSTEM_SANS_SERIF_SMALL_STACK}`

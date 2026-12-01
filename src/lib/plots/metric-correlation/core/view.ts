@@ -8,7 +8,7 @@ import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getMetricCorrelationData } from './transformer'
-import { createSplomCellRenderer, createSplomCursorRing } from './splom'
+import { createSplomCellRenderer, createSplomCursorRing, SPLOM_COLOR_SCALE } from './splom'
 import { MIN_CORRELATION_SAMPLES } from '../const'
 import type { MetricCorrelationResult, MetricCorrelationSettings } from '../types'
 
@@ -78,18 +78,6 @@ export function deriveMetricCorrelationView(
     },
   }
 
-  if (isSplom) {
-    return plotView(matrixKit, {
-      ...shared,
-      matrix: new Float64Array(0),
-      legendTitle: null,
-      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL_SIZE,
-      tooltipWidth: 220,
-      drawCells: createSplomCellRenderer(result),
-      drawCellsCursor: createSplomCursorRing(result),
-    })
-  }
-
   // Flat row-major matrix of r values. NaN marks "undefined" (null r) so the
   // matrix kit's numeric path handles both uniformly (gray fill, '—' text).
   const n = labels.length
@@ -98,6 +86,28 @@ export function deriveMetricCorrelationView(
     const c = result.cells[i]
     flatMatrix[i] = c.r === null ? Number.NaN : c.r
   }
+
+  if (isSplom) {
+    // The same field as every matrix (the diagonal a hole), faintly tinted by
+    // r; the dots, r values and units are drawn on top of it.
+    return plotView(matrixKit, {
+      ...shared,
+      matrix: flatMatrix,
+      colorScale: SPLOM_COLOR_SCALE,
+      colorValueRange: [-1, 1],
+      nonFiniteColor: INACTIVE_COLOR,
+      maskDiagonal: true,
+      // The method and N under the figure, as the heatmap view has them; no
+      // bar, as the faint tint only echoes the r values printed in the cells.
+      legendTitle: buildLegendTitle(result),
+      legendTitleOnly: true,
+      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL_SIZE,
+      tooltipWidth: 220,
+      drawCells: createSplomCellRenderer(result),
+      drawCellsCursor: createSplomCursorRing(result),
+    })
+  }
+
   return plotView(matrixKit, {
     ...shared,
     matrix: flatMatrix,

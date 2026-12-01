@@ -1,7 +1,8 @@
 import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
-import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
+import { UI_COLORS } from '$lib/color'
+import { mixOklab } from '$lib/color/oklab'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { MatrixLayout } from '$lib/plots/shared/matrixLayout'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
@@ -45,27 +46,21 @@ function fitCellFont(
   return true
 }
 
-function cellBackground(r: number): string {
-  const clamped = clamp(r, -1, 1)
-  const alpha = Math.abs(clamped) * 0.12
-  if (clamped >= 0) return `rgba(202, 0, 32, ${alpha.toFixed(3)})`
-  return `rgba(33, 102, 172, ${alpha.toFixed(3)})`
-}
+/**
+ * The SPLOM's cell fills as a colour scale over r in [-1, 1], for the shared
+ * matrix field: a neutral surface at 0, tinted 12% towards blue (r = -1) or
+ * red (r = 1). A faint tint, so the dots and r values on top stay the data.
+ */
+export const SPLOM_COLOR_SCALE = [
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, '#2166ac', 0.12),
+  UI_COLORS.SURFACE_SUBTLE,
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, '#ca0020', 0.12),
+]
 
 function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
   return r > 0 ? '#a00015' : '#1a4a8a'
 }
-
-/**
- * The white gutter (px) between SPLOM panels. Unlike a heatmap's cells, which
- * share one colour scale and so form one field, every panel here has its own x
- * and y scale: the gap says "a new plot starts here", and keeps neighbouring
- * dot clouds from reading as one scatter.
- */
-const panelGap = (cellSize: number) => (cellSize >= 40 ? 4 : 2)
-/** Panel corner radius: the matrix field's and colorbar's soft corner. */
-const PANEL_RADIUS = 3
 
 /**
  * Per-cell scatter projection — ONE geometry, shared by the dots (data pass) and
@@ -80,8 +75,7 @@ function cellProjection(
 ) {
   // The correlation matrix is square: its cells too (cellWidth = cellHeight).
   const { xOffset, yOffset, cellWidth: cellSize } = layout
-  // Inside the tile: the gutter's half first, then the plot's own padding.
-  const pad = Math.max(3, cellSize * 0.08) + panelGap(cellSize) / 2
+  const pad = Math.max(3, cellSize * 0.08)
   const inner = cellSize - pad * 2
   const xR = ranges[col]
   const yR = ranges[row]
@@ -132,10 +126,11 @@ export function createSplomCursorRing(result: MetricCorrelationResult) {
 }
 
 /**
- * SPLOM cell painter for the matrix kit's `drawCells`: diagonal shows the
- * metric unit, upper triangle the r value, lower triangle a scatter of the
- * per-participant value pairs. Per-metric value ranges place the scatter
- * points inside each cell.
+ * SPLOM cell content for the matrix kit's `drawCells`, on top of the shared
+ * field (filled from SPLOM_COLOR_SCALE, the diagonal a hole): the diagonal
+ * shows the metric unit, the upper triangle the r value, the lower triangle a
+ * scatter of the per-participant value pairs. Per-metric value ranges place
+ * the scatter points inside each cell.
  */
 export function createSplomCellRenderer(result: MetricCorrelationResult) {
   const ranges = result.vectors.map(v => rangeOf(v.values))
@@ -147,7 +142,6 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
 
     const scatterFontSize = clamp(cellSize / 5, 9, 14)
     const rFontSize = clamp(cellSize / 3.2, 11, 20)
-    const gap = panelGap(cellSize)
 
     for (let row = 0; row < n; row++) {
       for (let col = 0; col < n; col++) {
@@ -156,9 +150,9 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
         const y = yOffset + row * cellSize
 
         if (row === col) {
-          // No panel: a metric is not paired with itself, the same blank as
-          // the heatmap view's diagonal. Only its unit, the scale the panels
-          // in its row and column share, sits in the gap.
+          // A hole in the field: a metric is not paired with itself, the same
+          // blank as the heatmap view's diagonal. Only its unit, the scale the
+          // cells in its row and column share, sits in it.
           const text = result.metrics[row].unit || result.metrics[row].label
           if (!fitCellFont(ctx, text, 500, scatterFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
@@ -166,16 +160,6 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
           ctx.textBaseline = 'middle'
           ctx.fillText(text, x + cellSize / 2, y + cellSize / 2)
           continue
-        }
-
-        // A panel: a neutral tile, tinted by r on top.
-        ctx.beginPath()
-        ctx.roundRect(x + gap / 2, y + gap / 2, cellSize - gap, cellSize - gap, PANEL_RADIUS)
-        ctx.fillStyle = cell.r === null ? INACTIVE_COLOR : UI_COLORS.SURFACE_SUBTLE
-        ctx.fill()
-        if (cell.r !== null) {
-          ctx.fillStyle = cellBackground(cell.r)
-          ctx.fill()
         }
 
         if (row < col) {
