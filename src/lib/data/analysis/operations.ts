@@ -1,21 +1,25 @@
 /**
  * Operations: the analysis of a study as lines of text, in the app's own words.
  *
- *   rename aois "Logo *" Logo [in "Map *"]      (merging is renaming to one name)
- *   select participants Experts P03 P07         (makes the selection, or replaces the one of that name)
- *   unselect participants Experts
- *   design stimulus {task}_{difficulty}
+ *   rename aois 'Logo *' Logo [in 'Map *']        (renaming to one name merges)
+ *   selection participants Experts = P03 P07       (makes the selection, or replaces the one of that name)
+ *   design stimuli = {task}_{difficulty}
  *   metric medianFixation = fixationDuration of any fixation stat median across mean
- *   noaoi "No AOI" #cccccc
+ *   noaoi = 'No AOI' #cccccc
+ *   remove selection participants Experts          (remove metric <id>, remove design stimuli)
  *
- * One line is one change and says what it did, or why it could not. Lines
- * replay in order onto any recordings, so a list of them is the analysis;
- * the app writes the same lines (`analysisToOperations`). Each line compiles to
- * the input of `applyAnalysis`, which stays the one place that changes a
- * dataset, and has a normal form, written out in full (defaults, units,
- * quoting): that is what a study's history keeps to replay.
+ * One shape: `<noun> <key> = <definition>` defines a thing, or replaces the
+ * one of that key; `remove <noun> <key>` removes it; `rename` gives a name.
+ * The first `=` that stands alone ends the key. One line is one change and
+ * says what it did, or why it could not. Lines replay in order onto any
+ * recordings, so a list of them is the analysis; the app writes the same
+ * lines (`analysisToOperations`). Each line compiles to the input of
+ * `applyAnalysis`, which stays the one place that changes a dataset, and has
+ * a normal form, written out in full (defaults, units, quoting): that is
+ * what a study's history keeps to replay. `OPERATIONS` is the table the
+ * parser, `help operations` and every list of verbs read.
  */
-import type { DataType, StudyDesign } from '../types'
+import type { DataType } from '../types'
 import {
   applyAnalysis,
   didYouMean,
@@ -30,7 +34,7 @@ import { namedReferences } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
 import { plainClone } from '$lib/data/plainClone'
 import { countText } from '$lib/shared/format'
-import { quote,tokens, words } from './words'
+import { quote, tokens, words, type Tok } from './words'
 
 export { words }
 
@@ -53,63 +57,6 @@ const SINGULAR: Record<Axis, string> = {
   events: 'event channel',
 }
 
-/** The operations, as `help operations` tells them: grammar, what it does, and lines to copy. */
-export const OPERATION_HELP = [
-  {
-    verb: 'rename',
-    grammar: 'rename <axis> <from> <to> [in <stimulus>]',
-    does:
-      'Gives a name in the file the name the analysis uses. Names renamed alike become one: this is merging. ' +
-      '`in` limits an AOI or event rename to the stimuli it names; * matches any characters.',
-    examples: ['rename aois "Logo *" Logo', 'rename aois "AOI 2" Text in Scene', 'rename participants P01_b P01'],
-  },
-  {
-    verb: 'select',
-    grammar: 'select <axis> <name> [members...]',
-    does: 'Makes the selection of that name, or replaces it. Members are names or * patterns. A selection is used by name: --participants, --stimuli, --aois.',
-    examples: ['select participants Experts P03 P07', 'select aois Branding Logo Slogan'],
-  },
-  {
-    verb: 'unselect',
-    grammar: 'unselect <axis> <name>',
-    does: 'Removes the selection of that name.',
-    examples: ['unselect participants Experts'],
-  },
-  {
-    verb: 'design',
-    grammar: 'design stimulus <pattern>',
-    does:
-      'Reads conditions out of stimulus names, a column each: {task}_{difficulty} reads "Map_easy" as Map, easy. ' +
-      'Text outside {} is literal and is not part of the value: {task} k{k} reads "Map k4" as Map, 4, and {task}_{step}pt reads "Map_10pt" as Map, 10, so the column is numbers. ' +
-      'The pattern is the rest of the line, no quotes needed.',
-    examples: ['design stimulus {task}_{difficulty}', 'design stimulus {task} k{k}', 'design stimulus {task}_{step}pt'],
-  },
-  {
-    verb: 'metric',
-    grammar: METRIC_GRAMMAR,
-    does:
-      'Adds a metric to the library, or replaces the one of that id. Without `of`, one value per AOI (per pair, ...). ' +
-      '`stat` collapses each participant\'s values to one number, then `across` reduces the participants: stat is within, across is between.',
-    examples: [
-      'metric medianFixation = fixationDuration of any fixation stat median across mean',
-      'metric logoDwell = absoluteTime of aoi Logo across sum',
-      'metric switches = transitionCount mode=visit of total sum excluding self-transitions across sum',
-      'metric early = fixationCount of any fixation window 1000ms step 500ms across mean',
-    ],
-  },
-  {
-    verb: 'noaoi',
-    grammar: 'noaoi <name> [color]',
-    does: 'How fixations on no AOI are named and coloured.',
-    examples: ['noaoi "Elsewhere" #cccccc'],
-  },
-] as const
-
-/** The grammar of a verb, by its name: never by its place in the table. */
-const grammarOf = (verb: (typeof OPERATION_HELP)[number]['verb']) => OPERATION_HELP.find(o => o.verb === verb)!.grammar
-const VERBS = OPERATION_HELP.map(o => o.verb)
-const pointer = (verb: string) => ` (help operations ${verb})`
-
 /** What one operation did: the study after it, what could not be done, and what was. */
 export interface Applied {
   data: DataType
@@ -119,6 +66,16 @@ export interface Applied {
   said: string
   /** The line in its normal form, written out in full; empty when it could not be done. */
   normal: string
+}
+
+/** One verb: how help shows it, and how a line of it is done. */
+interface Verb {
+  verb: string
+  grammar: string
+  does: string
+  examples: readonly string[]
+  /** The change a line makes; `toks` are its words after the verb. */
+  apply: (data: DataType, toks: Tok[], line: string) => Applied
 }
 
 /** The lines of a text of operations: blank lines and `#` comments left out. */
@@ -158,6 +115,9 @@ const isAxis = (word: string | undefined): word is Axis => AXES.includes(word as
 const badAxis = (word: string | undefined) =>
   `${word === undefined ? 'which axis?' : `no axis ${word}.${didYouMean(word, [...AXES])}`} It is one of ${AXES.join(', ')}.`
 
+/** A `=` written as a word of its own: it ends the key of a definition. */
+const isEquals = (t: Tok | undefined) => !!t && !t.quoted && t.text === '='
+
 /** Why a metric names something these data lack (an AOI, an eye-movement type, an event channel), or nothing. A name some stimulus has is enough. */
 function unknownReference(data: DataType, entry: NonNullable<AnalysisInput['metrics']>[number]): string | undefined {
   if (!entry.projection) return undefined
@@ -176,131 +136,260 @@ function unknownReference(data: DataType, entry: NonNullable<AnalysisInput['metr
   return undefined
 }
 
-/** A design pattern on its line: bare, unless it starts with a quote. */
-const patternWord = (pattern: string) => (/^["']/.test(pattern) ? quote(pattern) : pattern)
-
-/**
- * Applies one operation to `data`. A line that cannot be done changes nothing
- * and says why in `unmatched`, so the lines after it still run.
- */
-export function applyOperation(data: DataType, line: string): Applied {
-  const fail = (why: string): Applied => ({ data, unmatched: [why], said: '', normal: '' })
-  let toks: ReturnType<typeof tokens>
+/** A design pattern as written: bare when its words read back as it is, else quoted. */
+function patternWord(pattern: string): string {
   try {
-    toks = tokens(line)
+    const toks = tokens(pattern)
+    if (toks.length > 0 && toks.every(t => !t.quoted) && toks.map(t => t.text).join(' ') === pattern) return pattern
+  } catch {
+    // an unclosed quote in it: quoted below
+  }
+  return quote(pattern)
+}
+
+/** The definition after `=`: one quoted word as it is, else the words joined by a space. */
+const definition = (toks: Tok[]) => (toks.length === 1 && toks[0].quoted ? toks[0].text : toks.map(t => t.text).join(' '))
+
+const selectionLine = (axis: string, name: string, members: string[]) =>
+  `selection ${axis} ${quote(name)} =${members.map(m => ` ${quote(m)}`).join('')}`
+
+/** Applies `input` to `data`, as a line that `said` what it did and is kept as `normal`. */
+function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string): Applied {
+  try {
+    const applied = applyAnalysis(data, input)
+    return { data: applied.data, unmatched: applied.unmatched, said: said(applied.data), normal }
   } catch (error) {
-    return fail(`${error instanceof Error ? error.message : error}`)
+    // A value that is not one (a metric of the wrong type): the line cannot be done.
+    return fail(data, error instanceof Error ? error.message.replace(/^Analysis: /gm, '') : String(error))
   }
-  const [verb, ...args] = toks.map(t => t.text)
-  const done = (input: AnalysisInput, said: (after: DataType) => string, normal: string): Applied => {
-    try {
-      const applied = applyAnalysis(data, input)
-      return { data: applied.data, unmatched: applied.unmatched, said: said(applied.data), normal }
-    } catch (error) {
-      // A value that is not one (a metric of the wrong type): the line cannot be done.
-      return fail(error instanceof Error ? error.message.replace(/^Analysis: /gm, '') : String(error))
-    }
+}
+
+const fail = (data: DataType, why: string): Applied => ({ data, unmatched: [why], said: '', normal: '' })
+const pointer = (verb: string) => ` (help operations ${verb})`
+
+/** A selection, made or replaced in place; or removed. */
+function select(data: DataType, axis: Axis, name: string, members: string[] | null, normal: string): Applied {
+  const all: Members[] = exportAnalysis(data).selections[axis]
+  const exists = all.some(s => s.name === name)
+  if (members === null && !exists)
+    return fail(data, `no ${axis} selection ${name}.${didYouMean(name, all.map(s => s.name)) || (all.length === 0 ? ' There are none.' : '')}`)
+  // The selection keeps its place when it is replaced; the others are as they were.
+  const list: Members[] = []
+  for (const s of all) {
+    if (s.name !== name) list.push(s)
+    else if (members !== null && !list.some(t => t.name === name)) list.push({ name, members })
   }
-  switch (verb) {
-    case 'rename': {
-      const [axis, from, to, inWord, stimulus, ...extra] = args
-      if (!isAxis(axis)) return fail(badAxis(axis) + pointer('rename'))
+  if (members !== null && !exists) list.push({ name, members })
+  return done(
+    data,
+    { selections: { [axis]: list } },
+    after => (members === null ? 'removed' : `${exists ? 'replaced' : 'made'}, ${countText(sizeOf(after, axis, name) ?? 0, SINGULAR[axis], NOUN[axis])}`),
+    normal
+  )
+}
+
+/** The verbs, in the order help shows them. */
+export const OPERATIONS: readonly Verb[] = [
+  {
+    verb: 'rename',
+    grammar: 'rename <axis> <from> <to> [in <stimulus>]',
+    does:
+      'Gives a name in the file the name the analysis uses. Names renamed alike become one: this is merging. ' +
+      '`in` limits an AOI or event rename to the stimuli it names; * matches any characters.',
+    examples: ["rename aois 'Logo *' Logo", "rename aois 'AOI 2' Text in Scene", 'rename participants P01_b P01'],
+    apply(data, toks) {
+      const [axis, from, to, inWord, stimulus, ...extra] = toks.map(t => t.text)
+      if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('rename'))
       const scoped = axis === 'aois' || axis === 'events'
       if (from === undefined || to === undefined || extra.length > 0 || (inWord !== undefined && (!scoped || inWord !== 'in' || stimulus === undefined)))
-        return fail(`usage: ${grammarOf('rename')}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
+        return fail(data, `usage: ${this.grammar}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
       const rename = [{ from, to }]
       const renames = scoped ? { [axis]: { [stimulus ?? '*']: rename } } : { [axis]: rename }
       const normal = `rename ${axis} ${quote(from)} ${quote(to)}${stimulus !== undefined && stimulus !== '*' ? ` in ${quote(stimulus)}` : ''}`
-      return done({ renames } as AnalysisInput, after => {
+      return done(data, { renames } as AnalysisInput, after => {
         const before = names(data, axis)
         const changed = names(after, axis).filter(([, , name], at) => name !== before[at]?.[2])
         if (changed.length === 0) return ''
         const trials = new Set(changed.map(c => c[0])).size
         return `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}`
       }, normal)
-    }
-    case 'select':
-    case 'unselect': {
-      const [axis, name, ...members] = args
-      if (!isAxis(axis)) return fail(badAxis(axis) + pointer(verb))
-      if (name === undefined || (verb === 'unselect' && members.length > 0)) return fail(`usage: ${grammarOf(verb)}${pointer(verb)}`)
-      const all: Members[] = exportAnalysis(data).selections[axis]
-      const exists = all.some(s => s.name === name)
-      if (verb === 'unselect' && !exists)
-        return fail(`no ${axis} selection ${name}.${didYouMean(name, all.map(s => s.name)) || (all.length === 0 ? ` There are none.` : '')}`)
-      // The selection keeps its place when it is replaced; the others are as they were.
-      const list: Members[] = []
-      for (const s of all) {
-        if (s.name !== name) list.push(s)
-        else if (verb === 'select' && !list.some(t => t.name === name)) list.push({ name, members })
+    },
+  },
+  {
+    verb: 'selection',
+    grammar: 'selection <axis> <name> = [members...]',
+    does:
+      'Makes the selection of that name, or replaces it. Members are names or * patterns. A selection filters: ' +
+      'run --participants, --stimuli, --aois take it by its name. It does not pool: AOIs renamed to one name count as one.',
+    examples: ['selection participants Experts = P03 P07', 'selection aois Branding = Logo Slogan'],
+    apply(data, toks) {
+      const [axis, name] = toks.map(t => t.text)
+      if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('selection'))
+      if (name === undefined || !isEquals(toks[2])) return fail(data, `usage: ${this.grammar}${pointer('selection')}`)
+      const members = toks.slice(3).map(t => t.text)
+      return select(data, axis, name, members, selectionLine(axis, name, members))
+    },
+  },
+  {
+    verb: 'design',
+    grammar: 'design stimuli = <pattern>',
+    does:
+      'Reads conditions out of stimulus names, a column each: {task}_{difficulty} reads "Map_easy" as Map, easy. ' +
+      'Text outside {} is literal and is not part of the value: {task} k{k} reads "Map k4" as Map, 4, and {task}_{step}pt reads "Map_10pt" as Map, 10, so the column is numbers.',
+    examples: ['design stimuli = {task}_{difficulty}', 'design stimuli = {task} k{k}', 'design stimuli = {task}_{step}pt'],
+    apply(data, toks) {
+      const [axis] = toks.map(t => t.text)
+      // The form before 1.11.0: the pattern straight after the axis.
+      if (axis === 'stimulus' || (axis === 'stimuli' && !isEquals(toks[1]))) {
+        const rest = toks.slice(1)
+        const pattern = definition(isEquals(rest[0]) ? rest.slice(1) : rest)
+        return fail(data, `a design is now written with =: design stimuli = ${pattern ? patternWord(pattern) : '<pattern>'}`)
       }
-      if (verb === 'select' && !exists) list.push({ name, members })
-      const normal = [verb, axis, quote(name), ...members.map(quote)].join(' ')
-      return done({ selections: { [axis]: list } }, after =>
-        verb === 'unselect' ? 'removed' : `${exists ? 'replaced' : 'made'}, ${countText(sizeOf(after, axis, name) ?? 0, SINGULAR[axis], NOUN[axis])}`
-      , normal)
-    }
-    case 'design': {
-      // The pattern is the rest of the line, so that `{task} k{k}` needs no quotes; a quoted one is unquoted.
-      const rest = line.trim().slice(verb.length).trim().replace(/^stimulus(?=\s|$)\s*/, '')
-      let quoted: string[] = []
-      try {
-        quoted = words(rest)
-      } catch {
-        // an unclosed quote is part of the pattern
-      }
-      const pattern = quoted.length === 1 && /^["']/.test(rest) ? quoted[0] : rest
-      if (args[0] !== 'stimulus' || !pattern) return fail(`usage: ${grammarOf('design')}${pointer('design')}`)
-      const design: StudyDesign = { stimulus: pattern }
-      return done({ design }, () => 'set', `design stimulus ${patternWord(pattern)}`)
-    }
-    case 'metric': {
-      const parsed = parseMetric(toks.slice(1))
-      if ('error' in parsed) return fail(`${parsed.error}${pointer('metric')}`)
+      if (axis !== 'stimuli')
+        return fail(data, `${axis === undefined ? 'which names?' : `no design of ${axis}`}: conditions are read from stimulus names, design stimuli = <pattern>${pointer('design')}`)
+      const pattern = definition(toks.slice(2))
+      if (!pattern) return fail(data, `usage: ${this.grammar}${pointer('design')}`)
+      return done(data, { design: { stimulus: pattern } }, () => 'set', `design stimuli = ${patternWord(pattern)}`)
+    },
+  },
+  {
+    verb: 'metric',
+    grammar: METRIC_GRAMMAR,
+    does:
+      'Adds a metric to the library, or replaces the one of that id. Without `of`, one value per AOI (per pair, ...). ' +
+      '`stat` collapses each participant\'s values to one number, then `across` reduces the participants: stat is within, across is between.',
+    examples: [
+      'metric medianFixation = fixationDuration of any fixation stat median across mean',
+      'metric logoDwell = absoluteTime of aoi Logo across sum',
+      'metric switches = transitionCount mode=visit of total sum excluding self-transitions across sum',
+      'metric early = fixationCount of any fixation window 1000ms step 500ms across mean',
+    ],
+    apply(data, toks, line) {
+      const parsed = parseMetric(toks)
+      if ('error' in parsed) return fail(data, `${parsed.error}${pointer('metric')}`)
       const { entry, normal } = parsed
       const id = entry.id ?? entry.baseId
       const current = plainClone(data.metricInstances)
       const existing = current.find(m => m.id === id)
       // What a table asks for by an id must keep its meaning: an id is replaced by the same base only, and a base's own name is its own.
       if (existing && existing.baseId !== entry.baseId)
-        return fail(`${id} is already the id of a ${existing.baseId} metric; giving it another base would change what asking for ${id} means. Choose another id${pointer('metric')}`)
+        return fail(data, `${id} is already the id of a ${existing.baseId} metric; giving it another base would change what asking for ${id} means. Choose another id${pointer('metric')}`)
       if (!existing && id !== entry.baseId && listMetrics().some(m => m.meta.id === id))
-        return fail(`${id} is the name of the base metric ${id}; as the id of a ${entry.baseId} metric it would no longer mean that. Choose another id${pointer('metric')}`)
+        return fail(data, `${id} is the name of the base metric ${id}; as the id of a ${entry.baseId} metric it would no longer mean that. Choose another id${pointer('metric')}`)
       const missing = unknownReference(data, entry)
-      if (missing) return fail(missing)
+      if (missing) return fail(data, missing)
       // A replaced metric keeps its place in the library.
       const metrics = existing ? current.map(m => (m.id === id ? entry : m)) : [...current, entry]
-      return done({ metrics }, after =>
+      return done(data, { metrics }, after =>
         after.metricInstances.some(m => m.id === id) ? (existing ? 'replaced' : 'added') + (normal === line.trim() ? '' : `: ${normal}`) : ''
       , normal)
-    }
-    case 'noaoi': {
-      const [displayedName, color, ...extra] = args
-      if (!displayedName || extra.length > 0) return fail(`usage: ${grammarOf('noaoi')}${pointer('noaoi')}`)
-      return done({ noAoi: { displayedName, ...(color ? { color } : {}) } }, () => 'set', `noaoi ${quote(displayedName)}${color ? ` ${quote(color)}` : ''}`)
-    }
-    default:
-      return fail(
-        verb === undefined
-          ? 'an empty operation'
-          : `no operation ${verb}.${didYouMean(verb, [...VERBS])} They are: ${VERBS.join(', ')} (help operations)`
-      )
+    },
+  },
+  {
+    verb: 'noaoi',
+    grammar: 'noaoi = <name> [color]',
+    does: 'How fixations on no AOI are named and coloured.',
+    examples: ["noaoi = Elsewhere #cccccc"],
+    apply(data, toks) {
+      const lineOf = (name: string, color?: string) => `noaoi = ${quote(name)}${color ? ` ${quote(color)}` : ''}`
+      // The form before 1.11.0: no `=`.
+      if (!isEquals(toks[0]) && toks.length > 0 && toks.length <= 2) return fail(data, `noaoi is now written with =: ${lineOf(toks[0].text, toks[1]?.text)}`)
+      const [displayedName, color, ...extra] = toks.slice(1).map(t => t.text)
+      if (!isEquals(toks[0]) || !displayedName || extra.length > 0) return fail(data, `usage: ${this.grammar}${pointer('noaoi')}`)
+      return done(data, { noAoi: { displayedName, ...(color ? { color } : {}) } }, () => 'set', lineOf(displayedName, color))
+    },
+  },
+  {
+    verb: 'remove',
+    grammar: 'remove selection <axis> <name> | remove metric <id> | remove design stimuli',
+    does: 'Removes what a selection, metric or design line made. The recordings stay: a participant, stimulus or AOI is left out with run --participants, --stimuli, --aois.',
+    examples: ['remove selection participants Experts', 'remove metric logoDwell', 'remove design stimuli'],
+    apply(data, toks) {
+      const [noun, ...key] = toks.map(t => t.text)
+      if (noun === 'selection') {
+        const [axis, name, ...extra] = key
+        if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('remove'))
+        if (name === undefined || extra.length > 0) return fail(data, `usage: remove selection <axis> <name>${pointer('remove')}`)
+        return select(data, axis, name, null, `remove selection ${axis} ${quote(name)}`)
+      }
+      if (noun === 'metric') {
+        const [id, ...extra] = key
+        if (id === undefined || extra.length > 0) return fail(data, `usage: remove metric <id>${pointer('remove')}`)
+        const current = plainClone(data.metricInstances)
+        if (!current.some(m => m.id === id)) return fail(data, `no metric ${id} in the library.${didYouMean(id, current.map(m => m.id))}`)
+        return done(data, { metrics: current.filter(m => m.id !== id) }, () => 'removed', `remove metric ${quote(id)}`)
+      }
+      if (noun === 'design') {
+        if (key.length !== 1 || key[0] !== 'stimuli') return fail(data, `usage: remove design stimuli${pointer('remove')}`)
+        if (data.design?.stimulus === undefined) return fail(data, 'there is no design of stimuli to remove')
+        const design = { ...data.design }
+        delete design.stimulus
+        const after: DataType = { ...data, design }
+        if (Object.keys(design).length === 0) delete after.design
+        return { data: after, unmatched: [], said: 'removed', normal: 'remove design stimuli' }
+      }
+      if (isAxis(noun))
+        return fail(data, `the recordings stay as they are: leave ${NOUN[noun]} out of a table with run --${noun === 'categories' || noun === 'events' ? 'aois' : noun}; remove takes selection, metric or design`)
+      return fail(data, `${noun === undefined ? 'remove what?' : `no ${noun} to remove.${didYouMean(noun, ['selection', 'metric', 'design'])}`} usage: ${this.grammar}`)
+    },
+  },
+]
+
+/** Every verb, as help and messages list them. */
+export const VERBS = OPERATIONS.map(o => o.verb)
+
+/** Verbs of the form before 1.11.0: the verb that took their place, and the line they are now written as. */
+const RETIRED: Record<string, { now: string; line: (toks: Tok[]) => string }> = {
+  select: {
+    now: 'selection',
+    line: ([axis, name, ...members]) => (axis && name ? selectionLine(axis.text, name.text, members.map(m => m.text)) : 'selection <axis> <name> = [members...]'),
+  },
+  unselect: {
+    now: 'remove',
+    line: ([axis, name]) => (axis && name ? `remove selection ${axis.text} ${quote(name.text)}` : 'remove selection <axis> <name>'),
+  },
+}
+
+/** The verbs near a mistyped one; a retired verb near it stands for the one that took its place. */
+const nearVerb = (verb: string) => {
+  const retired = Object.keys(RETIRED).filter(old => didYouMean(verb, [old]))
+  return didYouMean(verb, [...VERBS]) || (retired.length > 0 ? ` Did you mean ${[...new Set(retired.map(old => RETIRED[old].now))].join(', ')}?` : '')
+}
+
+/**
+ * Applies one operation to `data`. A line that cannot be done changes nothing
+ * and says why in `unmatched`, so the lines after it still run.
+ */
+export function applyOperation(data: DataType, line: string): Applied {
+  let toks: Tok[]
+  try {
+    toks = tokens(line)
+  } catch (error) {
+    return fail(data, `${error instanceof Error ? error.message : error}`)
   }
+  const [first, ...rest] = toks
+  const verb = first?.text
+  const op = OPERATIONS.find(o => o.verb === verb)
+  if (op) return op.apply(data, rest, line)
+  if (verb !== undefined && Object.hasOwn(RETIRED, verb)) return fail(data, `${verb} is now written: ${RETIRED[verb].line(rest)}`)
+  return fail(
+    data,
+    verb === undefined ? 'an empty operation' : `no operation ${verb}.${nearVerb(verb)} They are: ${VERBS.join(', ')} (help operations)`
+  )
 }
 
 /** The operations that make `analysis`, in the order that replays it. */
 export function analysisToOperations(analysis: Analysis): string[] {
   const out: string[] = []
-  if (analysis.design?.stimulus) out.push(`design stimulus ${patternWord(analysis.design.stimulus)}`)
+  if (analysis.design?.stimulus) out.push(`design stimuli = ${patternWord(analysis.design.stimulus)}`)
   const { renames, selections } = analysis
   for (const axis of ['stimuli', 'participants', 'categories'] as const)
     for (const r of renames[axis]) out.push(`rename ${axis} ${quote(r.from)} ${quote(r.to)}`)
   for (const axis of ['aois', 'events'] as const)
     for (const [stimulus, list] of Object.entries(renames[axis]))
       for (const r of list) out.push(`rename ${axis} ${quote(r.from)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
-  for (const axis of AXES)
-    for (const s of selections[axis]) out.push(['select', axis, quote(s.name), ...s.members.map(quote)].join(' '))
-  out.push(`noaoi ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
+  for (const axis of AXES) for (const s of selections[axis]) out.push(selectionLine(axis, s.name, s.members))
+  out.push(`noaoi = ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
   for (const m of analysis.metrics) out.push(printMetric(m))
   return out
 }

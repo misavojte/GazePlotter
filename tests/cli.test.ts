@@ -349,7 +349,7 @@ describe('cli', () => {
     expect(bad.err).toContain('  frobnicate x: no operation frobnicate.')
     expect(bad.err).toContain('a " is not closed')
     expect(bad.err).toContain('  rename colours a b: no axis colours.')
-    expect((await call(['set', 'x.gazeplotter', rec, '--do', 'selct participants X P1'])).err).toContain('no operation selct. Did you mean select?')
+    expect((await call(['set', 'x.gazeplotter', rec, '--do', 'selct participants X P1'])).err).toContain('no operation selct. Did you mean selection?')
     expect(existsSync('x.gazeplotter')).toBe(false)
   })
 
@@ -393,15 +393,15 @@ describe('cli', () => {
     // P2 has no fixation on Map_B: not recorded there, so no row of zeros.
     expect(await rows()).toEqual(['P1 Map_A', 'P2 Map_A', 'P1 Map_B'])
     expect(await rows('--stimuli', 'Map_*', '--participants', 'P1')).toEqual(['P1 Map_A', 'P1 Map_B'])
-    expect(await rows('--do', 'select participants First P1', '--participants', 'First,P2', '--stimuli', '*_A')).toEqual([
+    expect(await rows('--do', 'selection participants First = P1', '--participants', 'First,P2', '--stimuli', '*_A')).toEqual([
       'P1 Map_A',
       'P2 Map_A',
     ])
-    // Selecting under a name again replaces that selection; unselect removes it.
-    expect(await rows('--do', 'select participants Who P1', '--do', 'select participants Who P2', '--participants', 'Who')).toEqual(['P2 Map_A'])
-    expect(await rows('--do', 'select participants Who P1', '--do', 'unselect participants Who', '--participants', 'P1')).toEqual(['P1 Map_A', 'P1 Map_B'])
+    // A selection of a name again replaces that selection; remove removes it.
+    expect(await rows('--do', 'selection participants Who = P1', '--do', 'selection participants Who = P2', '--participants', 'Who')).toEqual(['P2 Map_A'])
+    expect(await rows('--do', 'selection participants Who = P1', '--do', 'remove selection participants Who', '--participants', 'P1')).toEqual(['P1 Map_A', 'P1 Map_B'])
     // A selection named like a participant: which is meant cannot be told, so it is refused, never guessed.
-    const both = await run(['run', rec, '--metrics', 'fixationCount-any', '--do', 'select participants P1 P2', '--participants', 'P1'])
+    const both = await run(['run', rec, '--metrics', 'fixationCount-any', '--do', 'selection participants P1 = P2', '--participants', 'P1'])
     expect(both.code).toBe(2)
     expect(both.err).toContain('P1 is both a participant selection and a participant: which is meant cannot be told; rename one')
     // A one-off rename, in place.
@@ -427,9 +427,9 @@ describe('cli', () => {
     expect(empty.code).toBe(0)
     expect(empty.err).toBe('warning: no rows\n')
     // A selection without members is said to be one, and a missing stimulus brings no false report with it.
-    const hollow = ['--do', 'select participants Nobody', '--do', 'metric r1 = visitCount of aoi Region_1 across mean']
+    const hollow = ['--do', 'selection participants Nobody =', '--do', 'metric r1 = visitCount of aoi Region_1 across mean']
     expect((await run(['run', rec, ...hollow, '--participants', 'Nobody', '--stimuli', 'Ghost'])).err).toBe(
-      'select participants Nobody: made, 0 participants\n' +
+      'selection participants Nobody =: made, 0 participants\n' +
         'metric r1 = visitCount of aoi Region_1 across mean: added\n' +
         'gazeplotter: could not apply, so nothing was computed:\n' +
         '  selection Nobody has no participants\n  no stimulus Ghost. There is Map_A, Map_B.\n' +
@@ -510,7 +510,7 @@ describe('cli', () => {
     const out = join(dir, 'flawed.csv')
     const refused = await run(['run', rec, '--metrics', 'all', ...flawed, '--out', out])
     expect(refused.code).toBe(2)
-    expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean select?')
+    expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean selection?')
     expect(refused.err).toContain(': metric sum: no parameter mode (it has none)\n')
     expect(refused.err).toContain('--lenient goes on without these.\n')
     await expect(readFile(out, 'utf8')).rejects.toThrow()
@@ -605,7 +605,7 @@ describe('cli', () => {
     const names = ['Map_easy', 'Map_hard', 'Text_easy', 'Photo_hard']
     const rows = names.flatMap((n, i) => [`${i * 10},P1,${n},A`, `${i * 10 + 1},P1,${n},B`, `${i * 10},P2,${n},A`])
     await writeFile(rec, `Time,Participant,Stimulus,AOI\n${rows.join('\n')}\n`)
-    const design = (pattern: string) => ['--do', `design stimulus ${pattern}`]
+    const design = (pattern: string) => ['--do', `design stimuli = ${pattern}`]
     const by = design('{task}_{difficulty}')
     const metric = ['run', rec, '--metrics', 'visitCount-any']
 
@@ -664,7 +664,7 @@ describe('cli', () => {
 
     // A study is changed in place: the design is set after looking at the names, and inspect shows it.
     expect(JSON.parse((await run(['inspect', out])).out).design).toBeUndefined()
-    const design = 'design stimulus {map}_{part}'
+    const design = 'design stimuli = {map}_{part}'
     const inPlace = await run(['set', out, '--do', design])
     expect(inPlace.code).toBe(0)
     expect(inPlace.notes).toContain('map: Map; part: A, B')
@@ -700,7 +700,7 @@ describe('AOI selections', () => {
   it('are made with select and narrow a table with --aois, as in a plot', async () => {
     const { dir, rec } = await study()
     const made = join(dir, 'aois.gazeplotter')
-    expect((await run(['set', made, rec, '--do', 'select aois First Region_1'])).code).toBe(0)
+    expect((await run(['set', made, rec, '--do', 'selection aois First = Region_1'])).code).toBe(0)
     const table = async (...argv: string[]) => {
       const { code, out, err } = await run(['run', made, '--metrics', 'fixationCount', '--participants', 'P1', '--stimuli', 'Map_A', ...argv])
       expect(code, err).toBe(0)
@@ -721,7 +721,7 @@ describe('AOI selections', () => {
     expect(bad.err).toContain('  no AOI or AOI selection Nope. There is Region_1, Region_2, First.')
     expect((await run(['run', made, '--metrics', 'fixationCount', '--aois', 'Nope', '--lenient'])).code).toBe(0)
     // A selection made empty is said to be, and so is one that was asked for twice by name.
-    expect((await run(['set', made, '--do', 'select aois Nothing'])).code).toBe(0)
+    expect((await run(['set', made, '--do', 'selection aois Nothing ='])).code).toBe(0)
     expect((await run(['run', made, '--metrics', 'fixationCount', '--aois', 'Nothing'])).err).toContain('selection Nothing has no AOIs')
     expect((await run(['run', made, '--metrics', 'fixationCount', '--aois', 'First', '--aois', 'Nothing'])).err).toContain('--aois is given twice')
 
@@ -836,16 +836,16 @@ describe('a design pattern with literal text', () => {
 
   it('says that text around a number belongs in the pattern, and what the pattern is', async () => {
     const { rec } = await make()
-    const bare = await run(['inspect', rec, '--do', 'design stimulus {task}_{step}'])
+    const bare = await run(['inspect', rec, '--do', 'design stimuli = {task}_{step}'])
     expect(bare.code).toBe(0)
     expect(bare.notes).toContain('step: 10pt, 12pt')
     expect(bare.notes).toContain('hint: every step value ends in "pt"; with that text in the pattern the values are numbers: {task}_{step}pt')
     // With the text in the pattern the values are numbers, and nothing more is said.
-    const literal = await run(['inspect', rec, '--do', 'design stimulus {task}_{step}pt'])
+    const literal = await run(['inspect', rec, '--do', 'design stimuli = {task}_{step}pt'])
     expect(literal.notes).toContain('step: 10, 12')
     expect(literal.notes).not.toContain('hint:')
     // Words that are not numbers around nothing numeric get no hint.
-    const words = await run(['inspect', rec, '--do', 'design stimulus {task}_{step}'])
+    const words = await run(['inspect', rec, '--do', 'design stimuli = {task}_{step}'])
     expect(words.notes.match(/hint:/g)).toHaveLength(1)
   })
 })
@@ -903,7 +903,7 @@ describe('a study made in the app', () => {
     // Read now: the blobs are slices of the file that the change replaces.
     const bytes = async (b: Blob) => new Uint8Array(await b.arrayBuffer())
     const first = await bytes(before.mediaBlobs![0])
-    expect((await call(['set', made, '--do', 'select participants Pair Astrid Luca'])).code).toBe(0)
+    expect((await call(['set', made, '--do', 'selection participants Pair = Astrid Luca'])).code).toBe(0)
     const after = await open()
     expect(after.gridItems).toEqual(before.gridItems)
     expect(sizes(after.mediaBlobs)).toEqual(sizes(before.mediaBlobs))

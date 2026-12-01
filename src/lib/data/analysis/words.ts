@@ -39,6 +39,12 @@ export function tokens(line: string): Tok[] {
 /** The text of each word. */
 export const words = (line: string): string[] => tokens(line).map(t => t.text)
 
-/** A word as it is written back: bare when it can be, else in double quotes. */
-export const quote = (word: string): string =>
-  /^[^\s"'#\\]+$/.test(word) ? word : `"${word.replace(/[\\"]/g, '\\$&')}"`
+/**
+ * A word in quotes: single ones, which pass through a shell's double quotes
+ * (`--do "selection aois Faces = 'Women faces'"`, also in PowerShell 5.1,
+ * which drops inner double quotes); double ones for a word holding a `'`.
+ */
+export const quoted = (word: string): string => (word.includes("'") ? `"${word.replace(/[\\"]/g, '\\$&')}"` : `'${word}'`)
+
+/** A word as it is written back: bare when it can be (no space, quote, backslash or `=`, not a lone `#`), else quoted. */
+export const quote = (word: string): string => (word !== '#' && /^[^\s"'\\=]+$/.test(word) ? word : quoted(word))

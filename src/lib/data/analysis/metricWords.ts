@@ -37,7 +37,7 @@ import {
 import { recipeSupports } from '$lib/metrics/core/validation'
 import { createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
 import { acceptedProjections, didYouMean, type AnalysisInput } from './analysis'
-import { quote, type Tok } from './words'
+import { quote, quoted, type Tok } from './words'
 
 export type MetricEntry = NonNullable<AnalysisInput['metrics']>[number]
 
@@ -101,7 +101,7 @@ export const METRIC_GRAMMAR =
 const USAGE = METRIC_GRAMMAR
 
 /** A name as it is written: quoted when it could be taken for a keyword or a position. */
-const qname = (name: string) => (RESERVED.has(name.toLowerCase()) || /^#\d+$/.test(name) ? `"${name}"` : quote(name))
+const qname = (name: string) => (RESERVED.has(name.toLowerCase()) || /^#\d+$/.test(name) ? quoted(name) : quote(name))
 
 type Ref = { by: 'name'; name: string } | { by: 'slot'; slot: number }
 const refWord = (ref: Ref) => (ref.by === 'slot' ? `#${ref.slot}` : qname(ref.name))

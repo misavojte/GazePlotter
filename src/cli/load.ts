@@ -3,7 +3,7 @@ import { createReadStream, existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { matcher } from '$lib/data/analysis'
-import { applyOperation, operationLines } from '$lib/data/analysis/operations'
+import { VERBS, applyOperation, operationLines } from '$lib/data/analysis/operations'
 import { ingest } from '$lib/data/ingest/ingest'
 import { DiskFile } from './diskFile'
 import type { Io } from './io'
@@ -55,7 +55,7 @@ async function operationsOf(sources: string[]): Promise<string[]> {
   for (const source of sources) {
     const bytes = await readFile(source).catch(() => null)
     // A bare word is a missing file, not an operation.
-    if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (rename, select, unselect, design, metric, noaoi)`)
+    if (!bytes && !/\s/.test(source.trim())) throw new Error(`--do ${source}: ${UNREADABLE}, and is not an operation (${VERBS.join(', ')})`)
     lines.push(...operationLines(bytes ? decode(bytes) : source))
   }
   return lines

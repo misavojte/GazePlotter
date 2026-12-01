@@ -1,6 +1,6 @@
 import { didYouMean, metricCatalog, metricDetail } from '$lib/data/analysis'
 import { allScopes } from '$lib/data/analysis/metricWords'
-import { OPERATION_HELP } from '$lib/data/analysis/operations'
+import { OPERATIONS, VERBS } from '$lib/data/analysis/operations'
 import { PROJECTION_LEAVES } from '$lib/metrics/core/projection'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { json, type Io } from './io'
@@ -46,17 +46,17 @@ const METRIC_CLAUSES = [
   '                                 participants; sum only for what adds up (counts, durations), a share, a probability or a latency is',
   '                                 averaged: across mean. The table has a row per participant: run never applies across',
   '  label <text>                   the name shown for it (default: the id)',
-  'A name that is also a keyword (all, stat, to, window, ...) goes in quotes: of aoi "stat". #3 is the AOI in position 3.',
+  "A name that is also a keyword (all, stat, to, window, ...) goes in quotes: of aoi 'stat'.",
   'A metric of an id that exists is replaced.',
 ]
 
 /** `help operations [verb]`: the grammar of `--do`, from the table the parser reads. */
 function operationsHelp(args: string[]): string {
   const [verb] = args
-  const show = (o: (typeof OPERATION_HELP)[number]) => [o.grammar, `  ${o.does}`, ...o.examples.map(e => `  e.g. ${e}`)]
+  const show = (o: (typeof OPERATIONS)[number]) => [o.grammar, `  ${o.does}`, ...o.examples.map(e => `  e.g. ${e}`)]
   if (verb !== undefined) {
-    const o = OPERATION_HELP.find(h => h.verb === verb)
-    if (!o) throw new Error(`no operation ${verb}.${didYouMean(verb, OPERATION_HELP.map(h => h.verb))} They are: ${OPERATION_HELP.map(h => h.verb).join(', ')}`)
+    const o = OPERATIONS.find(h => h.verb === verb)
+    if (!o) throw new Error(`no operation ${verb}.${didYouMean(verb, VERBS)} They are: ${VERBS.join(', ')}`)
     const scopes =
       o.verb === 'metric'
         ? [
@@ -72,10 +72,12 @@ function operationsHelp(args: string[]): string {
   return (
     [
       'Operations: one change per line. Pass each with set --do (repeat --do), or a file of lines (# comments, a whole line or at the end after a space; blank lines).',
-      'A word with spaces is quoted: "Logo *". Each operation is said back; one that cannot be done is listed with its reason, and nothing is written (--lenient goes on).',
+      "One shape: <noun> <key> = <definition> defines a thing or replaces the one of that key; remove <noun> <key> removes it; rename gives a name.",
+      "A word with spaces is quoted, in single quotes so the line passes in a shell's double ones: --do \"selection aois Faces = 'Women faces'\".",
+      'Each operation is said back; one that cannot be done is listed with its reason, and nothing is written (--lenient goes on without it).',
       'They apply in order, so a later line sees the names an earlier one gave. axis: stimuli participants categories aois events.',
       '',
-      ...OPERATION_HELP.flatMap(o => [...show(o), '']),
+      ...OPERATIONS.flatMap(o => [...show(o), '']),
       'help operations <verb> shows one in full; help operations metric also has the scopes and clauses of a metric.',
     ].join('\n') + '\n'
   )

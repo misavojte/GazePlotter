@@ -3,6 +3,7 @@
  * other is refused), their checks, its line in the usage and its help. The
  * parser, the usage text and `<command> --help` all read this table.
  */
+import { VERBS } from '$lib/data/analysis/operations'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { helpTopic } from '../help'
 import type { Io } from '../io'
@@ -105,7 +106,7 @@ ${commandLines()}
 Examples, in the order a first look takes:
   gazeplotter set study.gazeplotter rec.tsv events.csv
   gazeplotter inspect study.gazeplotter
-  gazeplotter set study.gazeplotter --do 'design stimulus {task}_{difficulty}' --do 'select participants Experts P03 P07'
+  gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}" --do "selection participants Experts = P03 P07"
   gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv
 
 ${Object.entries(COMMANDS)
@@ -120,11 +121,12 @@ Trial without fixation: no rows (run record lists it).
 
 --metrics: study instance as defined, else base metric in default form. Other forms (number per trial, median, one AOI,
 switch count) = a metric operation for set; help metrics <metric> gives parameters, scopes, a line to copy.
-Operations (set --do): rename, select, unselect, design, metric, noaoi; help operations has the grammar and examples.
-  rename aois "Logo *" Logo
-  select participants Experts P03 P07            (then: run --participants Experts; the same for aois, stimuli)
+Operations (set --do): ${VERBS.join(', ')}; help operations has the grammar and examples.
+<noun> <key> = <definition> defines or replaces; remove <noun> <key> removes; rename gives a name. Quote names in '':
+  rename aois 'Logo *' Logo
+  selection participants Experts = P03 P07       (then: run --participants Experts; the same for aois, stimuli)
   metric medianFix = fixationDuration of any fixation stat median across mean
-Each is said back; one that cannot be done is listed with its reason, and nothing is written.
+Each is said back; one that cannot be done is listed with its reason, and nothing is written. Many lines: a file, --do ops.txt.
 
 Exit: 0 done. 1 error. 2 nothing computed: something not applied (all listed on stderr), or no rows.
 `

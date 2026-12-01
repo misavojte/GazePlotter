@@ -34,16 +34,16 @@ async function play(lines: string[]) {
 describe('operation words', () => {
   it('splits on spaces, with quotes holding them', () => {
     expect(words('rename aois "Logo *" Logo')).toEqual(['rename', 'aois', 'Logo *', 'Logo'])
-    expect(words("select participants 'Old people' P1")).toEqual(['select', 'participants', 'Old people', 'P1'])
+    expect(words("selection participants 'Old people' = P1")).toEqual(['selection', 'participants', 'Old people', '=', 'P1'])
     expect(words('a "say \\"hi\\"" b')).toEqual(['a', 'say "hi"', 'b'])
     expect(words('a ""')).toEqual(['a', ''])
     expect(() => words('a "b')).toThrow('a " is not closed')
   })
 
   it('drops blank lines and comments', () => {
-    expect(operationLines('# one\n\n  rename stimuli a b  \r\n#two\ndesign stimulus {x}\n')).toEqual([
+    expect(operationLines('# one\n\n  rename stimuli a b  \r\n#two\ndesign stimuli = {x}\n')).toEqual([
       'rename stimuli a b',
-      'design stimulus {x}',
+      'design stimuli = {x}',
     ])
   })
 })
@@ -63,33 +63,55 @@ describe('applyOperation', () => {
     expect((await play(['rename colours a b'])).failed[0]).toContain('no axis colours.')
     expect((await play(['rename aois a'])).failed[0]).toContain('usage: rename <axis>')
     expect((await play(['rename stimuli a b in Map'])).failed[0]).toContain('in only for aois and events')
-    expect((await play(['selct participants X'])).failed[0]).toContain('Did you mean select?')
+    expect((await play(['selectin participants X = P1'])).failed[0]).toContain('Did you mean selection?')
     expect((await play(['rename aois "a b'])).failed).toEqual(['a " is not closed'])
   })
 
   it('makes, replaces and removes a selection by its name, on every axis', async () => {
-    const made = await play(['select participants Experts P1', 'select aois Both Region_1 Region_2', 'select stimuli Maps "Map_*"'])
+    const made = await play(['selection participants Experts = P1', 'selection aois Both = Region_1 Region_2', "selection stimuli Maps = 'Map_*'"])
     expect(made.failed).toEqual([])
     expect(made.said).toEqual(['made, 1 participant', 'made, 2 AOIs', 'made, 2 stimuli'])
     expect(made.data.participantsSelections.find(s => s.name === 'Experts')?.participantsIds).toHaveLength(1)
     expect(made.data.aois.selections?.map(s => s.name)).toEqual(['Both'])
 
-    const again = await play(['select participants Experts P1', 'select participants Experts P1 P2'])
+    const again = await play(['selection participants Experts = P1', 'selection participants Experts = P1 P2'])
     expect(again.said).toEqual(['made, 1 participant', 'replaced, 2 participants'])
     expect(again.data.participantsSelections.filter(s => s.name === 'Experts')).toHaveLength(1)
 
-    const gone = await play(['select aois Both Region_1', 'unselect aois Both'])
+    const gone = await play(['selection aois Both = Region_1', 'remove selection aois Both'])
     expect(gone.said).toEqual(['made, 1 AOI', 'removed'])
     expect(gone.data.aois.selections).toEqual([])
-    expect((await play(['unselect aois Nope'])).failed[0]).toContain('no aois selection Nope.')
-    expect((await play(['select participants Ghosts P9'])).failed[0]).toContain('no participant P9')
+    expect((await play(['remove selection aois Nope'])).failed[0]).toContain('no aois selection Nope.')
+    expect((await play(['selection participants Ghosts = P9'])).failed[0]).toContain('no participant P9')
+    // The key ends at a = of its own.
+    expect((await play(['selection participants Experts P1'])).failed[0]).toContain('usage: selection <axis> <name> = [members...]')
   })
 
-  it('takes a design as the rest of the line, quoted or not', async () => {
-    expect((await play(['design stimulus {task}_{difficulty}'])).data.design).toEqual({ stimulus: '{task}_{difficulty}' })
-    expect((await play(['design stimulus {task} k{k}'])).data.design).toEqual({ stimulus: '{task} k{k}' })
-    expect((await play(['design stimulus "{task} k{k}"'])).data.design).toEqual({ stimulus: '{task} k{k}' })
-    expect((await play(['design stimulus'])).failed[0]).toContain('usage: design stimulus')
+  it('refuses a line of the form before 1.11.0, with the line it is now', async () => {
+    expect((await play(['select participants Experts P1 "P 2"'])).failed).toEqual(["select is now written: selection participants Experts = P1 'P 2'"])
+    expect((await play(['unselect aois Both'])).failed).toEqual(['unselect is now written: remove selection aois Both'])
+    expect((await play(['design stimulus {task}_{difficulty}'])).failed).toEqual(['a design is now written with =: design stimuli = {task}_{difficulty}'])
+    expect((await play(['noaoi Elsewhere #cccccc'])).failed).toEqual(['noaoi is now written with =: noaoi = Elsewhere #cccccc'])
+  })
+
+  it('removes a metric and a design; the recordings stay', async () => {
+    const metric = await play(['metric dwell = absoluteTime across mean', 'remove metric dwell'])
+    expect(metric.said).toEqual(['added', 'removed'])
+    expect(metric.data.metricInstances.some(m => m.id === 'dwell')).toBe(false)
+    expect((await play(['remove metric dwel'])).failed[0]).toContain('no metric dwel in the library.')
+    const design = await play(['design stimuli = Map_{x}', 'remove design stimuli'])
+    expect(design.said).toEqual(['set', 'removed'])
+    expect(design.data.design?.stimulus).toBeUndefined()
+    expect((await play(['remove participants P1'])).failed[0]).toContain('the recordings stay as they are: leave participants out of a table with run --participants')
+  })
+
+  it('takes a design as the words after =, quoted or not, with a comment after', async () => {
+    expect((await play(['design stimuli = {task}_{difficulty}'])).data.design).toEqual({ stimulus: '{task}_{difficulty}' })
+    expect((await play(['design stimuli = {task} k{k}'])).data.design).toEqual({ stimulus: '{task} k{k}' })
+    expect((await play(["design stimuli = '{task} k{k}'"])).data.design).toEqual({ stimulus: '{task} k{k}' })
+    expect((await play(['design stimuli = {task}_{n} # the second part is a number'])).data.design).toEqual({ stimulus: '{task}_{n}' })
+    expect((await play(['design stimuli ='])).failed[0]).toContain('usage: design stimuli = <pattern>')
+    expect((await play(['design participants = {group}_{n}'])).failed[0]).toContain('no design of participants')
   })
 
   it('adds a metric, replaces the one of its id, and lists a flawed one', async () => {
@@ -111,7 +133,7 @@ describe('applyOperation', () => {
   })
 
   it('sets how fixations on no AOI are shown', async () => {
-    const { data, said } = await play(['noaoi "Elsewhere" #cccccc'])
+    const { data, said } = await play(["noaoi = 'Elsewhere' #cccccc"])
     expect(said).toEqual(['set'])
     expect(data.noAoiTreatment).toMatchObject({ displayedName: 'Elsewhere', color: '#cccccc' })
   })
@@ -120,14 +142,14 @@ describe('applyOperation', () => {
 describe('analysisToOperations', () => {
   it('writes what the app made as lines that replay to the same analysis', async () => {
     const made = await play([
-      'design stimulus {map}_{part}',
+      'design stimuli = {map}_{part}',
       'rename aois "Region_*" Region',
-      'rename aois Region_2 "Face and \\"name\\"" in Map_A',
+      'rename aois Region_2 "Face and \\"name\\" \'n\'" in Map_A',
       'rename stimuli Map_A "First map"',
-      'select participants Experts P1',
-      'select aois Faces "Face*"',
-      'select stimuli Empty',
-      'noaoi Elsewhere #cccccc',
+      'selection participants Experts = P1',
+      'selection aois Faces = "Face*"',
+      'selection stimuli Empty =',
+      'noaoi = Elsewhere #cccccc',
       'metric dwell = absoluteTime across mean',
       'metric med = fixationDuration of any fixation stat median across mean',
       'metric sw = transitionCount mode=visit of total sum excluding self-transitions across sum',

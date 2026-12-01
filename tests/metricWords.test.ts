@@ -133,8 +133,8 @@ describe('metric words: reading', () => {
 
 describe('the help examples', () => {
   it('every metric line in help operations is one the parser reads', async () => {
-    const { OPERATION_HELP } = await import('../src/lib/data/analysis/operations')
-    const lines = OPERATION_HELP.flatMap(o => [...o.examples]).filter(e => e.startsWith('metric '))
+    const { OPERATIONS } = await import('../src/lib/data/analysis/operations')
+    const lines = OPERATIONS.flatMap(o => [...o.examples]).filter(e => e.startsWith('metric '))
     expect(lines.length).toBeGreaterThanOrEqual(4)
     for (const line of lines) expect(errorOrNormal(line), line).not.toMatch(/^ERROR/)
   })
@@ -174,7 +174,7 @@ describe('metric words: what the reviewers found', () => {
     // The id has its own place, before `=`: `total` or `stat` is no clash there, and is quoted where it is written.
     for (const id of ['aoi', 'of', 'stat', 'to', 'total']) {
       const { normal } = entryOf(`metric ${id} = fixationDuration`)
-      expect(normal).toBe(`metric ${['of', 'stat', 'to'].includes(id) ? `"${id}"` : id} = fixationDuration across mean`)
+      expect(normal).toBe(`metric ${['of', 'stat', 'to'].includes(id) ? `'${id}'` : id} = fixationDuration across mean`)
       expect(entryOf(normal).normal).toBe(normal)
     }
   })
