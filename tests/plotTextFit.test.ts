@@ -11,7 +11,6 @@ import {
   FONT_PRIMARY,
   MATRIX_LAYOUT,
   PLOT_TICK_LABEL_GAP,
-  ROW_LABEL_GAP,
   rowLabelColumn,
   truncatedAxisLabel,
 } from '$lib/plots/shared'
@@ -97,14 +96,14 @@ describe('row label column', () => {
     const col = rowLabelColumn([LONG, 'P1'], 125)
     expect(col.width).toBeLessThanOrEqual(125)
     for (const label of col.labels) {
-      expect(width(label) + ROW_LABEL_GAP).toBeLessThanOrEqual(col.width)
+      expect(width(label) + PLOT_TICK_LABEL_GAP).toBeLessThanOrEqual(col.width)
     }
   })
 
   it('reserves exactly the widest label plus its gap (no padding)', () => {
     const col = rowLabelColumn(['P1', 'P22'], 125)
     expect(col.labels).toEqual(['P1', 'P22'])
-    expect(col.width).toBe(Math.ceil(width('P22')) + ROW_LABEL_GAP)
+    expect(col.width).toBe(Math.ceil(width('P22')) + PLOT_TICK_LABEL_GAP)
   })
 })
 

@@ -1,4 +1,4 @@
-import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, ROW_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
+import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
 import { indexStride } from './ticks'
 import {
   estimateTextWidth,
@@ -62,22 +62,22 @@ export function truncatedRowLabels(
   return rowLabelColumn(labels, Math.min(ROW_LABEL_MAX_COLUMN, canvasWidth * 0.4)).labels
 }
 
-/** Widest a row-label column (labels + ROW_LABEL_GAP) may grow. */
+/** Widest a row-label column (labels + PLOT_TICK_LABEL_GAP) may grow. */
 const ROW_LABEL_MAX_COLUMN = 200
 
-/** Labels truncated so their column (widest label + ROW_LABEL_GAP) fits `maxColumnWidth`, plus that width. */
+/** Labels truncated so their column (widest label + PLOT_TICK_LABEL_GAP) fits `maxColumnWidth`, plus that width. */
 export function rowLabelColumn(
   labels: readonly string[],
   maxColumnWidth: number
 ): { labels: string[]; width: number } {
-  const budget = Math.max(0, maxColumnWidth - ROW_LABEL_GAP)
+  const budget = Math.max(0, maxColumnWidth - PLOT_TICK_LABEL_GAP)
   let max = 0
   const truncated = labels.map(label => {
     const text = truncateTextToPixelWidth(label, budget, AXIS_CONFIG.fontSize, AXIS_CONFIG.fontFamily, '…')
     max = Math.max(max, estimateTextWidth(text, AXIS_CONFIG.fontSize, AXIS_CONFIG.fontFamily))
     return text
   })
-  return { labels: truncated, width: labels.length ? Math.ceil(max) + ROW_LABEL_GAP : 0 }
+  return { labels: truncated, width: labels.length ? Math.ceil(max) + PLOT_TICK_LABEL_GAP : 0 }
 }
 
 /**
@@ -234,7 +234,7 @@ export function drawParticipantIndexAxis(
   ctx.restore()
 }
 
-/** Pre-truncated row labels right-aligned ROW_LABEL_GAP left of the plot. Leaves the axis text state set. */
+/** Pre-truncated row labels right-aligned PLOT_TICK_LABEL_GAP left of the plot. Leaves the axis text state set. */
 export function drawRowLabels(
   ctx: CanvasRenderingContext2D,
   labels: readonly string[],
@@ -248,7 +248,7 @@ export function drawRowLabels(
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'right'
   for (let i = 0; i < labels.length; i++) {
-    ctx.fillText(labels[i], plotLeft - ROW_LABEL_GAP, plotTop + i * rowPitch + rowPitch / 2)
+    ctx.fillText(labels[i], plotLeft - PLOT_TICK_LABEL_GAP, plotTop + i * rowPitch + rowPitch / 2)
   }
 }
 

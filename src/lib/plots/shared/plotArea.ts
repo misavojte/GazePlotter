@@ -20,11 +20,10 @@ import {
 } from '$lib/plots/shared/canvasUtils'
 import { clamp } from '$lib/shared/math'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
-import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
+import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
 
 /** Tick-mark length (px) outward from the border; an edge with mirrored ticks reserves it. */
 export const TICK_LENGTH = 5
-const TICK_LABEL_GAP = 10 // gap from the edge baseline to the label
 
 export interface PlotAreaTicks {
   /** Normalised positions along the edge (0 = left/top, 1 = right/bottom). */
@@ -238,7 +237,7 @@ function drawHorizontalEdge(
 ): void {
   const yLine = alignToPixelCenter(edgeY)
   const tickEnd = isBottom ? yLine + TICK_LENGTH : yLine - TICK_LENGTH
-  const labelY = isBottom ? edgeY + TICK_LABEL_GAP : edgeY - TICK_LABEL_GAP
+  const labelY = isBottom ? edgeY + PLOT_TICK_LABEL_GAP : edgeY - PLOT_TICK_LABEL_GAP
   const positions = ticks.positions
   const labels = ticks.labels
   const len = positions.length
@@ -280,7 +279,7 @@ function drawVerticalEdge(
 ): void {
   const xLine = alignToPixelCenter(edgeX)
   const tickEnd = isLeft ? xLine - TICK_LENGTH : xLine + TICK_LENGTH
-  const labelX = isLeft ? edgeX - TICK_LABEL_GAP : edgeX + TICK_LABEL_GAP
+  const labelX = isLeft ? edgeX - PLOT_TICK_LABEL_GAP : edgeX + PLOT_TICK_LABEL_GAP
   const positions = ticks.positions
   const labels = ticks.labels
   const len = positions.length

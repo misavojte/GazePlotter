@@ -14,7 +14,7 @@ import {
   markCrosshairStrip,
   strokeCrosshairGuides,
 } from '$lib/plots/shared/canvasUtils'
-import { FONT_PRIMARY, PLOT_BORDER_PX, ROW_LABEL_GAP } from '$lib/plots/shared/const'
+import { FONT_PRIMARY, PLOT_BORDER_PX, PLOT_TICK_LABEL_GAP } from '$lib/plots/shared/const'
 import {
   METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
@@ -267,7 +267,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
           alignToPixelCenter(frame.bottom + scene.categoryLabelOffset)
         )
       } else {
-        ctx.fillText(scene.rowLabels[i], frame.x - ROW_LABEL_GAP, alignToPixelCenter(item.categoryCenter))
+        ctx.fillText(scene.rowLabels[i], frame.x - PLOT_TICK_LABEL_GAP, alignToPixelCenter(item.categoryCenter))
       }
     }
   },
@@ -399,7 +399,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
     const item = scene.layout.items[index]
     return {
       content: highlightTooltip(item.data.label, scene.lit[index]),
-      anchorX: scene.isVertical ? item.categoryCenter : frame.x - ROW_LABEL_GAP,
+      anchorX: scene.isVertical ? item.categoryCenter : frame.x - PLOT_TICK_LABEL_GAP,
       anchorY: scene.isVertical
         ? frame.bottom + scene.labelDepth
         : item.categoryCenter + LABEL_FONT_SIZE / 2,
