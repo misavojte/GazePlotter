@@ -226,10 +226,10 @@ export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
   { key: 'Duration', value: msText(end - start) },
 ]
 
-/** The sliding-window tooltip row, shared so every plot words it the same (unit once, unspaced en dash). */
+/** The sliding-window tooltip row; "to" separates because a dash next to a negative bound reads as a minus sign. */
 export const windowRow = (start: number, end: number): TooltipRow => ({
   key: 'Window',
-  value: `${roundHalfAway(start)}–${roundHalfAway(end)} ms`,
+  value: `${roundHalfAway(start)} to ${roundHalfAway(end)} ms`,
 })
 
 /** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */

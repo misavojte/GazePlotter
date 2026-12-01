@@ -195,7 +195,7 @@ describe('metric timeline kit', () => {
     expect(hit?.data?.t).toBeCloseTo(700)
     expect(hit?.content).toEqual([
       { key: 'Participant', value: 'Ben' },
-      { key: 'Window', value: '450–1050 ms' },
+      { key: 'Window', value: '450 to 1050 ms' },
       { key: 'Average fixation duration / ms', value: '8.00' },
     ])
     // A row without a window at that instant still names the time.

@@ -131,10 +131,16 @@ describe('timeSpanRows', () => {
 
 describe('windowRow', () => {
   it('words the window compactly with the unit once, in whole ms', () => {
-    expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100–600 ms' })
+    expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100 to 600 ms' })
   })
   it('keeps a negative (event-locked) start legible', () => {
-    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '-200–300 ms' })
+    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '-200 to 300 ms' })
+  })
+  it('keeps a both-negative range legible', () => {
+    expect(windowRow(-300, -100)).toEqual({ key: 'Window', value: '-300 to -100 ms' })
+  })
+  it('rounds a negative tie away from zero', () => {
+    expect(windowRow(-200.5, 300).value).toBe('-201 to 300 ms')
   })
 })
 
