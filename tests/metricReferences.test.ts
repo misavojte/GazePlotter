@@ -14,7 +14,7 @@ const name = (n: string) => ({ by: 'name' as const, name: n })
 const slot = (n: number) => ({ by: 'slot' as const, slot: n })
 
 // Each case is one projection, as the operation line that writes it and as the object the CLI receives.
-const CASES: { title: string; line: string; projection: Projection; misses: string[]; cliMisses?: string[] }[] = [
+const CASES: { title: string; line: string; projection: Projection; misses: string[]; cliMisses?: string[]; refused?: string }[] = [
   { title: 'aoi by name', line: 'visitCount of aoi Nope across mean', projection: { kind: 'pick-aoi', aoiRef: name('Nope') }, misses: ['AOI Nope'] },
   { title: 'from by name', line: 'transitionCount of from Nope', projection: { kind: 'matrix-row', aoiRef: name('Nope') }, misses: ['AOI Nope'] },
   { title: 'to by name', line: 'transitionCount of to Nope', projection: { kind: 'matrix-col', aoiRef: name('Nope') }, misses: ['AOI Nope'] },
@@ -24,7 +24,8 @@ const CASES: { title: string; line: string; projection: Projection; misses: stri
     projection: { kind: 'matrix-cell', fromAoi: name('Gone'), toAoi: name('Nope') },
     misses: ['AOI Gone', 'AOI Nope'],
   },
-  { title: 'aoi by index is not checked', line: 'visitCount of aoi #7 across mean', projection: { kind: 'pick-aoi', aoiRef: slot(7) }, misses: [] },
+  // A position cannot be checked by name; the grammar no longer writes one.
+  { title: 'aoi by position', line: 'visitCount of aoi #7 across mean', projection: { kind: 'pick-aoi', aoiRef: slot(7) }, misses: [], refused: '#7 is a position' },
   { title: 'AOI padding is not trimmed', line: 'visitCount of aoi " Region_1 " across mean', projection: { kind: 'pick-aoi', aoiRef: name(' Region_1 ') }, misses: ['AOI  Region_1 '] },
   { title: 'unknown type', line: 'movementCount of type Nope across mean', projection: { kind: 'pick-category', categoryName: 'Nope' }, misses: ['eye-movement type Nope'] },
   { title: 'padded known type is found', line: 'movementCount of type " Fixation " across mean', projection: { kind: 'pick-category', categoryName: ' Fixation ' }, misses: [] },
@@ -84,6 +85,7 @@ describe('names a metric projection refers to', () => {
     it(`${c.title}: the operation says the first miss`, async () => {
       const data = (await ingest([new File([GAZE], 'rec.csv')])).engine.toDataType()!
       const done = applyOperation(data, `metric m = ${c.line}`)
+      if (c.refused) return expect(done.unmatched[0]).toContain(c.refused)
       const said = done.unmatched.map(w => w.replace(/^no /, '').replace(/\..*$/s, ''))
       expect(said.filter(w => !/^(AOI|eye-movement type|event channel) /.test(w))).toEqual([])
       expect(said).toEqual(c.misses.slice(0, 1))

@@ -225,18 +225,20 @@ function parseScope(toks: Tok[], at: number, baseId: string): { leaf: LeafProjec
         i++
       }
       const t = toks[i]
-      if (!t) return `${slot.join ?? form.phrase.join(' ')} needs ${slot.as === 'aoi' ? "an AOI's name (or #position)" : slot.as === 'text' ? 'a name' : `one of ${slot.options.join(', ')}`}`
+      if (!t) return `${slot.join ?? form.phrase.join(' ')} needs ${slot.as === 'aoi' ? "an AOI's name" : slot.as === 'text' ? 'a name' : `one of ${slot.options.join(', ')}`}`
       // A keyword where a name belongs is a name that wants quotes, not the end of the scope.
-      if (isClause(t) && slot.as !== 'one of') return `${t.text} is a keyword: write the name in quotes, ${form.phrase.join(' ')} "${t.text}"`
+      if (isClause(t) && slot.as !== 'one of') return `${t.text} is a keyword: write the name in quotes, ${form.phrase.join(' ')} '${t.text}'`
       if (slot.as === 'one of') {
         const word = lower(t)
         if (!word || !slot.options.includes(word)) return `after ${form.phrase.join(' ')} write one of ${slot.options.join(', ')}, not ${t.text}`
         leaf[slot.field] = word
       } else {
         if (!t.quoted && RESERVED.has(t.text.toLowerCase()))
-          return `${t.text} is a keyword: write the name in quotes, ${form.phrase.join(' ')} "${t.text}"`
-        const slotNumber = !t.quoted && /^#(\d+)$/.exec(t.text)
-        leaf[slot.field] = slot.as === 'text' ? t.text : slotNumber ? { by: 'slot', slot: Number(slotNumber[1]) } : { by: 'name', name: t.text }
+          return `${t.text} is a keyword: write the name in quotes, ${form.phrase.join(' ')} '${t.text}'`
+        // A position would point at another AOI after a merge, or on files that list AOIs in another order, and say nothing.
+        if (slot.as === 'aoi' && !t.quoted && /^#\d+$/.test(t.text))
+          return `${t.text} is a position, and positions change when AOIs are merged or files are replayed: name the AOI (or write '${t.text}' for an AOI of that name)`
+        leaf[slot.field] = slot.as === 'text' ? t.text : { by: 'name', name: t.text }
       }
       i++
     }

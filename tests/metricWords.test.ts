@@ -99,9 +99,10 @@ describe('metric words: reading', () => {
       expect(entryOf(normal).normal).toBe(normal)
     }
     // A bare keyword where a name belongs is said to need quotes, not read as the name.
-    expect(errorOf('metric m = fixationDuration of aoi window')).toContain('window is a keyword: write the name in quotes, aoi "window"')
+    expect(errorOf('metric m = fixationDuration of aoi window')).toContain("window is a keyword: write the name in quotes, aoi 'window'")
     expect(errorOf('metric m = fixationDuration of aoi')).toContain("aoi needs an AOI's name")
-    expect(entryOf('metric m = fixationDuration of aoi #3').entry.projection).toMatchObject({ aoiRef: { by: 'slot', slot: 3 } })
+    // A position is refused: a merge or a replay would point it at another AOI, and say nothing.
+    expect(errorOf('metric m = fixationDuration of aoi #3')).toContain('#3 is a position, and positions change when AOIs are merged or files are replayed: name the AOI')
     expect(entryOf('metric m = transitionCount of from A to B').entry.projection).toMatchObject({ kind: 'matrix-cell', fromAoi: { name: 'A' }, toAoi: { name: 'B' } })
     expect(entryOf('metric m = transitionCount of from A').entry.projection).toMatchObject({ kind: 'matrix-row' })
     expect(entryOf('metric m = transitionCount of to A').entry.projection).toMatchObject({ kind: 'matrix-col' })
@@ -181,9 +182,9 @@ describe('metric words: what the reviewers found', () => {
 
   it('says what is missing, in words', () => {
     expect(errorOf('metric m = transitionCount of total')).toBe('total needs one of sum, mean, max, min')
-    expect(errorOf('metric m = fixationDuration of aoi')).toBe("aoi needs an AOI's name (or #position)")
-    expect(errorOf('metric m = transitionCount of from A to')).toBe("to needs an AOI's name (or #position)")
-    expect(errorOf('metric m = transitionCount of from')).toBe("from needs an AOI's name (or #position)")
+    expect(errorOf('metric m = fixationDuration of aoi')).toBe("aoi needs an AOI's name")
+    expect(errorOf('metric m = transitionCount of from A to')).toBe("to needs an AOI's name")
+    expect(errorOf('metric m = transitionCount of from')).toBe("from needs an AOI's name")
     expect(errorOf('metric m = fixationDuration of any fixation label My count')).toContain('count: not expected after label (a label of more than one word goes in quotes)')
     expect(errorOf('metric m = fixationDuration of any fixation stat median mean')).toContain('mean: not expected after stat')
     expect(errorOf('metric k = {"id":"k"}')).toContain('a metric is words now, not JSON')
@@ -200,7 +201,7 @@ describe('metric words: what the reviewers found', () => {
 
   it('reads a comment at the end of a line, and still a position and a colour', () => {
     expect(entryOf('metric m = fixationDuration of any fixation   # why').normal).toBe(entryOf('metric m = fixationDuration of any fixation').normal)
-    expect(entryOf('metric m = fixationDuration of aoi #3 # why').normal).toContain('of aoi #3')
+    expect(entryOf("metric m = fixationDuration of aoi '#3' # why").normal).toContain("of aoi '#3'")
     expect(tokens('noaoi Elsewhere #cccccc # grey').map(t => t.text)).toEqual(['noaoi', 'Elsewhere', '#cccccc'])
     expect(tokens('x "a # b" y').map(t => t.text)).toEqual(['x', 'a # b', 'y'])
   })
