@@ -369,25 +369,13 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
     draw: (ctx, scene, frame, { hover, cursor }) => {
       const { data, space } = scene
       if (!data || !space) return
-      for (const i of cursorFixations(scene, cursor)) {
+      const hovered = hover?.fixationIndex
+      const marked = hovered == null ? [] : [hovered]
+      for (const i of [...cursorFixations(scene, cursor), ...marked]) {
         const f = data.fixations[i]
+        if (!f) continue
         markCrosshairNode(ctx, stimulusX(space, f.x, frame), stimulusY(space, f.y, frame), displayRadiusFor(scene, f) + 3)
       }
-      const hovered = hover?.fixationIndex
-      if (hovered == null) return
-      const f = data.fixations[hovered]
-      if (!f) return
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(stimulusX(space, f.x, frame), stimulusY(space, f.y, frame), displayRadiusFor(scene, f) + 2.5, 0, Math.PI * 2)
-      // White gap ring first, accent ring on top — legible on any background.
-      ctx.strokeStyle = '#ffffff'
-      ctx.lineWidth = 4
-      ctx.stroke()
-      ctx.strokeStyle = SCANPATH_COLORS.hoverRing
-      ctx.lineWidth = 2
-      ctx.stroke()
-      ctx.restore()
     },
   },
 

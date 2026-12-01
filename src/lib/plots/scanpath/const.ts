@@ -38,6 +38,4 @@ export const SCANPATH_COLORS = {
   /** White separation halo behind marks and labels, for legibility over
       reference imagery. */
   halo: 'rgba(255, 255, 255, 0.85)',
-  /** Hovered-fixation ring. Cool blue against the warm-orange markers. */
-  hoverRing: '#0f62fe',
 } as const

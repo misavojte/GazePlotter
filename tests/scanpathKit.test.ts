@@ -183,7 +183,11 @@ describe('scanpath kit', () => {
     expect(rec.calls.some(c => c.method === 'fillText' && c.args[0] === '0.0 s')).toBe(true)
     const before = rec.count('arc')
     scanpathKit.overlay!.draw(rec.ctx, scene, frame, { hover: { fixationIndex: 2 }, cursor: { times: [350], participants: [] }, input: i })
-    // The cursor's node mark, then the hover's ring (one path, stroked white then accent).
-    expect(rec.count('arc') - before).toBe(2)
+    const both = rec.count('arc') - before
+    const hoverOnly = recordingContext()
+    scanpathKit.overlay!.draw(hoverOnly.ctx, scene, frame, { hover: { fixationIndex: 2 }, cursor: { times: [], participants: [] }, input: i })
+    // The hover is the same shared node mark the cursor draws, not a ring of its own.
+    expect(hoverOnly.count('arc')).toBe(both / 2)
+    expect(hoverOnly.calls.some(c => c.method === 'stroke')).toBe(true)
   })
 })
