@@ -1,40 +1,23 @@
 import { stat, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
-import { didYouMean, nearOrAll } from '$lib/data/analysis'
-import { getEventChannels, getParticipant, getStimuli, getStimulus } from '$lib/data/engine/selectors'
+import { didYouMean } from '$lib/data/analysis'
+import { getParticipant, getStimulus } from '$lib/data/engine/selectors'
 import { exportMetrics, inDefaultExport, noFixationText } from '$lib/data/export/mappers/metrics'
-import { eventRangeText } from '$lib/data/engine/timeWindow'
-import { timeRangeQualifier } from '$lib/plots/shared/labels'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { projectionOutputShape } from '$lib/metrics/core/projection'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { createDefaultMetricInstances, createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
-import { factorsFromNames } from '../design'
-import { aoiNames, entityGroups } from '../entities'
 import { type Io, Unmatched, json, settle } from '../io'
 import { load, sha256 } from '../load'
 import { missingReferences, unfit } from '../metrics'
-import { OPTIONS, type Values, bound } from '../options'
+import { OPTIONS, type Values } from '../options'
+import { resolveScope, timeRange } from '../query'
 
 export async function runCommand(paths: string[], values: Values, io: Io): Promise<void> {
   const format = values.format as 'long' | 'wide'
   const { decimal } = values
-  const startBound = values.start === undefined ? { ms: 0 } : bound(values.start)!
-  const endBound = values.end === undefined ? { ms: 0 } : bound(values.end)!
-  const timeStart = startBound.ms
-  const timeEnd = endBound.ms
-  // Seconds given for milliseconds compute over next to nothing, and the table would not show it.
-  if (!endBound.event && timeEnd > 0 && timeEnd < 100)
-    io.stderr(`warning: --end ${timeEnd} is ${timeEnd} ms (${timeEnd} s = ${timeEnd * 1000})\n`)
-  const events = {
-    startEvent: startBound.event,
-    endEvent: endBound.event,
-    startOccurrence: startBound.occurrence,
-    endOccurrence: endBound.occurrence,
-    startPoint: startBound.point,
-    endPoint: endBound.point,
-  }
-  const rangeText = eventRangeText({ start: timeStart, end: timeEnd, ...events }) ?? timeRangeQualifier(timeStart, timeEnd)
+  const range = timeRange(values, io)
+  const { startBound, endBound, timeStart, timeEnd, events, rangeText } = range
   const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
   const stem = out?.slice(0, -4)
   const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
@@ -50,20 +33,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const whyNot = (inst: MetricInstance) => unfit(inst, format, engine.capabilities)
   // A table column is a configured instance (base, parameters, projection), so the choice is explicit.
   const fit = instances.filter(i => !whyNot(i))
-  const participantIds = [...new Set(entityGroups(engine, 'participants', values.participants, unmatched).flatMap(g => g.keys))]
-  const stimulusIds = [...new Set(entityGroups(engine, 'stimuli', values.stimuli, unmatched).flatMap(g => g.keys))]
-  const aois = aoiNames(engine, values.aois, unmatched)
-  const pattern = engine.metadata!.design?.stimulus
-  const by = pattern === undefined ? null : factorsFromNames(engine, stimulusIds, pattern, unmatched)
-  const channels = [...new Set(getStimuli(engine).flatMap(st => getEventChannels(engine, st.id).map(c => c.displayedName.trim())))]
-  for (const [name, b] of [['start', startBound], ['end', endBound]] as const) {
-    if (!b.event || channels.includes(b.event)) continue
-    unmatched.push(
-      channels.length === 0
-        ? `--${name} ${b.event}: these files have no event data; add the event files to the same command (docs/upload-data/events)`
-        : `--${name}: no event ${b.event}.${nearOrAll(b.event, channels)}`
-    )
-  }
+  const { participantIds, stimulusIds, aois, by } = resolveScope(engine, values, range, unmatched)
   if (!values.metrics) {
     settle(unmatched, values.lenient, io, 'computed')
     const library = fit.map(i => `  ${i.id}  ${i.label}`)
