@@ -71,21 +71,21 @@ describe('formatFileSize', () => {
     expect(formatFileSize(1)).toBe('1 Byte')
     expect(formatFileSize(2)).toBe('2 Bytes')
     expect(formatFileSize(512)).toBe('512 Bytes')
-    expect(formatFileSize(1024)).toBe('1 KB')
-    expect(formatFileSize(1.5 * 1024 ** 2)).toBe('1.5 MB')
-    expect(formatFileSize(2 * 1024 ** 3)).toBe('2 GB')
+    expect(formatFileSize(1024)).toBe('1 KiB')
+    expect(formatFileSize(1.5 * 1024 ** 2)).toBe('1.5 MiB')
+    expect(formatFileSize(2 * 1024 ** 3)).toBe('2 GiB')
   })
 
-  it('stays in GB beyond it', () => {
-    expect(formatFileSize(2048 * 1024 ** 3)).toBe('2048 GB')
+  it('stays in GiB beyond it', () => {
+    expect(formatFileSize(2048 * 1024 ** 3)).toBe('2048 GiB')
   })
 })
 
 describe('formatSizeProgress', () => {
   it('counts in the total unit with one fixed decimal', () => {
-    expect(formatSizeProgress(1.25 * 1024 ** 2, 4.08 * 1024 ** 2)).toBe('1.3 of 4.1 MB')
-    expect(formatSizeProgress(0, 4 * 1024 ** 2)).toBe('0.0 of 4.0 MB')
-    expect(formatSizeProgress(300 * 1024, 4 * 1024 ** 2)).toBe('0.3 of 4.0 MB')
+    expect(formatSizeProgress(1.25 * 1024 ** 2, 4.08 * 1024 ** 2)).toBe('1.3 of 4.1 MiB')
+    expect(formatSizeProgress(0, 4 * 1024 ** 2)).toBe('0.0 of 4.0 MiB')
+    expect(formatSizeProgress(300 * 1024, 4 * 1024 ** 2)).toBe('0.3 of 4.0 MiB')
   })
 
   it('counts whole bytes when the total is under a kilobyte', () => {
@@ -95,7 +95,7 @@ describe('formatSizeProgress', () => {
   })
 
   it('uses its own unit without a total', () => {
-    expect(formatSizeProgress(1.2 * 1024 ** 2, null)).toBe('1.2 MB')
+    expect(formatSizeProgress(1.2 * 1024 ** 2, null)).toBe('1.2 MiB')
     expect(formatSizeProgress(0, null)).toBe('0 Bytes')
   })
 })

@@ -68,7 +68,7 @@ export function runWithLargerHeap(paths: string[], script: string, args: string[
   if (child.signal || ABORTED.includes(status))
     process.stderr.write(
       `gazeplotter: stopped by the system (${child.signal ?? `exit ${status}`}), most likely out of memory: ` +
-        `heap ${mb} MB of ${totalMB} MB in this machine. Parsed recordings are held in memory: ` +
+        `heap ${mb} MiB of ${totalMB} MiB in this machine. Parsed recordings are held in memory: ` +
         `close other programs, or give less (split the file, or one part of the study).
 `
     )

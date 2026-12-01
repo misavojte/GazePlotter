@@ -822,7 +822,7 @@ describe('the record of what was read', () => {
       const size = (await stat(rec)).size
       const refused = await call(['set', made, rec])
       expect(refused.code).toBe(2)
-      expect(refused.err).toMatch(new RegExp(`read \\d+(\\.\\d+)? (Bytes|KB|MB) \\(${size} bytes\\) of \\d+(\\.\\d+)? (Bytes|KB|MB) \\(${size + 1000} bytes\\) in rec\\.csv: the files were not read to their end`))
+      expect(refused.err).toMatch(new RegExp(`read \\d+(\\.\\d+)? (Bytes|KiB|MiB) \\(${size} bytes\\) of \\d+(\\.\\d+)? (Bytes|KiB|MiB) \\(${size + 1000} bytes\\) in rec\\.csv: the files were not read to their end`))
       expect(existsSync(made)).toBe(false)
 
       // Going on anyway writes the study, and says so wherever it is read.

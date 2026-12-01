@@ -18,8 +18,7 @@ export function formatDecimal(
   return Math.round(value * factor) / factor
 }
 
-// Divided by 1024 but labelled KB/MB/GB on purpose: it matches Windows Explorer, which users compare against.
-const SIZE_UNITS = ['Bytes', 'KB', 'MB', 'GB']
+const SIZE_UNITS = ['Bytes', 'KiB', 'MiB', 'GiB']
 
 /** The unit a size reads best in. */
 function sizeUnit(bytes: number): { divisor: number; label: string } {
@@ -44,7 +43,7 @@ export function sumFileSizes(sizes: readonly number[]): number {
 
 /**
  * A size still counting up, with one fixed decimal so its digits keep their
- * width: "1.2 MB", or against a total in the total's unit: "1.2 of 4.1 MB".
+ * width: "1.2 MiB", or against a total in the total's unit: "1.2 of 4.1 MiB".
  */
 export function formatSizeProgress(loaded: number, total: number | null): string {
   const { divisor, label } = sizeUnit(total ?? loaded)
