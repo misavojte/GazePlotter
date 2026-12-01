@@ -131,6 +131,28 @@ describe('individual CSV zip entry names', () => {
     const entries = await readBlobZip(payload.content as Blob)
     expect([...entries.keys()].sort()).toEqual(['A_export (2).csv', 'a_export.csv'])
   })
+
+  it('treats precomposed and combining-accent forms of a name as collisions, keeping emitted names', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const precomposed = 'é'
+    const decomposed = 'é'
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: precomposed, content: '1' },
+        { fileName: decomposed, content: '2' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual([
+      `${decomposed}_export (2).csv`,
+      `${precomposed}_export.csv`,
+    ])
+  })
 })
 
 describe('segment export round trip', () => {
