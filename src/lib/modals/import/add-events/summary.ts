@@ -44,5 +44,5 @@ export function describeEventFiles({
     parts.push(
       `${toMap.length} ${toMap.length === 1 ? 'is' : 'are'} assigned to a stimulus in the next step`
     )
-  return `${countText(total, 'event file')}:${parts.join(', ')}.`
+  return `${countText(total, 'event file')}: ${parts.join(', ')}.`
 }
