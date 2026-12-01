@@ -84,7 +84,7 @@ export function linearTicksFor(
   const decimals = stepDecimals(step)
   return {
     positions: values.map(v => (v - min) / (max - min)),
-    labels: values.map(v => toFixedMinus(Math.abs(v) < step * 1e-6 ? 0 : v, decimals)),
+    labels: values.map(v => toFixedMinus(v, decimals)),
   }
 }
 

@@ -26,4 +26,10 @@ describe('linearTicksFor labels share one precision per axis', () => {
     expect(linearTicksFor(-1, 1, 400).labels).toContain('−0.5')
     expect(linearTicksFor(-3, -3, 400).labels).toEqual(['−3'])
   })
+
+  it('a tick at float noise around zero reads 0.0, never a signed zero', () => {
+    const { labels } = linearTicksFor(-0.3, 0.3, 400)
+    expect(labels).toContain('0.0')
+    expect(labels!.some(l => /^−0\.0+$/.test(l))).toBe(false)
+  })
 })

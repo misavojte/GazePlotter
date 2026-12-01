@@ -23,6 +23,17 @@ describe('typographicMinus', () => {
     expect(toFixedMinus(-0.5, 2)).toBe('−0.50')
     expect(toFixedMinus(0.5, 1)).toBe('0.5')
   })
+
+  it('toFixedMinus drops the sign when the text rounds to zero', () => {
+    expect(toFixedMinus(-0.001, 2)).toBe('0.00')
+    expect(toFixedMinus(-0.0004, 3)).toBe('0.000')
+    expect(toFixedMinus(-0.004, 2)).toBe('0.00')
+    expect(toFixedMinus(-0.006, 2)).toBe('−0.01')
+    expect(toFixedMinus(-0.005, 2)).toBe('−0.01')
+    expect(toFixedMinus(-0, 2)).toBe('0.00')
+    expect(toFixedMinus(-0.3, 0)).toBe('0')
+    expect(toFixedMinus(-10, 0)).toBe('−10')
+  })
 })
 
 describe('formatPlaybackTime', () => {
