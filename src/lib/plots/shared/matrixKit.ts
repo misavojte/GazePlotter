@@ -10,6 +10,7 @@
  * draws its labels outside the cell grid, so its frame is scaffold-only.
  */
 import { getColorForValue } from '$lib/color'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { cursorRows, type CursorRead } from './cursorMarks'
 import {
   cannotFitPlaceholder,
@@ -103,7 +104,7 @@ export interface MatrixInput {
   fitSteps?: string[]
   minLegibleCellSize?: number
   tooltipWidth?: number
-  getCellTooltip: (row: number, col: number) => Array<{ key: string; value: string }>
+  getCellTooltip: (row: number, col: number) => TooltipRow[]
   /** Replaces the heat-cell fill pass; grid, labels and hover stay shared. */
   drawCells?: (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => void
   /** `drawCells`' overlay twin: the PLOT CURSOR's participant INSIDE the cells

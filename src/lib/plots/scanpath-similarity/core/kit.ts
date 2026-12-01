@@ -6,6 +6,7 @@
  * hover and the PLOT CURSOR mark a node's neighbourhood in the overlay.
  */
 import { clamp } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
 import { UI_COLORS } from '$lib/color'
 import {
@@ -202,7 +203,7 @@ function clipLabel(label: string): string {
 function getConnectionItems(
   data: ScangraphData,
   nodeId: number
-): { key: string; value: string }[] {
+): TooltipRow[] {
   const connections: { label: string; value: number }[] = []
   for (const link of data.links) {
     if (link.source === nodeId) {
@@ -215,7 +216,7 @@ function getConnectionItems(
   }
   connections.sort((a, b) => b.value - a.value)
 
-  const items: { key: string; value: string }[] = []
+  const items: TooltipRow[] = []
   const shown = Math.min(connections.length, MAX_TOOLTIP_CONNECTIONS)
   for (let i = 0; i < shown; i++) {
     items.push({ key: '', value: `${connections[i].value.toFixed(3)} ${clipLabel(connections[i].label)}` })

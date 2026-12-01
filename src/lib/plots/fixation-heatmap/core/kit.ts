@@ -8,6 +8,7 @@
  * memoised below.
  */
 import { clamp } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import { AXIS_CONFIG, axisTitleLineHeight } from '$lib/plots/shared/axisUtils'
@@ -42,7 +43,7 @@ import type {
 
 /** Hover payload: the hovered grid cell, -1 off the map (the legend title's notes). */
 type HeatmapHit = { cell: number }
-type CellInfo = { rows: Array<{ key: string; value: string }>; ids: number[] }
+type CellInfo = { rows: TooltipRow[]; ids: number[] }
 
 // ── Colouring: one LUT per (mask | stops, opacity), so the texture's key holds
 // across scenes and a playback tick never rebuilds the tables.

@@ -4,6 +4,7 @@
  * TS (no runes) so kits can import it; `usePlot` wraps the resolver in a
  * `$derived`.
  */
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { PlotAreaOutline, PlotAreaTicks } from './plotArea'
 import {
   getXAxisLabelOffset,
@@ -102,7 +103,7 @@ export interface PlotFrame {
  * for figures that don't carry hover state.
  */
 export interface FrameHit<THit = unknown> {
-  content: Array<{ key: string; value: string }>
+  content: TooltipRow[]
   /** Logical anchor for the tooltip (canvas px). */
   anchorX: number
   anchorY: number

@@ -1,6 +1,7 @@
 import {
   estimateTooltipWidth,
   useTooltip,
+  type TooltipRow,
   type TooltipState,
 } from './tooltipState.svelte'
 import { TOOLTIP_DEFAULT_OFFSET, WIDTH_ESTIMATION } from './const'
@@ -14,7 +15,7 @@ import type { Position, Alignment, Dimensions } from '$lib/shared/placement'
 import type { GazePlotterSession } from '$lib/session/session'
 
 export interface TooltipActionOptions {
-  content: string | { key: string; value: string }[]
+  content: string | TooltipRow[]
   position?: Position
   width?: number
   offset?: number
@@ -31,7 +32,7 @@ const normalizeContent = (content: TooltipActionOptions['content']) =>
     lines, and a top-positioned tooltip placed with a one-line estimate
     would extend down over the very element it explains. */
 const estimateTooltipHeight = (
-  content: Array<{ key: string; value: string }>,
+  content: TooltipRow[],
   width: number
 ): number => {
   // One line is 11px over --leading-normal (15.4px); each item adds 3px of

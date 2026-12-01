@@ -1,3 +1,4 @@
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { RecurrenceData } from '../types'
 
 /**
@@ -10,7 +11,7 @@ export function buildRecurrenceTooltipContent(
   data: RecurrenceData,
   row: number,
   col: number
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   const idx = row * data.fixationCount + col
   const isRecurrent = !!data.matrix[idx]
   const content = [{ key: 'Fixations', value: `i ${row + 1}, j ${col + 1}` }]

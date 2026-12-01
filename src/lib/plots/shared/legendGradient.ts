@@ -11,6 +11,7 @@
 // ============================================================================
 
 import { clamp } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { LEGEND_FONT } from './const'
 import { COLOR_FALLBACKS, UI_COLORS } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
@@ -318,7 +319,7 @@ export function gradientCapHit(
   geometry: GradientLegendGeometry | null,
   x: number,
   y: number
-): { content: Array<{ key: string; value: string }>; anchorX: number; anchorY: number; cursor: string } | null {
+): { content: TooltipRow[]; anchorX: number; anchorY: number; cursor: string } | null {
   if (!geometry) return null
   const inside = (r: LegendRect | undefined): r is LegendRect =>
     !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height

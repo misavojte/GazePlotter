@@ -1,4 +1,5 @@
 import { formatAmount, formatGaze, gazePositionRow } from '$lib/plots/shared/labels'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { FixationHeatmapAccumulate, FixationHeatmapNormalization } from '../types'
 
 /** What lies within R of a hovered cell's centre, already summed by the kit. */
@@ -23,7 +24,7 @@ export function buildHeatmapTooltipContent(
   c: HeatmapCellSummary,
   accumulate: FixationHeatmapAccumulate,
   normalization: FixationHeatmapNormalization
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   const duration = accumulate === 'duration'
   const unit = normalization === 'share' ? ' %' : duration ? ' ms per participant' : ' fixations per participant'
   const rows = [

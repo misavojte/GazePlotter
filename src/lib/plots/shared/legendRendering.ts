@@ -23,6 +23,7 @@ import {
 } from '$lib/shared/textMeasure'
 import { alignToPixelCenter } from '$lib/plots/shared/canvasUtils'
 import { desaturateToWhite } from '$lib/color'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 // ============================================================================
 // TYPES
@@ -716,7 +717,7 @@ export function getLegendTooltipPosition(
 export function getLegendTooltipContent(
   item: LegendItemGeometry,
   isHighlighted: boolean
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   return highlightTooltip(item.name, isHighlighted)
 }
 

@@ -1,4 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
@@ -93,7 +94,7 @@ function buildTooltip(
   data: MetricMatrixData,
   row: number,
   col: number
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   const i = row * data.cols.length + col
   const st = data.state[i]
   const rows = [
