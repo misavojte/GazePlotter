@@ -8,7 +8,7 @@
  * 1 = right/bottom). `labels` align with `positions`.
  */
 import type { PlotAreaTicks } from './plotArea'
-import { toFixedMinus, typographicMinus } from '$lib/shared/format'
+import { typographicMinus } from '$lib/shared/format'
 import { formatTimelineLabel, type TimelineDomain } from './timelineUtils'
 import { extendedTicks } from './extendedTicks'
 import { FONT_PRIMARY } from './const'
@@ -38,6 +38,20 @@ function stepDecimals(step: number): number {
 }
 
 /**
+ * Extended Wilkinson ticks over [min, max], labelled at one precision from the
+ * chosen step, so "0.0" never stands beside "2.5" as "0".
+ */
+function valueTicks(
+  min: number,
+  max: number,
+  options: Omit<Parameters<typeof extendedTicks>[2], 'format'>
+): { values: number[]; labels: string[] } {
+  const { values } = extendedTicks(min, max, { ...options, format: v => String(Number(v.toPrecision(6))) })
+  const decimals = stepDecimals(values.length > 1 ? values[1] - values[0] : max - min)
+  return { values, labels: values.map(v => formatTimelineLabel(v, decimals)) }
+}
+
+/**
  * A value axis over `domain` (time, durations, counts): as many labels as the
  * length comfortably holds, never colliding, never past the data (the axis
  * ends at the data max). `invert` for a bottom-origin vertical axis.
@@ -48,9 +62,8 @@ export function timelineTicksFor(
 ): (lengthPx: number) => PlotAreaTicks {
   const { minValue: min, maxValue: max } = domain
   return lengthPx => {
-    const { values, labels } = extendedTicks(min, max, {
+    const { values, labels } = valueTicks(min, max, {
       lengthPx,
-      format: formatTimelineLabel,
       labelExtent: labelExtentFor(options.orientation ?? 'horizontal'),
       pxPerLabel: PX_PER_LABEL,
     })
@@ -74,18 +87,12 @@ export function linearTicksFor(
   if (!(max > min)) {
     return { positions: [0.5], labels: [Number.isFinite(min) ? typographicMinus(String(Number(min.toPrecision(3)))) : ''] }
   }
-  const { values } = extendedTicks(min, max, {
+  const { values, labels } = valueTicks(min, max, {
     lengthPx,
-    format: v => String(Number(v.toPrecision(6))),
     labelExtent: labelExtentFor(orientation),
     pxPerLabel: PX_PER_LABEL,
   })
-  const step = values.length > 1 ? values[1] - values[0] : max - min
-  const decimals = stepDecimals(step)
-  return {
-    positions: values.map(v => (v - min) / (max - min)),
-    labels: values.map(v => toFixedMinus(v, decimals)),
-  }
+  return { positions: values.map(v => (v - min) / (max - min)), labels }
 }
 
 /**
@@ -126,9 +133,8 @@ export function indexTicksFor(
  */
 export function centeredTicksFor(halfRange: number): (lengthPx: number) => PlotAreaTicks {
   return lengthPx => {
-    const { values } = extendedTicks(0, halfRange, {
+    const { values, labels: valueLabels } = valueTicks(0, halfRange, {
       lengthPx: lengthPx / 2,
-      format: formatTimelineLabel,
       labelExtent: labelExtentFor('vertical'),
       pxPerLabel: PX_PER_LABEL,
       // Half an axis: at least the centre and one value a side, mirrored.
@@ -136,16 +142,15 @@ export function centeredTicksFor(halfRange: number): (lengthPx: number) => PlotA
     })
     const positions: number[] = []
     const labels: string[] = []
-    for (const v of values) {
+    values.forEach((v, i) => {
       const offset = halfRange > 0 ? (v / halfRange) * 0.5 : 0
-      const label = formatTimelineLabel(v)
       positions.push(0.5 - offset)
-      labels.push(label)
+      labels.push(valueLabels[i])
       if (v > 0) {
         positions.push(0.5 + offset)
-        labels.push(label)
+        labels.push(valueLabels[i])
       }
-    }
+    })
     return { positions, labels }
   }
 }

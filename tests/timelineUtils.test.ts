@@ -10,35 +10,33 @@ import { timelineTicksFor } from '$lib/plots/shared/ticks'
 describe('timelineUtils', () => {
   describe('formatTimelineLabel', () => {
     it('should format large numbers without decimals', () => {
-      expect(formatTimelineLabel(1234.56)).toBe('1235')
-      expect(formatTimelineLabel(1000)).toBe('1000')
+      expect(formatTimelineLabel(1234.56, 0)).toBe('1235')
+      expect(formatTimelineLabel(1000, 0)).toBe('1000')
     })
 
     it('groups thousands with a thin space from five digits, never a comma', () => {
       const thin = String.fromCharCode(0x2009)
-      expect(formatTimelineLabel(20000)).toBe(`20${thin}000`)
-      expect(formatTimelineLabel(1234567)).toBe(`1${thin}234${thin}567`)
-      expect(formatTimelineLabel(-5000)).toBe('−5000')
+      expect(formatTimelineLabel(20000, 0)).toBe(`20${thin}000`)
+      expect(formatTimelineLabel(1234567, 0)).toBe(`1${thin}234${thin}567`)
+      expect(formatTimelineLabel(-5000, 0)).toBe('−5000')
       // Ties round away from zero.
-      expect(formatTimelineLabel(-1000.5)).toBe('−1001')
-      expect(formatTimelineLabel(-12500)).toBe(`−12${thin}500`)
-      expect(formatTimelineLabel(20086.52)).toBe(`20${thin}087`)
-      expect(formatTimelineLabel(9999)).toBe('9999')
+      expect(formatTimelineLabel(-1000.5, 0)).toBe('−1001')
+      expect(formatTimelineLabel(-12500, 0)).toBe(`−12${thin}500`)
+      expect(formatTimelineLabel(20086.52, 0)).toBe(`20${thin}087`)
+      expect(formatTimelineLabel(9999, 0)).toBe('9999')
     })
 
     it('should format integers without decimals', () => {
-      expect(formatTimelineLabel(100)).toBe('100')
-      expect(formatTimelineLabel(0)).toBe('0')
+      expect(formatTimelineLabel(100, 0)).toBe('100')
+      expect(formatTimelineLabel(0, 0)).toBe('0')
     })
 
-    it('should format small numbers with decimals', () => {
-      expect(formatTimelineLabel(0.1234)).toBe('0.12')
-      expect(formatTimelineLabel(0.01234)).toBe('0.012')
-      expect(formatTimelineLabel(0.001234)).toBe('0.0012')
-    })
-
-    it('should handle zero explicitly', () => {
-      expect(formatTimelineLabel(0)).toBe('0')
+    it('prints every value at the given decimals, never float residue', () => {
+      expect(formatTimelineLabel(0.1234, 2)).toBe('0.12')
+      expect(formatTimelineLabel(2.5, 1)).toBe('2.5')
+      expect(formatTimelineLabel(1002.5, 1)).toBe('1002.5')
+      expect(formatTimelineLabel(-5.55e-17, 1)).toBe('0.0')
+      expect(formatTimelineLabel(-5.55e-17, 0)).toBe('0')
     })
   })
 
@@ -88,6 +86,24 @@ describe('timelineUtils', () => {
       const { labels } = timelineTicksFor(timelineDomain(0, max))(400)
       expect(new Set(labels).size).toBe(labels!.length)
       for (const label of labels!) expect(Number(label)).toBeLessThanOrEqual(max)
+    })
+
+    it('labels a fractional step at one shared precision, like linear axes', () => {
+      for (const max of [0.8, 0.3, 7.5]) {
+        const labels = timelineTicksFor(timelineDomain(0, max))(400).labels!
+        const decimals = new Set(labels.map(l => (l.split('.')[1] ?? '').length))
+        expect(decimals.size).toBe(1)
+        expect([...decimals][0]).toBeGreaterThan(0)
+      }
+      expect(timelineTicksFor(timelineDomain(0, 7.5))(300).labels!).toEqual(['0.0', '2.5', '5.0', '7.5'])
+    })
+
+    it('leaves an integer millisecond domain whole, grouped from five digits', () => {
+      const thin = String.fromCharCode(0x2009)
+      const labels = timelineTicksFor(timelineDomain(0, 10000))(400).labels!
+      expect(labels.every(l => !l.includes('.'))).toBe(true)
+      expect(labels[0]).toBe('0')
+      expect(labels[labels.length - 1]).toBe(`10${thin}000`)
     })
   })
 })

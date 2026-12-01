@@ -3,7 +3,7 @@
  * here: they are chosen for the axis's real length when the frame is laid out
  * (`extendedTicks`, via `FrameAxis.ticksFor`).
  */
-import { groupThousands, typographicMinus } from '$lib/shared/format'
+import { groupThousands, toFixedMinus } from '$lib/shared/format'
 import { clamp, roundHalfAway } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
@@ -12,33 +12,9 @@ export interface TimelineDomain {
   maxValue: number
 }
 
-/**
- * Format a tick label to be readable
- * @param value The value to format
- * @returns A formatted string representation
- */
-export function formatTimelineLabel(value: number): string {
-  // Guard against NaN or Infinity
-  if (!Number.isFinite(value)) return '0'
-
-  // Handle zero explicitly
-  if (value === 0) return '0'
-
-  // Large numbers: whole, and from five digits grouped by thousands with a thin
-  // space (SI / ISO 80000-1), never a comma, which reads as a decimal comma.
-  if (Number.isInteger(value) || Math.abs(value) >= 1000) return groupThousands(roundHalfAway(value))
-
-  // Small numbers: determine precision based on magnitude
-  const magnitude = Math.floor(Math.log10(Math.abs(value)))
-  const digitsAfterDecimal = clamp(-magnitude + 1, 1, 20)
-
-  return typographicMinus(
-    value.toLocaleString('en-US', {
-      maximumFractionDigits: digitsAfterDecimal,
-      minimumFractionDigits: 0,
-      useGrouping: false,
-    })
-  )
+/** A tick label at `decimals` places; whole labels group thousands by thin spaces (SI / ISO 80000-1), never a comma. */
+export function formatTimelineLabel(value: number, decimals: number): string {
+  return decimals === 0 ? groupThousands(roundHalfAway(value)) : toFixedMinus(value, decimals)
 }
 
 /**
