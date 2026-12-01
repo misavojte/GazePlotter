@@ -18,6 +18,7 @@ import {
   strokeCrispRect,
   strokeParallelLines,
 } from '$lib/plots/shared/canvasUtils'
+import { clamp } from '$lib/shared/math'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
 import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
 
@@ -301,6 +302,6 @@ function drawVerticalEdge(
     const label = labels[i]
     if (!label) continue
     const y = alignToPixelCenter(floorTop + Math.round(positions[i] * floorHeight))
-    ctx.fillText(label, labelX, Math.min(floorBottom - half, Math.max(floorTop + half, y)))
+    ctx.fillText(label, labelX, clamp(y, floorTop + half, floorBottom - half))
   }
 }

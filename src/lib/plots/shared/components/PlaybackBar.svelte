@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { clamp } from '$lib/shared/math'
   import Play from 'lucide-svelte/icons/play'
   import Pause from 'lucide-svelte/icons/pause'
   import { isTextEntryTarget } from '$lib/workspace/keys'
@@ -73,7 +74,7 @@
     return `${m}:${String(s).padStart(2, '0')}`
   }
 
-  const railPos = (t: number) => (spanMs > 0 ? Math.min(1, Math.max(0, (t - span.start) / spanMs)) : 0)
+  const railPos = (t: number) => (spanMs > 0 ? clamp((t - span.start) / spanMs, 0, 1) : 0)
 
   /** A trail length being dragged, before it is committed. */
   let windowDraft = $state<number | null>(null)
@@ -93,7 +94,7 @@
     if (!railEl) return span.start
     const rect = railEl.getBoundingClientRect()
     const f = rect.width > 0 ? (clientX - rect.left) / rect.width : 0
-    return span.start + Math.min(1, Math.max(0, f)) * spanMs
+    return span.start + clamp(f, 0, 1) * spanMs
   }
 
   // Hovering the rail marks that moment on the stimulus's other plots.

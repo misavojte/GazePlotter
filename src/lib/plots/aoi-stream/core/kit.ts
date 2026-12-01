@@ -4,6 +4,7 @@
  * (one row per AOI). The scene carries the stream coordinates, so the draw,
  * the marks above the axes and the hover all read one geometry.
  */
+import { clamp } from '$lib/shared/math'
 import { desaturateToWhite } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { AXIS_CONFIG, drawRowLabels, truncatedRowLabels } from '$lib/plots/shared/axisUtils'
@@ -437,7 +438,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     // nothing to report a position in.
     if (data.binCount <= 0) return null
     const binWidth = frame.width / data.binCount
-    const binIndex = Math.max(0, Math.min(data.binCount - 1, Math.floor((mx - frame.x) / binWidth)))
+    const binIndex = clamp(Math.floor((mx - frame.x) / binWidth), 0, data.binCount - 1)
 
     const binStartTime = data.timeline.minValue + binIndex * data.stepSize
     const binEndTime = binStartTime + data.windowSize

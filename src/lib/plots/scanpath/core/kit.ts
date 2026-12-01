@@ -3,6 +3,7 @@
  * them parked, or during playback the trail ending at the shell's moment, older
  * members fading (the stimulus space and its shell: `shared/stimulusSpace.ts`).
  */
+import { clamp } from '$lib/shared/math'
 import { getColorForValue, interpolateColor } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
@@ -67,7 +68,7 @@ function isVisible(t: Trail, f: ScanpathFixation): boolean {
 function ageAlpha(t: Trail, f: ScanpathFixation): number {
   if (t.floor === -Infinity) return 1
   const age = (t.cutoff - f.start) / t.length
-  return 1 - 0.8 * Math.min(1, Math.max(0, age))
+  return 1 - 0.8 * clamp(age, 0, 1)
 }
 
 /** The rendered onset span, fixed through playback: color always means
@@ -129,7 +130,7 @@ function radiusFor(scene: Scene, duration: number): number {
 function displayRadiusFor(scene: Scene, f: ScanpathFixation): number {
   const { cutoff } = scene.trail
   if (cutoff === Infinity) return radiusFor(scene, f.duration)
-  return radiusFor(scene, Math.min(Math.max(0, cutoff - f.start), f.duration))
+  return radiusFor(scene, clamp(cutoff - f.start, 0, f.duration))
 }
 
 function fillFor(scene: Scene, f: ScanpathFixation): string {
@@ -299,7 +300,7 @@ function drawNumbers(
     // held inside it vertically, so an edge fixation's number is never cut.
     const cx = stimulusX(space, f.x, frame)
     const tx = cx + r + L.numberOffset + w > frame.right ? cx - r - L.numberOffset - w : cx + r + L.numberOffset
-    const ty = Math.min(frame.bottom - h, Math.max(frame.y + h, stimulusY(space, f.y, frame) - r * 0.4))
+    const ty = clamp(stimulusY(space, f.y, frame) - r * 0.4, frame.y + h, frame.bottom - h)
     const cells: number[] = []
     for (let cx = Math.floor(tx / CELL); cx <= (tx + w) / CELL; cx++) {
       for (let cy = Math.floor((ty - h) / CELL); cy <= (ty + h) / CELL; cy++) {

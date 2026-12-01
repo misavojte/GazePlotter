@@ -7,6 +7,7 @@
  * The scene rebuilds every playback tick, so the frame-independent work is
  * memoised below.
  */
+import { clamp } from '$lib/shared/math'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import { AXIS_CONFIG, axisTitleLineHeight } from '$lib/plots/shared/axisUtils'
@@ -51,7 +52,7 @@ function colouringOf(s: FixationHeatmapPlotSettings) {
   const opacityMap = s.view === 'opacity'
   const mask = opacityMap ? s.maskColor : null
   // Heat overlay opacity, or the mask's where the map is 0.
-  const opacity = Math.min(100, Math.max(0, opacityMap ? s.maskOpacity : s.opacity)) / 100
+  const opacity = clamp(opacityMap ? s.maskOpacity : s.opacity, 0, 100) / 100
   const stops = resolvePalette(s.colorScale, PRESET_PALETTES.YL_OR_RD.colors)
   const key = mask ? `mask ${mask} ${opacity}` : `heat ${opacity} ${stops.join(' ')}`
   let colouring = colourings.get(key)

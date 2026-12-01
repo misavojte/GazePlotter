@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getParticipantsIds, getParticipant } from '$lib/data/engine'
 import { resolveWindows } from '$lib/data/engine/timeWindow'
@@ -91,7 +92,7 @@ export function thresholdForEdgeShare(
   const sims = descendingSimilarities(simData.matrix)
   // Multiply before dividing: 0.41 * 300 floats to 122.999…, and the floor
   // would silently drop an edge the exact share allows.
-  const clamped = Math.min(Math.max(percent, 0), 100)
+  const clamped = clamp(percent, 0, 100)
   const wanted = Math.floor((clamped * sims.length) / 100)
   if (wanted <= 0) return Infinity
   const candidate = sims[wanted - 1]

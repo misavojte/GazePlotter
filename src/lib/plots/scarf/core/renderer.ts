@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import { indexStride } from '$lib/plots/shared/ticks'
 import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY } from '$lib/plots/shared/const'
 import {
@@ -653,7 +654,7 @@ function paintEventStrips(
 
       if (isPoint) {
         const cy = slotTop + stripH / 2
-        const cx = Math.min(pRight - hw, Math.max(pLeft + hw, x))
+        const cx = clamp(x, pLeft + hw, pRight - hw)
         ctx.beginPath()
         ctx.moveTo(cx, slotTop)
         ctx.lineTo(cx + hw, cy)

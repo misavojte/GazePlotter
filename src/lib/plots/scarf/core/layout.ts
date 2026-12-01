@@ -1,5 +1,6 @@
 // Submodule paths, not the `$lib/plots/shared` barrel: the scarf kit reaches
 // this module and must reach no runes module (tests/plotKitBoundary.test.ts).
+import { clamp } from '$lib/shared/math'
 import { participantIndexAxisWidth, rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import { PLOT_BORDER_PX, PLOT_EDGE_PAD_TOP } from '$lib/plots/shared/const'
 import type { FrameGutters } from '$lib/plots/shared/frame'
@@ -51,9 +52,10 @@ export function calculateIsCompactMode(
     (participantCount *
       (SCARF_LAYOUT.HEIGHT_BAR_DEFAULT +
         SCARF_LAYOUT.SPACE_ABOVE_RECT_DEFAULT * 2))
-  const prelimScale = Math.max(
+  const prelimScale = clamp(
+    rawScale,
     SCARF_LAYOUT.MIN_BAR_HEIGHT / SCARF_LAYOUT.HEIGHT_BAR_DEFAULT,
-    Math.min(SCARF_LAYOUT.MAX_BAR_SCALE, rawScale)
+    SCARF_LAYOUT.MAX_BAR_SCALE
   )
   return (
     SCARF_LAYOUT.HEIGHT_BAR_DEFAULT * prelimScale <
@@ -92,14 +94,16 @@ export function calculatePlotLayout(
 
   let scale: number
   if (isCompact) {
-    scale = Math.max(
+    scale = clamp(
+      targetHeightOfBarWrap / defaultBH,
       SCARF_LAYOUT.MIN_BAR_HEIGHT / defaultBH,
-      Math.min(SCARF_LAYOUT.MAX_BAR_SCALE, targetHeightOfBarWrap / defaultBH)
+      SCARF_LAYOUT.MAX_BAR_SCALE
     )
   } else {
-    scale = Math.max(
+    scale = clamp(
+      targetHeightOfBarWrap / defaultWrap,
       SCARF_LAYOUT.MIN_BAR_HEIGHT / defaultBH,
-      Math.min(SCARF_LAYOUT.MAX_BAR_SCALE, targetHeightOfBarWrap / defaultWrap)
+      SCARF_LAYOUT.MAX_BAR_SCALE
     )
   }
 

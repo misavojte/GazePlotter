@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import { getGradientLegendRequiredHeight } from './legendGradient'
 import { axisTitleLineHeight, wrapAxisTitle } from './axisUtils'
 import { indexStride } from './ticks'
@@ -273,7 +274,7 @@ export function computeMatrixLayout(input: MatrixLayoutInput): MatrixLayout {
       const shareW = Math.max(0, (width - ySpace - margin - right) / safeColCount)
       const shareH = Math.max(0, (height - xSpace - legendSpace) / safeRowCount)
       const side = Math.min(shareW, shareH)
-      return { w: cells === 'fit' ? Math.min(shareW, Math.max(side, colWidth)) : side, h: side }
+      return { w: cells === 'fit' ? clamp(colWidth, side, shareW) : side, h: side }
     }
     const coarse = cellFor(Math.max(PLOT_BORDER_PX, labels.rightReach))
     const right = Math.max(PLOT_BORDER_PX, labels.rightReach - coarse.w / 2)

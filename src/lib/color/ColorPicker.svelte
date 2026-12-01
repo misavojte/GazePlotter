@@ -10,6 +10,7 @@
     hexToRgb,
   } from '$lib/color'
   import { CATEGORICAL_PALETTE } from '$lib/color/palettes'
+  import { clamp } from '$lib/shared/math'
 
   interface Props {
     value: string
@@ -80,19 +81,10 @@
     const rect = satLightPickerElement.getBoundingClientRect()
 
     // X maps directly to saturation (0-100%)
-    saturationHsv = Math.max(
-      0,
-      Math.min(100, Math.round(((e.clientX - rect.left) / rect.width) * 100))
-    )
+    saturationHsv = clamp(Math.round(((e.clientX - rect.left) / rect.width) * 100), 0, 100)
 
     // Y maps inversely to value/brightness (100-0%)
-    valueHsv = Math.max(
-      0,
-      Math.min(
-        100,
-        Math.round(100 - ((e.clientY - rect.top) / rect.height) * 100)
-      )
-    )
+    valueHsv = clamp(Math.round(100 - ((e.clientY - rect.top) / rect.height) * 100), 0, 100)
 
     updateColorFromHsv()
   }

@@ -5,6 +5,7 @@
  * (clicked nodes) and the selected clique are emphasised in the data layer; the
  * hover and the PLOT CURSOR mark a node's neighbourhood in the overlay.
  */
+import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
 import { UI_COLORS } from '$lib/color'
 import {
@@ -232,7 +233,7 @@ function buildScene(input: ScangraphInput, frame: PlotFrame) {
   const nodeRadius =
     n === 0
       ? SCANGRAPH_LAYOUT.nodeRadius
-      : Math.round(Math.max(3, Math.min(8, Math.min(frame.width, frame.height) / (n * 1.2))) * 10) / 10
+      : Math.round(clamp(Math.min(frame.width, frame.height) / (n * 1.2), 3, 8) * 10) / 10
 
   const nl = normalizedLayout(data)
   const sx = Math.max(1, frame.width) / CANON
@@ -388,7 +389,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     const { nodes, nodeRadius: r, cliqueSet, highlightSet } = scene
     const hasClique = cliqueSet.size > 0
     const priority = new Set<number>([...cliqueSet, ...highlightSet])
-    const fontSize = Math.max(8, Math.min(11, Math.round(r * 1.6)))
+    const fontSize = clamp(Math.round(r * 1.6), 8, 11)
     ctx.font = `${fontSize}px ${SYSTEM_SANS_SERIF_SMALL_STACK}`
     ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
     ctx.textAlign = 'left'

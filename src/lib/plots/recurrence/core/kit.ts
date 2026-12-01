@@ -5,6 +5,7 @@
  * texture, rasterised once per data/appearance change and memoised per data
  * object, so a resize only re-blits it.
  */
+import { clamp } from '$lib/shared/math'
 import { convertToHex, hexToRgb } from '$lib/color/conversions'
 import {
   alignToPixelCenter,
@@ -183,7 +184,7 @@ function recurrenceScene(input: RecurrenceInput, { frame }: SceneContext) {
       if (durations[i] > maxDuration) maxDuration = durations[i]
     }
   }
-  const res = Math.max(1, Math.min(n, MAX_TEXTURE_PX))
+  const res = clamp(n, 1, MAX_TEXTURE_PX)
 
   return {
     data,

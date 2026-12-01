@@ -6,6 +6,7 @@
  * shown. The shell owns the runes (player, decoded media, play bar); export
  * renders through it with no clock. Kits import this.
  */
+import { clamp } from '$lib/shared/math'
 import { fitView, type Rect } from '$lib/data/media/mediaAlignment'
 import type { StimulusMedia } from '$lib/data/types'
 import { PLOT_BORDER_PX } from './const'
@@ -97,7 +98,7 @@ export function playerOf(input: StimulusInput): PlayerState {
 /** Data rect width/height for `world`, held within 1:3..3:1 so a thin extent stays a usable plot. */
 function worldAspect(world: Rect): number {
   const a = world.height > 0 ? world.width / world.height : 1
-  return Math.min(3, Math.max(1 / 3, a))
+  return clamp(a, 1 / 3, 3)
 }
 
 /** Equal-aspect view of `world` in a frame-relative box, with ticks over the gaze range it shows. */

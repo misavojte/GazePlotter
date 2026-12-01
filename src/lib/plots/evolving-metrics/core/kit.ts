@@ -8,6 +8,7 @@
  * value axis feed both the gutters and the scene, so the chrome computes them
  * and the scene reads them back from `ctx.chrome`.
  */
+import { clamp } from '$lib/shared/math'
 import { samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { percentileSorted } from '$lib/metrics/core/numeric'
@@ -369,10 +370,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
       }
     } else {
       const rowHeight = frame.height / data.participants.length
-      participantIdx = Math.max(
-        0,
-        Math.min(data.participants.length - 1, Math.floor((my - frame.y) / rowHeight))
-      )
+      participantIdx = clamp(Math.floor((my - frame.y) / rowHeight), 0, data.participants.length - 1)
     }
 
     if (participantIdx === null) {
@@ -516,7 +514,7 @@ function renderHeatmap(
   paintRowCells(ctx, frame, participantCount, [timelineMin, timelineMin + duration], (p, put) => {
     for (const w of participants[p].windows) {
       if (!Number.isFinite(w.value)) continue
-      const normalized = Math.max(0, Math.min(1, (w.value - valueMin) * invValueRange))
+      const normalized = clamp((w.value - valueMin) * invValueRange, 0, 1)
       put(w.startMs, w.endMs, lut[(normalized * lutMax + 0.5) | 0])
     }
   })
@@ -611,7 +609,7 @@ function renderOverlayLines(
   )
   if (maxCount === 0) return
 
-  const alpha = Math.max(0.04, Math.min(0.5, 2 / Math.sqrt(participantCount)))
+  const alpha = clamp(2 / Math.sqrt(participantCount), 0.04, 0.5)
   packOverlayDensity(counts, maxCount, alpha, OVERLAY_INDIVIDUAL_RGB, layer.pixels)
   layer.ctx.putImageData(layer.image, 0, 0)
   const prevSmoothing = ctx.imageSmoothingEnabled

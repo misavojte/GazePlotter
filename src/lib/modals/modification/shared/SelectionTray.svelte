@@ -12,6 +12,7 @@
    *    chip only highlights — it never morphs or moves. A chip clicked while
    *    a transient set exists opens a menu: Edit / Add n / Remove n.
    */
+  import { clamp } from '$lib/shared/math'
   import Plus from 'lucide-svelte/icons/plus'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
 
@@ -83,7 +84,7 @@
   // the verbs beside it wiggle while typing), and focus it without yanking
   // the scroll position — the list above is where the user is about to click.
   const setupName = (node: HTMLInputElement, autofocus: boolean) => {
-    const len = Math.min(Math.max(node.value.length, 6), 24)
+    const len = clamp(node.value.length, 6, 24)
     node.style.width = `${len}ch`
     if (autofocus) {
       node.focus({ preventScroll: true })

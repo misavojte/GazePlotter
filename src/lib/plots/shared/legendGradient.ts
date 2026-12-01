@@ -10,6 +10,7 @@
 // TYPES
 // ============================================================================
 
+import { clamp } from '$lib/shared/math'
 import { LEGEND_FONT } from './const'
 import { COLOR_FALLBACKS, UI_COLORS } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
@@ -25,7 +26,7 @@ const MAX_LEGEND_TITLE_LINES = 2
  */
 function legendDecimals(span: number): number {
   if (!(span > 0) || !Number.isFinite(span)) return 0
-  return Math.min(3, Math.max(0, 2 - Math.floor(Math.log10(span))))
+  return clamp(2 - Math.floor(Math.log10(span)), 0, 3)
 }
 
 /** A legend value at `decimals`, trailing zeros stripped, large integers grouped. */

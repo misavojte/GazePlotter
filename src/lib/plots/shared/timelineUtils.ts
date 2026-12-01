@@ -3,6 +3,7 @@
  * here: they are chosen for the axis's real length when the frame is laid out
  * (`extendedTicks`, via `FrameAxis.ticksFor`).
  */
+import { clamp } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
 export interface TimelineDomain {
@@ -42,7 +43,7 @@ export function formatTimelineLabel(value: number): string {
 
   // Small numbers: determine precision based on magnitude
   const magnitude = Math.floor(Math.log10(Math.abs(value)))
-  const digitsAfterDecimal = Math.min(20, Math.max(1, -magnitude + 1))
+  const digitsAfterDecimal = clamp(-magnitude + 1, 1, 20)
 
   return value.toLocaleString('en-US', {
     maximumFractionDigits: digitsAfterDecimal,
@@ -61,14 +62,14 @@ export function formatTimelineLabel(value: number): string {
 export function getTimelinePositionRatio(
   timeline: { minValue: number; maxValue: number },
   value: number,
-  clamp: boolean = true
+  clampToRange: boolean = true
 ): number {
   const { minValue, maxValue } = timeline
   if (maxValue <= minValue) return 0
 
   // Optional clamp value within bounds
-  const usedValue = clamp
-    ? Math.max(minValue, Math.min(value, maxValue))
+  const usedValue = clampToRange
+    ? clamp(value, minValue, maxValue)
     : value
 
   // Calculate position

@@ -6,6 +6,7 @@
  * once: style arrays, identifier maps and the label column are memoised by the
  * data's identity, the highlight mask and the render context live in the scene.
  */
+import { clamp } from '$lib/shared/math'
 import { drawParticipantRowAxis } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
@@ -561,7 +562,7 @@ function findEventStripAt(
       const x = pLeft + xNorm * pWidth
       let anchorX: number
       if (isPoint) {
-        const cx = Math.min(pRight - hw, Math.max(pLeft + hw, x))
+        const cx = clamp(x, pLeft + hw, pRight - hw)
         if (mouseX < cx - hw || mouseX > cx + hw) continue
         anchorX = cx + hw
       } else {

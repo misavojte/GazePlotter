@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import type { ScangraphData } from '../types'
 
 export type NodePosition = {
@@ -32,7 +33,7 @@ export function distanceToSegment(
   const lenSq = dx * dx + dy * dy
   const t =
     lenSq > 0
-      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+      ? clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1)
       : 0
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 }

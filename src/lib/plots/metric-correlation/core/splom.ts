@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
 import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
@@ -45,7 +46,7 @@ function fitCellFont(
 
 function cellBackground(r: number | null): string {
   if (r === null) return INACTIVE_COLOR
-  const clamped = Math.max(-1, Math.min(1, r))
+  const clamped = clamp(r, -1, 1)
   const alpha = Math.abs(clamped) * 0.12
   if (clamped >= 0) return `rgba(202, 0, 32, ${alpha.toFixed(3)})`
   return `rgba(33, 102, 172, ${alpha.toFixed(3)})`
@@ -77,11 +78,11 @@ function cellProjection(
   const yDen = yR.max - yR.min || 1
   const innerX = xOffset + col * cellSize + pad
   const innerY = yOffset + row * cellSize + pad
-  const dotR = Math.max(1.2, Math.min(2.8, inner / 40))
+  const dotR = clamp(inner / 40, 1.2, 2.8)
   return {
     dotR,
     /** Cursor-ring radius: bounded by the cell so it cannot bleed past its edge. */
-    ringR: Math.min(dotR + 3, Math.max(dotR + 1, inner / 2)),
+    ringR: clamp(inner / 2, dotR + 1, dotR + 3),
     px: (x: number) => innerX + ((x - xR.min) / xDen) * inner,
     py: (y: number) => innerY + inner - ((y - yR.min) / yDen) * inner,
   }
@@ -133,8 +134,8 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
     // The correlation matrix is square: its cells too (cellWidth = cellHeight).
     const { xOffset, yOffset, cellWidth: cellSize } = layout
 
-    const scatterFontSize = Math.min(14, Math.max(9, cellSize / 5))
-    const rFontSize = Math.min(20, Math.max(11, cellSize / 3.2))
+    const scatterFontSize = clamp(cellSize / 5, 9, 14)
+    const rFontSize = clamp(cellSize / 3.2, 11, 20)
 
     for (let row = 0; row < n; row++) {
       for (let col = 0; col < n; col++) {

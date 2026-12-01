@@ -3,12 +3,13 @@
  * map value to colour + alpha (heat or mask), and the legend ramp samples the
  * SAME table, so the key can never disagree with the map.
  */
+import { clamp } from '$lib/shared/math'
 import { hexToRgb, rgbToHex, samplePalette } from '$lib/color'
 import { FIXATION_HEATMAP_LAYOUT as L } from '../const'
 
 /** Alpha share at scale position t: a smoothstep fade-in over the bottom `fadeTop`. */
 export function fadeIn(t: number): number {
-  const x = Math.min(1, Math.max(0, t / L.fadeTop))
+  const x = clamp(t / L.fadeTop, 0, 1)
   return x * x * (3 - 2 * x)
 }
 
