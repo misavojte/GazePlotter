@@ -105,7 +105,7 @@ describe('event export — displayed naming', () => {
 })
 
 describe('event export — tie-break', () => {
-  it('orders same-start events by natural name order, independent of locale', () => {
+  it('orders same-start events naturally', () => {
     const data = makeDataType([[[], []]], {
       capabilities: { segmented: false, spatial: false, event: true },
       stimuli: { data: [['S1', 'S1']], orderVector: [0] },
