@@ -776,7 +776,7 @@ export async function exportMetrics(
   function buildResponse(dataContent: string) {
     let codebookContent: string | null = null
     if (includeCodebook) {
-      // Metric_ID joins a table row to its instance in the Analysis JSON.
+      // Metric_ID joins a table row to its instance in the operations (metric <id> = ...).
       const codebookHeader = [
         'Metric',
         'Metric_ID',
@@ -794,6 +794,7 @@ export async function exportMetrics(
         'Participants',
         'Stimuli',
         'AOI_Missing',
+        'Precision',
       ]
 
       const participantNames = options.participantIds
@@ -842,6 +843,8 @@ export async function exportMetrics(
           participantNames,
           stimuliNames,
           isRefMissing.toString(),
+          // The rule of the CSV writer: what float32 storage holds.
+          '7 significant digits',
         ])
       }
 

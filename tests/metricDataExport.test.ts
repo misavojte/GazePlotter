@@ -342,11 +342,11 @@ describe('Metric Data Export Mapping', () => {
     const cbLines = res.codebookContent!.split('\n')
     const cbHeader = cbLines[0]
     expect(cbHeader).toBe(
-      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Empty_When,Time_Range,AOIs,Participants,Stimuli,AOI_Missing'
+      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Empty_When,Time_Range,AOIs,Participants,Stimuli,AOI_Missing,Precision'
     )
 
     expect(cbLines).toContain(
-      'Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,Never: what was not observed counts as 0.,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false'
+      'Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,Never: what was not observed counts as 0.,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false,7 significant digits'
     )
   })
 

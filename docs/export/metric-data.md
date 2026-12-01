@@ -87,6 +87,7 @@ The codebook contains the following columns:
 | `Participants` | List of participants included |
 | `Stimuli` | List of stimuli included |
 | `AOI_Missing` | Displays `true` if any stimulus lacked the AOI referenced by a projection |
+| `Precision` | How values are written: `7 significant digits` (see [Number Format](#number-format)) |
 
 ## Exporting Data
 
