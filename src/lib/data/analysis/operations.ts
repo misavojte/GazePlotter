@@ -135,9 +135,11 @@ function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey:
   const apart = pick(e => e.file).filter(e => !meant.has(key(e)))
   if (apart.length > 0) {
     const list = (hits: Entry[], what: (e: Entry) => string) => [...new Set(hits.map(what))].slice(0, 4).join(', ')
+    // Each way out is a line that works: by the names in the file, which are not unclear.
+    const first = [...new Set(byShown.map(e => quote(`file:${e.file}`)))]
     return (
       `${from} is the name shown for ${list(byShown, e => e.file)} and the name in the file of ${list(apart, e => `${e.file} (shown ${e.shown})`)}: ` +
-      `${quote(from)} renames the first, ${quote(`file:${from}`)} the second`
+      `write ${first.slice(0, 4).join(', ')}${first.length > 1 ? ' (a line each)' : ''} for the first, ${quote(`file:${from}`)} for the second`
     )
   }
   const sources = (hits: Entry[]) => [...new Set(hits.map(e => e.file))].map(file => ({ from: file, to }))

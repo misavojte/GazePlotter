@@ -71,8 +71,12 @@ describe('applyOperation', () => {
     // The name in the file of a row renamed away, while another row is shown under it: unclear, said with both ways out.
     const both = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois Region_2 X'])
     expect(both.failed).toEqual([
-      "Region_2 is the name shown for Region_1 and the name in the file of Region_2 (shown Region_1x): Region_2 renames the first, file:Region_2 the second",
+      "Region_2 is the name shown for Region_1 and the name in the file of Region_2 (shown Region_1x): write file:Region_1 for the first, file:Region_2 for the second",
     ])
+    // The way out it offers for the first works.
+    const first = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois file:Region_1 X'])
+    expect(first.failed).toEqual([])
+    expect(first.data.aois.data[0].map(row => row[1] || row[0])).toEqual(['X', 'Region_1x'])
     const file = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois file:Region_2 X'])
     expect(file.failed).toEqual([])
     expect(file.data.aois.data[0].map(row => row[1] || row[0])).toEqual(['Region_2', 'X'])
