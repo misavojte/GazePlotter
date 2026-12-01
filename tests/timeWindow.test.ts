@@ -237,6 +237,8 @@ describe('time windows from events', () => {
     expect(isDuring({ ...during, startPoint: 'onset', endOccurrence: 1, start: 0, end: 0 })).toBe(true)
     // A non-finite bound is absent, as in the engine.
     expect(isDuring({ ...during, start: Infinity, end: NaN })).toBe(true)
+    expect(isDuring({ ...during, start: Infinity })).toBe(true)
+    expect(isDuring({ ...during, start: 50, end: Infinity })).toBe(false)
     expect(endIsSameOccurrence({ startEvent: 'A', endEvent: 'A', start: 0, end: Infinity })).toBe(false)
     expect(endIsSameOccurrence({ startEvent: 'A', endEvent: 'A', start: Infinity, end: 5 })).toBe(true)
     // Any offset, another end occurrence, the start's end, or another event is a plain range.
