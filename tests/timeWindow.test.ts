@@ -246,9 +246,13 @@ describe('time windows from events', () => {
     expect(locked({ timelineStart: -500, timelineEndEvent: 'Task start' })).toBe('t ∈ [−500, 0] ms')
     // A value that rounds to 0 prints no minus sign.
     expect(locked({ timelineStart: -0.3, timelineEnd: 0.3, timelineEndEvent: 'Task start' })).toBe('t ∈ [0, 0] ms')
-    // A non-finite bound is dropped, never printed as NaN or Infinity.
-    expect(locked({ timelineStart: NaN, timelineEnd: 2000, timelineEndEvent: 'Task start' })).toBe('t ∈ [0, next Task start + 2000 ms]')
-    expect(locked({ timelineEnd: Infinity, timelineEndEvent: 'Task start' })).toBe('t ∈ [0, 0] ms')
+    // A non-finite bound is absent: same output as leaving it out.
+    expect(locked({ timelineStart: NaN, timelineEnd: 2000, timelineEndEvent: 'Task start' })).toBe(
+      locked({ timelineEnd: 2000, timelineEndEvent: 'Task start' }),
+    )
+    expect(locked({ timelineEnd: 2000, timelineEndEvent: 'Task start' })).toBe('t ∈ [0, 2000] ms')
+    expect(locked({ timelineEnd: Infinity, timelineEndEvent: 'Task start' })).toBe(locked({ timelineEndEvent: 'Task start' }))
+    expect(locked({ timelineEnd: -Infinity, timelineEndEvent: 'Response' })).toBe(locked({ timelineEndEvent: 'Response' }))
     expect(locked({ timelineStart: Infinity })).toBeNull()
     expect(locked({ timelineStart: NaN, timelineEnd: NaN })).toBeNull()
     expect(locked({ timelineStart: -0.3, timelineEndEvent: 'Response' })).toBe('t ∈ [0, next Response]')
