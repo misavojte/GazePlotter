@@ -246,8 +246,8 @@ export function eventRangeText(range: TimeRange): string | null {
   const paired = same && range.endPoint === 'end'
   const start = range.startEvent
     ? offsetText(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
-    : range.start
-      ? `${roundHalfAway(range.start)} ms`
+    : roundHalfAway(range.start ?? 0)
+      ? `${roundHalfAway(range.start!)} ms`
       : null
   const end = range.endEvent
     ? offsetText(
@@ -256,8 +256,8 @@ export function eventRangeText(range: TimeRange): string | null {
           : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true }),
         range.end
       )
-    : range.end
-      ? `${roundHalfAway(range.end)} ms`
+    : roundHalfAway(range.end ?? 0)
+      ? `${roundHalfAway(range.end!)} ms`
       : null
   if (!end) return `t ≥ ${start}`
   if (!start) return `t ≤ ${end}`

@@ -255,8 +255,8 @@ export function axisRangeQualifierOf(s: TimelineRangeSettings): string | null {
     return `t ∈ [${roundHalfAway(start) ? `${relMs(start)} ms` : '0'}, ${end}]`
   }
   // An end in recording ms has no place on a time-from-event axis: said as such.
-  const recordingEnd = range.end ? `, recording t ≤ ${roundHalfAway(range.end)} ms` : ''
-  return start || recordingEnd ? `t ≥ ${relMs(start)} ms${recordingEnd}` : null
+  const recordingEnd = roundHalfAway(range.end ?? 0) ? `, recording t ≤ ${roundHalfAway(range.end!)} ms` : ''
+  return roundHalfAway(start) || recordingEnd ? `t ≥ ${relMs(start)} ms${recordingEnd}` : null
 }
 
 /** The rows of an EVENT-LOCKED timeline plot. */

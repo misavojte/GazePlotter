@@ -174,6 +174,11 @@ describe('time windows from events', () => {
     // An offset that rounds to 0 ms prints no sign and no offset.
     expect(text({ startEvent: 'Task start', start: -0.3 })).toBe('t ≥ Task start')
     expect(text({ startEvent: 'Task start', endEvent: 'Response', end: 0.4 })).toBe('t ∈ [Task start, next Response]')
+    // A recording-ms bound that rounds to 0 counts as absent.
+    expect(text({ start: -0.3, endEvent: 'Response' })).toBe('t ≤ next Response')
+    expect(text({ start: 0.4, endEvent: 'Response' })).toBe('t ≤ next Response')
+    expect(text({ startEvent: 'Task start', end: -0.3 })).toBe('t ≥ Task start')
+    expect(text({ startEvent: 'Task start', end: 0.4 })).toBe('t ≥ Task start')
     expect(text({ startEvent: 'Question', startOccurrence: 2, endEvent: 'Answer', endOccurrence: 2 })).toBe(
       't ∈ [2nd Question, 2nd following Answer]'
     )
@@ -223,6 +228,10 @@ describe('time windows from events', () => {
     // Negative ties round away from zero.
     expect(locked({ timelineStart: -500.5, timelineEndEvent: 'Task start' })).toBe('t ∈ [−501, 0] ms')
     expect(locked({ timelineEndEvent: 'Response', timelineEnd: -500.5 })).toBe('t ∈ [0, next Response − 501 ms]')
+    // A recording-ms bound that rounds to 0 counts as absent.
+    expect(locked({ timelineEnd: -0.3 })).toBeNull()
+    expect(locked({ timelineEnd: 0.4 })).toBeNull()
+    expect(locked({ timelineStart: 0.4 })).toBeNull()
     expect(locked({ timelineStart: 200 })).toBe('t ≥ 200 ms')
     expect(locked({ timelineStart: 200, timelineEndEvent: 'Response' })).toBe('t ∈ [200 ms, next Response]')
   })
