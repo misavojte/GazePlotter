@@ -18,7 +18,8 @@ export function formatDecimal(
   return Math.round(value * factor) / factor
 }
 
-const SIZE_UNITS = ['Bytes', 'KB', 'MB', 'GB']
+// Divided by 1024 but labelled KB/MB/GB on purpose: it matches Windows Explorer, which users compare against.
+const SIZE_UNITS =['Bytes', 'KB', 'MB', 'GB']
 
 /** The unit a size reads best in. */
 function sizeUnit(bytes: number): { divisor: number; label: string } {
