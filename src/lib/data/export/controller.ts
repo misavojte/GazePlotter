@@ -41,14 +41,17 @@ async function archiveBatch(
   const entries: ZipWriteEntry[] = []
   const total = batch.length
   let count = 0
+  const taken = new Set<string>()
 
   for (const item of batch) {
     count++
     await reportProgress(onProgress, count, total, `Packaging ${item.fileName}`)
-    entries.push({
-      name: `${sanitizeFileName(`${item.fileName}_${zipFileName}`)}.csv`,
-      content: item.content,
-    })
+    const base = sanitizeFileName(`${item.fileName}_${zipFileName}`)
+    let name = `${base}.csv`
+    // Distinct names can sanitise to the same entry; extractors would overwrite one.
+    for (let n = 2; taken.has(name); n++) name = `${base} (${n}).csv`
+    taken.add(name)
+    entries.push({ name, content: item.content })
   }
 
   await reportProgress(onProgress, total, total, 'Generating ZIP archive...')

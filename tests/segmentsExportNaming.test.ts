@@ -92,6 +92,28 @@ describe('individual CSV zip entry names', () => {
     const entries = await readBlobZip(payload.content as Blob)
     expect([...entries.keys()].sort()).toEqual(['Plain_export.csv', 'Task 1 2 a_export.csv'])
   })
+
+  it('suffixes names that collide after sanitising instead of dropping one', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: 'A/B', content: '1' },
+        { fileName: 'A:B', content: '2' },
+        { fileName: 'A*B', content: '3' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual([
+      'A B_export (2).csv',
+      'A B_export (3).csv',
+      'A B_export.csv',
+    ])
+  })
 })
 
 describe('segment export round trip', () => {
