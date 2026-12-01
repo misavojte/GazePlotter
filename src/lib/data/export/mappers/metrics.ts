@@ -526,8 +526,7 @@ export async function exportMetrics(
             const n = values.length
             const reduction = resolveReduction(inst)
             const value = reduceFinite(values, reduction)
-            const mean = n > 0 ? values.reduce((a, b) => a + b, 0) / n : Number.NaN
-            const sd = sampleSd(values, mean)
+            const sd = sampleSd(values, reduceFinite(values, 'mean'))
             const row = [group.name, ...stimulusCells(stimulusId)]
             if (cols.needWindow)
               row.push(cell.window ? cell.window.start.toString() : '', cell.window ? cell.window.end.toString() : '')
