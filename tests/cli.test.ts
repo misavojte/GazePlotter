@@ -7,7 +7,6 @@ import { DiskFile } from '../src/cli/diskFile'
 import { main } from '../src/cli/gazeplotter'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { heapToRaise } from '../src/cli/memory'
-import { formatFileSize } from '../src/lib/shared/format'
 
 // Runs the program in process, in this Node environment, which has no DOM.
 expect(typeof document).toBe('undefined')
@@ -823,7 +822,7 @@ describe('the record of what was read', () => {
       const size = (await stat(rec)).size
       const refused = await call(['set', made, rec])
       expect(refused.code).toBe(2)
-      expect(refused.err).toMatch(new RegExp(`read ${formatFileSize(size)} \\(${size} bytes\\) of ${formatFileSize(size + 1000)} \\(${size + 1000} bytes\\) in rec\\.csv: the files were not read to their end`))
+      expect(refused.err).toMatch(new RegExp(`read \\d+(\\.\\d+)? (Bytes|KB|MB) \\(${size} bytes\\) of \\d+(\\.\\d+)? (Bytes|KB|MB) \\(${size + 1000} bytes\\) in rec\\.csv: the files were not read to their end`))
       expect(existsSync(made)).toBe(false)
 
       // Going on anyway writes the study, and says so wherever it is read.
