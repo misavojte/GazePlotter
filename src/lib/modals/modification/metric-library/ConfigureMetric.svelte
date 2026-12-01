@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { naturalCompare } from '$lib/shared/naturalCompare'
   import { InputNumber, InputText, Select } from '$lib/shared/components'
   import type { SelectOption } from '$lib/shared/components'
   import { HelpText, ModalButtons } from '$lib/modals'
@@ -92,7 +93,7 @@
     for (let sid = 0; sid < stimuli.length; sid++) {
       for (const a of getAois(engine, sid)) set.add(a.displayedName)
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b))
+    return Array.from(set).sort(naturalCompare)
   })
 
   // Unpack a stored/seeded projection into the two drafts the form edits.

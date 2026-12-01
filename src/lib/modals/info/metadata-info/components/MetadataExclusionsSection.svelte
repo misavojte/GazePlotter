@@ -3,6 +3,7 @@
   import { describePairingError } from '$lib/data/intervalPairing'
   import { Card } from '$lib/shared/components'
   import { formatSecondsAt } from '$lib/shared/format'
+  import { naturalCompare } from '$lib/shared/naturalCompare'
   import MetadataSection from './MetadataSection.svelte'
   import InfoRow from './InfoRow.svelte'
 
@@ -21,7 +22,7 @@
       if (list) list.push(notice)
       else map.set(notice.stimulus, [notice])
     }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    return [...map.entries()].sort((a, b) => naturalCompare(a[0], b[0]))
   })
 </script>
 
