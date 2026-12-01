@@ -3,26 +3,13 @@
  * here: they are chosen for the axis's real length when the frame is laid out
  * (`extendedTicks`, via `FrameAxis.ticksFor`).
  */
-import { typographicMinus } from '$lib/shared/format'
+import { groupThousands, typographicMinus } from '$lib/shared/format'
 import { clamp, roundHalfAway } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
 export interface TimelineDomain {
   minValue: number
   maxValue: number
-}
-
-/** Thin space (U+2009): the SI digit-group separator. */
-const THIN_SPACE = String.fromCharCode(0x2009)
-
-/**
- * An integer with thin-space thousands groups from five digits up
- * (`12500` -> `12 500`); four-digit numbers stay whole, as SI advises.
- */
-export function groupThousands(value: number): string {
-  const digits = Math.abs(value).toString()
-  const body = digits.length < 5 ? digits : digits.replace(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
-  return typographicMinus(value < 0 ? '-' + body : body)
 }
 
 /**

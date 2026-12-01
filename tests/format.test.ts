@@ -5,6 +5,7 @@ import {
   formatPlaybackTime,
   formatSecondsAt,
   formatSizeProgress,
+  groupThousands,
   sumFileSizes,
   toFixedMinus,
   typographicMinus,
@@ -123,5 +124,14 @@ describe('formatSecondsAt', () => {
     [1.004, 'at 1.00 s'],
   ])('%s s -> %s', (seconds, expected) => {
     expect(formatSecondsAt(seconds)).toBe(expected)
+  })
+})
+
+describe('groupThousands', () => {
+  it('groups from five digits with a thin space and keeps the typographic minus', () => {
+    expect(groupThousands(1234)).toBe('1234')
+    expect(groupThousands(12500)).toBe('12 500')
+    expect(groupThousands(-12500)).toBe('−12 500')
+    expect(groupThousands(0)).toBe('0')
   })
 })

@@ -10,13 +10,12 @@
 // TYPES
 // ============================================================================
 
-import { typographicMinus } from '$lib/shared/format'
+import { groupThousands, typographicMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { LEGEND_FONT } from './const'
 import { COLOR_FALLBACKS, UI_COLORS } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
-import { groupThousands } from './timelineUtils'
 
 /** Max wrapped lines for the colorbar title before it ellipsises (bounds the
  *  reserved legend height so the layout never has to grow unpredictably). */
