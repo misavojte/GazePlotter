@@ -42,9 +42,11 @@ describe('a channel or type stored with padding', () => {
   const padded = async () => {
     const engine = (await ingest([new File([GAZE], 'rec.csv')])).engine
     engine.metadata!.eventData.data = [[['Click ', 'Click ', '#000000']]]
+    engine.metadata!.categories.data[1] = ['Blink ', 'Blink ', '#111111']
     return engine
   }
   const click = { kind: 'pick-event' as const, eventName: 'Click' }
+  const blink = { kind: 'pick-category' as const, categoryName: 'Blink' }
 
   it('the CLI finds it by its trimmed name', async () => {
     const engine = await padded()
@@ -52,9 +54,21 @@ describe('a channel or type stored with padding', () => {
     expect(missingReferences(engine, [inst])).toEqual([])
   })
 
+  it('the CLI finds a type by its trimmed name', async () => {
+    const engine = await padded()
+    const inst = { ...engine.toDataType()!.metricInstances[0], id: 'm', projection: blink }
+    expect(missingReferences(engine, [inst])).toEqual([])
+  })
+
+  // operations.ts already trimmed both sides; these two guard that.
   it('the operation finds it by its trimmed name', async () => {
     const data = (await padded()).toDataType()!
     expect(applyOperation(data, 'metric m = eventCount of channel Click across mean').unmatched).toEqual([])
+  })
+
+  it('the operation finds a type by its trimmed name', async () => {
+    const data = (await padded()).toDataType()!
+    expect(applyOperation(data, 'metric m = movementCount of type Blink across mean').unmatched).toEqual([])
   })
 })
 
