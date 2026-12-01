@@ -63,6 +63,20 @@ describe('extendedTicks (Extended Wilkinson)', () => {
     expect(neg).toContain(0)
   })
 
+  it('measures label width from the printed label, which receives the step', () => {
+    const seen: number[] = []
+    const { labels } = ticks(0, 10, 400, {
+      format: (v: number, step: number) => {
+        seen.push(step)
+        return v.toFixed(2)
+      },
+    })
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every(s => s > 0)).toBe(true)
+    // Wider labels (5 chars = 35 px) than String(v) must still keep 12 px apart.
+    expect(labels.every(l => l.includes('.'))).toBe(true)
+  })
+
   it('falls back to the two ends for an empty or invalid range', () => {
     expect(ticks(5, 5, 400).values).toEqual([5])
     expect(ticks(0, 10, 0).values).toEqual([0, 10])

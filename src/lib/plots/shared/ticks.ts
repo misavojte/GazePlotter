@@ -39,16 +39,15 @@ function stepDecimals(step: number): number {
 
 /**
  * Extended Wilkinson ticks over [min, max], labelled at one precision from the
- * chosen step, so "0.0" never stands beside "2.5" as "0".
+ * chosen step, so "0.0" never stands beside "2.5" as "0". The collision test
+ * measures these printed labels.
  */
 function valueTicks(
   min: number,
   max: number,
   options: Omit<Parameters<typeof extendedTicks>[2], 'format'>
 ): { values: number[]; labels: string[] } {
-  const { values } = extendedTicks(min, max, { ...options, format: v => String(Number(v.toPrecision(6))) })
-  const decimals = stepDecimals(values.length > 1 ? values[1] - values[0] : max - min)
-  return { values, labels: values.map(v => formatTimelineLabel(v, decimals)) }
+  return extendedTicks(min, max, { ...options, format: (v, step) => formatTimelineLabel(v, stepDecimals(step)) })
 }
 
 /**

@@ -34,8 +34,8 @@ export interface ExtendedTicksOptions {
   lengthPx: number
   /** Label extent ALONG the axis, in px: its width on a horizontal axis, its height on a vertical one. */
   labelExtent: (text: string) => number
-  /** Formats a tick value as its label. */
-  format: (value: number) => string
+  /** Formats a tick value as its label, given the step between ticks (so all share one precision). */
+  format: (value: number, step: number) => string
   /** Px of air the axis wants per label, the density target (default 80). */
   pxPerLabel?: number
   /** Min px between two neighbouring labels (default 12). */
@@ -138,7 +138,8 @@ export function extendedTicks(dmin: number, dmax: number, options: ExtendedTicks
   }
   const ends = (): ExtendedTicks => {
     const values = dmax > dmin ? [dmin, dmax] : [dmin]
-    return { values, labels: values.map(opts.format) }
+    const step = dmax - dmin
+    return { values, labels: values.map(v => opts.format(v, step)) }
   }
   if (!Number.isFinite(dmin) || !Number.isFinite(dmax) || !(dmax - dmin > EPS) || !(opts.lengthPx > 0)) {
     return ends()
@@ -207,7 +208,7 @@ function searchLabelings(
 
             const values: number[] = []
             for (let i = 0; i < k; i++) values.push(clean(lmin + i * step, step / j))
-            const labels = values.map(opts.format)
+            const labels = values.map(v => opts.format(v, step))
             if (!legible(values, labels, opts, dmin, dmax)) continue
 
             bestScore = partial
