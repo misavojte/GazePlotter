@@ -12,6 +12,7 @@ import { clamp, roundHalfAway } from '$lib/shared/math'
 import { samplePalette } from '$lib/color'
 import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
 import { percentileSorted } from '$lib/metrics/core/numeric'
+import { msText } from '$lib/plots/shared/labels'
 import {
   AXIS_CONFIG,
   drawParticipantRowAxis,
@@ -390,7 +391,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
           key: w ? 'Window' : 'Time',
           value: w
             ? `${roundHalfAway(w.windowStartMs)}–${roundHalfAway(w.windowEndMs)} ms`
-            : `${roundHalfAway(t)} ms`,
+            : msText(t),
         },
         { key: data.yAxisLabel, value: w ? w.value.toFixed(2) : 'No data' },
       ],

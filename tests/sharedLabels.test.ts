@@ -5,6 +5,7 @@ import {
   withQualifiers,
   rangeQualifier,
   timeRangeQualifier,
+  msText,
   timeSpanRows,
 } from '../src/lib/plots/shared/labels'
 import type { MetricInstance } from '../src/lib/metrics'
@@ -105,12 +106,24 @@ describe('timeRangeQualifier', () => {
   })
 })
 
+describe('msText', () => {
+  it('rounds to whole ms, ties away from zero', () => {
+    expect(msText(1234.6)).toBe('1235 ms')
+    expect(msText(0.5)).toBe('1 ms')
+    expect(msText(2.5)).toBe('3 ms')
+    expect(msText(-0.5)).toBe('-1 ms')
+  })
+  it('never prints a negative zero', () => {
+    expect(msText(-0.4)).toBe('0 ms')
+  })
+})
+
 describe('timeSpanRows', () => {
-  it('words Start, End and Duration with one decimal', () => {
-    expect(timeSpanRows(10, 112.34)).toEqual([
-      { key: 'Start', value: '10.0 ms' },
-      { key: 'End', value: '112.3 ms' },
-      { key: 'Duration', value: '102.3 ms' },
+  it('words Start, End and Duration in whole ms', () => {
+    expect(timeSpanRows(1234.6, 1480.2)).toEqual([
+      { key: 'Start', value: '1235 ms' },
+      { key: 'End', value: '1480 ms' },
+      { key: 'Duration', value: '246 ms' },
     ])
   })
 })

@@ -1,7 +1,7 @@
 import { getParticipant, getSegment } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
-import { timeSpanRows } from '$lib/plots/shared/labels'
+import { msText, timeSpanRows } from '$lib/plots/shared/labels'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
@@ -57,7 +57,7 @@ export const buildScarfEventTooltipContent = (
     { key: 'Event', value: eventName },
   ]
   if (isPoint) {
-    content.push({ key: 'Time', value: `${start.toFixed(1)} ms` })
+    content.push({ key: 'Time', value: msText(start) })
   } else {
     content.push(...timeSpanRows(start, end))
   }

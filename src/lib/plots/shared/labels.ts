@@ -216,11 +216,14 @@ export const gazePositionRow = (x: number, y: number) => ({
   value: `${formatGaze(x)}, ${formatGaze(y)}`,
 })
 
+/** A tooltip millisecond value: whole ms, ties away from zero (finer is false precision at eye-tracker rates). */
+export const msText = (ms: number) => `${roundHalfAway(ms)} ms`
+
 /** The Start / End / Duration tooltip rows, shared so every plot words them the same. */
 export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
-  { key: 'Start', value: `${start.toFixed(1)} ms` },
-  { key: 'End', value: `${end.toFixed(1)} ms` },
-  { key: 'Duration', value: `${(end - start).toFixed(1)} ms` },
+  { key: 'Start', value: msText(start) },
+  { key: 'End', value: msText(end) },
+  { key: 'Duration', value: msText(end - start) },
 ]
 
 /** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
