@@ -116,9 +116,11 @@ export class IngestJob {
         streamSources.push(source)
       }
     }
+    const formats: string[] = []
     if (archiveDef) {
       const { settings } = await archiveDef.read(archiveInputs, sink, this.ctx)
       lastSettings = settings
+      formats.push(settings.type)
     }
 
     // 3. Stream sources, sequentially, in upload order.
@@ -144,6 +146,7 @@ export class IngestJob {
         this.ctx
       )
       lastSettings = settings
+      formats.push(settings.type)
     }
 
     if (lastSettings === null) throw new Error('Unknown file type')
@@ -152,6 +155,7 @@ export class IngestJob {
       kind: 'dataset',
       data,
       settings: lastSettings,
+      formats,
       ...(sink.warnings.length > 0 ? { warnings: [...sink.warnings] } : {}),
     }
   }

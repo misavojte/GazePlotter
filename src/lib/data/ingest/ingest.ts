@@ -216,11 +216,11 @@ export interface Ingested {
    * sizes their `File`s report; `bytesRead` is counted by the parser as it
    * took bytes in, so it is the sum of those sizes when all was read.
    */
-  parsed?: { settings: ParseSettings; bytesRead: number; files: { name: string; bytes: number }[] }
+  parsed?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: { name: string; bytes: number }[] }
   /** A workspace file: the record of the files it was made from, as saved in it. */
   fileMetadata?: FileMetadataType | null
   /** Recordings added to a study in this upload: how they were read, as `parsed` says it for a dataset. */
-  appended?: { settings: ParseSettings; bytesRead: number; files: { name: string; bytes: number }[] }
+  appended?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: { name: string; bytes: number }[] }
 }
 
 /** The whole upload, headless: no worker, no dialogs, no media decoding. */
@@ -277,13 +277,13 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
   const studies = eyeFiles.filter(f => /\.gazeplotter$/i.test(f.name))
   const recordings = eyeFiles.filter(f => !studies.includes(f))
   let result: IngestResult
-  let appended: { files: File[]; settings: ParseSettings; bytesRead: number } | null = null
+  let appended: { files: File[]; settings: ParseSettings; formats: string[]; bytesRead: number } | null = null
   if (studies.length > 0 && recordings.length > 0) {
     const study = await read(studies)
     bytesRead = 0
     const added = await read(recordings)
     if (study.kind !== 'workspace' || added.kind !== 'dataset') throw new Error('No files to ingest')
-    appended = { files: recordings, settings: added.settings, bytesRead }
+    appended = { files: recordings, settings: added.settings, formats: added.formats ?? [added.settings.type], bytesRead }
     const { combineWorkspaces } = await import('./workspace/combine')
     // The study is the base: its ids, layout and library stay. The recordings bring no library of
     // their own, so a starter metric the study replaced does not come back beside it.
@@ -316,10 +316,10 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     warnings,
     ...(result.kind === 'workspace' ? { gridItems: result.gridItems, mediaBlobs: result.mediaBlobs } : {}),
     ...(result.kind === 'dataset'
-      ? { parsed: { settings: result.settings, bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
+      ? { parsed: { settings: result.settings, formats: result.formats ?? [result.settings.type], bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
       : { fileMetadata: result.fileMetadata }),
     ...(appended
-      ? { appended: { settings: appended.settings, bytesRead: appended.bytesRead, files: appended.files.map(f => ({ name: f.name, bytes: f.size })) } }
+      ? { appended: { settings: appended.settings, formats: appended.formats, bytesRead: appended.bytesRead, files: appended.files.map(f => ({ name: f.name, bytes: f.size })) } }
       : {}),
   }
 }

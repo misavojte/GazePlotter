@@ -1016,6 +1016,12 @@ describe('where operations come from', () => {
     // It guards what is written: --lenient does not get past it.
     expect((await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals', '--lenient'])).code).toBe(1)
     expect(await sha256(first)).toBe(kept)
+    // The same rule when the formats come in one call: no study is made.
+    const mixed = join(dir, 'mixed.gazeplotter')
+    const both = await call(['set', mixed, rec, tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    expect(both.code).toBe(1)
+    expect(both.err).toContain('formats put time 0 in different places')
+    expect(existsSync(mixed)).toBe(false)
   })
 })
 
