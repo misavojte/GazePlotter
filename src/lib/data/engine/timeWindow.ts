@@ -219,8 +219,11 @@ export const leftOutLabel = (leftOut: LeftOut | undefined): string | undefined =
   return missing ? `${leftOut.count} without ${missing[1]}` : `${leftOut.count} left out (${leftOut.reason})`
 }
 
-/** Signed ms in figure text: `+ 200 ms`, `− 500 ms`. */
-const signedMs = (v: number) => `${v > 0 ? '+' : '−'} ${Math.abs(roundHalfAway(v))} ms`
+/** An anchor term with its ms offset: `Task start + 200 ms`; an offset that rounds to 0 ms prints none. */
+export const offsetText = (term: string, ms: number | undefined): string => {
+  const rounded = roundHalfAway(ms ?? 0)
+  return rounded ? `${term} ${rounded > 0 ? '+' : '−'} ${Math.abs(rounded)} ms` : term
+}
 
 /**
  * A range with an event bound as figure text, in interval notation on recording
@@ -234,14 +237,13 @@ export function eventRangeText(range: TimeRange): string | null {
   if (isDuring(range)) return `t ∈ ${anchorTerm(range.startEvent!, range.startOccurrence)}`
   const same = endIsSameOccurrence(range)
   const paired = same && range.endPoint === 'end'
-  const withOffset = (term: string, ms: number | undefined) => (ms ? `${term} ${signedMs(ms)}` : term)
   const start = range.startEvent
-    ? withOffset(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
+    ? offsetText(anchorTerm(range.startEvent, range.startOccurrence, range.startPoint, { onset: paired }), range.start)
     : range.start
       ? `${roundHalfAway(range.start)} ms`
       : null
   const end = range.endEvent
-    ? withOffset(
+    ? offsetText(
         same
           ? anchorTerm(range.endEvent, range.startOccurrence, range.endPoint)
           : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true }),

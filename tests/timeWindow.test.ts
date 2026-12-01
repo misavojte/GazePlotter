@@ -171,6 +171,9 @@ describe('time windows from events', () => {
     // Negative ties round away from zero (Math.round would give 500).
     expect(text({ startEvent: 'Task start', start: -500.5 })).toBe('t ≥ Task start − 501 ms')
     expect(text({ startEvent: 'Task start', endEvent: 'Response', end: -500.5 })).toBe('t ∈ [Task start, next Response − 501 ms]')
+    // An offset that rounds to 0 ms prints no sign and no offset.
+    expect(text({ startEvent: 'Task start', start: -0.3 })).toBe('t ≥ Task start')
+    expect(text({ startEvent: 'Task start', endEvent: 'Response', end: 0.4 })).toBe('t ∈ [Task start, next Response]')
     expect(text({ startEvent: 'Question', startOccurrence: 2, endEvent: 'Answer', endOccurrence: 2 })).toBe(
       't ∈ [2nd Question, 2nd following Answer]'
     )
@@ -214,6 +217,9 @@ describe('time windows from events', () => {
     expect(locked({ timelineEndEvent: 'Response' })).toBe('t ∈ [0, next Response]')
     expect(locked({ timelineEndEvent: 'Task start', timelineEnd: 2000 })).toBe('t ∈ [0, 2000] ms')
     expect(locked({ timelineStart: -500, timelineEndEvent: 'Task start' })).toBe('t ∈ [−500, 0] ms')
+    // A value that rounds to 0 prints no minus sign.
+    expect(locked({ timelineStart: -0.3, timelineEnd: 0.3, timelineEndEvent: 'Task start' })).toBe('t ∈ [0, 0] ms')
+    expect(locked({ timelineStart: -0.3, timelineEndEvent: 'Response' })).toBe('t ∈ [0, next Response]')
     // Negative ties round away from zero.
     expect(locked({ timelineStart: -500.5, timelineEndEvent: 'Task start' })).toBe('t ∈ [−501, 0] ms')
     expect(locked({ timelineEndEvent: 'Response', timelineEnd: -500.5 })).toBe('t ∈ [0, next Response − 501 ms]')

@@ -10,6 +10,7 @@ import {
   eventOccurrences,
   isDuring,
   occurrenceWord,
+  offsetText,
   resolveTimeWindow,
   resolveWindows,
   type EventPoint,
@@ -232,7 +233,10 @@ export function timeAxisQuantity(s: TimelineRangeSettings): string {
 }
 
 /** A relative time in figure text: `0`, `200`, `−500` (the unit follows the interval). */
-const relMs = (v: number) => (v < 0 ? `−${Math.abs(roundHalfAway(v))}` : `${roundHalfAway(v)}`)
+const relMs = (v: number) => {
+  const rounded = roundHalfAway(v)
+  return rounded < 0 ? `−${-rounded}` : `${rounded}`
+}
 
 /**
  * The range qualifier beside a time axis. On an event-locked axis t is the
@@ -252,8 +256,8 @@ export function axisRangeQualifierOf(s: TimelineRangeSettings): string | null {
     const term = endIsSameOccurrence(range)
       ? 'offset'
       : anchorTerm(range.endEvent, range.endOccurrence, range.endPoint, { following: true })
-    const end = range.end ? `${term} ${range.end > 0 ? '+' : '−'} ${Math.abs(roundHalfAway(range.end))} ms` : term
-    return `t ∈ [${start ? `${relMs(start)} ms` : '0'}, ${end}]`
+    const end = offsetText(term, range.end)
+    return `t ∈ [${roundHalfAway(start) ? `${relMs(start)} ms` : '0'}, ${end}]`
   }
   // An end in recording ms has no place on a time-from-event axis: said as such.
   const recordingEnd = range.end ? `, recording t ≤ ${roundHalfAway(range.end)} ms` : ''
