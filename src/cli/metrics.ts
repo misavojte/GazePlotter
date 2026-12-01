@@ -39,7 +39,7 @@ export function missingReferences(engine: DataEngine, chosen: MetricInstance[]):
       // The engine trims a type and a channel, and takes an AOI as written.
       const name = what === 'AOI' ? written : written.trim()
       const known = tables[what]
-      if ((!name && what !== 'AOI') || known.has(name)) return []
+      if (known.has(name)) return []
       return [{ id: inst.id, why: `metric ${inst.id}: no ${what} ${name}.${nearOrAll(name, [...known])}` }]
     })
   )

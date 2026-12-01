@@ -30,6 +30,10 @@ const CASES: { title: string; line: string; projection: Projection; misses: stri
   { title: 'padded known type is found', line: 'movementCount of type " Fixation " across mean', projection: { kind: 'pick-category', categoryName: ' Fixation ' }, misses: [] },
   { title: 'unknown channel', line: 'eventCount of channel Nope across mean', projection: { kind: 'pick-event', eventName: 'Nope' }, misses: ['event channel Nope'] },
   { title: 'padded unknown channel: the CLI says it trimmed, the operation as written', line: 'eventCount of channel " Nope " across mean', projection: { kind: 'pick-event', eventName: ' Nope ' }, misses: ['event channel  Nope '], cliMisses: ['event channel Nope'] },
+  { title: 'empty type', line: 'movementCount of type "" across mean', projection: { kind: 'pick-category', categoryName: '' }, misses: ['eye-movement type '] },
+  { title: 'blank type', line: 'movementCount of type "  " across mean', projection: { kind: 'pick-category', categoryName: '  ' }, misses: ['eye-movement type   '], cliMisses: ['eye-movement type '] },
+  { title: 'empty channel', line: 'eventCount of channel "" across mean', projection: { kind: 'pick-event', eventName: '' }, misses: ['event channel '] },
+  { title: 'blank channel', line: 'eventCount of channel "  " across mean', projection: { kind: 'pick-event', eventName: '  ' }, misses: ['event channel   '], cliMisses: ['event channel '] },
   { title: 'no references', line: 'fixationCount of any fixation across mean', projection: { kind: 'pick-any-fixation' }, misses: [] },
   { title: 'a known AOI', line: 'visitCount of aoi Region_1 across mean', projection: { kind: 'pick-aoi', aoiRef: name('Region_1') }, misses: [] },
 ]
