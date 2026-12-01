@@ -453,6 +453,39 @@ export function applyOperation(data: DataType, line: string, reserved?: Reserved
   )
 }
 
+/**
+ * The renames of one table as lines that never make two rows share a name on
+ * the way: one name is one stimulus (participant), so a passing clash would
+ * join two of them, or be refused. A rename waits until no other pending one
+ * still shows its new name; in a cycle (a swap) one steps aside to a spare name
+ * first. Each line says `file:` where another row shows its name by then.
+ */
+function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: { from: string; to: string }[]): string[] {
+  const shownNow = new Map(list.map(r => [r.from, r.from]))
+  const pending = [...list]
+  const out: string[] = []
+  const showing = (name: string, except: string) => [...shownNow].some(([file, shown]) => file !== except && shown === name)
+  const line = (from: string, to: string) => {
+    out.push(`rename ${axis} ${quote(showing(from, from) ? `file:${from}` : from)} ${quote(to)}`)
+    shownNow.set(from, to)
+  }
+  while (pending.length > 0) {
+    const free = pending.findIndex(r => !pending.some(o => o !== r && shownNow.get(o.from) === r.to))
+    if (free >= 0) {
+      const r = pending.splice(free, 1)[0]
+      line(r.from, r.to)
+      continue
+    }
+    // Every one waits on another: one whose name another wants steps aside.
+    const aside = pending.find(r => pending.some(o => o !== r && o.to === shownNow.get(r.from)))!
+    let spare = `${aside.from}~`
+    while (showing(spare, '') || list.some(r => r.from === spare || r.to === spare)) spare += '~'
+    out.push(`rename ${axis} ${quote(`file:${aside.from}`)} ${quote(spare)}`)
+    shownNow.set(aside.from, spare)
+  }
+  return out
+}
+
 /** The operations that make `analysis`, in the order that replays it. */
 export function analysisToOperations(analysis: Analysis): string[] {
   const out: string[] = []
@@ -461,8 +494,7 @@ export function analysisToOperations(analysis: Analysis): string[] {
   // An Analysis renames by name in the file. A line takes a name shown first, so where a
   // `from` is also a name some rename gives (a swap), it says `file:`.
   const fromWord = (from: string, all: { to: string }[]) => quote(all.some(r => matcher(from)(r.to)) ? `file:${from}` : from)
-  for (const axis of ['stimuli', 'participants', 'categories'] as const)
-    for (const r of renames[axis]) out.push(`rename ${axis} ${fromWord(r.from, renames[axis])} ${quote(r.to)}`)
+  for (const axis of ['stimuli', 'participants', 'categories'] as const) out.push(...renamesInOrder(axis, renames[axis]))
   for (const axis of ['aois', 'events'] as const) {
     const all = Object.values(renames[axis]).flat()
     for (const [stimulus, list] of Object.entries(renames[axis]))

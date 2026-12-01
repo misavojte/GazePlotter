@@ -219,6 +219,31 @@ describe('analysisToOperations', () => {
   })
 })
 
+describe('analysisToOperations, a swap', () => {
+  it('replays a swap of participants and of stimuli without two sharing a name on the way', async () => {
+    const swapped = await play([
+      'rename participants P1 T',
+      'rename participants P2 P1',
+      'rename participants T P2',
+      'rename stimuli Map_A S',
+      'rename stimuli Map_B Map_A',
+      'rename stimuli S Map_B',
+    ])
+    expect(swapped.failed).toEqual([])
+    const analysis = exportAnalysis(swapped.data)
+    const lines = analysisToOperations(analysis)
+    // One steps aside to a spare name, so none is joined or refused on the way.
+    expect(lines.filter(l => l.startsWith('rename participants'))).toEqual([
+      "rename participants file:P1 P1~",
+      'rename participants P2 P1',
+      'rename participants file:P1 P2',
+    ])
+    const replay = await play(lines)
+    expect(replay.failed).toEqual([])
+    expect(exportAnalysis(replay.data)).toEqual(analysis)
+  })
+})
+
 describe('metric operations: what the reviewers found', () => {
   it('a replaced metric keeps its place in the library', async () => {
     const before = (await fresh()).metricInstances.map(m => m.id)
