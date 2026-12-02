@@ -145,7 +145,7 @@ describe('TobiiRowParser — discrete event extraction', () => {
         mediaRow({ ts: 1500, event: 'Click' }),
         mediaRow({ ts: 2000, media: 'img.png', gaze: true, catIdx: 2 }),
       ],
-      '',
+      {},
       mediaHeader
     )
 
@@ -167,7 +167,7 @@ describe('TobiiRowParser — discrete event extraction', () => {
       tobiiRow({ ts, gaze: true }, noEventHeader)
     const { events, warnings } = run(
       [noEventRow(1000), noEventRow(2000)],
-      '',
+      {},
       noEventHeader
     )
     expect(events).toEqual([])
