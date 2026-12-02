@@ -172,7 +172,6 @@ export function createMockGridStore(
     updateSettings: vi.fn(),
     updateLayout: vi.fn(),
     removeItem: vi.fn(),
-    duplicateItem: vi.fn(),
     addItem: vi.fn(),
     // The real engine over the fixture's own items: handlers that place
     // something (a duplicated group takes one free area for the lot) are then

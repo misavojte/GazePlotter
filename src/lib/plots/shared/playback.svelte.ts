@@ -98,8 +98,8 @@ export function usePlaybackMembership(ctx: {
     toggle: () => clock?.toggle(mates()),
     seek: t => clock?.scrub(t),
     commitWindow: ms =>
-      ctx.workspace.updateItemSettings(
-        plotId,
+      ctx.workspace.updateItemsSettings(
+        [plotId],
         { trailLength: ms },
         createCommandSourcePlotPattern(ctx.item, 'plot')
       ),

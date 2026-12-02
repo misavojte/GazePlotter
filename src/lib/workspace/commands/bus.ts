@@ -75,7 +75,7 @@ export class WorkspaceCommandBus {
   // A removal toast carries its own Undo, live only while that removal is
   // still the newest step, so the button can never revert a later change.
   private toastSuccess(message: string, command: WorkspaceCommandChain): void {
-    if (command.type !== 'removeGridItem' && command.type !== 'removeGridItems') {
+    if (command.type !== 'removeGridItems') {
       this.toastState.addSuccess(message)
       return
     }
@@ -201,18 +201,9 @@ export class WorkspaceCommandBus {
     })
   }
 
-  updateItemSettings(
-    itemId: number,
-    settings: Partial<AllPlotSettings>,
-    source: string
-  ): boolean {
-    return this.updateItemsSettings([itemId], settings, source)
-  }
-
   /**
-   * Applies the same settings patch to several items as ONE atomic command
-   * (single undo step). Single-item edits are just `updateItemSettings`
-   * (a set of one) — same command, same code path.
+   * Applies the same settings patch to a set of items (one or many) as ONE
+   * atomic command (single undo step).
    */
   updateItemsSettings(
     itemIds: number[],
@@ -250,41 +241,6 @@ export class WorkspaceCommandBus {
     }
     if (updates.length === 0) return true
     return this.apply({ type: 'updateSettings', updates, source })
-  }
-
-  duplicateGridItem(
-    itemId: number,
-    source: string,
-    options: { duplicateId?: number } = {}
-  ): boolean {
-    return this.apply({
-      type: 'duplicateGridItem',
-      itemId,
-      duplicateId: options.duplicateId ?? generateUniqueId(),
-      source,
-    })
-  }
-
-  /**
-   * Duplicates several items as ONE atomic command (single undo step). The
-   * copies' ids come in with the command, so the caller can select them and a
-   * redo recreates the same ones. A single duplication is `duplicateGridItem`
-   * (a set of one) and keeps its own command.
-   */
-  duplicateGridItems(
-    itemIds: number[],
-    source: string,
-    options: { duplicateIds?: number[] } = {}
-  ): boolean {
-    if (itemIds.length === 0) return true
-    return this.apply({
-      type: 'duplicateGridItems',
-      itemIds,
-      duplicateIds: itemIds.map(
-        (_, index) => options.duplicateIds?.[index] ?? generateUniqueId()
-      ),
-      source,
-    })
   }
 
   clearHistory(): void {

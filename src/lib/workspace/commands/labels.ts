@@ -60,7 +60,10 @@ const isStimulusSwitch = (command: WorkspaceCommand): boolean =>
  * `updateSelections` and `reconcileMerges` labels are per-axis (above).
  */
 const WORKSPACE_COMMAND_LABELS: Record<
-  Exclude<WorkspaceCommand['type'], 'updateSelections' | 'reconcileMerges' | 'applyAxisEdits'>,
+  Exclude<
+    WorkspaceCommand['type'],
+    'updateSelections' | 'reconcileMerges' | 'applyAxisEdits' | 'removeGridItems' | 'duplicateGridItems'
+  >,
   CommandLabels
 > = {
   // Data change commands
@@ -129,25 +132,24 @@ const WORKSPACE_COMMAND_LABELS: Record<
     default: `Removed plot from workspace ${UNDO_HINT}`,
   },
 
-  removeGridItems: {
-    action: 'plots removal',
-    default: `Removed plots from workspace ${UNDO_HINT}`,
-  },
-
-  duplicateGridItem: {
-    action: 'plot duplication',
-    default: 'Duplicated plot to the nearest empty space in the workspace',
-  },
-
-  duplicateGridItems: {
-    action: 'plots duplication',
-    default: 'Duplicated plots to the nearest empty space in the workspace',
-  },
 
   setLayoutState: {
     action: 'layout reset',
     default: 'Workspace layout returned to the initial state',
   },
+}
+
+/** Removal and duplication act on a set of plots; the noun follows its size. */
+function gridSetLabels(
+  command: Extract<WorkspaceCommand, { type: 'removeGridItems' | 'duplicateGridItems' }>
+): CommandLabels {
+  const noun = command.itemIds.length === 1 ? 'plot' : 'plots'
+  return command.type === 'removeGridItems'
+    ? { action: `${noun} removal`, default: `Removed ${noun} from workspace ${UNDO_HINT}` }
+    : {
+        action: `${noun} duplication`,
+        default: `Duplicated ${noun} to the nearest empty space in the workspace`,
+      }
 }
 
 /**
@@ -173,7 +175,9 @@ export function getCommandLabel(
         ? RECONCILE_LABELS[command.axis]
         : isStimulusSwitch(command)
           ? STIMULUS_CHANGE_LABELS
-          : WORKSPACE_COMMAND_LABELS[command.type]
+          : command.type === 'removeGridItems' || command.type === 'duplicateGridItems'
+            ? gridSetLabels(command)
+            : WORKSPACE_COMMAND_LABELS[command.type]
 
   if (!history) return labels.default
   if (!labels.action) return ''

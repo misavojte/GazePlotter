@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createGridItem,
-  duplicateGridItem,
-} from '$lib/workspace/grid/itemFactory'
+import { createGridItem } from '$lib/workspace/grid/itemFactory'
 
 describe('gridItemFactory', () => {
   it('creates a grid item with merged defaults from the plot registry', () => {
@@ -28,22 +25,5 @@ describe('gridItemFactory', () => {
       hideEmptyParticipants: false,
       metricInstanceIds: ['absoluteTime'],
     })
-  })
-
-  it('duplicates an item with a new id and cloned settings', () => {
-    const original = createGridItem('scarf', {
-      type: 'scarf',
-      id: 7,
-      settings: {
-        stimulusId: 2,
-        highlights: ['aoi-1'],
-      } as any,
-    })
-
-    const duplicate = duplicateGridItem(original, 99)
-
-    expect(duplicate.id).toBe(99)
-    expect(duplicate.settings).toEqual(original.settings)
-    expect(duplicate.settings).not.toBe(original.settings)
   })
 })

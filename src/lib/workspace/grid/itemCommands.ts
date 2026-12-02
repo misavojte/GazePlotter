@@ -1,22 +1,18 @@
-import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { AllGridTypes } from '..'
 import type {
-  RemoveGridItemCommand,
+  DuplicateGridItemsCommand,
   RemoveGridItemsCommand,
   UpdateLayoutCommand,
 } from '$lib/workspace/commands'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands/utils'
 import type { GridConfig, GridItemPosition } from './types'
 
-// Narrowed by COMMAND, not by method name: `apply` accepts the whole union, so
-// naming the members here is what still stops this layer reaching for the
-// rest of it. A full WorkspaceCommandBus satisfies this.
-type WorkspaceGridCommands = Pick<
-  WorkspaceCommandBus,
-  'duplicateGridItem' | 'duplicateGridItems'
-> & {
+// Narrowed by COMMAND: `apply` accepts the whole union, so naming the members
+// here is what still stops this layer reaching for the rest of it. A full
+// WorkspaceCommandBus satisfies this.
+type WorkspaceGridCommands = {
   apply: (
-    command: UpdateLayoutCommand | RemoveGridItemCommand | RemoveGridItemsCommand
+    command: UpdateLayoutCommand | RemoveGridItemsCommand | DuplicateGridItemsCommand
   ) => boolean
 }
 
@@ -25,11 +21,7 @@ type GridItemMinimum = Pick<AllGridTypes, 'min'>
 
 export type GridMoveCommit = { id: number; x: number; y: number }
 export type GridResizeCommit = GridItemPosition
-export type GridIdentityCommit = { id: number }
-export type GridDuplicationCommit = {
-  id: number
-  duplicateId?: number
-}
+export type GridDuplicationCommit = { id: number; duplicateId: number }
 
 function findGridItem(
   items: AllGridTypes[],
@@ -108,31 +100,15 @@ export function commitGridItemResize(
   })
 }
 
-export function commitGridItemRemoval(
-  workspace: WorkspaceGridCommands,
-  items: AllGridTypes[],
-  commit: GridIdentityCommit
-): boolean {
-  const item = findGridItem(items, commit.id)
-  if (!item) return false
-
-  return workspace.apply({
-    type: 'removeGridItem',
-    itemId: item.id,
-    source: getGridItemCommandSource(item),
-  })
-}
-
-// A multi-selection removes (and undoes) in one step; one item keeps the single command.
+// Removal and duplication act on a set (one item or a multi-selection), each
+// as one undo step.
 export function commitGridItemsRemoval(
   workspace: WorkspaceGridCommands,
   items: AllGridTypes[],
   ids: number[]
 ): boolean {
   const live = ids.filter(id => findGridItem(items, id))
-  if (live.length <= 1) {
-    return live.length === 1 && commitGridItemRemoval(workspace, items, { id: live[0] })
-  }
+  if (live.length === 0) return false
   return workspace.apply({
     type: 'removeGridItems',
     itemIds: live,
@@ -140,37 +116,18 @@ export function commitGridItemsRemoval(
   })
 }
 
-// A multi-selection duplicates (and undoes) in one step; one item keeps the
-// single command. The caller brings the copies' ids so it can select them.
+// The caller brings the copies' ids so it can select them.
 export function commitGridItemsDuplication(
   workspace: WorkspaceGridCommands,
   items: AllGridTypes[],
-  commits: Required<GridDuplicationCommit>[]
+  commits: GridDuplicationCommit[]
 ): boolean {
   const live = commits.filter(commit => findGridItem(items, commit.id))
-  if (live.length <= 1) {
-    return (
-      live.length === 1 && commitGridItemDuplication(workspace, items, live[0])
-    )
-  }
-  return workspace.duplicateGridItems(
-    live.map(commit => commit.id),
-    getGridItemCommandSource(findGridItem(items, live[0].id)!),
-    { duplicateIds: live.map(commit => commit.duplicateId) }
-  )
-}
-
-export function commitGridItemDuplication(
-  workspace: WorkspaceGridCommands,
-  items: AllGridTypes[],
-  commit: GridDuplicationCommit
-): boolean {
-  const item = findGridItem(items, commit.id)
-  if (!item) return false
-
-  return workspace.duplicateGridItem(
-    item.id,
-    getGridItemCommandSource(item),
-    { duplicateId: commit.duplicateId }
-  )
+  if (live.length === 0) return false
+  return workspace.apply({
+    type: 'duplicateGridItems',
+    itemIds: live.map(commit => commit.id),
+    duplicateIds: live.map(commit => commit.duplicateId),
+    source: getGridItemCommandSource(findGridItem(items, live[0].id)!),
+  })
 }
