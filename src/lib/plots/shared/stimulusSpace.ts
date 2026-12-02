@@ -101,28 +101,39 @@ function worldAspect(world: Rect): number {
   return clamp(a, 1 / 3, 3)
 }
 
-/** Equal-aspect view of `world` in a frame-relative box, with ticks over the gaze range it shows. */
+/** Equal-aspect view of `world` in a frame-relative box: the projection draw and hit-tests use. */
 function stimulusSpace(world: Rect, frameW: number, frameH: number) {
-  const w = Math.max(1, frameW)
-  const h = Math.max(1, frameH)
-  const view = fitView(world, w, h, { top: 0, right: 0, bottom: 0, left: 0 })
-  const minX = -view.offsetX / view.scale
-  const minY = -view.offsetY / view.scale
-  return {
-    view,
-    // Extended Wilkinson for each axis's real length, as on every value axis.
-    xTicks: linearTicksFor(minX, minX + w / view.scale, w),
-    yTicks: linearTicksFor(minY, minY + h / view.scale, h, 'vertical'),
-  }
+  return { view: fitView(world, Math.max(1, frameW), Math.max(1, frameH), { top: 0, right: 0, bottom: 0, left: 0 }) }
 }
 
-/** The equal-aspect view of a world in a frame, with its ticks. */
+/** The equal-aspect view of a world in a frame. */
 export type StimulusSpace = ReturnType<typeof stimulusSpace>
 
-const stimulusAxes = (space: StimulusSpace): FrameAxes => ({
-  bottom: { ticks: space.xTicks, title: 'X' },
-  left: { ticks: space.yTicks, title: 'Y' },
-})
+/**
+ * Axes over the gaze range the view shows, Extended Wilkinson for each axis's
+ * real length. The chrome re-derives on every playback tick while the world
+ * and frame hold still, so the last few are kept: a tick then costs no search.
+ */
+const axesCache = new Map<string, FrameAxes>()
+const AXES_CACHE_SIZE = 16
+
+export function stimulusAxes(world: Rect, frameW: number, frameH: number): FrameAxes {
+  const key = `${world.x} ${world.y} ${world.width} ${world.height} ${frameW} ${frameH}`
+  const hit = axesCache.get(key)
+  if (hit) return hit
+  const w = Math.max(1, frameW)
+  const h = Math.max(1, frameH)
+  const { view } = stimulusSpace(world, w, h)
+  const minX = -view.offsetX / view.scale
+  const minY = -view.offsetY / view.scale
+  const axes: FrameAxes = {
+    bottom: { ticks: linearTicksFor(minX, minX + w / view.scale, w), title: 'X' },
+    left: { ticks: linearTicksFor(minY, minY + h / view.scale, h, 'vertical'), title: 'Y' },
+  }
+  if (axesCache.size >= AXES_CACHE_SIZE) axesCache.delete(axesCache.keys().next().value!)
+  axesCache.set(key, axes)
+  return axes
+}
 
 /** More passes than a frame ever needs: the gutters settle in two or three. */
 const MAX_FRAME_PASSES = 8
@@ -156,13 +167,13 @@ export function stimulusChrome(
   const band = gradientBandHeight(gradientLegend, size)
   let width = 0
   let height = 0
-  let axes = stimulusAxes(stimulusSpace(world, width, height))
+  let axes = stimulusAxes(world, width, height)
   for (let pass = 0; pass < MAX_FRAME_PASSES; pass++) {
     const rect = resolveCanvasFrame(size, gutters, axes, band).rect
     if (rect.width === width && rect.height === height) break
     width = rect.width
     height = rect.height
-    axes = stimulusAxes(stimulusSpace(world, width, height))
+    axes = stimulusAxes(world, width, height)
   }
   return { placeholder: null, axes, gutters, gradientLegend, world }
 }

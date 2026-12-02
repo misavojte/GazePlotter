@@ -180,10 +180,17 @@ function searchLabelings(
       for (let k = kMin; k < 50; k++) {
         const dm = densityMax(k, m)
         if (W[0] * sm + W[1] + W[2] * dm + W[3] < bestScore) break
+        // k inside labels sit at least minGap apart, so they need (k - 1) gaps
+        // of the axis: no more fit. Without this, an axis nothing fits on
+        // (bestScore never rises, so nothing above prunes) walks every
+        // candidate: 45 ms for one axis a frame pass starts at 1 px.
+        if (opts.onlyInside && (k - 1) * opts.minGap > opts.lengthPx + 1) break
 
         const delta = (dmax - dmin) / (k + 1) / j / q
         for (let z = Math.ceil(Math.log10(delta)); z < 300; z++) {
           const step = j * q * 10 ** z
+          // Inside labels span step * (k - 1) of the range; a larger z only widens it.
+          if (opts.onlyInside && step * (k - 1) > dmax - dmin + 2 * EPS * step) break
           const cm = opts.onlyInside ? 1 : coverageMax(dmin, dmax, step * (k - 1))
           if (W[0] * sm + W[1] * cm + W[2] * dm + W[3] < bestScore) break
           // Whole labels need a whole grid: the skipped labeling starts on

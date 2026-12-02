@@ -12,7 +12,7 @@ import type { ScanpathData, ScanpathFixation, ScanpathPlotSettings } from '$lib/
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
-import type { PlayerState, StimulusInput } from '$lib/plots/shared/stimulusSpace'
+import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
 import type { StimulusMedia } from '$lib/data/types'
 
 const fixation = (rank: number, x: number, y: number, start: number, duration: number): ScanpathFixation => ({
@@ -104,9 +104,8 @@ describe('scanpath kit', () => {
 
   it('settles the gutters: the frame its ticks carve shows exactly those ticks', () => {
     for (const [width, height] of [[600, 450], [333, 271], [900, 300]]) {
-      const { chrome, scene } = sceneOf(input(), width, height)
-      expect(scene.space!.xTicks).toEqual(chrome.axes.bottom?.ticks)
-      expect(scene.space!.yTicks).toEqual(chrome.axes.left?.ticks)
+      const { chrome, frame } = sceneOf(input(), width, height)
+      expect(chrome.axes).toEqual(stimulusAxes(chrome.world!, frame.width, frame.height))
     }
   })
 
