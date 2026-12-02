@@ -143,8 +143,8 @@ export function createSelectionSession<TSel extends SelectionLike>(
     updateSelection(sel.id, cfg.withMembers(sel, groups, on))
   }
 
-  /** The exact `selection` prop EditableEntityList renders from. */
-  const listSelection = $derived(
+  /** The row selection EditableEntityList renders from. */
+  const listSelection: ListSelection = $derived(
     editingSelection
       ? {
           selected: markedIds,
@@ -368,9 +368,23 @@ export function createSelectionSession<TSel extends SelectionLike>(
   }
 }
 
-/** The non-generic surface the tray consumes — deliberately free of any
-    generic-dependent parameter so every entity's session satisfies it. */
+/** Row selection as the entity list renders it: a transient working set
+    (dashed ring) or, while a chip is active, that SELECTION's membership
+    (solid ring). `inert` cards neither ring nor toggle. */
+export interface ListSelection {
+  selected: ReadonlySet<number>
+  variant: 'transient' | 'saved'
+  inert?: ReadonlySet<number>
+  onToggle: (group: Group) => void
+  onSetMany: (groups: Group[], on: boolean) => void
+}
+
+/** The non-generic surface the list and tray consume — deliberately free of
+    any generic-dependent parameter so every entity's session satisfies it. */
 export interface SelectionSessionApi {
+  readonly listSelection: ListSelection
+  /** Group ids ringed solid while an idle chip is hovered/focused (peek). */
+  readonly previewIds: ReadonlySet<number> | null
   readonly editingId: number | null
   readonly selectedCount: number
   readonly visibleCount: number
@@ -390,6 +404,7 @@ export interface SelectionSessionApi {
   done(): void
   newOrSave(): void
   foldSelected(id: number, on: boolean): void
+  handleReorder(from: number, to: number): void
   setHovered(id: number | null): void
   onEscCapture(e: KeyboardEvent): void
   onOutsideDown(e: PointerEvent): void
