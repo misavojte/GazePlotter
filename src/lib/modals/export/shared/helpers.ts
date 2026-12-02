@@ -1,7 +1,4 @@
-import type {
-  DecimalSeparator,
-  ExportNaming,
-} from '$lib/data/export'
+import type { DecimalSeparator } from '$lib/data/export'
 import type { ExportFileType } from '$lib/plots/shared/figureExport'
 import { PLOT_BASE_CHROME_HEIGHT } from '$lib/plots/shared/const'
 import { calculatePlotDimensionsWithHeader } from '$lib/plots/shared/plotSizeUtility'
@@ -48,14 +45,6 @@ export function csvConventionsSummary(
   ]
 }
 
-export const EXPORT_NAMING_OPTIONS: Array<{
-  value: ExportNaming
-  label: string
-}> = [
-  { value: 'displayed', label: 'Displayed (grouped, renamed)' },
-  { value: 'raw', label: 'Raw (original imported)' },
-]
-
 export const IMAGE_TYPE_OPTIONS: Array<{
   value: ExportFileType
   label: string
@@ -70,22 +59,6 @@ export const DPI_PRESET_OPTIONS = [
   { value: 300, label: '300 DPI (Print)' },
   { value: 600, label: '600 DPI (High Quality)' },
 ]
-
-export const EXPORT_TYPE_OPTIONS = [
-  { value: 'csv', label: 'Single CSV File' },
-  { value: 'individual-csv', label: 'Individual CSV Files (Zipped)' },
-]
-
-/** Collapsed-header parts for the CSV file step: export type + naming mode. */
-export function exportTypeNamingSummary(
-  exportType: string,
-  naming: ExportNaming
-): string[] {
-  return [
-    exportType === 'csv' ? 'Single CSV' : 'Individual CSVs',
-    naming === 'displayed' ? 'displayed names' : 'raw names',
-  ]
-}
 
 export function getWorkspaceCanvasExportDimensions(
   item: GridSizedFrame,

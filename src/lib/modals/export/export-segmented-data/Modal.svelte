@@ -1,24 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { Select } from '$lib/shared/components'
-  import {
-    Step,
-    StepList,
-    HelpText,
-    FieldGrid,
-  } from '$lib/modals'
-  import type { DecimalSeparator, ExportNaming } from '$lib/data/export'
+  import { StepList, HelpText } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
   import { getAllCategories, getCategoriesSelections } from '$lib/data/engine'
-  import {
-    CSV_DECIMAL_SEPARATOR_OPTIONS,
-    CSV_DELIMITER_OPTIONS,
-    EXPORT_NAMING_OPTIONS,
-    EXPORT_TYPE_OPTIONS,
-    csvConventionsSummary,
-    exportTypeNamingSummary,
-  } from '../shared/helpers'
-  import { readExportMemory, rememberExport } from '../shared/exportMemory'
+  import CsvFileStep, { CsvFileChoices } from '../shared/CsvFileStep.svelte'
   import ExportShell from '../shared/ExportShell.svelte'
   import StimuliStep from '../shared/StimuliStep.svelte'
   import ParticipantsStep from '../shared/ParticipantsStep.svelte'
@@ -45,11 +30,7 @@
   const { engine, exportService, workspaceFile } = getGazePlotterSession()
   // Named after the dataset, as the workspace and analysis exports are.
   const fileName = `${workspaceFile.suggestedName}-SegmentedData`
-  let exportType = $state('csv')
-  const remembered = readExportMemory()
-  let delimiter = $state(remembered.delimiter)
-  let decimalSeparator = $state<DecimalSeparator>(remembered.decimalSeparator)
-  let naming = $state<ExportNaming>('displayed')
+  const file = new CsvFileChoices()
   // Prefill props seed the selection once; they don't bind it.
   let selectedStimuliIds = $state(
     untrack(() => defaultStimulusSelection(engine, stimulusId))
@@ -89,29 +70,16 @@
       selectedCategoryIds.size > 0 &&
       (aoiItems.length === 0 || aoiItems.some(item => selectedAois.has(item.value)))
   )
-  const fileSummary = $derived(
-    [
-      ...exportTypeNamingSummary(exportType, naming),
-      ...csvConventionsSummary(delimiter, decimalSeparator),
-    ].join(' · ')
-  )
 
-  const handleExport = () => {
-    rememberExport({ delimiter, decimalSeparator })
-    return exportService.exportSegmentedData({
+  const handleExport = () =>
+    exportService.exportSegmentedData({
       fileName,
-      exportType: exportType as 'csv' | 'individual-csv',
       stimulusIds: selectedStimuliIds,
       participantIds: selectedParticipantIds,
       filterCategoryIds: new Set(Array.from(selectedCategoryIds, Number)),
       keepAoiNames: tickedAoiNames(aoiItems, selectedAois),
-      naming,
-      csvOptions: {
-        delimiter,
-        decimalSeparator,
-      },
+      ...file.commit(),
     })
-  }
 </script>
 
 <ExportShell
@@ -152,36 +120,7 @@
       />
     {/if}
 
-    <Step
-      n={aoiItems.length > 0 ? 5 : 4}
-      title="Configure the file"
-      description="The file layout and CSV conventions."
-      summary={fileSummary}
-      done={true}
-      last
-    >
-      <FieldGrid>
-        <Select
-          label="Export Type"
-          options={EXPORT_TYPE_OPTIONS}
-          bind:value={exportType}
-        />
-        <Select
-          label="Delimiter"
-          options={CSV_DELIMITER_OPTIONS}
-          bind:value={delimiter}
-        />
-        <Select
-          label="Decimal Separator"
-          options={CSV_DECIMAL_SEPARATOR_OPTIONS}
-          bind:value={decimalSeparator}
-        />
-        <Select
-          label="Naming"
-          options={EXPORT_NAMING_OPTIONS}
-          bind:value={naming}
-        />
-      </FieldGrid>
+    <CsvFileStep n={aoiItems.length > 0 ? 5 : 4} {file}>
       {#if hasSpatialData}
         <HelpText>
           CSV columns: stimulus, participant, timestamp, duration,
@@ -205,6 +144,6 @@
         a segment references. The AOI column contains semicolon-separated area
         names.
       </HelpText>
-    </Step>
+    </CsvFileStep>
   </StepList>
 </ExportShell>

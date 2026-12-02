@@ -1,17 +1,7 @@
 <script lang="ts">
-  import { Select } from '$lib/shared/components'
-  import { Step, StepList, HelpText, FieldGrid } from '$lib/modals'
-  import type { DecimalSeparator, ExportNaming } from '$lib/data/export'
+  import { StepList, HelpText } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
-  import {
-    CSV_DECIMAL_SEPARATOR_OPTIONS,
-    CSV_DELIMITER_OPTIONS,
-    EXPORT_NAMING_OPTIONS,
-    EXPORT_TYPE_OPTIONS,
-    csvConventionsSummary,
-    exportTypeNamingSummary,
-  } from '../shared/helpers'
-  import { readExportMemory, rememberExport } from '../shared/exportMemory'
+  import CsvFileStep, { CsvFileChoices } from '../shared/CsvFileStep.svelte'
   import ExportShell from '../shared/ExportShell.svelte'
   import StimuliStep from '../shared/StimuliStep.svelte'
   import ParticipantsStep from '../shared/ParticipantsStep.svelte'
@@ -25,11 +15,7 @@
 
   // Named after the dataset, as the workspace and analysis exports are.
   const fileName = `${workspaceFile.suggestedName}-EventData`
-  let exportType = $state('csv')
-  let naming = $state<ExportNaming>('displayed')
-  const remembered = readExportMemory()
-  let delimiter = $state(remembered.delimiter)
-  let decimalSeparator = $state<DecimalSeparator>(remembered.decimalSeparator)
+  const file = new CsvFileChoices()
   let selectedStimuliIds = $state(defaultStimulusSelection(engine))
   let selectedParticipantIds = $state(defaultParticipantSelection(engine))
 
@@ -59,30 +45,17 @@
       selectedParticipantIds.size > 0 &&
       selectedChannels.size > 0
   )
-  const fileSummary = $derived(
-    [
-      ...exportTypeNamingSummary(exportType, naming),
-      ...csvConventionsSummary(delimiter, decimalSeparator),
-    ].join(' · ')
-  )
 
-  const handleExport = () => {
-    rememberExport({ delimiter, decimalSeparator })
-    return exportService.exportEventData({
+  const handleExport = () =>
+    exportService.exportEventData({
       fileName,
-      exportType: exportType as 'csv' | 'individual-csv',
       stimulusIds: selectedStimuliIds,
       participantIds: selectedParticipantIds,
       // Every channel ticked = no filter, byte-identical to the export before.
       channelNames:
         selectedChannels.size === channelItems.length ? undefined : selectedChannels,
-      naming,
-      csvOptions: {
-        delimiter,
-        decimalSeparator,
-      },
+      ...file.commit(),
     })
-  }
 </script>
 
 <ExportShell
@@ -109,36 +82,7 @@
       bind:selected={selectedChannels}
     />
 
-    <Step
-      n={4}
-      title="Configure the file"
-      description="The file layout and CSV conventions."
-      summary={fileSummary}
-      done={true}
-      last
-    >
-      <FieldGrid>
-        <Select
-          label="Export Type"
-          options={EXPORT_TYPE_OPTIONS}
-          bind:value={exportType}
-        />
-        <Select
-          label="Delimiter"
-          options={CSV_DELIMITER_OPTIONS}
-          bind:value={delimiter}
-        />
-        <Select
-          label="Decimal Separator"
-          options={CSV_DECIMAL_SEPARATOR_OPTIONS}
-          bind:value={decimalSeparator}
-        />
-        <Select
-          label="Naming"
-          options={EXPORT_NAMING_OPTIONS}
-          bind:value={naming}
-        />
-      </FieldGrid>
+    <CsvFileStep n={4} {file}>
       <HelpText>
         CSV columns: stimulus, participant, eventName, start, duration. Times
         are in milliseconds; a duration of 0 marks an instant event.
@@ -154,6 +98,6 @@
         original imported channel names with no grouping and excludes derived
         interval channels.
       </HelpText>
-    </Step>
+    </CsvFileStep>
   </StepList>
 </ExportShell>
