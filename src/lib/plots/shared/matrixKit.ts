@@ -9,7 +9,7 @@
  * The matrix lays itself out from the canvas size (`computeMatrixLayout`) and
  * draws its labels outside the cell grid, so its frame is scaffold-only.
  */
-import { getColorForValue } from '$lib/color'
+import { getColorForValue, type ColorRamp } from '$lib/color'
 import { toFixedMinus } from '$lib/shared/format'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { cursorRows, type CursorRead } from './cursorMarks'
@@ -68,8 +68,8 @@ export interface MatrixInput {
   highlights?: readonly string[]
   xAxisTitle: string
   yAxisTitle: string
-  /** Gradient stops (2 or 3 colors) for the shared value→color mapping. */
-  colorScale?: string[]
+  /** The ramp for the shared value→color mapping. */
+  colorRamp: ColorRamp
   /** [min, max]; max 0 = auto (data max, ceiled to `autoMaxDecimals`). */
   colorValueRange?: [number, number]
   autoMaxDecimals?: number
@@ -149,7 +149,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     const rows = input.rowLabels ?? input.labels ?? []
     const cols = input.colLabels ?? input.labels ?? []
     const matrix = input.matrix
-    const colorScale = input.colorScale ?? []
+    const colorRamp = input.colorRamp
     const [min, rangeMax] = input.colorValueRange ?? [0, 0]
     const format = input.formatCellValue ?? defaultFormat
 
@@ -200,7 +200,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
 
     const below = input.belowMinColor
     const above = rangeMax !== 0 ? input.aboveMaxColor : undefined
-    const nonFinite = input.nonFiniteColor ?? colorScale[0]
+    const nonFinite = input.nonFiniteColor ?? colorRamp.colors[0]
     const showBelow = input.showBelowMinLabels ?? false
     const showAbove = input.showAboveMaxLabels ?? false
     const isBelow = (v: number) => below !== undefined && v < min
@@ -219,7 +219,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
         if (!Number.isFinite(v)) return nonFinite
         if (isBelow(v)) return below as string
         if (isAbove(v)) return above as string
-        return getColorForValue(v, min, max, colorScale)
+        return getColorForValue(v, min, max, colorRamp)
       },
       showCellValue: v => {
         if (!Number.isFinite(v)) return false
@@ -249,7 +249,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
               size.height - layout.matrixBottom - MATRIX_LEGEND_GAP - size.margin
             ),
             titleOnly,
-            colorScale,
+            colorRamp,
             belowMinColor: input.belowMinColor,
             aboveMaxColor: input.aboveMaxColor,
             valueRange: [min, rangeMax],

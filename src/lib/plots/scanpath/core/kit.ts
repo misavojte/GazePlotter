@@ -108,8 +108,8 @@ function scanpathScene(
     showNumbers: s.showNumbers ?? true,
     colorMode: s.colorMode ?? 'time',
     solidColor: s.solidColor ?? SCANPATH_COLORS.fixationFill,
-    // Time-extent coloring: fill sampled from the colorScale by onset.
-    gradientStops: resolveScale(s.colorScale, 'viridis'),
+    // Time-extent coloring: fill sampled from the colour scale's ramp by onset.
+    colorRamp: resolveScale(s.colorScale, 'viridis'),
     gradientDomain: gradientDomainOf(data),
     densityScale: densityScaleOf(data?.fixations.length ?? 0),
   }
@@ -137,7 +137,7 @@ function displayRadiusFor(scene: Scene, f: ScanpathFixation): number {
 function fillFor(scene: Scene, f: ScanpathFixation): string {
   if (scene.colorMode === 'solid') return scene.solidColor
   const [t0, t1] = scene.gradientDomain
-  return getColorForValue((f.start - t0) / (t1 - t0), 0, 1, scene.gradientStops)
+  return getColorForValue((f.start - t0) / (t1 - t0), 0, 1, scene.colorRamp)
 }
 
 /** Visible fixations active at the cursor's times (another plot's hover,
@@ -220,7 +220,7 @@ function drawTimeLegend(ctx: CanvasRenderingContext2D, scene: Scene, frame: Plot
   x += fromW + GAP
   const barX = Math.round(x)
   const barY = Math.round(midY - BAR_H / 2)
-  drawGradientBar(ctx, { x: barX, y: barY, width: BAR_W, height: BAR_H }, scene.gradientStops)
+  drawGradientBar(ctx, { x: barX, y: barY, width: BAR_W, height: BAR_H }, scene.colorRamp)
   ctx.fillStyle = AXIS_CONFIG.color
   ctx.fillText(to, barX + BAR_W + GAP, midY)
   ctx.restore()

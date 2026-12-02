@@ -146,7 +146,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       alignment !== 'heatmap'
         ? null
         : {
-            colorScale: resolveScale(settings.colorScale, 'ylorrd'),
+            colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
             valueRange: input.colorValueRange,
             effectiveMaxValue: resolveHeatRange(input.colorValueRange, data.maxValue)[1],
             title: data.yAxisLabel,
@@ -209,7 +209,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
           syncedMTopOverride: input.syncedMTopOverride ?? null,
           highlightMaskById: highlightMask(highlights, data.series),
           ridgelineScale: settings.ridgelineScale,
-          colorScale: resolveScale(settings.colorScale, 'ylorrd'),
+          colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
           colorValueRange: input.colorValueRange,
           belowMinColor: settings.belowMinColor,
           aboveMaxColor: settings.aboveMaxColor,

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { smoothRamp } from '$lib/color'
 import { computeGradientLegendGeometry } from '../src/lib/plots/shared/legendGradient'
 
 // legendDecimals and formatLegendValue are private: read them through the printed range ends.
@@ -8,7 +9,7 @@ const texts = (min: number, max: number) => {
     y: 0,
     availableWidth: 400,
     availableHeight: 20,
-    colorScale: ['#000000', '#ffffff'],
+    colorRamp: smoothRamp(['#000000', '#ffffff']),
     valueRange: [min, max],
     effectiveMaxValue: max,
     title: 'Value',

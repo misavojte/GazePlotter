@@ -6,8 +6,7 @@ import {
   Y_AXIS,
 } from '../const'
 import { calculateIdealStripHeight } from './ridgeline'
-import { dimmedColor, samplePalette } from '$lib/color'
-import { resolveScale } from '$lib/color/scale'
+import { dimmedColor, sampleRamp, type ColorRamp } from '$lib/color'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 
 export interface RenderBuckets {
@@ -81,7 +80,7 @@ export interface StreamCoordsParams extends OutOfBoundsColors {
   syncedMTopOverride: number | null
   highlightMaskById: Map<number, boolean> | null
   ridgelineScale?: number
-  colorScale?: string[]
+  colorRamp: ColorRamp
   /** Heatmap gradient `[min, max]`; `max === 0` means auto (data max), see
    *  {@link resolveHeatRange}. Like the out-of-bounds fills, heatmap-only. */
   colorValueRange: [number, number]
@@ -168,7 +167,7 @@ export function transformStreamDataToCoordinates(
     syncedMTopOverride,
     highlightMaskById,
     ridgelineScale,
-    colorScale,
+    colorRamp,
     colorValueRange,
     belowMinColor,
     aboveMaxColor,
@@ -277,7 +276,6 @@ export function transformStreamDataToCoordinates(
   }
 
   const groupTop = floorBottom - totalGroupHeight
-  const palette = colorScale ?? resolveScale(undefined, 'ylorrd')
 
   let seriesRanks: Int32Array | null = null
 
@@ -372,9 +370,9 @@ export function transformStreamDataToCoordinates(
               bucket.topY[i] = sBottom
             } else {
               const raw = source.values[i - 1]
-              if (raw <= 0) {
-                // NODATA: let the plot-area gray background show through,
-                // regardless of any explicit range floor.
+              if (!(raw > 0)) {
+                // NODATA (zero, or a non-number): let the plot-area gray
+                // background show through, regardless of any explicit range floor.
                 bucket.heatmapColors[i] = 'transparent'
               } else if (raw < heatMin) {
                 bucket.heatmapColors[i] = belowMinColor
@@ -384,8 +382,8 @@ export function transformStreamDataToCoordinates(
               } else {
                 // Normalised from the range floor, like the matrix figure's
                 // getColorForValue, so Min really is the gradient's first stop.
-                bucket.heatmapColors[i] = samplePalette(
-                  palette,
+                bucket.heatmapColors[i] = sampleRamp(
+                  colorRamp,
                   heatSpan > 0 ? (raw - heatMin) / heatSpan : 0
                 )
               }

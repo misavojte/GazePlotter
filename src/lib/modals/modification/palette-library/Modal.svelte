@@ -25,13 +25,15 @@
     lowEndVanishes,
     reversedStops,
     sampleStops,
-    scaleColors,
+    scaleRamp,
     scaleFromPalette,
     simulateVision,
     sortedStops,
+    type ColorRamp,
     type ColorScale,
     type ColorStop,
     type Palette,
+    type VisionMode,
   } from '$lib/color'
 
   export interface Props {
@@ -74,7 +76,8 @@
 
   const stops = $derived(draft.stops)
   const current = $derived(stops[selected] ?? stops[0])
-  const preview = $derived(scaleColors(draft))
+  const preview = $derived(scaleRamp(draft))
+  const simulated = (ramp: ColorRamp, mode: VisionMode): ColorRamp => ({ ...ramp, colors: ramp.colors.map(c => simulateVision(c, mode)) })
   const editingBuiltin = $derived(draft.id !== null && isBuiltin(draft.id))
 
   const stepOptions = COLOR_SCALE_STEPS.map(n => ({
@@ -229,14 +232,14 @@
   <nav class="list" aria-label="Palettes">
     {#each BUILTIN_PALETTES as p (p.id)}
       <button type="button" class="item" aria-current={draft.id === p.id} onclick={() => open(p)}>
-        <span class="swatch" style:background={cssGradient(scaleColors(p))}></span>{p.name}
+        <span class="swatch" style:background={cssGradient(scaleRamp(p))}></span>{p.name}
       </button>
     {/each}
     {#if own.length}
       <hr />
       {#each own as p (p.id)}
         <button type="button" class="item" aria-current={draft.id === p.id} onclick={() => open(p)}>
-          <span class="swatch" style:background={cssGradient(scaleColors(p))}></span>{p.name}
+          <span class="swatch" style:background={cssGradient(scaleRamp(p))}></span>{p.name}
         </button>
       {/each}
     {/if}
@@ -321,9 +324,9 @@
 
     <Section title="Colour-vision check">
       <div class="vision">
-        <span>Deutan</span><div style:background={cssGradient(preview.map(c => simulateVision(c, 'deutan')))}></div>
-        <span>Protan</span><div style:background={cssGradient(preview.map(c => simulateVision(c, 'protan')))}></div>
-        <span>Grey</span><div style:background={cssGradient(preview.map(c => simulateVision(c, 'grey')))}></div>
+        <span>Deutan</span><div style:background={cssGradient(simulated(preview, 'deutan'))}></div>
+        <span>Protan</span><div style:background={cssGradient(simulated(preview, 'protan'))}></div>
+        <span>Grey</span><div style:background={cssGradient(simulated(preview, 'grey'))}></div>
       </div>
       {#if lowEndVanishes(stops)}
         <HelpText tone="alert">The lowest colour is almost white, so low values vanish on white.</HelpText>

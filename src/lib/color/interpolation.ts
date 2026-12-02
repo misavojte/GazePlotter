@@ -1,35 +1,4 @@
 import { hexToRgb, rgbToHex } from './conversions'
-import { mixOklab } from './oklab'
-
-/**
- * The colour for `value` on an evenly spaced colour list (a resolved colour
- * scale, see `scaleColors`). Any length works; values outside [min, max] clamp.
- */
-export function getColorForValue(
-  value: number,
-  minValue: number,
-  maxValue: number,
-  colorScale: readonly string[]
-): string {
-  // A zero max marks "no data" (auto range over an empty matrix).
-  // NOTE: value 0 deliberately has no special case — with a negative minValue
-  // (diverging scales like correlation's [-1, 1]) zero maps to the midpoint.
-  if (maxValue === 0) return colorScale[0]
-  const t = maxValue === minValue ? 0 : (value - minValue) / (maxValue - minValue)
-  return samplePalette(colorScale, Math.min(1, Math.max(0, t)))
-}
-
-/**
- * Sample an evenly spaced colour list at `t` ∈ [0, 1]. Neighbours are blended
- * in OKLab; resolved scales are dense, so this follows the scale's own curve.
- */
-export function samplePalette(palette: readonly string[], t: number): string {
-  if (palette.length === 1) return palette[0]
-  const stops = palette.length - 1
-  const scaled = Math.min(stops, Math.max(0, t * stops))
-  const base = Math.min(stops - 1, scaled | 0)
-  return mixOklab(palette[base], palette[base + 1], scaled - base)
-}
 
 /**
  * Mixes a generic hex color with white by a given amount (0-1).

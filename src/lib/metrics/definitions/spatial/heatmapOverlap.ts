@@ -2,12 +2,10 @@ import { defineMetric } from '../../core/defineMetric'
 import { participantWindow, type GroupScope } from '../../core/dsl'
 import {
   autoRadius,
-  blurGaussian,
   densityExtent,
   gridFor,
-  kernelTaps,
   scopedFixations,
-  splatFixations,
+  stampFixations,
 } from '../../core/fixationDensity'
 import { pairMatrix } from '../../core/pairMatrix'
 import { numberParam } from '../../core/params'
@@ -43,13 +41,10 @@ function participantMaps(scope: GroupScope, radius: number): (Float32Array | nul
 
   const r = radius > 0 ? radius : autoRadius(reader, media)
   const grid = gridFor(extent, r, CELLS_PER_RADIUS, MAX_CELLS)
-  const taps = kernelTaps(r, grid.cell)
-  const scratch = new Float32Array(grid.cols * grid.rows)
   return scope.participantIds.map((id, index) => {
     const f = scopedFixations(reader, spatial, scope.stimulusId, [id], [participantWindow(scope, index)], 'duration')
     const values = new Float32Array(grid.cols * grid.rows)
-    splatFixations(f.xs, f.ys, f.weights, f.xs.length, grid, values)
-    blurGaussian(values, grid, taps, scratch)
+    stampFixations(f.xs, f.ys, f.weights, f.xs.length, grid, r, values)
     let sum = 0
     for (let c = 0; c < values.length; c++) sum += values[c]
     if (!(sum > 0)) return null
@@ -70,7 +65,7 @@ defineMetric({
   label: 'Heatmap overlap',
   description:
     "Per participant pair: how much the two participants' heatmaps overlap, from 0 (no common area) to 1 (identical). " +
-    "Each map is one participant's share of fixation time, blurred with the heatmap's kernel; the overlap sums the smaller share in every cell (SIM). " +
+    "Each map is one participant's share of fixation time, spread by the heatmap's kernel; the overlap sums the smaller share in every cell (SIM). " +
     'Ignores fixation order and needs no AOIs. Typical values sit well above 0, because most viewers look at the same central and salient areas.',
   unit: '',
   emptyWhen: 'Either participant has no fixation with coordinates (within the time range or window).',

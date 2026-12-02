@@ -9,8 +9,8 @@
  * and the scene reads them back from `ctx.chrome`.
  */
 import { clamp } from '$lib/shared/math'
-import { samplePalette } from '$lib/color'
-import { paletteScale, resolveScale, type ColorScale } from '$lib/color/scale'
+import { sampleRamp } from '$lib/color'
+import { bandIndex, paletteScale, resolveScale, type ColorScale } from '$lib/color/scale'
 import { percentileSorted } from '$lib/metrics/core/numeric'
 import { msText, windowRow } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
@@ -84,22 +84,22 @@ const COMPACT_THRESHOLD = AXIS_CONFIG.fontSize + 2
 // it synchronously, so no two draws ever hold it at once.
 let dens: { layer: PixelLayer; counts: Int32Array; stamp: Int32Array } | null = null
 
-// 256-step colour LUT built once per palette, so the heatmap draw loop indexes a
-// prebuilt string instead of interpolating (string concat + parse) per window on
-// every repaint. 256 steps is visually indistinguishable from continuous
-// interpolation for a heatmap. Keyed by the settings' colour scale (frozen, so a
-// scene rebuilt on resize finds it) or the preset when there is none.
+// Colour LUT built once per palette, so the heatmap draw loop indexes a prebuilt
+// string instead of interpolating (string concat + parse) per window on every
+// repaint. Entry i is the colour of the i-th of equal bins over [0, 1], indexed
+// with bandIndex: a stepped scale gets one bin per band, so its edges fall
+// exactly where the legend draws them; a continuous one 256 bins, visually
+// indistinguishable from continuous interpolation. Keyed by the settings'
+// colour scale (frozen, so a scene rebuilt on resize finds it) or the preset
+// when there is none.
 const HEATMAP_LUT_SIZE = 256
 /** The scale an evolving-metrics plot draws with while its own is unset. */
 const DEFAULT_SCALE: ColorScale = paletteScale('ylorrd')
 
 const lutOf = memoByRef((colorScale: ColorScale) => {
-  const palette = resolveScale(colorScale, 'ylorrd')
-  const lut = new Array<string>(HEATMAP_LUT_SIZE)
-  for (let i = 0; i < HEATMAP_LUT_SIZE; i++) {
-    lut[i] = samplePalette(palette, i / (HEATMAP_LUT_SIZE - 1))
-  }
-  return lut
+  const ramp = resolveScale(colorScale, 'ylorrd')
+  const size = ramp.stepped ? ramp.colors.length : HEATMAP_LUT_SIZE
+  return Array.from({ length: size }, (_, i) => sampleRamp(ramp, (i + 0.5) / size))
 })
 
 const gutters = (left?: number): FrameGutters => ({
@@ -218,7 +218,7 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
 
   const gradientLegend: GradientLegendSlot | null = heatmap
     ? {
-        colorScale: resolveScale(settings.colorScale, 'ylorrd'),
+        colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
         // Raw, not rounded: rounding turned a 0.2 to 0.9 ramp into "0 to 1".
         valueRange: [data.valueMin, data.valueMax],
         effectiveMaxValue: data.valueMax,
@@ -510,12 +510,11 @@ function renderHeatmap(
   const timelineMin = scene.data.timeline.minValue
   const duration = Math.max(1, scene.data.timeline.maxValue - timelineMin)
   const lut = scene.lut!
-  const lutMax = HEATMAP_LUT_SIZE - 1
   paintRowCells(ctx, frame, participantCount, [timelineMin, timelineMin + duration], (p, put) => {
     for (const w of participants[p].windows) {
       if (!Number.isFinite(w.value)) continue
       const normalized = clamp((w.value - valueMin) * invValueRange, 0, 1)
-      put(w.startMs, w.endMs, lut[(normalized * lutMax + 0.5) | 0])
+      put(w.startMs, w.endMs, lut[bandIndex(normalized, lut.length)])
     }
   })
 }

@@ -14,7 +14,7 @@
     BUILTIN_PALETTES,
     cssGradient,
     paletteScale,
-    scaleColors,
+    scaleRamp,
     scaleFromPalette,
     swatchSvg,
     type ColorScale,
@@ -48,13 +48,13 @@
     label: p.name,
     value: p.id,
     detail,
-    thumbnail: swatchSvg(scaleColors(p)),
+    thumbnail: swatchSvg(scaleRamp(p)),
   })
 
   const paletteOptions = $derived<SelectOption[]>([
     ...BUILTIN_PALETTES.map(p => option(p)),
     ...own.map(p => option(p, p.steps ? `Yours · ${p.steps} steps` : 'Yours')),
-    ...(named ? [] : [{ label: 'Custom', value: CUSTOM, thumbnail: swatchSvg(scaleColors(current)) }]),
+    ...(named ? [] : [{ label: 'Custom', value: CUSTOM, thumbnail: swatchSvg(scaleRamp(current)) }]),
     { label: 'New palette…', value: NEW },
   ])
 
@@ -79,7 +79,7 @@
   options={paletteOptions}
   value={named ? named.id : CUSTOM}
   {mixed}
-  swatch={mixed ? undefined : cssGradient(scaleColors(current))}
+  swatch={mixed ? undefined : cssGradient(scaleRamp(current))}
   editAction={{ label: 'Edit palettes in the Color Palette Library', onclick: () => openLibrary(false) }}
   onchange={e => pickPalette(e.detail as string)}
 />

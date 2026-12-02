@@ -1,7 +1,7 @@
 import { toFixedMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
-import { UI_COLORS } from '$lib/color'
+import { UI_COLORS, smoothRamp } from '$lib/color'
 import { mixOklab } from '$lib/color/oklab'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { MatrixLayout } from '$lib/plots/shared/matrixLayout'
@@ -57,11 +57,11 @@ function fitCellFont(
  * matrix field: a neutral surface at 0, tinted 12% towards blue (r = -1) or
  * red (r = 1). A faint tint, so the dots and r values on top stay the data.
  */
-export const SPLOM_COLOR_SCALE = [
+export const SPLOM_COLOR_RAMP = smoothRamp([
   mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_NEGATIVE_COLOR, 0.12),
   UI_COLORS.SURFACE_SUBTLE,
   mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_POSITIVE_COLOR, 0.12),
-]
+])
 
 function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
@@ -133,7 +133,7 @@ export function createSplomCursorRing(result: MetricCorrelationResult) {
 
 /**
  * SPLOM cell content for the matrix kit's `drawCells`, on top of the shared
- * field (filled from SPLOM_COLOR_SCALE, the diagonal a hole): the diagonal
+ * field (filled from SPLOM_COLOR_RAMP, the diagonal a hole): the diagonal
  * shows the metric unit, the upper triangle the r value, the lower triangle a
  * scatter of the per-participant value pairs. Per-metric value ranges place
  * the scatter points inside each cell.

@@ -9,7 +9,7 @@
  */
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
-import { resolveScale } from '$lib/color/scale'
+import { resolveScale, scaleKey, type ColorRamp } from '$lib/color/scale'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import { AXIS_CONFIG, axisTitleLineHeight } from '$lib/plots/shared/axisUtils'
 import { cachedRaster, clipRect, strokeCrosshairRing } from '$lib/plots/shared/canvasUtils'
@@ -47,31 +47,38 @@ type CellInfo = { rows: TooltipRow[]; ids: number[] }
 
 // ── Colouring: one LUT per (mask | stops, opacity), so the texture's key holds
 // across scenes and a playback tick never rebuilds the tables.
-const colourings = new Map<string, { lut: Uint32Array; ramp: string[]; empty: number }>()
+const colourings = new Map<string, { lut: Uint32Array; ramp: ColorRamp; empty: number }>()
 
 function colouringOf(s: FixationHeatmapPlotSettings) {
   const opacityMap = s.view === 'opacity'
   const mask = opacityMap ? s.maskColor : null
   // Heat overlay opacity, or the mask's where the map is 0.
   const opacity = clamp(opacityMap ? s.maskOpacity : s.opacity, 0, 100) / 100
-  const stops = resolveScale(s.colorScale, 'ylorrd')
-  const key = mask ? `mask ${mask} ${opacity}` : `heat ${opacity} ${stops.join(' ')}`
+  const key = mask ? `mask ${mask} ${opacity}` : `heat ${opacity} ${scaleKey(s.colorScale)}`
   let colouring = colourings.get(key)
   if (!colouring) {
     // A handful are live at once; past that the oldest are long gone.
     if (colourings.size >= 32) colourings.clear()
-    const lut = mask ? maskLut(mask, opacity) : heatLut(stops, opacity)
+    const heat = mask ? undefined : resolveScale(s.colorScale, 'ylorrd')
+    const lut = heat ? heatLut(heat, opacity) : maskLut(mask!, opacity)
     // Where nobody looked the heat is clear and the mask is at its fullest.
-    colouring = { lut, ramp: legendRamp(lut), empty: mask ? lut[0] : 0 }
+    colouring = { lut, ramp: legendRamp(lut, heat), empty: mask ? lut[0] : 0 }
     colourings.set(key, colouring)
   }
   return colouring
 }
 
+/** Texels per grid cell on each axis: enough that a texel is at most a device
+ *  pixel (contours then as sharp as the screen), within the texel budget. */
+function heatFactor(cols: number, rows: number, devicePxPerCell: number): number {
+  const budget = Math.floor(Math.sqrt(L.maxTexels / (cols * rows)))
+  return Math.max(1, Math.min(Math.ceil(devicePxPerCell), budget))
+}
+
 // ── Per parked map (one per plot, one per export render): the playback
-// frame's buffers and its last frame, and the cached heat texture, one pixel
-// per grid cell, rebuilt only when the shown map or its colouring changes;
-// resizes just re-blit it (the recurrence pattern).
+// frame's buffers and its last frame, and the cached heat texture, rebuilt
+// when the shown map, its colouring or its texels per cell change (a resize
+// that keeps the factor just re-blits it).
 interface MapCache {
   scratch: FrameScratch
   frame: {
@@ -249,19 +256,19 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
     const fixedMax = input.settings.scaleMax > 0
     const { ramp } = colouringOf(input.settings)
     const legend: GradientLegendSlot | null = world && {
-      colorScale: ramp,
+      colorRamp: ramp,
       // A non-zero range max is what turns on the above-max cap.
       valueRange: [0, fixedMax ? scaleTop : 0],
       effectiveMaxValue: scaleTop,
       title: window
         ? withQualifiers(input.legendTitleParts[0] ?? '', ...input.legendTitleParts.slice(1), timeRangeQualifier(window.start, window.end))
         : input.legendTitle,
-      aboveMaxColor: fixedMax ? ramp[ramp.length - 1] : null,
+      aboveMaxColor: fixedMax ? ramp.colors[ramp.colors.length - 1] : null,
     }
     return { ...stimulusChrome(input, world, size, legend), window }
   },
 
-  scene: (input, { frame, chrome }) => {
+  scene: (input, { frame, chrome, pixelRatio }) => {
     const { data: parked, settings: s } = input
     const accumulate = s.accumulate ?? 'duration'
     const normalization = s.normalization ?? 'share'
@@ -274,6 +281,7 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
       ...colouringOf(s),
       parked,
       shown,
+      pixelRatio,
       scaleTop: input.scaleTop,
       showFixations: s.showFixations ?? false,
       notes: input.notes,
@@ -289,17 +297,19 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
     if (d.clip) drawStimulus(ctx, scene, frame, d.clip)
 
     const { lut, scaleTop, empty } = scene
-    const layer = mapCache(scene.parked).raster([d, lut, scaleTop], d.grid.cols, d.grid.rows, layer =>
-      paintHeat(d.values, scaleTop, lut, layer.pixels, empty)
+    const g = d.grid
+    // Texel edges on cell edges, so texel centres land on the cell centres the map is sampled at.
+    const r = stimulusRect(space, { x: g.x0, y: g.y0, width: g.cols * g.cell, height: g.rows * g.cell }, frame)
+    const factor = heatFactor(g.cols, g.rows, (r.width / g.cols) * scene.pixelRatio)
+    const layer = mapCache(scene.parked).raster([d, lut, scaleTop], g.cols * factor, g.rows * factor, layer =>
+      paintHeat(d.values, d.reach, g.cols, g.rows, factor, scaleTop, lut, layer.pixels, empty)
     )
     if (layer) {
-      const g = d.grid
       ctx.save()
       if (d.clip) clipRect(ctx, stimulusRect(space, d.clip, frame))
+      // Texels are at most a device pixel: smoothing only antialiases the edges.
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
-      // Texel edges on cell edges, so texel centres land on the cell centres the splat used.
-      const r = stimulusRect(space, { x: g.x0, y: g.y0, width: g.cols * g.cell, height: g.rows * g.cell }, frame)
       ctx.drawImage(layer.canvas, r.x, r.y, r.width, r.height)
       ctx.restore()
     }

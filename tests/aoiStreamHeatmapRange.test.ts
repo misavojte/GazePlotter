@@ -5,9 +5,9 @@ import {
   type StreamCoordsParams,
 } from '../src/lib/plots/aoi-stream/core/layout'
 import type { AoiStreamPlotResult } from '../src/lib/plots/aoi-stream/types'
-import { samplePalette } from '../src/lib/color/interpolation'
+import { sampleRamp, smoothRamp } from '$lib/color/scale'
 
-const PALETTE = ['#000000', '#808080', '#ffffff']
+const PALETTE = smoothRamp(['#000000', '#808080', '#ffffff'])
 const BELOW = '#111111'
 const ABOVE = '#eeeeee'
 
@@ -46,7 +46,7 @@ function transform(
       floorBottom: 100,
       syncedMTopOverride: null,
       highlightMaskById: null,
-      colorScale: PALETTE,
+      colorRamp: PALETTE,
       colorValueRange,
       belowMinColor: BELOW,
       aboveMaxColor: ABOVE,
@@ -80,18 +80,18 @@ describe('AOI Timeline heatmap out-of-bounds fills', () => {
   it('normalises the gradient from the floor, not from zero', () => {
     const colors = binColors([[2, 4, 6]], [2, 6])
     expect(colors).toEqual([
-      samplePalette(PALETTE, 0),
-      samplePalette(PALETTE, 0.5),
-      samplePalette(PALETTE, 1),
+      sampleRamp(PALETTE, 0),
+      sampleRamp(PALETTE, 0.5),
+      sampleRamp(PALETTE, 1),
     ])
   })
 
   it('paints above-max only under an explicit max', () => {
-    expect(binColors([[8, 2]], [0, 5])).toEqual([ABOVE, samplePalette(PALETTE, 0.4)])
+    expect(binColors([[8, 2]], [0, 5])).toEqual([ABOVE, sampleRamp(PALETTE, 0.4)])
     // Auto: the range max IS the data max, so nothing can exceed it.
     expect(binColors([[8, 2]], [0, 0])).toEqual([
-      samplePalette(PALETTE, 1),
-      samplePalette(PALETTE, 0.25),
+      sampleRamp(PALETTE, 1),
+      sampleRamp(PALETTE, 0.25),
     ])
   })
 

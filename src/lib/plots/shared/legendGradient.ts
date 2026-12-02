@@ -14,7 +14,7 @@ import { groupThousands, typographicMinus } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { LEGEND_FONT } from './const'
-import { COLOR_FALLBACKS, UI_COLORS } from '$lib/color'
+import { COLOR_FALLBACKS, UI_COLORS, rampGradientStops, type ColorRamp } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
 
 /** Max wrapped lines for the colorbar title before it ellipsises (bounds the
@@ -45,8 +45,8 @@ export interface GradientLegendConfig {
   availableWidth: number
   /** Total available height (determines minimalist vs full mode) */
   availableHeight: number
-  /** Gradient colors */
-  colorScale: string[]
+  /** The bar's ramp */
+  colorRamp: ColorRamp
   /** [min, max] values */
   valueRange: [number, number]
   /** Effective max value (e.g. calculated auto-max) */
@@ -90,7 +90,7 @@ export interface GradientLegendGeometry {
   y: number
 
   // Paint inputs carried from the config so drawing needs only the geometry.
-  colorScale: string[]
+  colorRamp: ColorRamp
   belowMinColor?: string | null
   aboveMaxColor?: string | null
   /** Printed range ends, for the caps' hover notes. */
@@ -230,7 +230,7 @@ export function computeGradientLegendGeometry(
       width: totalBarWidth,
       x: legendX,
       y,
-      colorScale: config.colorScale,
+      colorRamp: config.colorRamp,
       belowMinColor: config.belowMinColor,
       aboveMaxColor: config.aboveMaxColor,
       minText,
@@ -309,7 +309,7 @@ export function computeGradientLegendGeometry(
     width: totalBarWidth,
     x: legendX,
     y: startY,
-    colorScale: config.colorScale,
+    colorRamp: config.colorRamp,
     belowMinColor: config.belowMinColor,
     aboveMaxColor: config.aboveMaxColor,
     minText,
@@ -387,20 +387,20 @@ function fillCapRect(
   ctx.stroke()
 }
 
-/** A bordered left-to-right gradient bar; evenly spaced stops (one colour: it to black). */
+/** A bordered left-to-right bar of a ramp: a smooth ramp as a gradient, a
+ *  stepped one as flat bands with hard edges (one colour: it to black). */
 export function drawGradientBar(
   ctx: CanvasRenderingContext2D,
   rect: LegendRect,
-  colors: readonly string[],
+  ramp: ColorRamp,
   round: { left: boolean; right: boolean } = { left: true, right: true }
 ): void {
   const x = rect.x | 0
   const gradient = ctx.createLinearGradient(x, 0, x + (rect.width | 0), 0)
-  if (colors.length >= 2) {
-    const last = colors.length - 1
-    for (let i = 0; i <= last; i++) gradient.addColorStop(i / last, colors[i])
+  if (ramp.colors.length >= 2) {
+    for (const [offset, color] of rampGradientStops(ramp)) gradient.addColorStop(offset, color)
   } else {
-    gradient.addColorStop(0, colors[0] || COLOR_FALLBACKS.WHITE)
+    gradient.addColorStop(0, ramp.colors[0] || COLOR_FALLBACKS.WHITE)
     gradient.addColorStop(1, COLOR_FALLBACKS.BLACK)
   }
   fillCapRect(ctx, rect, gradient, round)
@@ -413,7 +413,7 @@ export function drawGradientLegend(
   ctx: CanvasRenderingContext2D,
   geometry: GradientLegendGeometry
 ): void {
-  const { title, gradientRect, belowMinRect, aboveMaxRect, labels, colorScale } = geometry
+  const { title, gradientRect, belowMinRect, aboveMaxRect, labels, colorRamp } = geometry
   const { FAMILY: fontFamily, COLOR: fontColor } = LEGEND_FONT
 
   // 1. Draw Title (1–2 wrapped lines, stacked from title.y)
@@ -435,7 +435,7 @@ export function drawGradientLegend(
   // A cap takes over the rounded end on its side.
   const hasBelow = !!(belowMinRect && geometry.belowMinColor)
   const hasAbove = !!(aboveMaxRect && geometry.aboveMaxColor)
-  drawGradientBar(ctx, gradientRect, colorScale, { left: !hasBelow, right: !hasAbove })
+  drawGradientBar(ctx, gradientRect, colorRamp, { left: !hasBelow, right: !hasAbove })
 
   // 2b. Out-of-bounds end caps
   if (hasBelow) fillCapRect(ctx, belowMinRect!, geometry.belowMinColor!, { left: true, right: false })

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   mixOklab,
   getColorForValue,
+  smoothRamp,
   lightnessOf,
   isDarkColor,
   getContrastTextColor,
@@ -65,14 +66,14 @@ describe('colorUtils', () => {
 
   describe('getColorForValue', () => {
     it('should handle two-color scale', () => {
-      const colorScale = ['#000000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe('#000000')
       expect(normalizeHex(getColorForValue(100, 0, 100, colorScale))).toBe('#ffffff')
       expect(normalizeHex(getColorForValue(50, 0, 100, colorScale))).toBe('#636363')
     })
 
     it('should handle three-color scale', () => {
-      const colorScale = ['#000000', '#FF0000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FF0000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
         '#000000'
       )
@@ -85,21 +86,21 @@ describe('colorUtils', () => {
     })
 
     it('should handle zero value', () => {
-      const colorScale = ['#000000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
         '#000000'
       )
     })
 
     it('should handle zero max value', () => {
-      const colorScale = ['#000000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 0, colorScale))).toBe(
         '#000000'
       )
     })
 
     it('maps zero to the midpoint on a diverging scale with a negative min', () => {
-      const colorScale = ['#2166ac', '#ffffff', '#ca0020']
+      const colorScale = smoothRamp(['#2166ac', '#ffffff', '#ca0020'])
       expect(normalizeHex(getColorForValue(0, -1, 1, colorScale))).toBe(
         '#ffffff'
       )

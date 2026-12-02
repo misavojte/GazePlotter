@@ -7,8 +7,14 @@ import {
   reversedStops,
   sampleStops,
   scaleFromPalette,
-  scaleColors,
+  scaleRamp,
   simulateVision,
+  sampleRamp,
+  rampGradientStops,
+  cssGradient,
+  swatchSvg,
+  getColorForValue,
+  bandIndex,
 } from '$lib/color'
 import { runMigrations } from '$lib/data/ingest/workspace/migrations'
 
@@ -31,25 +37,60 @@ describe('colour scales', () => {
     expect(sampleStops(stops, 1)).toBe('#ffffff')
   })
 
-  it('bands a stepped scale into flat classes', () => {
-    const colors = scaleColors({ ...paletteScale('blues'), steps: 5 })
-    const bands = new Set(colors)
-    expect(bands.size).toBe(5)
-    // Each class is a run of one colour.
-    expect(colors[0]).toBe(colors[colors.length / 5 - 1])
+  it('bands a stepped scale into flat classes with hard edges', () => {
+    const ramp = scaleRamp({ ...paletteScale('blues'), steps: 5 })
+    expect(ramp.stepped).toBe(true)
+    expect(new Set(ramp.colors).size).toBe(5)
+    // Each class is flat up to its edge, and the next one starts exactly there.
+    expect(sampleRamp(ramp, 0)).toBe(ramp.colors[0])
+    expect(sampleRamp(ramp, 0.1999)).toBe(ramp.colors[0])
+    expect(sampleRamp(ramp, 0.2)).toBe(ramp.colors[1])
+    expect(sampleRamp(ramp, 1)).toBe(ramp.colors[4])
+    // Gradients get two stops at each band edge: a hard edge, not a blend.
+    const stops = rampGradientStops(ramp)
+    expect(stops).toHaveLength(10)
+    expect(stops[1]).toEqual([0.2, ramp.colors[0]])
+    expect(stops[2]).toEqual([0.2, ramp.colors[1]])
+    expect(cssGradient(ramp)).toContain(`${ramp.colors[0]} 20%, ${ramp.colors[1]} 20%`)
+    expect(swatchSvg(ramp)).toContain(`<stop offset="0.200" stop-color="${ramp.colors[0]}"/><stop offset="0.200" stop-color="${ramp.colors[1]}"/>`)
+  })
+
+  it('takes the classes at k/(N−1): 7 steps of a 7-stop ColorBrewer scheme are that scheme', () => {
+    const blues = paletteScale('blues')
+    expect(scaleRamp({ ...blues, steps: 7 }).colors).toEqual(blues.stops.map(s => s.c))
+    // The end classes keep the scale's end colours at any N.
+    const five = scaleRamp({ ...blues, steps: 5 }).colors
+    expect([five[0], five[4]]).toEqual([blues.stops[0].c, blues.stops[6].c])
+  })
+
+  it('puts a value computed onto a band edge in the band that starts there', () => {
+    const ramp = scaleRamp({ ...paletteScale('blues'), steps: 5 })
+    // 0.6 / 3 is 0.19999999999999998 in floating point; the legend starts band 1 at 0.6.
+    expect(getColorForValue(0.6, 0, 3, ramp)).toBe(ramp.colors[1])
+    expect(getColorForValue(1.2, 0, 3, ramp)).toBe(ramp.colors[2])
+    expect(getColorForValue(0.5999, 0, 3, ramp)).toBe(ramp.colors[0])
+    expect(bandIndex(1, 5)).toBe(4)
+    expect(bandIndex(-Infinity, 5)).toBe(0)
+    expect(bandIndex(Infinity, 5)).toBe(4)
+  })
+
+  it('keeps a continuous scale smooth', () => {
+    const ramp = scaleRamp(paletteScale('blues'))
+    expect(ramp.stepped).toBe(false)
+    expect(rampGradientStops(ramp)).toHaveLength(ramp.colors.length)
   })
 
   it('reverses a palette end for end by flipping its stops', () => {
-    const forward = scaleColors(paletteScale('viridis'))
-    const reversed = scaleColors({ stops: reversedStops(paletteScale('viridis').stops) })
-    expect(reversed[0]).toBe(forward[forward.length - 1])
-    expect(reversed[reversed.length - 1]).toBe(forward[0])
+    const forward = scaleRamp(paletteScale('viridis'))
+    const reversed = scaleRamp({ stops: reversedStops(paletteScale('viridis').stops) })
+    expect(reversed.colors[0]).toBe(forward.colors[forward.colors.length - 1])
+    expect(reversed.colors[reversed.colors.length - 1]).toBe(forward.colors[0])
   })
 
   it('copies a palette’s steps with its stops', () => {
     const scale = scaleFromPalette({ id: 'mine', name: 'Mine', stops: paletteScale('blues').stops, steps: 7 })
     expect(scale).toMatchObject({ palette: 'mine', steps: 7 })
-    expect(new Set(scaleColors(scale)).size).toBe(7)
+    expect(new Set(scaleRamp(scale).colors).size).toBe(7)
   })
 
   it('migrates a pre-1.11 colour list without changing its colours', () => {
@@ -99,7 +140,7 @@ describe('workspace migration of colour scales', () => {
     // No longer the built-in's colours in its order, so no longer named after it.
     expect(scale.palette).toBeUndefined()
     // The same bands, the other way round.
-    const forward = scaleColors({ ...paletteScale('viridis'), steps: 5 })
-    expect(scaleColors(scale)).toEqual([...forward].reverse())
+    const forward = scaleRamp({ ...paletteScale('viridis'), steps: 5 })
+    expect(scaleRamp(scale).colors).toEqual([...forward.colors].reverse())
   })
 })

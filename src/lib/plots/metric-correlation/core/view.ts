@@ -1,6 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { INACTIVE_COLOR } from '$lib/color'
+import { INACTIVE_COLOR, smoothRamp } from '$lib/color'
 import { withQualifiers } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
@@ -8,7 +8,7 @@ import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getMetricCorrelationData } from './transformer'
-import { createSplomCellRenderer, createSplomCursorRing, SPLOM_COLOR_SCALE } from './splom'
+import { createSplomCellRenderer, createSplomCursorRing, SPLOM_COLOR_RAMP } from './splom'
 import {
   CORRELATION_NEGATIVE_COLOR,
   CORRELATION_POSITIVE_COLOR,
@@ -16,7 +16,7 @@ import {
 } from '../const'
 import type { MetricCorrelationResult, MetricCorrelationSettings } from '../types'
 
-const HEATMAP_COLOR_SCALE = [CORRELATION_NEGATIVE_COLOR, '#ffffff', CORRELATION_POSITIVE_COLOR]
+const HEATMAP_COLOR_RAMP = smoothRamp([CORRELATION_NEGATIVE_COLOR, '#ffffff', CORRELATION_POSITIVE_COLOR])
 
 /**
  * Cells with missing data rest on fewer pairs than the selection's N, so the
@@ -97,7 +97,7 @@ export function deriveMetricCorrelationView(
     return plotView(matrixKit, {
       ...shared,
       matrix: flatMatrix,
-      colorScale: SPLOM_COLOR_SCALE,
+      colorRamp: SPLOM_COLOR_RAMP,
       colorValueRange: [-1, 1],
       nonFiniteColor: INACTIVE_COLOR,
       maskDiagonal: true,
@@ -115,7 +115,7 @@ export function deriveMetricCorrelationView(
   return plotView(matrixKit, {
     ...shared,
     matrix: flatMatrix,
-    colorScale: HEATMAP_COLOR_SCALE,
+    colorRamp: HEATMAP_COLOR_RAMP,
     colorValueRange: [-1, 1],
     nonFiniteColor: INACTIVE_COLOR,
     // A metric's correlation with itself is 1 by definition.

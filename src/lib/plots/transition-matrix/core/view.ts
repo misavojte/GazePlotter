@@ -1,4 +1,4 @@
-import { resolveScale } from '$lib/color/scale'
+import { resolveScale, scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { typographicMinus } from '$lib/shared/format'
@@ -38,7 +38,6 @@ export function deriveTransitionMatrixView(
   const noMetric = transitionData.noMetric ?? false
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
-  const effectiveColorScale = resolveScale(settings.colorScale, 'blues')
   const currentStimulusColorRange: [number, number] =
     settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0]
   let ownDataMax = 0
@@ -54,7 +53,7 @@ export function deriveTransitionMatrixView(
       labelIds: [...aoiList.map(a => String(a.id)), '-1'].slice(0, aoiLabels.length),
       xAxisTitle: TRANSITION_MATRIX_DEFAULTS.xLabel,
       yAxisTitle: TRANSITION_MATRIX_DEFAULTS.yLabel,
-      colorScale: effectiveColorScale,
+      colorRamp: resolveScale(settings.colorScale, 'blues'),
       colorValueRange: currentStimulusColorRange,
       autoMaxDecimals: 0,
       belowMinColor: settings.belowMinColor,
@@ -97,7 +96,7 @@ export function deriveTransitionMatrixView(
       meta: {
         ownDataMax,
         syncGroupKey: String(resolvedInstance?.id ?? 'none'),
-        colorScaleKey: effectiveColorScale.join('|'),
+        colorScaleKey: scaleKey(settings.colorScale),
         isDefaultColorRange:
           currentStimulusColorRange[0] === 0 && currentStimulusColorRange[1] === 0,
       },

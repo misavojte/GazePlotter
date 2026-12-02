@@ -9,13 +9,13 @@ import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveWindows, type LeftOut } from '$lib/data/engine/timeWindow'
 import {
   autoRadius,
-  blurGaussian,
   densityExtent,
   gridFor,
   isCoarseGrid,
-  kernelTaps,
   scopedFixations,
-  splatFixations,
+  stampFixations,
+  stampReach,
+  OUTSIDE_REACH,
 } from '$lib/metrics/core/fixationDensity'
 import type {
   FixationHeatmapPlotSettings,
@@ -154,8 +154,9 @@ function computeHeatmap(
 
   const grid = gridFor(extent, radius)
   const values = new Float32Array(grid.cols * grid.rows)
-  splatFixations(xs, ys, weights, count, grid, values)
-  blurGaussian(values, grid, kernelTaps(radius, grid.cell), new Float32Array(values.length))
+  stampFixations(xs, ys, weights, count, grid, radius, values)
+  const reach = new Float32Array(values.length).fill(OUTSIDE_REACH)
+  stampReach(xs, ys, weights, count, grid, radius, values, reach)
 
   // The peak over what is shown: heat is clipped to the media rect.
   let max = 0
@@ -174,6 +175,7 @@ function computeHeatmap(
     data: {
       grid,
       values,
+      reach,
       max,
       radius,
       coarse: isCoarseGrid(grid, radius),

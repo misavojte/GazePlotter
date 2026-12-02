@@ -5,13 +5,14 @@
  * draw it into a recording context.
  */
 import { describe, expect, it } from 'vitest'
+import { smoothRamp } from '$lib/color'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import type { SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { recordingContext } from './helpers/canvasRecorder'
 import { renderPlot } from '$lib/plots/shared/plotRender'
 
-const SCALE = ['#ffffff', '#000000']
+const SCALE = smoothRamp(['#ffffff', '#000000'])
 
 function input(over: Partial<MatrixInput> = {}): MatrixInput {
   return {
@@ -19,7 +20,7 @@ function input(over: Partial<MatrixInput> = {}): MatrixInput {
     labels: ['A', 'B'],
     xAxisTitle: 'To',
     yAxisTitle: 'From',
-    colorScale: SCALE,
+    colorRamp: SCALE,
     legendTitle: 'Transitions / count',
     getCellTooltip: (row, col) => [{ key: 'Cell', value: `${row},${col}` }],
     ...over,

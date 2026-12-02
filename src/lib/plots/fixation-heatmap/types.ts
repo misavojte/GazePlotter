@@ -68,6 +68,9 @@ export interface FixationHeatmapData {
   grid: GridGeometry
   /** Kernel-weighted map value per cell, row-major (cols x rows). */
   values: Float32Array
+  /** Per cell, how far inside the nearest fixation's radius it is (see
+   *  stampReach): where the edge of "someone looked here" runs between cells. */
+  reach: Float32Array
   /** Peak over the shown cells: inside the media rect with media, else all. */
   max: number
   radius: number

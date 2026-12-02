@@ -1,4 +1,4 @@
-import { migrateColorList } from '$lib/color/scale'
+import { migrateColorList, scaleRamp } from '$lib/color/scale'
 /**
  * The Metric Timeline kit (`evolving-metrics/core/kit.ts`): heatmap rows and the
  * overlay's density lines + mean/IQR aggregates. Pure functions, so no canvas
@@ -153,6 +153,10 @@ describe('metric timeline kit', () => {
     expect(b.lut).toBe(a.lut)
     expect(a.lut?.[0]).not.toBe(a.lut?.[255])
     expect(a.aggregates).toBeNull()
+
+    // A stepped scale: one entry per class, so band edges fall exactly at k/N.
+    const stepped = { ...scale, steps: 5 }
+    expect(sceneOf(input({ colorScale: stepped })).scene.lut).toEqual(scaleRamp(stepped).colors)
 
     const { scene, ctx } = sceneOf(input({ presentation: 'overlay' }))
     expect(scene.lut).toBeNull()

@@ -4,6 +4,7 @@
  * long and short labels, wide and narrow canvases.
  */
 import { describe, expect, it } from 'vitest'
+import { smoothRamp } from '$lib/color'
 import {
   axisTitleLineHeight,
   computeGradientLegendGeometry,
@@ -116,7 +117,7 @@ describe('gradient legend value labels stay inside the legend span', () => {
           y: 0,
           availableWidth,
           availableHeight: 80,
-          colorScale: ['#000', '#fff'],
+          colorRamp: smoothRamp(['#000', '#fff']),
           valueRange: [0.125, 0],
           effectiveMaxValue: 123.456,
           title: 'Fixation duration / ms',
