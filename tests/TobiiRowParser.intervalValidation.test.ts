@@ -20,13 +20,13 @@ import {
 } from './helpers/ingestAdapterHarness'
 
 const HEADER = [...TOBII_HEADER, 'AOI hit [scene - X]', 'AOI hit [scene - Y]']
-const CONFIG = '{"stimulusStartSuffix":"-0","stimulusEndSuffix":"-1"}'
+const CONFIG = { stimulusStartSuffix: '-0', stimulusEndSuffix: '-1' }
 const SETTINGS: ParseSettings = {
   type: 'tobii-with-event',
   rowDelimiter: '\n',
   columnDelimiter: '\t',
   encoding: 'utf-8',
-  userInputSetting: CONFIG,
+  userInputSetting: 'tobii-stimuli=markers -0;-1',
   headerRowId: 0,
 }
 

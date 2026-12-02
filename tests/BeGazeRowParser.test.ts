@@ -86,3 +86,52 @@ describe('BeGaze Deserializer - categories', () => {
     expect(outputs.map(o => o.categoryId)).toEqual([1, 1])
   })
 })
+
+describe('BeGaze Deserializer - fixation positions', () => {
+  const base =
+    'Event Start Trial Time [ms]\tEvent End Trial Time [ms]\tStimulus\tParticipant\tCategory\tAOI Name'
+
+  // Each header spelling the parser accepts: BeGaze writes the unit with
+  // and without a space before it.
+  const headers = [
+    ['spaced unit', 'Fixation Position X [px]', 'Fixation Position Y [px]'],
+    ['unit without space', 'Fixation Position X[px]', 'Fixation Position Y[px]'],
+  ] as const
+
+  for (const [label, xName, yName] of headers) {
+    it(`reads the position of a fixation (${label})`, () => {
+      const header = `${base}\t${xName}\t${yName}`.split('\t')
+      const sut = new BeGazeRowParser(header, '\t')
+      const { outputs, processRow } = createAdapterHarness(sut)
+      processRow('0\t100\tMap_A\tP1\tFixation\tRegion_1\t512.5\t384.25')
+      expect(outputs[0].spatial).toEqual({ x: 512.5, y: 384.25 })
+    })
+  }
+
+  it('gives a row with "-" in the position cells no position', () => {
+    const header =
+      `${base}\tFixation Position X [px]\tFixation Position Y [px]`.split('\t')
+    const sut = new BeGazeRowParser(header, '\t')
+    const { outputs, processRow } = createAdapterHarness(sut)
+    processRow('100\t150\tMap_A\tP1\tSaccade\t-\t-\t-')
+    expect(outputs[0].spatial).toBeNull()
+  })
+
+  it('reads the position columns wherever they stand in the header', () => {
+    const header =
+      'Fixation Position Y [px]\tEvent Start Trial Time [ms]\tEvent End Trial Time [ms]\tStimulus\tParticipant\tCategory\tFixation Position X [px]\tAOI Name'.split(
+        '\t'
+      )
+    const sut = new BeGazeRowParser(header, '\t')
+    const { outputs, processRow } = createAdapterHarness(sut)
+    processRow('20\t0\t100\tMap_A\tP1\tFixation\t10\tRegion_1')
+    expect(outputs[0].spatial).toEqual({ x: 10, y: 20 })
+  })
+
+  it('emits no position when the export has no position columns', () => {
+    const sut = new BeGazeRowParser(base.split('\t'), '\t')
+    const { outputs, processRow } = createAdapterHarness(sut)
+    processRow('0\t100\tMap_A\tP1\tFixation\tRegion_1')
+    expect(outputs[0]).not.toHaveProperty('spatial')
+  })
+})

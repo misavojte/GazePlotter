@@ -3,6 +3,7 @@ import IngestWorker from '$lib/data/ingest/worker?worker'
 import {
   addEventsModal,
   eventFileMappingModal,
+  ingestQuestionModal,
   mediaAssignmentModal,
 } from '$lib/modals/import/definitions'
 import { describeEventFiles, listNames } from '$lib/modals/import/add-events/summary'
@@ -30,7 +31,7 @@ import {
 } from '$lib/data/engine'
 import { matchMediaFilesToStimuli, mediaKindOf } from '$lib/data/media/stimulusMedia'
 import { buildStimulusMediaFromFile } from './mediaUpload'
-import { INGEST_PROMPTS } from './ingestPrompts'
+import { QUESTIONS } from '$lib/data/ingest/formats/questions'
 import type { IngestResult } from '$lib/data/ingest/kernel/result'
 import { defaultLayoutFor } from '$lib/workspace'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
@@ -149,7 +150,9 @@ class IngestWorkerClient {
     private readonly onFail: (failureMetadata: FileMetadataFailureType) => void,
     private readonly onProgress: (loaded: number, total: number) => void,
     private readonly ui: IngestUiServices,
-    private readonly quiet = false
+    private readonly quiet: boolean,
+    /** A closed question stopped the upload: nothing was read. */
+    private readonly onStopped: () => void
   ) {
     this.worker = new IngestWorker()
     this.worker.onmessage = this.handleMessage.bind(this)
@@ -246,7 +249,7 @@ class IngestWorkerClient {
     // Seeded HERE, on the main thread: the worker's segment writer emits an
     // empty list so it never bundles the metric registry.
     seedStarterMetrics(result.data)
-    this.handleData({ data: result.data, classified: result.settings })
+    this.handleData({ data: result.data, classified: result.settings, warnings: result.warnings })
   }
 
   private handleWorkspaceDone(
@@ -267,9 +270,11 @@ class IngestWorkerClient {
   private handleData({
     data,
     classified,
+    warnings,
   }: {
     data: DataType
     classified: ParseSettings
+    warnings?: string[]
   }): void {
     const parseDuration = this.settleWithSuccess('Read', formatEntityCounts(data))
     if (parseDuration === null) return
@@ -280,6 +285,7 @@ class IngestWorkerClient {
       parseSettings: classified,
       parseDate: new Date().toISOString(),
       parseDuration,
+      warnings,
       gazePlotterVersion: GAZEPLOTTER_VERSION,
       clientUserAgent: navigator.userAgent,
     }
@@ -396,40 +402,31 @@ class IngestWorkerClient {
     this.onFail(failureMetadata)
   }
 
-  private handlePromptRequest(promptId: string): void {
+  /** Asks the question. Closing it stops the upload: nothing was read, the data stays. */
+  private handlePromptRequest(id: string): void {
     this.parsingSumTime += Date.now() - this.parsingAnchorTime
-    this.openPrompt(promptId)
-      .then(userInput => {
+    const question = QUESTIONS.find(q => q.id === id)!
+    this.ui.modalState
+      .open({ ...ingestQuestionModal, title: question.title }, { question })
+      .then(answer => {
+        if (answer === null) {
+          if (!this.markSettled()) return
+          this.ui.toastState.addInfo('The question was closed, so nothing was loaded.')
+          this.onStopped()
+          return
+        }
         this.parsingAnchorTime = Date.now()
-        // The prompt modal is already popped by the time `open` resolves
-        // (finish/close pop before resolving) — closing here again would
-        // pop whatever unrelated modal happens to be active.
+        // `open` resolves after the modal is popped: closing again would pop another.
         this.postWorkerMessage(
-          { type: 'prompt-response', data: userInput },
-          { stage: 'dispatch-prompt-response', promptId }
+          { type: 'prompt-response', data: answer },
+          { stage: 'dispatch-prompt-response', promptId: id }
         )
       })
       .catch(error => {
-        this.handleError(error, { stage: 'ingest-prompt', promptId })
+        this.handleError(error, { stage: 'ingest-prompt', promptId: id })
       })
   }
 
-  private openPrompt(promptId: string): Promise<string> {
-    const spec = INGEST_PROMPTS[promptId]
-    if (!spec) {
-      return Promise.reject(
-        new Error(`Unknown ingest prompt requested by worker: ${promptId}`)
-      )
-    }
-    return this.ui.modalState.open(spec.modal, {}).then(value => {
-      if (value !== null) {
-        return value
-      }
-
-      if (spec.cancelToast) this.ui.toastState.addInfo(spec.cancelToast)
-      return spec.cancelValue
-    })
-  }
 }
 
 export class IngestService {
@@ -676,7 +673,12 @@ export class IngestService {
             modalState: this.deps.modalState,
             toastState: this.deps.toastState,
           },
-          quiet
+          quiet,
+          () => {
+            // Nothing was read: the previous dataset shows again.
+            this.explicitStatus = 'ready'
+            resolve(false)
+          }
         )
         client.sendFiles(eyeFiles)
       })

@@ -62,7 +62,7 @@ export interface FileMetadataSuccessType extends FileInputType {
    * records made by the app.
    */
   bytesRead?: number
-  /** Non-fatal notices of the parse, as said at the time (events outside any stimulus dropped, ...). Set by the command line. */
+  /** Non-fatal notices of the parse, as said at the time (events dropped, the eye read, ...). */
   warnings?: string[]
   gazePlotterVersion: string
   clientUserAgent: string // e.g. "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"

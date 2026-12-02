@@ -1,16 +1,10 @@
+import type { Answer } from '../../../kernel/question'
+
 /**
- * Keyed configuration carried in the Tobii prompt answer
- * (`ParseSettings.userInputSetting`). Serialized as JSON by the
- * tobii-parsing-input modal and parsed here. Producer and consumer ship in
- * the same build, so there is no versioning and no legacy fallback — a
- * value that fails to parse is a programming error, not a data condition.
- *
- * Every key is opt-in by presence; the empty config ('') means
- * media-column stimulus parsing. Stimulus keys match Event-row names by
- * suffix — the stripped remainder names the stimulus. Event extraction
- * carries no config at all: every non-system Event row imports as a
- * discrete event; interval semantics are applied post-import by the
- * event library's interval derivation (`$lib/data/engine/eventIntervals.ts`).
+ * How the Tobii parser finds stimuli. Keys are opt-in; `{}` is media-column
+ * parsing. Suffix keys match Event-row names; the rest names the stimulus.
+ * Events need no config: intervals are derived after import
+ * (`$lib/data/engine/eventIntervals.ts`).
  */
 export interface TobiiParsingConfig {
   /** Suffix of Event rows that OPEN a stimulus interval (name = rest). */
@@ -21,35 +15,18 @@ export interface TobiiParsingConfig {
   stimulusWeb?: true
 }
 
-export function parseTobiiUserInput(userInput: string): TobiiParsingConfig {
-  if (userInput === '') return {}
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(userInput)
-  } catch {
-    throw new Error(`Invalid Tobii parsing config: ${userInput}`)
+/** The config an answer names; none (no Event column) is media parsing. */
+export function tobiiConfig(answer: Answer | null): TobiiParsingConfig {
+  switch (answer?.word) {
+    case 'intervals':
+      return { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' }
+    case 'web':
+      return { stimulusWeb: true }
+    case 'markers':
+      return { stimulusStartSuffix: answer.params[0], stimulusEndSuffix: answer.params[1] }
+    default:
+      return {}
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`Invalid Tobii parsing config: ${userInput}`)
-  }
-  return parsed as TobiiParsingConfig
-}
-
-/** Canonical spelling: keys present iff active; empty config is ''. */
-export function serializeTobiiConfig(config: TobiiParsingConfig): string {
-  const clean = Object.fromEntries(
-    Object.entries(config).filter(
-      ([, value]) => value !== undefined && value !== ''
-    )
-  )
-  return Object.keys(clean).length === 0 ? '' : JSON.stringify(clean)
-}
-
-/** True when the config derives stimuli from Event rows (not media column). */
-export function hasEventDrivenStimuli(config: TobiiParsingConfig): boolean {
-  return Boolean(
-    config.stimulusWeb || config.stimulusStartSuffix || config.stimulusEndSuffix
-  )
 }
 
 /**

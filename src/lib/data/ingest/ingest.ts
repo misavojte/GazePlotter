@@ -21,6 +21,8 @@ import {
 import { FORMAT_REGISTRY, detectEnrichmentFormat } from './formats/registry'
 import type { EnrichmentFormatDefinition } from './kernel/format'
 import { IngestJob } from './kernel/job'
+import { answerWords } from './kernel/question'
+import { QUESTIONS } from './formats/questions'
 import type { IngestResult } from './kernel/result'
 import type { FileMetadataType, ParseSettings } from './types'
 import type { EventContribution } from './kernel/sink'
@@ -196,9 +198,7 @@ export function eventUpdatesMergedWithLoaded(
 }
 
 export interface IngestOptions {
-  /** Answers to format prompts by prompt id. Tobii exports with an Event
-   *  column ask 'tobii-parsing-input' (a JSON TobiiParsingConfig; '' for
-   *  media-column stimuli). An unanswered prompt is an error. */
+  /** Answers by question id, as typed: `{ 'begaze-eye': 'right' }`. An unanswered question is an error. */
   prompts?: Record<string, string>
 }
 
@@ -257,8 +257,9 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
         // the run stops, never guessed.
         prompt: async id => {
           const answer = options.prompts?.[id]
+          const question = QUESTIONS.find(q => q.id === id)!
           if (answer === undefined)
-            throw new Error(`The files need an answer to prompt '${id}'; pass prompts: { '${id}': value }`)
+            throw new Error(`${question.text} The answer is ${answerWords(question)}: pass prompts: { '${id}': answer }`)
           return answer
         },
         reportBytes: n => {

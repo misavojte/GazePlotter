@@ -394,7 +394,7 @@ Options for `set`:
 | Option | Meaning |
 | --- | --- |
 | `--do <operation, file, study or ->` | An [operation](#operations); a file of them, one a line; a study, whose analysis is replayed; or `-`, the lines piped in. Repeatable, applied in order, each reported; `set` only |
-| `--prompt <id=value>` | Answer a format question. A Tobii export with an Event column asks `tobii-parsing-input`: `media`, `intervals`, `web`, or `"markers <start> <end>"`; see below |
+| `--prompt <id=answer>` | Answer a format's question: a Tobii export with an Event column asks `tobii-stimuli` (`media`, `intervals`, `web`, or `"markers <start>;<end>"`); an SMI BeGaze export with events of both eyes asks `begaze-eye` (`left` or `right`). See below |
 | `--lenient` | Go on without what could not be applied (each listed), and exit 0; it does not correct a name |
 
 Options for `run`:
@@ -493,13 +493,13 @@ Exit codes:
 | 1 | An error: a file could not be read or parsed, a command or option is unknown, repeated, or invalid, no metrics were chosen, a file of operations cannot be read |
 | 2 | Nothing was computed or written, because something asked for could not be applied (each item is listed): a name, a field, a metric; or the table has no rows, also with `--lenient` |
 
-The Tobii question (a `set` option) is answered in words, as the app's dialog
-offers them: `media` (stimuli from the media column), `intervals` (Interval
-Events, `IntervalStart` and `IntervalEnd`), `web` (Web Stimulus Events), or
-`markers <start> <end>` with your own suffixes:
-`--prompt "tobii-parsing-input=markers _start _end"`. Words, not JSON: Windows
-PowerShell 5.1 drops the quotes inside an argument. Headlessly the question
-must be answered; the app asks in a dialog.
+A question (a `set` option) is answered with a word, as the app's dialog
+offers it, then any free text after a space, separated by `;`:
+`--prompt tobii-stimuli=intervals`, `--prompt "tobii-stimuli=markers _start;_end"`,
+`--prompt begaze-eye=right`. Headlessly a question must be answered; the app
+asks in a dialog. The answer is kept in the study as typed. See
+[Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/#stimulus-parsing) and
+[SMI BeGaze](/docs/upload-data/smi-begaze/#both-eyes).
 
 From R or Python, call the command and read the table (on Windows the
 executable is `npx.cmd`):

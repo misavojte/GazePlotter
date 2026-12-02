@@ -6,6 +6,11 @@
  * teaches what another refuses. No Node and no handlers here: the site reads it.
  */
 import { OPERATIONS } from './data/analysis/operations'
+import { QUESTIONS } from './data/ingest/formats/questions'
+import { answerForms } from './data/ingest/kernel/question'
+
+/** Each question's answers: `begaze-eye=left|right`. */
+const QUESTION_FORMS = QUESTIONS.map(q => `${q.id}=${answerForms(q).join('|')}`).join(', ')
 
 export interface CommandText {
   /** Its row in the command list: arguments, then what it does. */
@@ -23,7 +28,7 @@ export const COMMAND_TEXT = {
     synopsis: ['<study> [files...]', 'Make the study from recordings, or change it: the one command that writes and reads recordings'],
     help: `  The study comes first and is made when it is not there; recordings follow with their CSV event files, and are added to a study that is there. Every call is logged in the study.
   --do <line|file|study|->  An operation (help operations), a file of them, a study (its analysis), or - (piped in); repeatable, in order
-  --prompt <id=value>      Answer a format question. Tobii with an Event column: tobii-parsing-input=media|intervals|web, or "...=markers <start> <end>"
+  --prompt <id=answer>     Answer a format's question: ${QUESTION_FORMS}
   --lenient                Go on without what could not be applied (each listed), and exit 0
 `,
     example: 'gazeplotter set study.gazeplotter rec.tsv events.csv',
@@ -77,7 +82,7 @@ ${operations}
 
 Pass several in a UTF-8 file (\`--do ops.txt\`: the analysis to keep and cite) or piped in (\`--do -\`); a study's whole analysis with \`--do other.gazeplotter\`. One on the command line: double quotes outside, single inside, which passes in every shell, Windows PowerShell 5.1 too: \`--do "selection aois Faces = 'Women faces' 'Children faces'"\`.
 
-Rules: exit 0 done, 1 error, 2 something not applied (each listed on stderr) or an empty table. Never add \`--lenient\` to get past a name error: it skips, it does not correct. Times are milliseconds (\`--end 5\` is 5 ms). Drop the \`No_AOI\` and \`Any_Fixation\` rows before summing over AOIs; an empty value is undefined. A Tobii Pro Lab export with an Event column asks where its stimuli come from: \`--prompt tobii-parsing-input=media\` (or \`intervals\`, \`web\`, \`"tobii-parsing-input=markers <start> <end>"\`). To report, keep \`<table>.run.json\` with the study: they hold the version, the hashes of the inputs, and every metric's line.
+Rules: exit 0 done, 1 error, 2 something not applied (each listed on stderr) or an empty table. Never add \`--lenient\` to get past a name error: it skips, it does not correct. Times are milliseconds (\`--end 5\` is 5 ms). Drop the \`No_AOI\` and \`Any_Fixation\` rows before summing over AOIs; an empty value is undefined. A format that needs a decision asks it before reading, and nothing is read until it is answered: \`--prompt <id>=<answer>\`, from ${QUESTION_FORMS}; quote an answer that holds spaces. To report, keep \`<table>.run.json\` with the study: they hold the version, the hashes of the inputs, and every metric's line.
 
 `
 }

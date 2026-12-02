@@ -9,7 +9,7 @@ import { ingest } from '$lib/data/ingest/ingest'
 import { DiskFile } from './diskFile'
 import type { Io } from './io'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
-import { TOBII_PROMPT, TOBII_WORDS, tobiiAnswer, type Values } from './options'
+import type { Values } from './options'
 
 export const UNREADABLE = 'no such file, or it cannot be read'
 
@@ -137,21 +137,16 @@ const brief = (line: string) => (line.length > 70 ? `${line.slice(0, 67)}...` : 
  * `operations`: the lines as given.
  */
 export async function load(paths: string[], values: Values, io: Io) {
-  // The Tobii answer is given in words (checked with the options) and passed on as the parser's config.
-  const prompts = Object.fromEntries(
-    values.prompt.map(pair => {
-      const [id, value] = pair.split(/=(.*)/s)
-      return [id, id === TOBII_PROMPT ? (tobiiAnswer(value) ?? value) : value]
-    })
-  )
+  // Checked with the options; passed on as typed.
+  const prompts = Object.fromEntries(values.prompt.map(pair => pair.split(/=(.*)/s)))
   const { lines: operations, from, writers } = await operationsOf(values.do, io)
   const files = await open(paths)
   const started = performance.now()
   const loaded = await ingest(files, { prompts }).catch(error => {
     // The engine words this hint for code callers.
     const message = (error instanceof Error ? error.message : String(error)).replace(
-      /pass prompts: \{ '([^']+)': value \}/,
-      (_, id: string) => (id === TOBII_PROMPT ? `pass --prompt ${id}=<answer>: ${TOBII_WORDS} (media: stimuli from the media column)` : `pass --prompt ${id}=<value>`)
+      /pass prompts: \{ '([^']+)': answer \}/,
+      'pass --prompt $1=<answer>'
     )
     throw new Error(`${paths.join(', ')}: ${message}`)
   })

@@ -120,7 +120,7 @@ describe('TobiiRowParser — multi-stimulus mapped columns', () => {
 
     const { outputs } = runTobiiParser(
       rows,
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}',
+      { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' },
       HEADER
     )
 
@@ -172,7 +172,7 @@ describe('TobiiRowParser — multi-stimulus mapped columns', () => {
 
     const { outputs } = runTobiiParser(
       rows,
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}',
+      { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' },
       HEADER
     )
     const walk = outputs.filter(o => o.stimulus === '01-walk')
@@ -211,7 +211,7 @@ describe('TobiiRowParser — multi-stimulus mapped columns', () => {
     rows.push(tobiiRow({ ts: ts + STEP, event: '05-free IntervalEnd', cells: {} }, header))
     const { outputs } = runTobiiParser(
       rows,
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}',
+      { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' },
       header
     )
     const free = outputs.filter(o => o.stimulus === '05-free')
@@ -271,7 +271,7 @@ describe('TobiiRowParser — multi-stimulus mapped columns', () => {
       }),
     ]
 
-    const { outputs } = runTobiiParser(rows, '', MEDIA_HEADER)
+    const { outputs } = runTobiiParser(rows, {}, MEDIA_HEADER)
 
     expect(outputs.length).toBeGreaterThan(0)
     // categoryId 0 == Fixation (per TobiiRowParser.getCategoryId)

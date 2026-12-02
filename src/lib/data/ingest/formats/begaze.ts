@@ -1,7 +1,8 @@
 import { defineRowFormat } from './lib/rows/defineRowFormat'
-import { BeGazeRowParser } from './lib/rows/BeGazeRowParser'
+import { BeGazeRowParser, hasBothEyes } from './lib/rows/BeGazeRowParser'
+import { BEGAZE_EYE } from './questions'
 
-/** SMI BeGaze event-statistics TSV export. */
+/** SMI BeGaze event-statistics TSV export; asks which eye when it holds both. */
 export const beGazeFormat = defineRowFormat({
   ids: ['begaze'],
   displayName: 'SMI BeGaze',
@@ -11,10 +12,13 @@ export const beGazeFormat = defineRowFormat({
       ? 'begaze'
       : null,
   columnDelimiter: '\t',
+  ask: { question: BEGAZE_EYE, when: (_, probe) => hasBothEyes(probe.slice, probe.rowDelimiter, '\t') },
   createRowParser: ctx =>
     new BeGazeRowParser(
       ctx.header,
       ctx.settings.columnDelimiter,
-      ctx.settings.encoding
+      ctx.settings.encoding,
+      (ctx.answer?.word as 'left' | 'right' | undefined) ?? null,
+      ctx.fileName
     ),
 })

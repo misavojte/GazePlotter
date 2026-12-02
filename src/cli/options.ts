@@ -1,4 +1,6 @@
 import type { ParseArgsConfig } from 'node:util'
+import { QUESTIONS } from '$lib/data/ingest/formats/questions'
+import { answerWords, readAnswer } from '$lib/data/ingest/kernel/question'
 
 export const OPTIONS = {
   do: { type: 'string', multiple: true, default: [] as string[] },
@@ -54,31 +56,15 @@ export function runProblems({ format, decimal, start, end, codebook, out }: Valu
   return problems
 }
 
-/** The question a Tobii export with an Event column asks: where its stimuli come from. */
-export const TOBII_PROMPT = 'tobii-parsing-input'
-export const TOBII_WORDS = 'media, intervals, web, or "markers <start> <end>"'
-
-/**
- * The Tobii answer in words, as the app's dialog offers it, turned into the
- * parser's config; `null` for anything else. Words, not JSON: PowerShell 5.1
- * drops the quotes inside an argument, and `{"stimulusWeb":true}` arrives broken.
- */
-export function tobiiAnswer(words: string): string | null {
-  const [kind, ...rest] = words.trim().split(/\s+/)
-  if (rest.length === 0 && kind === 'media') return ''
-  if (rest.length === 0 && kind === 'intervals') return JSON.stringify({ stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' })
-  if (rest.length === 0 && kind === 'web') return JSON.stringify({ stimulusWeb: true })
-  if (rest.length === 2 && kind === 'markers') return JSON.stringify({ stimulusStartSuffix: rest[0], stimulusEndSuffix: rest[1] })
-  return null
-}
-
 /** Every problem with set's `--prompt` values. */
 export const promptProblems = ({ prompt }: Values): string[] =>
   prompt.flatMap(pair => {
-    if (!pair.includes('=')) return [`--prompt is id=value, not ${pair}.`]
-    const [id, value] = pair.split(/=(.*)/s)
-    if (id !== TOBII_PROMPT || tobiiAnswer(value) !== null) return []
-    return [`--prompt ${TOBII_PROMPT}= takes ${TOBII_WORDS}, not ${value === '' ? 'nothing' : value}.`]
+    if (!pair.includes('=')) return [`--prompt is id=answer, not ${pair}.`]
+    const [id, answer] = pair.split(/=(.*)/s)
+    const question = QUESTIONS.find(q => q.id === id)
+    if (!question) return [`--prompt: no format asks ${id}; the questions are ${QUESTIONS.map(q => q.id).join(', ')}.`]
+    if (readAnswer(question, answer)) return []
+    return [`--prompt ${id}= takes ${answerWords(question)}, not ${answer === '' ? 'nothing' : answer}.`]
   })
 
 /** A time bound: ms from 0, or an event's displayed name with an optional offset (`Task start+200`); `null` otherwise. */

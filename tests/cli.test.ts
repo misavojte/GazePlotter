@@ -304,7 +304,7 @@ describe('cli', () => {
         '--format is long or wide, not csv.\n' +
         '--end 3 is not after --start 5. See --help.\n'
     )
-    expect(await error('set', 'x.gazeplotter', rec, '--prompt', 'x')).toBe('gazeplotter: --prompt is id=value, not x. See --help.\n')
+    expect(await error('set', 'x.gazeplotter', rec, '--prompt', 'x')).toBe('gazeplotter: --prompt is id=answer, not x. See --help.\n')
     const seconds = await call(['run', made, '--metrics', 'visitCount', '--end', '8'])
     expect(seconds.code).toBe(0)
     expect(seconds.err).toBe('warning: --end 8 is 8 ms (8 s = 8000)\n')
@@ -910,24 +910,54 @@ describe('--out', () => {
   })
 })
 
-describe('the Tobii question, in words', () => {
-  it('takes media, intervals, web or markers, and says so for anything else', async () => {
+describe('a format question, answered in words', () => {
+  it('Tobii: takes media, intervals, web or markers, and says so for anything else', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-tobii-'))
     const tsv = join(dir, 'tobii.tsv')
     await writeFile(tsv, testMobileTsvData)
     const asked = await call(['set', join(dir, 'a.gazeplotter'), tsv])
     expect(asked.code).toBe(1)
-    expect(asked.err).toContain('pass --prompt tobii-parsing-input=<answer>: media, intervals, web, or "markers <start> <end>"')
-    const intervals = await call(['set', join(dir, 'b.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    expect(asked.err).toContain('The answer is media, intervals, web or markers <start>;<end>: pass --prompt tobii-stimuli=<answer>')
+    const intervals = await call(['set', join(dir, 'b.gazeplotter'), tsv, '--prompt', 'tobii-stimuli=intervals'])
     expect(intervals.code).toBe(0)
-    expect(JSON.parse((await call(['inspect', join(dir, 'b.gazeplotter')])).out).source.read.prompt).toBe(
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
-    )
-    // The same as the suffixes written out; JSON is not taken, as PowerShell 5.1 drops its quotes.
-    const markers = await call(['set', join(dir, 'c.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input=markers IntervalStart IntervalEnd'])
+    expect(JSON.parse((await call(['inspect', join(dir, 'b.gazeplotter')])).out).source.read.prompt).toBe('tobii-stimuli=intervals')
+    // The same as the suffixes written out, which may hold spaces.
+    const markers = await call(['set', join(dir, 'c.gazeplotter'), tsv, '--prompt', 'tobii-stimuli=markers IntervalStart;IntervalEnd'])
     expect(markers.code).toBe(0)
-    expect((await call(['set', join(dir, 'd.gazeplotter'), tsv, '--prompt', 'tobii-parsing-input={stimulusWeb:true}'])).err).toContain(
-      '--prompt tobii-parsing-input= takes media, intervals, web, or "markers <start> <end>", not {stimulusWeb:true}.'
+    expect((await call(['set', join(dir, 'd.gazeplotter'), tsv, '--prompt', 'tobii-stimuli={stimulusWeb:true}'])).err).toContain(
+      '--prompt tobii-stimuli= takes media, intervals, web or markers <start>;<end>, not {stimulusWeb:true}.'
+    )
+  })
+
+  it('BeGaze: takes left or right', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-begaze-'))
+    const txt = join(dir, 'begaze.txt')
+    await writeFile(
+      txt,
+      [
+        'Stimulus\tParticipant\tCategory\tEye L/R\tEvent Start Trial Time [ms]\tEvent End Trial Time [ms]\tAOI Name',
+        'Map_A\tP1\tFixation\tRight\t0\t100\tRegion_1',
+        'Map_A\tP1\tFixation\tLeft\t0\t100\tRegion_1',
+      ].join('\n')
+    )
+    const asked = await call(['set', join(dir, 'a.gazeplotter'), txt])
+    expect(asked.code).toBe(1)
+    expect(asked.err).toContain('The answer is left or right: pass --prompt begaze-eye=<answer>')
+    const right = await call(['set', join(dir, 'b.gazeplotter'), txt, '--prompt', 'begaze-eye=right'])
+    expect(right.code).toBe(0)
+    expect(right.err).toContain('right eye used')
+    expect(JSON.parse((await call(['inspect', join(dir, 'b.gazeplotter')])).out).source.read.prompt).toBe('begaze-eye=right')
+    expect((await call(['set', join(dir, 'c.gazeplotter'), txt, '--prompt', 'begaze-eye=both'])).err).toContain(
+      '--prompt begaze-eye= takes left or right, not both.'
+    )
+  })
+
+  it('names the questions for an id no format asks', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-question-'))
+    const csv = join(dir, 'rec.csv')
+    await writeFile(csv, 'Time,Participant,Stimulus,AOI\n0,P1,S,A\n')
+    expect((await call(['set', join(dir, 'a.gazeplotter'), csv, '--prompt', 'tobii-parsing-input=media'])).err).toContain(
+      '--prompt: no format asks tobii-parsing-input; the questions are tobii-stimuli, begaze-eye.'
     )
   })
 })
@@ -1027,15 +1057,15 @@ describe('where operations come from', () => {
     // Another format puts time 0 elsewhere: refused.
     const tsv = await file('tobii.tsv', testMobileTsvData)
     const kept = await sha256(first)
-    const other = await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    const other = await call(['set', first, tsv, '--prompt', 'tobii-stimuli=intervals'])
     expect(other.code).toBe(1)
     expect(other.err).toContain('formats put time 0 in different places')
     // It guards what is written: --lenient does not get past it.
-    expect((await call(['set', first, tsv, '--prompt', 'tobii-parsing-input=intervals', '--lenient'])).code).toBe(1)
+    expect((await call(['set', first, tsv, '--prompt', 'tobii-stimuli=intervals', '--lenient'])).code).toBe(1)
     expect(await sha256(first)).toBe(kept)
     // The same rule when the formats come in one call: no study is made.
     const mixed = join(dir, 'mixed.gazeplotter')
-    const both = await call(['set', mixed, rec, tsv, '--prompt', 'tobii-parsing-input=intervals'])
+    const both = await call(['set', mixed, rec, tsv, '--prompt', 'tobii-stimuli=intervals'])
     expect(both.code).toBe(1)
     expect(both.err).toContain('formats put time 0 in different places')
     expect(existsSync(mixed)).toBe(false)

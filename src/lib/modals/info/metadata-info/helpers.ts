@@ -402,11 +402,10 @@ export function buildMetadataCsvReport(
     lines.push(
       `Column Delimiter,"${JSON.stringify(input.fileMetadata.parseSettings.columnDelimiter)}"`
     )
-    if ('userInputSetting' in input.fileMetadata.parseSettings) {
-      lines.push(
-        `User Input Setting,${input.fileMetadata.parseSettings.userInputSetting || '(empty)'}`
-      )
+    if (input.fileMetadata.parseSettings.userInputSetting) {
+      lines.push(`Answer,${csvCell(input.fileMetadata.parseSettings.userInputSetting)}`)
     }
+    for (const note of input.fileMetadata.warnings ?? []) lines.push(`Note,${csvCell(note)}`)
   }
 
   if (input.dataExclusions.length > 0) {

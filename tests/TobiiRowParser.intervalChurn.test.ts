@@ -16,8 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import { tobiiRow, runTobiiParser } from './helpers/ingestAdapterHarness'
 
-const INTERVAL_CONFIG =
-  '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
+const INTERVAL_CONFIG = { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' }
 
 describe('TobiiRowParser — interval start-time map under churn', () => {
   it('parses thousands of open/close cycles without spinning (tombstone purge)', () => {

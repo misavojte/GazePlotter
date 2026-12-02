@@ -270,11 +270,10 @@ describe('the same file in any encoding and row ending imports identically', () 
     return lines.join('\n')
   })()
 
-  const intervals = '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
   const files: Array<[string, string, string]> = [
     ['plain.csv', csv, ''],
-    ['media.tsv', mediaTsv, ''],
-    ['interval.tsv', mediaTsv, intervals],
+    ['media.tsv', mediaTsv, 'media'],
+    ['interval.tsv', mediaTsv, 'intervals'],
     ['mobile.tsv', testMobileTsvData.trimEnd(), ''],
   ]
   const variants: Array<[TextEncoding, string, boolean]> = [

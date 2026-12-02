@@ -78,7 +78,7 @@ function buildRows(header: string[]): string[] {
 }
 
 function runAdapter(header: string[], rows: string[]) {
-  const adapter = new TobiiRowParser(header, '', '\t')
+  const adapter = new TobiiRowParser(header, {}, '\t')
   const { outputs, processRows } = createAdapterHarness(adapter)
   processRows(rows, { finalize: true })
   return outputs

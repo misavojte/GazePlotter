@@ -2,7 +2,7 @@
 
 GazePlotter supports the upload of data from the SMI BeGaze eye-tracking software, which is currently unfortunately no longer supported. Some researchers still use this software, and we want to support them in visualizing their data.
 
-From SMI BeGaze, you can visualize eye-tracking AOI data with all timeline types (absolute, relative, and ordinal). You can also upload dynamic AOI visibility information as event data.
+From SMI BeGaze, you can visualize eye-tracking AOI data with all timeline types (absolute, relative, and ordinal). With fixation positions in the export, the [Scanpath](/docs/visualizations/scanpath/) and [Fixation Heatmap](/docs/visualizations/fixation-heatmap/) work too. You can also upload dynamic AOI visibility information as event data.
 
 ## Export & upload basic data
 
@@ -32,6 +32,16 @@ Make sure that columns are separated by a tabulator (`tab`) and decimal separato
 Then click `Export` to export the data.
 
 The exported `.csv` file can be then simply uploaded to the workspace by clicking the `Import` button (see [Workspace Overview](/docs/workspace/)) and selecting this file for upload.
+
+### Fixation positions
+
+To use the plots that need positions, also check `Fixation Position X [px]` and `Fixation Position Y [px]`. Each fixation then stores its position: the mean of its samples, in stimulus pixels with the origin at the top left. Rows other than fixations get no position. The export works without these columns; position-based plots are then unavailable.
+
+### Both eyes
+
+With `Eye L/R` in the export, BeGaze writes every event once per eye. GazePlotter reads one eye, so no fixation is counted twice: when the file holds events of both eyes, the upload asks which eye to use (in the command line, `--prompt begaze-eye=left` or `right`). Closing the question loads nothing. Rows of neither eye, such as separators, are read as before, and an export with one eye, or with binocular events, is not asked.
+
+After loading, a note in Metadata gives the eye used and the fixations of each eye, with how many are identical in both (same start and end), for example `right eye used. Fixations: left 91,556, right 91,484; 90,627 identical in both`. Report the eye and these numbers in your methods.
 
 ### Data with overlaying AOIs
 

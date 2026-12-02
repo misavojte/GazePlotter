@@ -30,14 +30,14 @@ Click **Import** in the workspace and select the `.tsv` file.
 
 ### Stimulus parsing
 
-After parsing, GazePlotter asks how to split the recording into stimuli:
+With an `Event` column in the export, GazePlotter asks before reading how to split the recording into stimuli (in the command line, `--prompt tobii-stimuli=<answer>`):
 
-- **Media Column**: Use the `Presented Stimulus name` column. For screen-based experiments.
-- **Interval Events**: Use `IntervalStart` / `IntervalEnd` markers in the Event column. For glasses experiments.
-- **Web Stimulus Events**: Treat each visited URL as its own stimulus.
-- **Custom Markers**: Define your own start/end marker strings (e.g. `_start;_end`).
+- **Media column** (`media`, chosen when the question opens): the `Presented Stimulus name` column. For screen-based experiments.
+- **Interval events** (`intervals`): `IntervalStart` and `IntervalEnd` markers in the Event column. For glasses experiments.
+- **Web stimulus events** (`web`): each visited URL is a stimulus.
+- **Your own events** (`markers <start>;<end>`): events whose names end in your start and end suffixes, for example `markers _start;_end`. A suffix may hold spaces.
 
-Pick one and click **Load data**. Custom markers must be exactly a start and an end marker separated by `;`.
+Closing the question loads nothing. The answer is kept with the data and shown in Metadata.
 
 ### Spatial coordinates
 
