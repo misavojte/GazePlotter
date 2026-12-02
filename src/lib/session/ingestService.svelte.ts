@@ -6,12 +6,16 @@ import {
   ingestQuestionModal,
   mediaAssignmentModal,
 } from '$lib/modals/import/definitions'
-import { describeEventFiles, listNames } from '$lib/modals/import/add-events/summary'
+import { describeEventFiles } from '$lib/modals/import/add-events/summary'
 import {
   processAoiVisibilityFromText,
   buildEventChannelsFromParsed,
 } from '$lib/modals/import/shared/aoiVisibilityServices'
-import { mergeIntoStimulusMap, type StimulusMap } from '$lib/data/ingest/formats/csvEvent'
+import {
+  describeUnmatchedEvents,
+  mergeIntoStimulusMap,
+  type StimulusMap,
+} from '$lib/data/ingest/formats/csvEvent'
 import {
   csvEventContributions,
   eventOnlyDataset,
@@ -936,12 +940,7 @@ export class IngestService {
     }
 
     const built = eventOnlyDataset(contributions)
-    warnings.push(...built.warnings)
-    if (warnings.length > 0) {
-      this.deps.toastState.addWarning(
-        `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
-      )
-    }
+    this.warnCsvParse([...warnings, ...built.warnings])
 
     // The load is now committed, so the selection into the grid it replaces
     // dies here (parity with the eye-tracking path above).
@@ -1001,38 +1000,9 @@ export class IngestService {
     if (choice === null) return false
     if (choice === 'new') return 'new'
 
-    const stimulusMap = csv.stimulusMap
-    if (legacyFiles.length > 0) {
-      const legacy = await this.mapLegacyEventFiles(legacyFiles)
-      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
-      else if (stimulusMap.size === 0) {
-        this.deps.toastState.addInfo('Event file mapping was cancelled. No events were added.')
-        return false
-      }
-    }
-
-    this.warnCsvParse(events.warnings)
-    const { rows, stimuli, participants } = csv.unmatched
-    if (rows > 0) {
-      const named = [
-        stimuli.length > 0 &&
-          `stimulus ${listNames(stimuli.map(name => `"${name}"`))}`,
-        participants.length > 0 &&
-          `participant ${listNames(participants.map(name => `"${name}"`))}`,
-      ].filter(Boolean)
-      this.deps.toastState.addWarning(
-        `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
-      )
-    }
-
-    const merged = eventUpdatesMergedWithLoaded(engine, stimulusMap)
-    if (merged.updates.length === 0) {
-      this.deps.toastState.addInfo(
-        'No events were added: every file was skipped or had no matching rows.'
-      )
-      return false
-    }
+    const merged = await this.collectEventUpdates(csv, events.warnings, legacyFiles)
     if (
+      !merged ||
       !this.deps.applyCommand({
         type: 'importEventData',
         updates: merged.updates,
@@ -1046,6 +1016,41 @@ export class IngestService {
       `Added ${countText(channels, 'event channel')} to ${countText(stimulusCount, 'stimulus', 'stimuli')}.`
     )
     return true
+  }
+
+  /**
+   * Both imports onto a loaded dataset end here: XML/JSON files assigned in
+   * Map Event Files, the CSV warnings and unmatched rows reported, then the
+   * merge into the loaded channels (not replacing them: the gaze files may
+   * have brought events of their own, Tobii's Event column for one). Null,
+   * with the reason told, when nothing is left to add.
+   */
+  private async collectEventUpdates(
+    csv: ReturnType<typeof resolveCsvEvents>,
+    parseWarnings: string[],
+    legacyFiles: File[]
+  ): Promise<ReturnType<typeof eventUpdatesMergedWithLoaded> | null> {
+    const stimulusMap = csv.stimulusMap
+    if (legacyFiles.length > 0) {
+      const legacy = await this.mapLegacyEventFiles(legacyFiles)
+      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
+      else if (stimulusMap.size === 0) {
+        this.deps.toastState.addInfo('Event file mapping was cancelled. No events were added.')
+        return null
+      }
+    }
+    this.warnCsvParse(parseWarnings)
+    const skipped = describeUnmatchedEvents(csv.unmatched)
+    if (skipped) this.deps.toastState.addWarning(skipped)
+
+    const merged = eventUpdatesMergedWithLoaded(this.deps.engine, stimulusMap)
+    if (merged.updates.length === 0) {
+      this.deps.toastState.addInfo(
+        'No events were added: every file was skipped or had no matching rows.'
+      )
+      return null
+    }
+    return merged
   }
 
   /** Map Event Files for XML/JSON event files; null when it was cancelled. */
@@ -1103,41 +1108,15 @@ export class IngestService {
     if (!engine.metadata) return
 
     const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
-
-    // Unified stimulus map for merging both sources
-    const stimulusMap: StimulusMap = new Map()
-
-    // --- Process legacy (XML/JSON) event files via mapping modal ---
-    if (legacyFiles.length > 0) {
-      const legacy = await this.mapLegacyEventFiles(legacyFiles)
-      if (!legacy && csvFiles.length === 0) {
-        this.deps.toastState.addInfo(
-          'Event file mapping was cancelled. Data loaded without events.'
-        )
-        return
-      }
-      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
-    }
-
-    // --- Process CSV event files (no modal needed) ---
     const events = await csvEventContributions(csvFiles)
-    this.warnCsvParse([
-      ...events.warnings,
-      ...resolveCsvEvents(engine, events.byFile, stimulusMap).warnings,
-    ])
+    const merged = await this.collectEventUpdates(
+      resolveCsvEvents(engine, events.byFile),
+      events.warnings,
+      legacyFiles
+    )
+    if (!merged) return
 
-    // Merged into the loaded channels, not replacing them: the gaze files may
-    // have brought events of their own (Tobii's Event column, for one).
-    const mergedUpdates = eventUpdatesMergedWithLoaded(engine, stimulusMap).updates
-
-    if (mergedUpdates.length === 0) {
-      this.deps.toastState.addInfo(
-        'No event data was added: every file was skipped or had no matching rows.'
-      )
-      return
-    }
-
-    engine.updateEventDataBatch(mergedUpdates)
+    engine.updateEventDataBatch(merged.updates)
     // This mutation runs outside the command bus, after plots have already
     // derived from the freshly-reset grid — bump the redraw epoch or the
     // imported events stay invisible until an unrelated command fires.

@@ -150,8 +150,8 @@ describe('cli', () => {
       'stimulus,participant,eventName,start,duration\nS,P9,Task start,1,0\nS,P9,Task start,2,0\nS,P9,Task start,3,0\n'
     )
     const stray = await run(['run', rec, strays, '--metrics', 'timeToFirstFixation'])
-    expect(stray.err.match(/Participant "P9"/g)).toHaveLength(1)
-    expect(stray.err).toContain('Participant "P9" not found, 3 event rows skipped')
+    expect(stray.err.match(/participant "P9"/g)).toHaveLength(1)
+    expect(stray.err).toContain('Skipped 3 event rows with no loaded participant "P9".')
     const ttff = (...range: string[]) => run(['run', rec, events, '--metrics', 'timeToFirstFixation', ...range])
     const fromEvent = await ttff('--start', 'Task start', '--out', join(dir, 'ev.csv'))
     expect(fromEvent.code).toBe(0)
