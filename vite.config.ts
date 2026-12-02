@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { sveltekit } from '@sveltejs/kit/vite'
 import { defineConfig } from 'vitest/config'
 import pkg from './package.json'
@@ -24,6 +25,13 @@ export default defineConfig({
     // Node globals, but modules compiled for the CLIENT (the code the app
     // runs) instead of SSR — see tests/env/nodeClient.js.
     environment: './tests/env/nodeClient.js',
+    // A component imported without a DOM must not set up the DOM: see tests/env/noDomSetup.js.
+    alias: [
+      {
+        find: /^svelte\/internal\/init-operations$/,
+        replacement: fileURLToPath(new URL('./tests/env/noDomSetup.js', import.meta.url)),
+      },
+    ],
     // Keeps compiled modules on disk between runs (keyed by file content, config and lockfile): a warm run is ~2x faster.
     experimental: { fsModuleCache: true },
   },
