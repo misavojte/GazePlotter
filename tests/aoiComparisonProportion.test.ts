@@ -81,7 +81,7 @@ describe('bar plot — proportion metric (noticed rate)', () => {
     }
     const view = aoiComparisonDefinition.view.deriveView(engine, settings)!
     // Full params on the plot (reproducible); the point here is NO statistic suffix.
-    expect(view.input.axisLabel).toBe('Was fixated / % · Min fixations 1 · Min dwell 0 ms')
+    expect(view.input.axisLabel).toBe('Was fixated / % (Min fixations 1; Min dwell 0 ms)')
     expect(view.input.axisLabel).not.toMatch(/CI|SD|IQR/)
   })
 

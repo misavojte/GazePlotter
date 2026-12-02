@@ -6,6 +6,7 @@ defineMetric({
   label: 'Relative dwell time',
   description: "Per AOI: dwell time as a percentage of the participant's total fixation time on the stimulus. Normalises attention across participants with different overall scan durations.",
   unit: '%',
+  emptyWhen: 'There is no fixation time at all (within the time range or window): a share of nothing.',
   category: 'duration',
   rawShape: 'aoi-vector',
   windowUnit: 'ms',

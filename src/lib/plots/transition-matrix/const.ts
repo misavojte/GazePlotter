@@ -1,4 +1,5 @@
-import { buildMetricLabel, timeRangeQualifier } from '$lib/plots/shared'
+import { buildMetricLabel } from '$lib/plots/shared'
+import { rangeQualifierOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { MetricInstance } from '$lib/metrics'
 
 export const TRANSITION_MATRIX_DEFAULTS = {
@@ -22,12 +23,14 @@ export const TRANSITION_MATRIX_DEFAULTS = {
 export function getLegendTitle(
   instance: MetricInstance | null | undefined,
   hideNoAoi = false,
-  timelineStart = 0,
-  timelineEnd = 0
+  range: TimelineRangeSettings = {}
 ): string {
   return buildMetricLabel(instance, {
     fallback: 'Transition value',
     projection: 'full',
-    extra: [hideNoAoi && 'No-AOI excluded', timeRangeQualifier(timelineStart, timelineEnd)],
+    extra: [
+      hideNoAoi && 'No-AOI excluded',
+      rangeQualifierOf(range),
+    ],
   })
 }

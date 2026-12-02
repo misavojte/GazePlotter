@@ -172,9 +172,9 @@
   import { createSelectionSession } from './selectionSession.svelte'
   import {
     idKeyedSelection,
-    referencedSelectionIds,
     selectionChips,
   } from './selectionAdapters'
+  import { referencedSelectionIds } from '$lib/data/selectionIds'
 
   interface Props {
     config: MergeAxisModalConfig<K, TSel>

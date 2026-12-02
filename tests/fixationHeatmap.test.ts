@@ -1,15 +1,17 @@
+import { migrateColorList, paletteScale, scaleRamp, smoothRamp } from '$lib/color/scale'
 import { describe, it, expect, vi } from 'vitest'
 import { ALL_CAPS, makeTestEngine, testInstance } from './helpers/testEngine'
 import { query } from '../src/lib/metrics'
 import {
   SIGMA_PER_RADIUS,
-  blurGaussian,
   bucketFixations,
   fixationsWithin,
   gridFor,
   isCoarseGrid,
-  kernelTaps,
-  splatFixations,
+  kernelProfile,
+  stampFixations,
+  stampReach,
+  OUTSIDE_REACH,
   autoRadius,
 } from '../src/lib/metrics/core/fixationDensity'
 import { getFixationHeatmapData } from '../src/lib/plots/fixation-heatmap/core/transformer'
@@ -21,7 +23,6 @@ import {
   heatmapNotes,
   niceCeil,
 } from '../src/lib/plots/fixation-heatmap/core/view'
-import { formatAmount } from '../src/lib/plots/fixation-heatmap/core/tooltip'
 import { fixationHeatmapDefinition } from '../src/lib/plots/fixation-heatmap/definition'
 import type {
   FixationHeatmapData,
@@ -51,7 +52,7 @@ const settings = (over: Partial<FixationHeatmapPlotSettings> = {}): FixationHeat
   normalization: 'share',
   radius: 30,
   view: 'heatmap',
-  colorScale: ['#ffeda0', '#fd8d3c', '#bd0026'],
+  colorScale: migrateColorList(['#ffeda0', '#fd8d3c', '#bd0026']),
   scaleMax: 0,
   opacity: 70,
   maskColor: '#000000',
@@ -67,14 +68,16 @@ function ok(result: FixationHeatmapTransformResult): FixationHeatmapData {
   return result.data
 }
 
-/** Reference kernel: the continuous tapered Gaussian that `kernelTaps` samples. */
+/** Reference kernel: the round tapered Gaussian, straight from its formula. */
 function kernelAt(dx: number, dy: number, radius: number): number {
   const sigma = radius * SIGMA_PER_RADIUS
   const floor = Math.exp(-4.5)
-  const g = (d: number) =>
-    Math.abs(d) >= radius ? 0 : (Math.exp(-(d * d) / (2 * sigma * sigma)) - floor) / (1 - floor)
-  return g(dx) * g(dy)
+  const d2 = dx * dx + dy * dy
+  return d2 >= radius * radius ? 0 : (Math.exp(-d2 / (2 * sigma * sigma)) - floor) / (1 - floor)
 }
+
+/** A reach grid for hand-made values: inside someone's radius exactly where positive. */
+const reachOf = (values: number[]) => Float32Array.from(values, v => (v > 0 ? 1 : -1))
 
 /** Deterministic pseudo-random sequence (tests must not flake). */
 function rng(seed: number) {
@@ -104,45 +107,47 @@ describe('density kernel', () => {
     const xs = Float32Array.from(points.map(p => p[0]))
     const ys = Float32Array.from(points.map(p => p[1]))
     const ws = Float32Array.from(points.map(p => p[2]))
-    splatFixations(xs, ys, ws, points.length, grid, values)
+    stampFixations(xs, ys, ws, points.length, grid, R, values)
     return { grid, values }
   }
 
   it('peaks at the weight on a cell centre and at least 0.97 w between cells', () => {
     const { grid } = mapOf([])
     const centre = grid.x0 + 32.5 * grid.cell
-    const onCentre = mapOf([[centre, centre, 100]])
-    blurGaussian(onCentre.values, onCentre.grid, kernelTaps(R, grid.cell), new Float32Array(onCentre.values.length))
-    expect(Math.max(...onCentre.values)).toBeCloseTo(100, 3)
+    expect(Math.max(...mapOf([[centre, centre, 100]]).values)).toBeCloseTo(100, 3)
     const corner = grid.x0 + 32 * grid.cell
-    const between = mapOf([[corner, corner, 100]])
-    blurGaussian(between.values, between.grid, kernelTaps(R, grid.cell), new Float32Array(between.values.length))
-    expect(Math.max(...between.values)).toBeGreaterThanOrEqual(97)
+    expect(Math.max(...mapOf([[corner, corner, 100]]).values)).toBeGreaterThanOrEqual(97)
   })
 
-  it('is zero from R on along each axis, and at most 1 % at radius R on the diagonal', () => {
-    expect(kernelAt(R, 0, R)).toBe(0)
-    expect(kernelAt(0, -R, R)).toBe(0)
-    expect(kernelAt(R + 1, R + 1, R)).toBe(0)
-    expect(kernelAt(0, 0, R)).toBe(1)
-    expect(kernelAt(R / Math.SQRT2, R / Math.SQRT2, R)).toBeLessThanOrEqual(0.01)
-    const taps = kernelTaps(R, 2.5)
-    expect(taps[taps.length - 1]).toBe(0)
+  it('is round: 1 at the centre, the same at any angle, exactly 0 from R on in every direction', () => {
+    expect(kernelProfile(0)).toBe(1)
+    expect(kernelProfile(1)).toBe(0)
+    expect(kernelProfile(1.5)).toBe(0)
+    for (const q of [0.1, 0.37, 0.5, 0.81, 0.999]) {
+      const d = R * Math.sqrt(q)
+      expect(kernelProfile(q)).toBeCloseTo(kernelAt(d, 0, R), 5)
+      expect(kernelProfile(q)).toBeCloseTo(kernelAt(d / Math.SQRT2, d / Math.SQRT2, R), 5)
+    }
   })
 
-  it('splatting conserves mass', () => {
-    const next = rng(1)
-    const points: [number, number, number][] = Array.from({ length: 50 }, () => [next() * 100, next() * 100, 1 + next() * 9])
-    const { values } = mapOf(points)
-    const mass = points.reduce((a, p) => a + p[2], 0)
-    expect(values.reduce((a, v) => a + v, 0)).toBeCloseTo(mass, 2)
+  it('reaches exactly the disc of radius R around a fixation: "someone looked here"', () => {
+    const x = 47.3
+    const y = 52.9
+    const { grid, values } = mapOf([[x, y, 10]])
+    for (let j = 0; j < grid.rows; j++) {
+      for (let i = 0; i < grid.cols; i++) {
+        const d = Math.hypot(grid.x0 + (i + 0.5) * grid.cell - x, grid.y0 + (j + 0.5) * grid.cell - y)
+        // Clear of float rounding at the rim: inside is painted, outside is exactly 0.
+        if (d < R * 0.999) expect(values[j * grid.cols + i]).toBeGreaterThan(0)
+        if (d >= R) expect(values[j * grid.cols + i]).toBe(0)
+      }
+    }
   })
 
-  it('matches the continuous kernel at the true fixation positions within 3.5 % of the peak', () => {
+  it('matches the continuous kernel at the true fixation positions within 0.01 % of the peak', () => {
     const next = rng(7)
     const points: [number, number, number][] = Array.from({ length: 20 }, () => [next() * 100, next() * 100, 50 + next() * 200])
     const { grid, values } = mapOf(points)
-    blurGaussian(values, grid, kernelTaps(R, grid.cell), new Float32Array(values.length))
     let peak = 0
     let worst = 0
     for (let j = 0; j < grid.rows; j++) {
@@ -155,7 +160,7 @@ describe('density kernel', () => {
         worst = Math.max(worst, Math.abs(values[j * grid.cols + i] - exact))
       }
     }
-    expect(worst / peak).toBeLessThan(0.035)
+    expect(worst / peak).toBeLessThan(1e-4)
   })
 
   it('bounds the bucket table for a tiny radius and still answers exactly', () => {
@@ -294,7 +299,7 @@ describe('getFixationHeatmapData', () => {
   it('reuses the map across view-only edits and recomputes when its inputs change', () => {
     const e = engine()
     const first = ok(getFixationHeatmapData(e, settings()))
-    expect(ok(getFixationHeatmapData(e, settings({ view: 'opacity', opacity: 40, scaleMax: 3, colorScale: ['#000000', '#ffffff'] })))).toBe(first)
+    expect(ok(getFixationHeatmapData(e, settings({ view: 'opacity', opacity: 40, scaleMax: 3, colorScale: migrateColorList(['#000000', '#ffffff']) })))).toBe(first)
     expect(ok(getFixationHeatmapData(e, settings({ normalization: 'mean' })))).not.toBe(first)
     e.metadata!.participants.data[0][1] = 'Renamed'
     const renamed = ok(getFixationHeatmapData(e, settings()))
@@ -342,24 +347,103 @@ describe('background', () => {
 
 describe('heat image', () => {
   it('fades in from transparent and reaches full opacity at the top', () => {
-    const lut = heatLut(['#ffeda0', '#fd8d3c', '#bd0026'], 0.7)
+    const lut = heatLut(smoothRamp(['#ffeda0', '#fd8d3c', '#bd0026']), 0.7)
     expect(lut[0] >>> 24).toBe(0)
     expect(lut[lut.length - 1] >>> 24).toBe(Math.round(0.7 * 255))
     expect(fadeIn(0)).toBe(0)
     expect(fadeIn(1)).toBe(1)
     const out = new Uint32Array(3)
-    paintHeat(Float32Array.from([0, 50, 500]), 100, lut, out)
+    paintHeat(Float32Array.from([0, 50, 500]), reachOf([0, 50, 500]), 3, 1, 1, 100, lut, out)
     expect(out[0]).toBe(0)
     expect(out[2]).toBe(lut[lut.length - 1])
   })
 
+  it('paints a stepped scale wherever anyone looked: first class from just above 0, no fade', () => {
+    const source = scaleRamp({ ...paletteScale('ylorrd'), steps: 5 })
+    const lut = heatLut(source, 0.7)
+    const alphaAt = (v: number) => {
+      const out = new Uint32Array(1)
+      paintHeat(Float32Array.from([v]), reachOf([v]), 1, 1, 1, 100, lut, out)
+      return out[0] >>> 24
+    }
+    const full = Math.round(0.7 * 255)
+    // Nobody: clear. Anybody, however little: the first class, full opacity.
+    expect([alphaAt(0), alphaAt(0.001), alphaAt(10), alphaAt(50), alphaAt(100)]).toEqual([0, full, full, full, full])
+  })
+
+  it('upsamples by interpolating values, so a stepped scale keeps hard contours', () => {
+    const source = scaleRamp({ ...paletteScale('ylorrd'), steps: 5 })
+    const lut = heatLut(source, 1)
+    // Two cells, 0.1 and 0.9 of the top: band 0 and band 4, with the edges of
+    // bands 1–3 between their centres.
+    const factor = 8
+    const out = new Uint32Array(2 * factor)
+    paintHeat(Float32Array.from([10, 90]), reachOf([10, 90]), 2, 1, factor, 100, lut, out)
+    const opaque = (hex: string) => {
+      const n = parseInt(hex.slice(1), 16)
+      return ((255 << 24) | ((n & 0xff) << 16) | (n & 0xff00) | (n >> 16)) >>> 0
+    }
+    const bands = source.colors.map(opaque)
+    // Every texel is a class colour, never a blend of two, and the classes run in order.
+    const seen = Array.from(out, px => bands.indexOf(px))
+    expect(seen.every(b => b >= 0)).toBe(true)
+    expect(seen).toEqual([...seen].sort((a, b) => a - b))
+    expect([seen[0], seen.at(-1)]).toEqual([0, 4])
+    expect(new Set(seen).size).toBe(5)
+    // Factor 1 is each cell's own value.
+    const one = new Uint32Array(2)
+    paintHeat(Float32Array.from([10, 90]), reachOf([10, 90]), 2, 1, 1, 100, lut, one)
+    expect([bands.indexOf(one[0]), bands.indexOf(one[1])]).toEqual([0, 4])
+  })
+
+  it('paints the edge of where anyone looked on the circles of the fixations, between cells', () => {
+    const R = 30
+    const grid = gridFor({ x: 0, y: 0, width: 100, height: 100 }, R)
+    const n = grid.cols * grid.rows
+    const xs = Float32Array.of(41.3, 63.7)
+    const ys = Float32Array.of(48.9, 57.2)
+    const ws = Float32Array.of(1, 2)
+    const values = new Float32Array(n)
+    const reach = new Float32Array(n).fill(OUTSIDE_REACH)
+    stampFixations(xs, ys, ws, 2, grid, R, values)
+    stampReach(xs, ys, ws, 2, grid, R, values, reach)
+    const lut = heatLut(scaleRamp({ ...paletteScale('ylorrd'), steps: 5 }), 1)
+    const f = 6
+    const out = new Uint32Array(n * f * f)
+    paintHeat(values, reach, grid.cols, grid.rows, f, 3, lut, out)
+    const at = (t: number) => ((t + 0.5) / f) * grid.cell
+    let checked = 0
+    for (let ty = 0; ty < grid.rows * f; ty++) {
+      for (let tx = 0; tx < grid.cols * f; tx++) {
+        const x = grid.x0 + at(tx)
+        const y = grid.y0 + at(ty)
+        const d = Math.min(Math.hypot(x - xs[0], y - ys[0]), Math.hypot(x - xs[1], y - ys[1]))
+        // Off the rim by a quarter cell either way, the texel is decided (on a
+        // plain arc it is within a hundredth; where two circles meet, within a tenth).
+        if (Math.abs(d - R) < grid.cell * 0.25) continue
+        expect(out[ty * grid.cols * f + tx] >>> 24 > 0).toBe(d < R)
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(out.length * 0.9)
+  })
+
   it('draws the legend from the same table, composited over white', () => {
-    const lut = heatLut(['#000000', '#ffffff'], 1)
-    const ramp = legendRamp(lut, 5)
+    const lut = heatLut(smoothRamp(['#000000', '#ffffff']), 1)
+    const ramp = legendRamp(lut).colors
     expect(ramp[0]).toBe('#ffffff')
-    expect(ramp[4]).toBe('#ffffff')
-    const dark = legendRamp(heatLut(['#000000', '#000000'], 0.5), 2)
-    expect(dark[1]).toBe('#7f7f7f')
+    expect(ramp.at(-1)).toBe('#ffffff')
+    const dark = legendRamp(heatLut(smoothRamp(['#000000', '#000000']), 0.5)).colors
+    expect(dark.at(-1)).toBe('#7f7f7f')
+  })
+
+  it('keys a stepped scale with one flat band per class, as the map paints them', () => {
+    const source = scaleRamp({ ...paletteScale('ylorrd'), steps: 5 })
+    const lut = heatLut(source, 1)
+    const ramp = legendRamp(lut, source)
+    expect(ramp.stepped).toBe(true)
+    // Every class is opaque, so its key is the class colour itself.
+    expect(ramp.colors).toEqual(source.colors)
   })
 
   it('masks fully where nobody looked and clears linearly to the top', () => {
@@ -367,11 +451,12 @@ describe('heat image', () => {
     expect(lut[0]).toBe(((Math.round(0.9 * 255) << 24) | (0x30 << 16) | (0x20 << 8) | 0x10) >>> 0)
     expect(lut[lut.length - 1] >>> 24).toBe(0)
     const out = new Uint32Array(3)
-    paintHeat(Float32Array.from([0, 50, 500]), 100, lut, out, lut[0])
+    paintHeat(Float32Array.from([0, 50, 500]), reachOf([0, 50, 500]), 3, 1, 1, 100, lut, out, lut[0])
     expect(out[0]).toBe(lut[0])
     expect(out[1] >>> 24).toBeCloseTo(0.45 * 255, -1)
     expect(out[2]).toBe(lut[lut.length - 1])
-    expect(legendRamp(maskLut('#000000', 1), 2)).toEqual(['#000000', '#ffffff'])
+    const mask = legendRamp(maskLut('#000000', 1)).colors
+    expect([mask[0], mask.at(-1)]).toEqual(['#000000', '#ffffff'])
   })
 })
 
@@ -379,28 +464,20 @@ describe('labels', () => {
   it('titles the colour: quantity, R, N, time range', () => {
     const data = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ timelineStart: 1000 })))
     expect(heatmapLegendTitle(settings({ timelineStart: 1000 }), data)).toBe(
-      'Fixation duration share / % · R = 30 · N = 1 · t ≥ 1000 ms'
+      'Fixation duration share / % (R = 30; N = 1; t ≥ 1000 ms)'
     )
     const all = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ normalization: 'mean' })))
     expect(heatmapLegendTitle(settings({ normalization: 'mean', scaleMax: 5 }), all)).toBe(
-      'Fixation duration / ms · R = 30 · N = 2'
+      'Fixation duration / ms (R = 30; N = 2)'
     )
     const auto = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ radius: 0 })))
-    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ · R = [\d.]+ · N = 2$/)
+    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ \(R = [\d.]+; N = 2\)$/)
   })
 
   it('notes only what the map leaves out', () => {
     const data = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings()))
     expect(heatmapNotes(data, false)).toEqual(['1 fixation without coordinates'])
     expect(heatmapNotes(data, true)).toEqual(['Video frame drawn only under a map of its moment', '1 fixation without coordinates'])
-  })
-
-  it('formats amounts in plain digits, never grouping thousands', () => {
-    expect(formatAmount(12345.6)).toBe('12346')
-    expect(formatAmount(1380)).toBe('1380')
-    expect(formatAmount(-2500)).toBe('-2500')
-    expect(formatAmount(8.32)).toBe('8.3')
-    expect(formatAmount(0.0123)).toBe('0.012')
   })
 
   it('rounds the auto top up at the third significant digit', () => {
@@ -468,9 +545,11 @@ describe('color sync', () => {
 describe('playback frames', () => {
   const engine = () => engineOf([[], [P0, P1]])
   const parked = (over: Partial<FixationHeatmapPlotSettings> = {}) => ok(getFixationHeatmapData(engine(), settings(over)))
-  const close = (got: Float32Array, want: Float32Array, digits = 4) => {
+  // Frames sum fixations in settle order, the parked map in its own: equal to
+  // float32 rounding, a few parts in 10^7 of the value.
+  const close = (got: Float32Array, want: Float32Array) => {
     expect(got.length).toBe(want.length)
-    for (let k = 0; k < want.length; k++) expect(got[k]).toBeCloseTo(want[k], digits)
+    for (let k = 0; k < want.length; k++) expect(Math.abs(got[k] - want[k])).toBeLessThanOrEqual(1e-5 * Math.max(1, Math.abs(want[k])))
   }
 
   it('carries each mapped fixation\'s times and the last end', () => {
@@ -526,7 +605,7 @@ describe('playback frames', () => {
     const cut = ok(getFixationHeatmapData(one, settings({ timelineEnd: 400 })))
     const frame = heatmapFrame(data, 0, 400, 'duration', 'share')
     // P0 spent 400 of its 1500 ms inside the window.
-    close(frame.values, cut.values.map(v => (v * 400) / 1500) as Float32Array, 3)
+    close(frame.values, cut.values.map(v => (v * 400) / 1500) as Float32Array)
   })
 
   it('an empty or reversed window maps nothing', () => {
@@ -546,5 +625,110 @@ describe('playback frames', () => {
     // Consecutive frames live in different buffers, so the one on screen is never overwritten.
     expect(early.values).not.toBe(full.values)
     expect(again.values).not.toBe(early.values)
+  })
+
+  /** Many participants with many short fixations, clustered: enough to snapshot and prune. */
+  function crowd(seed: number, accumulate: 'duration' | 'count' = 'duration') {
+    const next = rng(seed)
+    const people: Fix[][] = Array.from({ length: 12 }, () => {
+      const out: Fix[] = []
+      for (let t = 0; t < 6000; ) {
+        const d = 80 + next() * 400
+        const c = next() < 0.6 ? [100, 100] : [300, 200]
+        out.push([t, t + d, c[0] + (next() - 0.5) * 160, c[1] + (next() - 0.5) * 120])
+        t += d + next() * 60
+      }
+      return out
+    })
+    return ok(getFixationHeatmapData(engineOf([[], people]), settings({ accumulate, radius: 25 })))
+  }
+
+  /** How many entries differ (bit for bit). */
+  function differing(a: ArrayLike<number>, b: ArrayLike<number>): number {
+    expect(a.length).toBe(b.length)
+    let n = 0
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) n++
+    return n
+  }
+
+  /** A frame painted on a stepped scale at 3 texels per cell. */
+  const steppedLut = heatLut(scaleRamp({ ...paletteScale('ylorrd'), steps: 7 }), 1)
+  function painted(d: FixationHeatmapData): Uint32Array {
+    const out = new Uint32Array(d.grid.cols * d.grid.rows * 9)
+    paintHeat(d.values, d.reach, d.grid.cols, d.grid.rows, 3, Math.max(d.max, 1e-9), steppedLut, out)
+    return out
+  }
+
+  /** A frame from scratch: no earlier frames, no snapshots, nothing carried. */
+  const fresh = (data: FixationHeatmapData, start: number, end: number, accumulate: 'duration' | 'count') =>
+    heatmapFrame(data, start, end, accumulate, 'share', createFrameScratch())
+
+  it('a frame depends only on its window, never on how the playhead got there', () => {
+    for (const accumulate of ['duration', 'count'] as const) {
+      const data = crowd(5, accumulate)
+      const scratch = createFrameScratch()
+      // Play, seek back, scrub, jump ahead, then a trailing window.
+      const windows: [number, number][] = [
+        ...[300, 900, 1700, 2600, 4100].map(t => [0, t] as [number, number]),
+        [0, 1200], [0, 5900], [0, 650], [0, 650], [0, 3333],
+        [2000, 2500], [2100, 2600], [2200, 2700],
+      ]
+      for (const [start, end] of windows) {
+        const frame = heatmapFrame(data, start, end, accumulate, 'share', scratch)
+        const want = fresh(data, start, end, accumulate)
+        expect(differing(frame.values, want.values)).toBe(0)
+        // Reach is only stamped where painting reads it, which depends on the
+        // batches it came in: compare what it paints.
+        expect(differing(painted(frame), painted(want))).toBe(0)
+        expect(frame.summary.fixations).toBe(want.summary.fixations)
+        expect(frame.xs.length).toBe(frame.summary.fixations)
+        // The seeks back within the accumulate run restored snapshots.
+        if (start === 0 && end === 3333) expect(scratch.snapshots.length).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('a frame equals stamping every fixation of its window directly', () => {
+    const data = crowd(9)
+    const { grid, radius } = data
+    for (const [start, end] of [[0, 2750], [1000, 1800]] as [number, number][]) {
+      const frame = fresh(data, start, end, 'duration')
+      const n = frame.xs.length
+      const ws = new Float32Array(n)
+      for (let k = 0; k < n; k++) {
+        const p = data.participants[frame.participantIndex[k]]
+        ws[k] = (100 * frame.raw[k]) / p.total / data.participants.length
+      }
+      const values = new Float32Array(grid.cols * grid.rows)
+      stampFixations(frame.xs, frame.ys, ws, n, grid, radius, values)
+      close(frame.values, values)
+    }
+  })
+
+  it('reach stamped only where it is read paints exactly like the full reach', () => {
+    const data = crowd(13)
+    const { grid, radius } = data
+    // The full reach, cell by cell: 1 − (d / R)² to the nearest fixation.
+    const full = new Float32Array(grid.cols * grid.rows).fill(OUTSIDE_REACH)
+    for (let j = 0; j < grid.rows; j++) {
+      for (let i = 0; i < grid.cols; i++) {
+        const cx = grid.x0 + (i + 0.5) * grid.cell
+        const cy = grid.y0 + (j + 0.5) * grid.cell
+        let best = OUTSIDE_REACH
+        for (let k = 0; k < data.xs.length; k++) best = Math.max(best, 1 - ((cx - data.xs[k]) ** 2 + (cy - data.ys[k]) ** 2) / radius ** 2)
+        full[j * grid.cols + i] = best
+      }
+    }
+    const lut = heatLut(scaleRamp({ ...paletteScale('ylorrd'), steps: 7 }), 1)
+    for (const f of [1, 3, 7]) {
+      const size = grid.cols * grid.rows * f * f
+      const pruned = new Uint32Array(size)
+      const exact = new Uint32Array(size)
+      paintHeat(data.values, data.reach, grid.cols, grid.rows, f, data.max, lut, pruned)
+      paintHeat(data.values, full, grid.cols, grid.rows, f, data.max, lut, exact)
+      let differ = 0
+      for (let t = 0; t < size; t++) if (pruned[t] !== exact[t]) differ++
+      expect(differ).toBe(0)
+    }
   })
 })

@@ -75,6 +75,86 @@ describe('segment export AOI narrowing', () => {
   })
 })
 
+describe('individual CSV zip entry names', () => {
+  it('replaces path separators and reserved characters, leaves clean names alone', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: 'Task 1/2:a', content: 'x' },
+        { fileName: 'Plain', content: 'y' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual(['Plain_export.csv', 'Task 1 2 a_export.csv'])
+  })
+
+  it('suffixes names that collide after sanitising instead of dropping one', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: 'A/B', content: '1' },
+        { fileName: 'A:B', content: '2' },
+        { fileName: 'A*B', content: '3' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual([
+      'A B_export (2).csv',
+      'A B_export (3).csv',
+      'A B_export.csv',
+    ])
+  })
+
+  it('treats names differing only by case as collisions, keeping original casing', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: 'a', content: '1' },
+        { fileName: 'A', content: '2' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual(['A_export (2).csv', 'a_export.csv'])
+  })
+
+  it('treats precomposed and combining-accent forms of a name as collisions, keeping emitted names', async () => {
+    const { buildTabularExport } = await import('../src/lib/data/export/controller')
+    const { readBlobZip } = await import('../src/lib/data/zip/blobZip')
+    const precomposed = 'é'
+    const decomposed = 'é'
+    const payload = await buildTabularExport(
+      'individual-csv',
+      'export',
+      '',
+      () => '',
+      () => [
+        { fileName: precomposed, content: '1' },
+        { fileName: decomposed, content: '2' },
+      ]
+    )
+    const entries = await readBlobZip(payload.content as Blob)
+    expect([...entries.keys()].sort()).toEqual([
+      `${decomposed}_export (2).csv`,
+      `${precomposed}_export.csv`,
+    ])
+  })
+})
+
 describe('segment export round trip', () => {
   it('re-imports a multi-AOI segment as separate AOIs', async () => {
     const { ingest } = await import('../src/lib/data/ingest/ingest')

@@ -1,12 +1,11 @@
 import { BinaryBufferReader, AoiGroupReader, EventBufferReader } from '../binary'
 import {
   mergeParticipants as applyParticipantMerge,
-  unmergeParticipants as applyParticipantUnmerge,
 } from '../merge/mergeParticipants'
 import {
   mergeStimuli as applyStimulusMerge,
-  unmergeStimuli as applyStimulusUnmerge,
 } from '../merge/mergeStimuli'
+import { recordedEntry, unmergeEntry } from '../merge/applyMerges'
 import { StimulusMediaStore } from '../media/mediaStore.svelte'
 import type {
   NameSelection,
@@ -18,6 +17,7 @@ import type {
   ExtendedInterpretedDataType,
   MergeLogEntry,
   MetricInstance,
+  Palette,
   ParticipantsSelection,
   EntitySelection,
   StimulusMedia,
@@ -247,6 +247,12 @@ export class DataEngine {
     if (this.metadata) this.metadata.metricInstances = instances
   }
 
+  /** Replaces the workspace's own palettes wholesale. Only the `updatePalettes`
+   *  command handler calls this (one undo step per library edit). */
+  setPalettes(palettes: Palette[]) {
+    if (this.metadata) this.metadata.palettes = palettes
+  }
+
   updateEventDataBatch(updates: EventDataUpdate[]) {
     const meta = this.metadata
     if (!meta) return
@@ -403,22 +409,29 @@ export class DataEngine {
     axis: 'participant' | 'stimulus',
     representativeId: number,
     memberIds: number[],
-    at: number
+    at: number,
+    /** The entry this merge remakes (an undone un-merge, a group left as it was): see `recordedEntry`. */
+    recorded?: MergeLogEntry
   ) {
     const data = this.toDataType()
     if (!data) return
     const fold =
       axis === 'participant' ? applyParticipantMerge : applyStimulusMerge
-    this.loadDataset(fold(data, representativeId, memberIds, at))
+    this.loadDataset(fold(data, representativeId, memberIds, at, recorded))
+  }
+
+  /** What a merge in the log needs to be remade exactly as it is now. */
+  recordedMerge(entry: MergeLogEntry): MergeLogEntry | undefined {
+    const data = this.toDataType()
+    return data ? recordedEntry(data, entry) : undefined
   }
 
   /** Exact inverse of {@link mergeEntities}; the log entry carries its axis. */
   unmergeEntities(entry: MergeLogEntry) {
     const data = this.toDataType()
     if (!data) return
-    const unfold =
-      entry.axis === 'participant' ? applyParticipantUnmerge : applyStimulusUnmerge
-    this.loadDataset(unfold(data, entry))
+    // Through the log, so that a merge made since on the other axis is unwound and remade around it.
+    this.loadDataset(unmergeEntry(data, entry))
   }
 
   get segments() {

@@ -18,6 +18,7 @@ import { blankDataset, mergeEvents, type EventContribution } from '../kernel/sin
 import type { DataType } from '$lib/data/types'
 import { seededEventsSelection } from '$lib/data/types'
 import { csvDelimiterOfHeader } from './lib/rows/csvDelimiter'
+import { countText } from '$lib/shared/format'
 
 const REQUIRED_COLUMNS = [
   'stimulus',
@@ -131,8 +132,16 @@ export function resolveContributionsForEngine(
   participantsData: string[][],
   participantCount: number,
   aoiData?: string[][][]
-): { stimulusMap: StimulusMap; warnings: string[] } {
+): { stimulusMap: StimulusMap; warnings: string[]; unmatched: UnmatchedEventRows } {
   const warnings: string[] = []
+  const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
+  // Rows skipped per unknown name: one warning per name, not one per row.
+  const skipped = { stimulus: new Map<string, number>(), participant: new Map<string, number>() }
+  const noteUnmatched = (names: string[], name: string, kind: 'stimulus' | 'participant') => {
+    unmatched.rows++
+    if (!names.includes(name)) names.push(name)
+    skipped[kind].set(name, (skipped[kind].get(name) ?? 0) + 1)
+  }
 
   // Build name→id lookup maps (check both original [0] and displayed [1] names)
   const stimulusLookup = new Map<string, number>()
@@ -152,9 +161,7 @@ export function resolveContributionsForEngine(
   for (const contribution of contributions) {
     const stimulusId = stimulusLookup.get(contribution.stimulus)
     if (stimulusId === undefined) {
-      warnings.push(
-        `Stimulus "${contribution.stimulus}" not found, row skipped`
-      )
+      noteUnmatched(unmatched.stimuli, contribution.stimulus, 'stimulus')
       continue
     }
 
@@ -163,9 +170,7 @@ export function resolveContributionsForEngine(
     if (contribution.participant !== '*') {
       const pid = participantLookup.get(contribution.participant)
       if (pid === undefined) {
-        warnings.push(
-          `Participant "${contribution.participant}" not found, row skipped`
-        )
+        noteUnmatched(unmatched.participants, contribution.participant, 'participant')
         continue
       }
       participantId = pid
@@ -213,7 +218,21 @@ export function resolveContributionsForEngine(
     }
   }
 
-  return { stimulusMap, warnings }
+  for (const kind of ['stimulus', 'participant'] as const)
+    for (const [name, count] of skipped[kind])
+      warnings.push(`${kind === 'stimulus' ? 'Stimulus' : 'Participant'} "${name}" not found, ${countText(count, 'event row')} skipped`)
+
+  return { stimulusMap, warnings, unmatched }
+}
+
+/** Rows that matched no loaded stimulus or participant: counted and named,
+ *  so the caller can report them instead of dropping them silently. */
+export type UnmatchedEventRows = {
+  rows: number
+  /** Unknown stimulus names, unique, in file order. */
+  stimuli: string[]
+  /** Unknown participant names, unique, in file order. */
+  participants: string[]
 }
 
 /**

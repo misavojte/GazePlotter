@@ -608,7 +608,6 @@
     border-radius: var(--rounded-md);
     background-color: var(--c-lightgrey);
     border: 1px solid var(--c-border);
-    box-shadow: var(--shadow-sm);
   }
 
   .drop-title {

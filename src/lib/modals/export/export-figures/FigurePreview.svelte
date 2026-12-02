@@ -104,7 +104,7 @@
 
   .stage {
     background-color: white;
-    box-shadow: var(--shadow);
+    outline: 1px solid var(--c-border);
   }
 
   .figure {

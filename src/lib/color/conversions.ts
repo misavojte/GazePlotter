@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import { detectColorFormat } from './validation'
 
 /**
@@ -32,7 +33,7 @@ export function rgbToHex(r: number, g: number, b: number): string {
     '#' +
     [r, g, b]
       .map(x => {
-        const hex = Math.max(0, Math.min(255, Math.round(x))).toString(16)
+        const hex = clamp(Math.round(x), 0, 255).toString(16)
         return hex.length === 1 ? '0' + hex : hex
       })
       .join('')
@@ -117,8 +118,8 @@ export function hsvToRgb(
 ): { r: number; g: number; b: number } {
   // Normalize hue to [0, 360) for calculation, but handle 360 specifically
   const hCalc = h === 360 ? 0 : ((h % 360) + 360) % 360
-  const sNorm = Math.max(0, Math.min(100, s)) / 100
-  const vNorm = Math.max(0, Math.min(100, v)) / 100
+  const sNorm = clamp(s, 0, 100) / 100
+  const vNorm = clamp(v, 0, 100) / 100
 
   const c = vNorm * sNorm
   const x = c * (1 - Math.abs(((hCalc / 60) % 2) - 1))

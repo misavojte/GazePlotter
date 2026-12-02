@@ -4,6 +4,7 @@
   import Select from '$lib/shared/components/Select.svelte'
   import { HelpText, Section, ModalButtons } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
+  import { countText, formatSecondsAt } from '$lib/shared/format'
   import type { IntervalDraftPreview } from '$lib/data/engine'
   import {
     buildEventDataWithIntervalChannels,
@@ -137,12 +138,12 @@
     if (policy === 'lenient') {
       return `⚠ ${preview.pairedCount} paired · ${preview.skippedCount} skipped`
     }
-    return `✗ ${preview.skippedCount} error${preview.skippedCount === 1 ? '' : 's'}`
+    return `✗ ${countText(preview.skippedCount, 'error')}`
   }
 
   const describeDetail = (preview: IntervalDraftPreview, index: number) => {
     const error = preview.errors[index]
-    const where = `${error.stimulus} · ${error.participant} at ${(error.timeMs / 1000).toFixed(2)} s`
+    const where = `${error.stimulus} · ${error.participant} ${formatSecondsAt(error.timeMs / 1000)}`
     const what =
       error.kind === 'double-start'
         ? `'${error.startChannel}' (${where}): a new start occurred while one was still open`
@@ -162,7 +163,7 @@
       workspace.apply({ type: 'updateEventData', ...update, source })
     }
     toastState.addSuccess(
-      `Created ${drafts.length} interval channel${drafts.length === 1 ? '' : 's'}`
+      `Created ${countText(drafts.length, 'interval channel')}`
     )
     // Resolve `true` so the host modal knows the data changed underneath
     // it; an untouched Back resolves `null` via plain close().
@@ -418,7 +419,7 @@
     ? [{ label: 'Back', onclick: handleBack }]
     : [
         {
-          label: `Create ${includedRows.length} interval${includedRows.length === 1 ? '' : 's'}`,
+          label: `Create ${countText(includedRows.length, 'interval')}`,
           onclick: handleCreate,
           variant: 'primary',
           isDisabled: includedRows.length === 0,

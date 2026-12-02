@@ -1,9 +1,11 @@
-import { getAois, getParticipantsMaxEndTime, getParticipantsIds } from '$lib/data/engine'
+import { getAois, getParticipantEndTime, getParticipantsMaxEndTime, getParticipantsIds } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
-import { buildMetricLabel } from '$lib/plots/shared/labels'
-import { resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
+import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
+import { buildMetricLabel, withQualifiers } from '$lib/plots/shared/labels'
+import { axisRangeQualifierOf, hasEventBound, lockEventOf, timeAxisQuantity, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
+import { atDisplayStep, resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
 import {
   asShape,
   resolveMetric,
@@ -14,7 +16,6 @@ import {
   windowLabel,
   type GroupScope,
   type PlotMetricContract,
-  type WindowedProjection,
 } from '$lib/metrics'
 import type { AoiStreamPlotResult, AoiStreamPlotSeries, AoiStreamPlotSettings } from '../types'
 import { COLOR_FALLBACKS } from '$lib/color'
@@ -26,10 +27,10 @@ const CONTRACT = { outputShape: 'aoi-vector', windowing: 'required', crossPartic
  * fallbacks; the discriminator is `noMetric` (set only when the configured
  * instance is missing or doesn't match the contract).
  */
-function emptyAoiStreamResult(noMetric = false): AoiStreamPlotResult {
+function emptyAoiStreamResult(noMetric = false, leftOut?: LeftOut): AoiStreamPlotResult {
   return {
     series: [],
-    timeline: createAdaptiveTimeline(0, 100, 6),
+    timeline: timelineDomain(0, 100),
     binCount: 0,
     windowSize: 0,
     stepSize: 0,
@@ -40,7 +41,9 @@ function emptyAoiStreamResult(noMetric = false): AoiStreamPlotResult {
     yAxisLabel: '',
     unit: '',
     windowLabel: '',
+    timeAxisTitle: '',
     ...(noMetric ? { noMetric: true as const } : {}),
+    ...(leftOut ? { leftOut } : {}),
   }
 }
 
@@ -59,10 +62,17 @@ function emptyAoiStreamResult(noMetric = false): AoiStreamPlotResult {
  * Bin layout (size + count) is derived entirely from the resolved
  * `MetricInstance`'s `WindowedProjection`. Plot settings carry only the
  * instance id; bin size lives on the metric.
+ *
+ * Over an event range (`locked`), the plot is EVENT-LOCKED: each participant's
+ * windows start at their own window start (on a start event, its onset plus
+ * the offset), so window k is the same time from the event for everyone, and
+ * the x axis is that time. Each participant is cut at their own end;
+ * participants without the event are left out.
  */
 export function getAoiStreamPlotData(
   engine: DataEngine,
   settings: ParticipantScope &
+    TimelineRangeSettings &
     Pick<
       AoiStreamPlotSettings,
       'stimulusId' | 'metricInstanceIds' | 'hideNoAoi' | 'aoiSelectionId'
@@ -77,6 +87,8 @@ export function getAoiStreamPlotData(
      * {@link DEFAULT_MAX_COLUMNS}.
      */
     maxColumns?: number
+    /** The rows over an event range (`lockedRows`); unset, every participant shares the timeline. */
+    locked?: LockedRows
   }
 ): AoiStreamPlotResult {
   const meta = engine.metadata
@@ -94,12 +106,19 @@ export function getAoiStreamPlotData(
   if (!Number.isFinite(windowSize) || windowSize <= 0) return emptyAoiStreamResult(true)
   if (!Number.isFinite(stepSize) || stepSize <= 0) return emptyAoiStreamResult(true)
 
-  const { stimulusId } = settings
-  const participantIds = getParticipantsIds(engine, settings, stimulusId)
-  if (participantIds.length === 0) return emptyAoiStreamResult()
+  const { stimulusId, locked } = settings
+  const participantIds = locked ? locked.participantIds : getParticipantsIds(engine, settings, stimulusId)
+  if (participantIds.length === 0) return emptyAoiStreamResult(false, locked?.leftOut)
 
-  const timelineMin = settings.timelineMin ?? 0
-  const timelineMax = settings.timelineMax ?? getParticipantsMaxEndTime(engine, settings, stimulusId)
+  // Locked: the axis runs from the range start (an offset from the event, or
+  // ms) over the longest participant window; each window starts on its own
+  // participant's grid, never clamped to 0 (runWindowedGroup skips what falls
+  // before it), so the grids line up.
+  const windows = locked && lockedWindows(engine, stimulusId, locked, settings)
+  const timelineMin = locked ? (settings.timelineStart ?? 0) : (settings.timelineMin ?? 0)
+  const timelineMax = windows
+    ? timelineMin + Math.max(0, ...windows.map(w => w.span))
+    : (settings.timelineMax ?? getParticipantsMaxEndTime(engine, settings, stimulusId))
   const timeStart = timelineMin
   const timeEnd = Math.max(timelineMin + windowSize, timelineMax)
 
@@ -110,7 +129,7 @@ export function getAoiStreamPlotData(
   // configured-step window (`timeStart + i × displayStep` = configured position at
   // step-index `i × stride`).
   const fullW = Math.max(1, Math.floor((timeEnd - timeStart - windowSize) / stepSize) + 1)
-  const { stride, displayStep } = resolveDisplayStride(
+  const display = resolveDisplayStride(
     fullW,
     stepSize,
     settings.maxColumns ?? DEFAULT_MAX_COLUMNS
@@ -120,8 +139,9 @@ export function getAoiStreamPlotData(
     engine,
     stimulusId,
     participantIds,
-    timeStart,
-    timeEnd,
+    ...(windows
+      ? { windows: windows.map(w => ({ timeStart: w.timeStart, timeEnd: w.timeEnd })) }
+      : { timeStart, timeEnd }),
     aoiSelectionId: settings.aoiSelectionId,
   }
 
@@ -133,18 +153,7 @@ export function getAoiStreamPlotData(
   // cheaper than re-resolving per drawn window. With `stride === 1` the step is
   // unchanged and this is the full-resolution path. Either way only ~maxColumns
   // windows are produced, so cost and memory stay bounded by the display.
-  const effInstance =
-    stride === 1
-      ? instance
-      : {
-          ...instance,
-          projection: {
-            kind: 'windowed' as const,
-            window: { windowSize, stepSize: displayStep },
-            inner: (instance.projection as WindowedProjection).inner,
-          },
-        }
-  const result = asShape(queryGroup(effInstance, groupScope), 'aoi-vector-timeseries')
+  const result = asShape(queryGroup(atDisplayStep(instance, display), groupScope), 'aoi-vector-timeseries')
   if (!result) return emptyAoiStreamResult(true)
 
   // Reshape the library's per-window aoi-vectors into per-AOI time series.
@@ -214,20 +223,21 @@ export function getAoiStreamPlotData(
   // the trailing partial window simply doesn't fit and is correctly dropped.
   // Bins are spaced by `displayStep` (the drawn windows). `windowLabel` below
   // still reports the configured `window` (real windowSize/stepSize).
-  const plotRange = (binCount - 1) * displayStep + windowSize
+  const plotRange = (binCount - 1) * display.displayStep + windowSize
   const plotStart = timelineMin
   const plotEnd = plotStart + plotRange
 
   const metric = getMetric(instance.baseId)
+  const windowDesc = windowLabel(window, metric?.meta.windowUnit ?? 'ms')
   return {
     series,
-    timeline: createAdaptiveTimeline(plotStart, plotEnd, 6),
+    timeline: locked ? eventLockedDomain(plotStart, plotEnd) : timelineDomain(plotStart, plotEnd),
     binCount,
     windowSize,
     // Reported step is the on-screen bin spacing (`displayStep`), which the
     // layout and tooltip use as `binIndex × stepSize`. Equals the configured
     // step when no down-sampling occurs (stride 1).
-    stepSize: displayStep,
+    stepSize: display.displayStep,
     maxTime: plotEnd,
     participants: participantIds.length,
     maxTotal,
@@ -239,6 +249,37 @@ export function getAoiStreamPlotData(
     // says "from AOI X" — which nothing on this figure disclosed before.
     yAxisLabel: buildMetricLabel(instance, { projection: 'leaf' }),
     unit: metric?.meta.unit ?? '',
-    windowLabel: windowLabel(window, metric?.meta.windowUnit ?? 'ms'),
+    windowLabel: windowDesc,
+    // Time is the main axis, so the binning window is a mid-dot qualifier on
+    // it; no ms range qualifier (the axis shows it), but an event range's
+    // bounds and who it left out are said.
+    timeAxisTitle: withQualifiers(
+      timeAxisQuantity(settings),
+      windowDesc,
+      hasEventBound(settings) ? axisRangeQualifierOf(settings) : null
+    ),
+    ...(locked?.leftOut ? { leftOut: locked.leftOut } : {}),
   }
+}
+
+/**
+ * Each locked participant's window on their own grid: from the anchor plus the
+ * start offset (a start event's onset; unclamped, so the grids line up), else
+ * the window start, to the window end, else the recording end. `span` is how
+ * far it reaches from its start.
+ */
+function lockedWindows(
+  engine: DataEngine,
+  stimulusId: number,
+  locked: LockedRows,
+  settings: TimelineRangeSettings
+): { timeStart: number; timeEnd: number; span: number }[] {
+  const onEvent = lockEventOf(settings) !== null
+  return locked.participantIds.map((pid, i) => {
+    const w = locked.windows[i]
+    const timeStart = onEvent ? locked.anchors[i] + (settings.timelineStart ?? 0) : w.timeStart
+    const end = getParticipantEndTime(engine, stimulusId, pid)
+    const reach = w.timeEnd > 0 ? Math.min(w.timeEnd, end) : end
+    return { timeStart, timeEnd: w.timeEnd, span: Math.max(0, reach - timeStart) }
+  })
 }

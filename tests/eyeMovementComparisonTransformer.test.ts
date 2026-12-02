@@ -123,10 +123,9 @@ describe('eye-movement comparison transformer', () => {
       createEngine(),
       makeSettings({ metricInstanceIds: ['share'] })
     )
-    // P0: 70 of 400 ms = 17.5 %; P1: 50 of 250 ms = 20 %. The bar value is
-    // the display-formatted mean (formatDecimal → one decimal).
+    // P0: 70 of 400 ms = 17.5 %; P1: 50 of 250 ms = 20 %.
     expect(share.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([17.5, 20])
-    expect(share.data.find(d => d.label === 'Saccade')?.value).toBe(18.8)
+    expect(share.data.find(d => d.label === 'Saccade')?.value).toBe(18.75)
     // movementTimeShare is INTENSIVE, not proportion: a continuous
     // per-participant percentage (like relativeTime), so it keeps its
     // beeswarm and overlay, and the axis scans the DOTS across all types

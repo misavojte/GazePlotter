@@ -115,7 +115,7 @@ describe('add-visualization menu', () => {
       ['Sequences', ['Scarf Plot', 'Transition Matrix', 'Recurrence Plot', 'Scanpath Similarity']],
       [
         'Metrics',
-        ['AOI Comparison', 'AOI Timeline', 'Eye-movement Comparison', 'Event Comparison', 'Metric Timeline', 'Metric Matrix', 'Metric Correlation'],
+        ['AOI Comparison', 'AOI Timeline', 'Eye-movement Comparison', 'Event Comparison', 'Stimulus Comparison', 'Metric Timeline', 'Metric Matrix', 'Metric Correlation'],
       ],
     ])
   })

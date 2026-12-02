@@ -90,3 +90,51 @@ describe('combining workspaces', () => {
     )
   })
 })
+
+describe('combine rename edge cases', () => {
+  // Participant i has original name id<i> and shows names[i]; `silent` ones have no recording, so they can match without clashing.
+  const people = (names: string[], selections: { id: number; name: string; participantsIds: number[] }[] = [], silent: number[] = []) =>
+    makeDataType([names.map((_, i) => (silent.includes(i) ? [] : [[0, 100, 0, 0]]))], {
+      participants: { data: names.map((n, i) => [`id${i}`, n]), orderVector: names.map((_, i) => i) },
+      participantsSelections: selections,
+    })
+  const combine = async (a: ReturnType<typeof people>, b: ReturnType<typeof people>) => {
+    const { engine, warnings } = await ingest([workspace('a.json', a), workspace('b.json', b)])
+    return { data: engine.toDataType()!, warnings }
+  }
+  const selections = (data: ReturnType<typeof makeDataType>) => data.participantsSelections.map(s => [s.name, s.participantsIds])
+
+  it('skips a taken "(2)" and numbers the clash X (3)', async () => {
+    const b = people(['X'])
+    b.participants.data = [['new', 'X']]
+    const { data } = await combine(people(['X', 'X (2)']), b)
+    expect(data.participants.data.map(r => r[1])).toEqual(['X', 'X (2)', 'X (3)'])
+  })
+
+  it('numbers two incoming duplicates of one name in turn', async () => {
+    const b = people(['X', 'X'])
+    b.participants.data = [['n1', 'X'], ['n2', 'X']]
+    const { data, warnings } = await combine(people(['X']), b)
+    expect(data.participants.data.map(r => r[1])).toEqual(['X', 'X (2)', 'X (3)'])
+    expect(warnings).toEqual([expect.stringContaining('X to X (2), X to X (3)')])
+  })
+
+  it('suffixes a clashing selection name past a taken "(2)"', async () => {
+    const a = people(['A'], [{ id: 1, name: 'Group', participantsIds: [0] }, { id: 2, name: 'Group (2)', participantsIds: [0] }])
+    const b = people(['B'], [{ id: 1, name: 'Group', participantsIds: [0] }])
+    b.participants.data = [['new', 'B']]
+    const { data } = await combine(a, b)
+    expect(selections(data)).toEqual([['Group', [0]], ['Group (2)', [0]], ['Group (3)', [1]]])
+  })
+
+  it('skips a selection with the same name and members, and keeps a free name bare', async () => {
+    const a = people(['A'], [{ id: 1, name: 'Group', participantsIds: [0] }])
+    // id0 matches A without a recording; id1 is new.
+    const b = people(['A', 'B'], [
+      { id: 1, name: 'Group', participantsIds: [0] },
+      { id: 2, name: 'Free', participantsIds: [1] },
+    ], [0])
+    const { data } = await combine(a, b)
+    expect(selections(data)).toEqual([['Group', [0]], ['Free', [1]]])
+  })
+})

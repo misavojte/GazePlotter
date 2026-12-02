@@ -4,7 +4,8 @@
  * TS (no runes) so kits can import it; `usePlot` wraps the resolver in a
  * `$derived`.
  */
-import type { PlotAreaTicks } from './plotArea'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
+import type { PlotAreaOutline, PlotAreaTicks } from './plotArea'
 import {
   getXAxisLabelOffset,
   getXAxisHeight,
@@ -35,6 +36,12 @@ export interface FrameGutters {
 /** One edge's axis chrome; its labels and title size the gutter. Titles draw on the bottom and left only. */
 export interface FrameAxis {
   ticks?: PlotAreaTicks
+  /**
+   * Ticks chosen for the axis's real length in px (the frame resolver calls it
+   * once the plot's extent is known; see `extendedTicks`). Takes precedence
+   * over `ticks`; the resolved ticks come back in `ResolvedFrameLayout.axes`.
+   */
+  ticksFor?: (lengthPx: number) => PlotAreaTicks
   title?: string
   /** Labels the figure draws itself on this edge (row labels, an extra origin): measured, never drawn. */
   reserve?: string[]
@@ -45,6 +52,8 @@ export interface FrameAxes {
   top?: FrameAxis
   left?: FrameAxis
   right?: FrameAxis
+  /** Which edges of the data rect are stroked (see PlotAreaOutline); box by default. */
+  outline?: PlotAreaOutline
 }
 
 /** Resolved plot geometry handed to drawData / drawOverlay / hitTest. */
@@ -94,7 +103,7 @@ export interface PlotFrame {
  * for figures that don't carry hover state.
  */
 export interface FrameHit<THit = unknown> {
-  content: Array<{ key: string; value: string }>
+  content: TooltipRow[]
   /** Logical anchor for the tooltip (canvas px). */
   anchorX: number
   anchorY: number
@@ -233,6 +242,27 @@ export interface ResolvedFrameLayout {
   leftTitleOffset: number
   /** Offset for the bottom axis title so it clears the tick labels. */
   bottomTitleOffset: number
+  /** The axes with every `ticksFor` resolved to ticks for the final rect: what gets drawn. */
+  axes: FrameAxes
+}
+
+/** `edge` with its `ticksFor` resolved for an axis `lengthPx` long. */
+function withTicks(edge: FrameAxis | undefined, lengthPx: number): FrameAxis | undefined {
+  if (!edge?.ticksFor) return edge
+  return { ...edge, ticks: edge.ticksFor(Math.max(1, lengthPx)) }
+}
+
+/** Every edge's `ticksFor` resolved: horizontal edges for `width`, vertical ones for `height`. */
+function resolveAxes(axes: FrameAxes, width: number, height: number): FrameAxes {
+  const hasLazy = axes.bottom?.ticksFor || axes.top?.ticksFor || axes.left?.ticksFor || axes.right?.ticksFor
+  if (!hasLazy) return axes
+  return {
+    ...axes,
+    bottom: withTicks(axes.bottom, width),
+    top: withTicks(axes.top, width),
+    left: withTicks(axes.left, height),
+    right: withTicks(axes.right, height),
+  }
 }
 
 /**
@@ -257,11 +287,17 @@ export function resolveFrameLayout(
   // (wrap to ∞) to learn the plot extent; pass 2 re-wraps each title to that
   // extent (bottom/top → width, left/right → height) so a long title reserves its
   // real (≤2-line) gutter — no overflow, and no wasted whitespace for short ones.
+  // Ticks chosen for the axis length (`ticksFor`) follow the same two passes:
+  // pass 1 guesses the extent from the bounds less the pads, pass 2 picks them
+  // for the extent pass 1 found, and the gutters are sized from those.
   const reserve = (wrapW: number, wrapH: number) => {
-    const left = resolveVerticalEdge(axes.left, wrapH)
-    const right = resolveVerticalEdge(axes.right, wrapH)
-    const top = resolveHorizontalEdge(axes.top, wrapW)
-    const bottom = resolveHorizontalEdge(axes.bottom, wrapW)
+    const extW = Number.isFinite(wrapW) ? wrapW : frameW - (pad.left ?? 0) - (pad.right ?? 0)
+    const extH = Number.isFinite(wrapH) ? wrapH : frameH - (pad.top ?? 0) - (pad.bottom ?? 0) - legendHeight
+    const ticked = resolveAxes(axes, extW, extH)
+    const left = resolveVerticalEdge(ticked.left, wrapH)
+    const right = resolveVerticalEdge(ticked.right, wrapH)
+    const top = resolveHorizontalEdge(ticked.top, wrapW)
+    const bottom = resolveHorizontalEdge(ticked.bottom, wrapW)
     return {
       left,
       bottom,
@@ -316,6 +352,9 @@ export function resolveFrameLayout(
     },
     leftTitleOffset: left.titleOffset,
     bottomTitleOffset: bottom.titleOffset,
+    // Final ticks for the final rect (a maxHeight cap or an aspect may have
+    // shrunk it after the gutters were sized).
+    axes: resolveAxes(axes, fw, fh),
   }
 }
 

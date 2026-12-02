@@ -105,11 +105,13 @@ export const effectiveMethod = (settings: Record<string, unknown>, engine: DataE
 
 /**
  * Build the NxN recurrence matrix (plus optional duration weighting and
- * per-fixation AOI colors) for a participant's fixation sequence.
+ * per-fixation AOI colors) for a participant's fixation sequence within their
+ * time window (`resolveTimeWindow`: an event range is the trial's own).
  */
 export function collectRecurrenceData(
   engine: DataEngine,
-  settings: RecurrencePlotSettings
+  settings: RecurrencePlotSettings,
+  window: { timeStart: number; timeEnd: number }
 ): RecurrenceData | null {
   const { stimulusId, radius, gridSize, showDuration } = settings
   const method = engine.getReader()?.hasSpatialData ? effectiveMethod(settings, engine) : 'aoi'
@@ -118,8 +120,8 @@ export function collectRecurrenceData(
     stimulusId,
     settings.participantId,
     method !== 'aoi',
-    settings.timelineStart ?? 0,
-    settings.timelineEnd ?? 0,
+    window.timeStart,
+    window.timeEnd,
     settings.aoiSelectionId,
   )
   if (!fixations || fixations.length < 2) return null

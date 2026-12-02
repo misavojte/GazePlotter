@@ -2,7 +2,7 @@ import { deriveFixationHeatmapView, heatmapUnit, type FixationHeatmapView } from
 import { autoRadiusFor } from '$lib/metrics/core/fixationDensity'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
 import { formatGaze, stimulusParticipantsSubtitle } from '$lib/plots/shared'
-import { PRESET_PALETTES } from '$lib/color/palettes'
+import { paletteScale } from '$lib/color/scale'
 import { stimulusBackgroundField } from '$lib/plots/shared/stimulusBackground'
 import { playbackPaneFields } from '$lib/plots/shared/playbackFields'
 import { FIXATION_HEATMAP_COLORS as C } from './const'
@@ -29,13 +29,15 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     {
       key: 'fixationHeatmap:method',
       title: 'Method',
-      defaultOpen: true,
-      // Doubles as the reportable one-liner: what was accumulated, how, with which kernel.
+      stage: 'calculation',
+      // Doubles as the reportable one-liner: what was accumulated, how, with
+      // which kernel, naming the radius actually used so it can be reproduced.
       summary: ctx => {
         const method = ctx.common(s => {
           const h = s as FixationHeatmapPlotSettings
-          const radius = h.radius > 0 ? `R ${formatGaze(h.radius)}` : 'R auto'
-          return `${h.accumulate === 'count' ? 'Count' : 'Duration'}, ${h.normalization === 'mean' ? 'mean' : 'share'}, ${radius}`
+          const auto = autoRadiusFor(ctx.engine, h.stimulusId ?? 0)
+          const radius = h.radius > 0 ? `R = ${formatGaze(h.radius)}` : auto === null ? 'R auto' : `R = ${formatGaze(auto)} (auto)`
+          return `${h.accumulate === 'count' ? 'Count' : 'Duration'}, ${h.normalization === 'mean' ? 'mean' : 'share'} per participant, ${radius}`
         })
         return method.mixed ? 'Mixed (varies)' : method.value
       },
@@ -45,8 +47,8 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
           key: 'accumulate',
           label: 'Accumulate',
           options: [
-            { label: 'Fixation duration', value: 'duration', detail: 'Clipped to the time range' },
-            { label: 'Fixation count', value: 'count', detail: 'Fixations whose midpoint is in the time range' },
+            { label: 'Duration', value: 'duration', detail: 'Fixation duration, clipped to the time range' },
+            { label: 'Count', value: 'count', detail: 'Fixations whose midpoint is in the time range' },
           ],
         },
         {
@@ -69,10 +71,12 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
         {
           kind: 'number',
           key: 'radius',
-          label: ctx => {
+          // "R" names the radius the figure summary and tooltip report.
+          label: 'Radius R',
+          emptyLabel: 'Auto',
+          autoValue: ctx => {
             const auto = autoRadiusFor(ctx.engine, (ctx.settings.stimulusId as number) ?? 0)
-            // "R" names the radius the figure summary and tooltip report.
-            return auto === null ? 'Radius R (0 = Auto)' : `Radius R (0 = Auto: ${formatGaze(auto)})`
+            return auto === null ? undefined : formatGaze(auto)
           },
           min: 0,
           // A tenth of the auto radius's magnitude: 1 for pixel data, 0.001 for normalized.
@@ -87,10 +91,12 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     {
       key: 'fixationHeatmap:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'view',
+          label: 'View',
           options: [
             { label: 'Heatmap', value: 'heatmap', detail: 'Colors rise with the map value' },
             {
@@ -110,20 +116,16 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Color scale',
-          defaultMin: PRESET_PALETTES.YL_OR_RD.colors[0],
-          defaultMax: PRESET_PALETTES.YL_OR_RD.colors[2],
+          palette: 'ylorrd',
           showWhen: viewIs('heatmap'),
         },
         {
           kind: 'number',
           key: 'scaleMax',
-          // The opacity map has no colour scale to caption.
-          group: ctx => (viewIs('heatmap')(ctx) ? 'Color scale' : undefined),
-          label: ctx => {
-            const unit = scaleUnit(ctx)
-            return unit ? `Scale max / ${unit} (0 = Auto)` : 'Scale max (0 = Auto)'
-          },
+          label: 'Scale max',
+          // The unit is the map's own: ms of duration, fixations, or % share.
+          unit: ctx => scaleUnit(ctx) ?? undefined,
+          emptyLabel: 'Auto',
           min: 0,
           step: ctx => (scaleUnit(ctx) === 'ms' ? 10 : 0.1),
           default: 0,
@@ -131,8 +133,8 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
         {
           kind: 'number',
           key: 'opacity',
-          group: 'Color scale',
-          label: 'Opacity / %',
+          label: 'Opacity',
+          unit: '%',
           min: 0,
           max: 100,
           step: 5,
@@ -142,7 +144,8 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
         {
           kind: 'number',
           key: 'maskOpacity',
-          label: 'Mask opacity / %',
+          label: 'Mask opacity',
+          unit: '%',
           min: 0,
           max: 100,
           step: 5,
@@ -194,7 +197,7 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     normalization: 'share',
     radius: 0,
     view: 'heatmap',
-    colorScale: [...PRESET_PALETTES.YL_OR_RD.colors],
+    colorScale: paletteScale('ylorrd'),
     scaleMax: 0,
     opacity: 70,
     maskColor: C.mask,

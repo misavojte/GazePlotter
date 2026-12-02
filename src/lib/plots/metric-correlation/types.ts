@@ -1,3 +1,4 @@
+import type { EventPoint, LeftOut } from '$lib/data/engine/timeWindow'
 import type { ParticipantScope } from '$lib/data/types'
 
 export type MetricCorrelationView = 'heatmap' | 'splom'
@@ -22,6 +23,9 @@ export type MetricCorrelationSettings = ParticipantScope & {
   metricInstanceIds: string[]
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
 }
 
 export interface MetricDescriptor {
@@ -64,6 +68,14 @@ export interface MetricCorrelationResult {
   /** Sub-stimulus analysis window, disclosed on the colorbar (0 = unbounded). */
   timelineStart?: number
   timelineEnd?: number
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: EventPoint
+  timelineEndPoint?: EventPoint
+  /** Participants with no time window here (an event their trial lacks), left out. */
+  leftOut?: LeftOut
   /** True when fewer than 2 enabled metric instances exist / resolve. */
   noMetric?: boolean
 }

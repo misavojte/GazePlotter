@@ -303,6 +303,24 @@ describe('pipeline end-to-end: csv', () => {
 })
 
 describe('pipeline end-to-end: begaze', () => {
+  test('stores fixation positions when the export has them', async () => {
+    const content = `Event Start Trial Time [ms]\tEvent End Trial Time [ms]\tStimulus\tParticipant\tCategory\tAOI Name\tFixation Position X [px]\tFixation Position Y [px]
+0\t100\tMap_A\tP1\tFixation\tRegion_1\t100.5\t200
+100\t150\tMap_A\tP1\tSaccade\t-\t-\t-
+150\t300\tMap_A\tP1\tFixation\t-\t640\t360`
+    const { data, settings } = await runPipeline([
+      { name: 'data.txt', content },
+    ])
+    expect(settings.type).toBe('begaze')
+    expect(data.capabilities.spatial).toBe(true)
+    const reader = new BinaryBufferReader(data.segments)
+    const positions: Array<{ x: number; y: number } | null> = []
+    reader.forEachSegment(0, 0, i => {
+      positions.push(reader.getSegmentSpatial(i))
+    })
+    expect(positions).toEqual([{ x: 100.5, y: 200 }, null, { x: 640, y: 360 }])
+  })
+
   test('produces the pinned dataset', async () => {
     const content = `Event Start Trial Time [ms]\tEvent End Trial Time [ms]\tStimulus\tParticipant\tCategory\tAOI Name
 0\t100\tMap_A\tP1\tFixation\tRegion_1
@@ -569,7 +587,7 @@ describe('pipeline end-to-end: tobii with events (user-input flow)', () => {
     // (stimulus, participant) is now dropped and the problem is reported.
     const { data, settings } = await runPipeline(
       [{ name: 'tobii.tsv', content: testMobileTsvData }],
-      { userInput: '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}' }
+      { userInput: 'intervals' }
     )
     expect(settings.type).toBe('tobii-with-event')
     const d = digest(data)
@@ -606,7 +624,7 @@ describe('pipeline error strings (user-facing, must not change)', () => {
     await expect(
       runPipeline([{ name: 'tobii.tsv', content: headerOnly }], {
         userInput:
-          '{"stimulusStartSuffix":"NoSuchStart","stimulusEndSuffix":"NoSuchEnd"}',
+          'markers NoSuchStart;NoSuchEnd',
       })
     ).rejects.toThrow(
       'No intervals to form stimuli were found. Try default media parsing.'

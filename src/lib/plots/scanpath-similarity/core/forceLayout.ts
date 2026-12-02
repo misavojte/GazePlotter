@@ -1,3 +1,4 @@
+import { clamp } from '$lib/shared/math'
 import type { ScangraphData } from '../types'
 
 export type NodePosition = {
@@ -32,7 +33,7 @@ export function distanceToSegment(
   const lenSq = dx * dx + dy * dy
   const t =
     lenSq > 0
-      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+      ? clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1)
       : 0
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 }
@@ -102,6 +103,11 @@ export type ForceLayoutMargins = {
   left: number
 }
 
+// A frame narrower than its margins has no valid range: centre rather than pin to one edge.
+export function clampOrCentre(value: number, lo: number, hi: number): number {
+  return lo > hi ? (lo + hi) / 2 : clamp(value, lo, hi)
+}
+
 export function computeForceLayout(
   data: ScangraphData,
   width: number,
@@ -140,8 +146,9 @@ export function computeForceLayout(
 
   // Initialise positions: seeded random scatter across the usable area
   const nodes: NodePosition[] = inputNodes.map((node, i) => ({
-    x: xMin + rand() * usableW,
-    y: yMin + rand() * usableH,
+    // Clamped so a degenerate axis centres even when idealDist is 0 and the simulation never runs
+    x: clampOrCentre(xMin + rand() * usableW, xMin, xMax),
+    y: clampOrCentre(yMin + rand() * usableH, yMin, yMax),
     vx: 0,
     vy: 0,
     id: node.id,
@@ -157,7 +164,8 @@ export function computeForceLayout(
   }
 
   // --- Force parameters scaled to canvas and density ---
-  const idealDist = Math.sqrt((usableW * usableH) / n)
+  // Clamp per axis: one negative axis would make the product negative and the sqrt NaN
+  const idealDist = Math.sqrt((Math.max(0, usableW) * Math.max(0, usableH)) / n)
 
   // Repulsion: strong enough to spread nodes across the full area
   const baseRepulsion = idealDist * idealDist
@@ -260,8 +268,8 @@ export function computeForceLayout(
       nodes[i].y += (vy / mag) * clampedStep
 
       // Hard clamp to bounds
-      nodes[i].x = Math.max(xMin, Math.min(xMax, nodes[i].x))
-      nodes[i].y = Math.max(yMin, Math.min(yMax, nodes[i].y))
+      nodes[i].x = clampOrCentre(nodes[i].x, xMin, xMax)
+      nodes[i].y = clampOrCentre(nodes[i].y, yMin, yMax)
     }
   }
 

@@ -9,7 +9,9 @@
  * The matrix lays itself out from the canvas size (`computeMatrixLayout`) and
  * draws its labels outside the cell grid, so its frame is scaffold-only.
  */
-import { getColorForValue } from '$lib/color'
+import { getColorForValue, type ColorRamp } from '$lib/color'
+import { toFixedMinus } from '$lib/shared/format'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { cursorRows, type CursorRead } from './cursorMarks'
 import {
   cannotFitPlaceholder,
@@ -19,6 +21,7 @@ import { defineKit } from './kit'
 import {
   computeGradientLegendGeometry,
   drawGradientLegend,
+  getGradientLegendRequiredHeight,
   gradientCapHit,
 } from './legendGradient'
 import {
@@ -26,6 +29,7 @@ import {
   MATRIX_LEGEND_GAP,
   MIN_LEGIBLE_CELL_SIZE,
   computeMatrixLayout,
+  type MatrixCellShape,
   type MatrixLayout,
 } from './matrixLayout'
 import {
@@ -37,7 +41,6 @@ import {
   renderMatrixContent,
   type MatrixRenderConfig,
 } from './matrixRenderer'
-import { drawPlotArea } from './plotArea'
 import { highlightTooltip } from './legendRendering'
 
 export interface MatrixInput {
@@ -65,11 +68,15 @@ export interface MatrixInput {
   highlights?: readonly string[]
   xAxisTitle: string
   yAxisTitle: string
-  /** Gradient stops (2 or 3 colors) for the shared value→color mapping. */
-  colorScale?: string[]
+  /** The ramp for the shared value→color mapping. */
+  colorRamp: ColorRamp
   /** [min, max]; max 0 = auto (data max, ceiled to `autoMaxDecimals`). */
   colorValueRange?: [number, number]
   autoMaxDecimals?: number
+  /** The metric's upper bound (a [0, 1] score: 1). Auto then means this bound,
+   *  not the data max, so a colour means the same value in every stimulus and
+   *  study; nothing can exceed it, so no above-max cap. */
+  boundedMax?: number
   /** When set, below-range cells paint this instead of clamping to the scale. */
   belowMinColor?: string
   /** When set, cells above an explicit range max paint this instead of clamping. */
@@ -80,22 +87,35 @@ export interface MatrixInput {
   showAboveMaxLabels?: boolean
   hasLastRowSentinel?: boolean
   formatCellValue?: (value: number) => string
-  /** null hides the gradient legend (custom-content matrices like the SPLOM). */
+  /** Leave exact zeros unlabelled (their colour still shows the zero): in a
+   *  sparse count matrix the eye then goes straight to the non-empty cells. */
+  hideZeroValues?: boolean
+  /** Blank the main diagonal (self-pairs of a square matrix: always 1 for a
+   *  similarity or a correlation) and keep it out of the auto colour max, so
+   *  the scale spans the values that carry information. */
+  maskDiagonal?: boolean
+  /** null hides the gradient legend. */
   legendTitle?: string | null
+  /** The legend title alone, as a caption: for a matrix whose colour only
+   *  echoes values printed in it (the SPLOM). */
+  legendTitleOnly?: boolean
   /**
    * Size the gradient legend to one fixed length, centered under the whole
    * figure, instead of the grid width. For plots whose grid width varies with
    * the data (the metric matrix), so the legend never shrinks with the grid.
    */
   legendFixedWidth?: boolean
+  /** Cell shape (see MatrixCellShape); `square` by default. */
+  cells?: MatrixCellShape
   /** Data-level placeholder message; null renders the matrix. */
   placeholder?: PlotPlaceholderContent | null
   /** Fix-it steps for the too-small fit guard. */
   fitSteps?: string[]
   minLegibleCellSize?: number
   tooltipWidth?: number
-  getCellTooltip: (row: number, col: number) => Array<{ key: string; value: string }>
-  /** Replaces the heat-cell fill pass; grid, labels and hover stay shared. */
+  getCellTooltip: (row: number, col: number) => TooltipRow[]
+  /** Cell content drawn on top of the shared field, in place of the value
+   *  text; field, labels and hover stay shared. */
   drawCells?: (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => void
   /** `drawCells`' overlay twin: the PLOT CURSOR's participant INSIDE the cells
    *  (a SPLOM dot). Opt-in, like the id arrays. */
@@ -109,7 +129,7 @@ export interface MatrixInput {
 type Cell = { row: number; col: number }
 type Hover = Cell | { label: number }
 
-const defaultFormat = (v: number) => v.toFixed(2)
+const defaultFormat = (v: number) => toFixedMinus(v, 2)
 
 /** The cursor's participants as this matrix's row and column positions. */
 function cursorStrips(input: MatrixInput, cursor: CursorRead) {
@@ -129,33 +149,58 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     const rows = input.rowLabels ?? input.labels ?? []
     const cols = input.colLabels ?? input.labels ?? []
     const matrix = input.matrix
-    const colorScale = input.colorScale ?? []
+    const colorRamp = input.colorRamp
     const [min, rangeMax] = input.colorValueRange ?? [0, 0]
     const format = input.formatCellValue ?? defaultFormat
 
+    const maskDiagonal = input.maskDiagonal ?? false
+    const isMasked = (row: number, col: number) => maskDiagonal && row === col
     let max = rangeMax
-    if (max === 0) {
-      for (let i = 0; i < matrix.length; i++) if (matrix[i] > max) max = matrix[i]
+    if (max === 0 && input.boundedMax !== undefined) {
+      max = input.boundedMax
+    } else if (max === 0) {
+      for (let i = 0; i < matrix.length; i++) {
+        if (isMasked(Math.floor(i / cols.length), i % cols.length)) continue
+        if (matrix[i] > max) max = matrix[i]
+      }
       const scale = 10 ** (input.autoMaxDecimals ?? 2)
       max = Math.ceil(max * scale) / scale
     }
 
-    const layout = computeMatrixLayout({
-      // width/height are the TOTAL canvas; the layout carves the margin out of it.
-      width: size.width,
-      height: size.height,
-      rowLabels: rows,
-      colLabels: cols,
-      xAxisTitle: input.xAxisTitle,
-      yAxisTitle: input.yAxisTitle,
-      cellValueLabels: [format(min), format(max)],
-      layoutConfig: MATRIX_LAYOUT,
-      margin: size.margin,
-    })
+    const legendTitle = input.legendTitle ?? null
+    const fixedWidth = input.legendFixedWidth ?? false
+    const titleOnly = input.legendTitleOnly ?? false
+    const layoutFor = (legendHeight: number) =>
+      computeMatrixLayout({
+        // width/height are the TOTAL canvas; the layout carves the margin out of it.
+        width: size.width,
+        height: size.height,
+        rowLabels: rows,
+        colLabels: cols,
+        xAxisTitle: input.xAxisTitle,
+        yAxisTitle: input.yAxisTitle,
+        cellValueLabels: [format(min), format(max)],
+        layoutConfig: MATRIX_LAYOUT,
+        margin: size.margin,
+        cells: input.cells,
+        legendHeight,
+      })
+    // The legend's real height, so no blank band is left under the figure: the
+    // first pass reserves the 2-line worst case, the title then wraps to the
+    // width that pass gives it, and a shorter title re-fits the grid to the
+    // height it really takes (the grid only grows, so the wrap still holds).
+    const legendWidth = (l: MatrixLayout) => (fixedWidth ? size.width - size.margin * 2 : l.gridWidth)
+    const worstLegend = legendTitle === null ? 0 : getGradientLegendRequiredHeight(undefined, undefined, titleOnly)
+    let legendHeight = worstLegend
+    let layout = layoutFor(legendHeight)
+    if (legendTitle !== null) {
+      const exact = getGradientLegendRequiredHeight(legendTitle, legendWidth(layout), titleOnly)
+      if (exact < legendHeight) layout = layoutFor((legendHeight = exact))
+    }
 
     const below = input.belowMinColor
     const above = rangeMax !== 0 ? input.aboveMaxColor : undefined
-    const nonFinite = input.nonFiniteColor ?? colorScale[0]
+    const nonFinite = input.nonFiniteColor ?? colorRamp.colors[0]
     const showBelow = input.showBelowMinLabels ?? false
     const showAbove = input.showAboveMaxLabels ?? false
     const isBelow = (v: number) => below !== undefined && v < min
@@ -169,36 +214,42 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       rowLabels: rows,
       colLabels: cols,
       matrix,
-      maxLabelLength: MATRIX_LAYOUT.maxLabelLength,
       formatCellValue: v => (Number.isFinite(v) ? format(v) : '—'),
       getCellColor: v => {
         if (!Number.isFinite(v)) return nonFinite
         if (isBelow(v)) return below as string
         if (isAbove(v)) return above as string
-        return getColorForValue(v, min, max, colorScale)
+        return getColorForValue(v, min, max, colorRamp)
       },
       showCellValue: v => {
         if (!Number.isFinite(v)) return false
+        if (v === 0 && input.hideZeroValues) return false
         if (isBelow(v)) return showBelow
         if (isAbove(v)) return showAbove
         return true
       },
       dimCell: fade ? (row, col) => !lit[row] && !lit[col] : undefined,
+      maskCell: maskDiagonal ? isMasked : undefined,
       hasLastRowSentinel: input.hasLastRowSentinel ?? false,
       drawCells: input.drawCells,
     }
 
-    const legendTitle = input.legendTitle ?? null
-    const fixedWidth = input.legendFixedWidth ?? false
     const legend =
       legendTitle === null
         ? null
         : computeGradientLegendGeometry({
             x: fixedWidth ? size.margin : layout.xOffset,
             y: layout.matrixBottom + MATRIX_LEGEND_GAP,
-            availableWidth: fixedWidth ? size.width - size.margin * 2 : layout.gridWidth,
-            availableHeight: size.height - layout.matrixBottom - MATRIX_LEGEND_GAP - size.margin,
-            colorScale,
+            availableWidth: legendWidth(layout),
+            // Its own height, not all the room left: the legend then sits one
+            // gap under the grid instead of centring in a width-bound plot's
+            // leftover height.
+            availableHeight: Math.min(
+              legendHeight,
+              size.height - layout.matrixBottom - MATRIX_LEGEND_GAP - size.margin
+            ),
+            titleOnly,
+            colorRamp,
             belowMinColor: input.belowMinColor,
             aboveMaxColor: input.aboveMaxColor,
             valueRange: [min, rangeMax],
@@ -211,19 +262,13 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
   },
 
   fit: scene =>
-    scene.layout.cellSize >= (scene.input.minLegibleCellSize ?? MIN_LEGIBLE_CELL_SIZE)
+    Math.min(scene.layout.cellWidth, scene.layout.cellHeight) >= (scene.input.minLegibleCellSize ?? MIN_LEGIBLE_CELL_SIZE)
       ? null
       : cannotFitPlaceholder('size', scene.input.fitSteps ?? []),
 
   draw: (ctx, scene) => {
-    const { layout } = scene
+    // The cell grid's own outer lines are the matrix edge; no second box over them.
     renderMatrixContent(ctx, scene.render)
-    drawPlotArea(ctx, {
-      x: layout.xOffset,
-      y: layout.yOffset,
-      width: layout.gridWidth,
-      height: layout.gridHeight,
-    })
     if (scene.legend) drawGradientLegend(ctx, scene.legend)
   },
 
@@ -256,8 +301,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       const isRow = label.axis === 'row'
       return {
         content: highlightTooltip(scene.render.rowLabels[index], scene.lit[index]),
-        anchorX: isRow ? layout.xOffset - layout.individualLabelMargin : layout.xOffset + (index + 0.5) * layout.cellSize,
-        anchorY: isRow ? layout.yOffset + (index + 1) * layout.cellSize : layout.yOffset - layout.individualLabelMargin,
+        anchorX: isRow ? layout.xOffset - layout.individualLabelMargin : layout.xOffset + (index + 0.5) * layout.cellWidth,
+        anchorY: isRow ? layout.yOffset + (index + 1) * layout.cellHeight : layout.yOffset - layout.individualLabelMargin,
         offset: { x: 0, y: 7 },
         cursor: 'pointer',
         data: { label: index },
@@ -267,8 +312,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     if (!cell) return null
     return {
       content: scene.input.getCellTooltip(cell.row, cell.col),
-      anchorX: layout.xOffset + cell.col * layout.cellSize + layout.cellSize,
-      anchorY: layout.yOffset + cell.row * layout.cellSize + layout.cellSize,
+      anchorX: layout.xOffset + (cell.col + 1) * layout.cellWidth,
+      anchorY: layout.yOffset + (cell.row + 1) * layout.cellHeight,
       offset: { x: 10, y: 10 },
       tooltipWidth: scene.input.tooltipWidth ?? 160,
       cursor: 'crosshair',

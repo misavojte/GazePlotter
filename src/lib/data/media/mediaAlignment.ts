@@ -165,9 +165,14 @@ export function coverBounds(bounds: Rect, aspect: number): Rect {
   }
 }
 
+/** Decimal places that display a multiple of `step` exactly. */
+export function stepDecimals(step: number): number {
+  return Math.max(0, -Math.floor(Math.log10(step)))
+}
+
 /** Rounds to a multiple of `step` without binary-fraction noise (0.30000000000000004). */
 export function snapValue(value: number, step: number): number {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)))
+  const decimals = stepDecimals(step)
   return Number((Math.round(value / step) * step).toFixed(decimals))
 }
 

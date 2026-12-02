@@ -21,7 +21,7 @@ Browser-based, open-source tool for interactive AOI-based visualization and anal
 - **Drag-and-drop dashboard** with resizable, repositionable plot panels
 - **Client-side processing**: all data stays in the browser; nothing is uploaded to a server
 - **CSV export** of computed eye-tracking metrics for further statistical analysis
-- **Command line** to replay a saved Analysis on new recordings headlessly, in R, Python, or AI pipelines
+- **Command line** for the same analysis headlessly, from R, Python, or AI agents: a study, its changes as lines of operations, metrics as CSV
 - **PNG / JPG export** of all visualizations
 
 ## Supported eye-tracking software
@@ -55,14 +55,17 @@ Requires Svelte 5 and a Vite build. See [Embedding GazePlotter](https://gazeplot
 
 ## Use from scripts and pipelines
 
-Configure a study once in the app, export its Analysis, and replay it on every new recording. Requires Node 20 or later.
+Ask for metrics by name, or configure a study once (in the app, or in a few lines of operations) and replay it on every new recording. Requires Node 20 or later.
 
 ```bash
-npx gazeplotter inspect  recordings/*.tsv
-npx gazeplotter metrics  recordings/*.tsv --analysis study.analysis.json --out metrics.csv
+npx gazeplotter set      study.gazeplotter recordings/*.tsv   # parse once; the study comes first
+npx gazeplotter inspect  study.gazeplotter
+npx gazeplotter run      study.gazeplotter --metrics absoluteTime,transitionCount --out metrics.csv
+npx gazeplotter set      study.gazeplotter --do "selection aois Faces = 'Women faces' 'Children faces'"
+npx gazeplotter run --help                                    # what one command takes
 ```
 
-Same code as the app, so the table equals the app's metric export. See [Headless GazePlotter](https://gazeplotter.com/docs/advanced/headless).
+Same code as the app, so the values equal the app's metric export. See [Headless GazePlotter](https://gazeplotter.com/docs/advanced/headless).
 
 ## Developing
 

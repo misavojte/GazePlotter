@@ -8,9 +8,12 @@
  * value axis feed both the gutters and the scene, so the chrome computes them
  * and the scene reads them back from `ctx.chrome`.
  */
-import { samplePalette } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { clamp } from '$lib/shared/math'
+import { sampleRamp } from '$lib/color'
+import { bandIndex, paletteScale, resolveScale, type ColorScale } from '$lib/color/scale'
 import { percentileSorted } from '$lib/metrics/core/numeric'
+import { msText, windowRow } from '$lib/plots/shared/labels'
+import { toFixedMinus } from '$lib/shared/format'
 import {
   AXIS_CONFIG,
   drawParticipantRowAxis,
@@ -22,7 +25,7 @@ import {
   clipRect,
   CROSSHAIR_COLOR,
   CROSSHAIR_DASH,
-  fillCrosshairBand,
+  markCrosshairStrip,
   markCrosshairStrips,
   pixelLayer,
   rowStrips,
@@ -48,18 +51,17 @@ import {
 import { defineKit, memoByRef, type SceneContext } from '$lib/plots/shared/kit'
 import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
 import {
-  bottomOriginYTicks,
-  niceTimelineTicks,
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import {
-  createAdaptiveTimeline,
-  formatTimelineLabel,
+  timelineDomain,
   intervalAt,
 } from '$lib/plots/shared/timelineUtils'
 import { rasterizeOverlayDensity, packOverlayDensity } from './overlayDensity'
 import type { EvolvingMetricsInput } from './view'
 import type { EvolvingMetricsResult, EvolvingMetricsWindow } from '../types'
+import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
 
 /** The hovered instant, the pointer's pixel, and the row (heatmap) or nearest line (overlay). */
 export interface EvolvingMetricsHover {
@@ -82,19 +84,22 @@ const COMPACT_THRESHOLD = AXIS_CONFIG.fontSize + 2
 // it synchronously, so no two draws ever hold it at once.
 let dens: { layer: PixelLayer; counts: Int32Array; stamp: Int32Array } | null = null
 
-// 256-step colour LUT built once per palette, so the heatmap draw loop indexes a
-// prebuilt string instead of interpolating (string concat + parse) per window on
-// every repaint. 256 steps is visually indistinguishable from continuous
-// interpolation for a heatmap. Keyed by the settings' colour scale (frozen, so a
-// scene rebuilt on resize finds it) or the preset when there is none.
+// Colour LUT built once per palette, so the heatmap draw loop indexes a prebuilt
+// string instead of interpolating (string concat + parse) per window on every
+// repaint. Entry i is the colour of the i-th of equal bins over [0, 1], indexed
+// with bandIndex: a stepped scale gets one bin per band, so its edges fall
+// exactly where the legend draws them; a continuous one 256 bins, visually
+// indistinguishable from continuous interpolation. Keyed by the settings'
+// colour scale (frozen, so a scene rebuilt on resize finds it) or the preset
+// when there is none.
 const HEATMAP_LUT_SIZE = 256
-const lutOf = memoByRef((colorScale: readonly string[]) => {
-  const palette = resolvePalette(colorScale, PRESET_PALETTES.HEAT.colors)
-  const lut = new Array<string>(HEATMAP_LUT_SIZE)
-  for (let i = 0; i < HEATMAP_LUT_SIZE; i++) {
-    lut[i] = samplePalette(palette, i / (HEATMAP_LUT_SIZE - 1))
-  }
-  return lut
+/** The scale an evolving-metrics plot draws with while its own is unset. */
+const DEFAULT_SCALE: ColorScale = paletteScale('ylorrd')
+
+const lutOf = memoByRef((colorScale: ColorScale) => {
+  const ramp = resolveScale(colorScale, 'ylorrd')
+  const size = ramp.stepped ? ramp.colors.length : HEATMAP_LUT_SIZE
+  return Array.from({ length: size }, (_, i) => sampleRamp(ramp, (i + 0.5) / size))
 })
 
 const gutters = (left?: number): FrameGutters => ({
@@ -171,10 +176,11 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   const heatmap = (settings.presentation ?? 'heatmap') === 'heatmap'
   const participantCount = data.participants.length
 
-  const xAxisTicks = niceTimelineTicks(data.timeline)
+  // Heatmap rows are categories: only the time axis is a line. Its ticks are
+  // chosen for the axis's real width (Extended Wilkinson).
   const timeAxes: FrameAxes = {
-    bottom: { ticks: xAxisTicks, title: data.xAxisLabel },
-    top: { ticks: { positions: xAxisTicks.positions } },
+    bottom: { ticksFor: timelineTicksFor(data.timeline), title: data.xAxisLabel },
+    outline: 'bottom',
   }
 
   const isCompact =
@@ -182,18 +188,8 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
     participantCount > 0 &&
     probeHeight(data, timeAxes, size) / participantCount < COMPACT_THRESHOLD
 
-  const yTimeline = heatmap ? null : createAdaptiveTimeline(0, data.valueMax, 6)
+  const yTimeline = heatmap ? null : timelineDomain(0, data.valueMax)
   const yAxisMax = yTimeline ? yTimeline.maxValue : data.valueMax
-  // The timeline's own formatter, never a rounding one: a nice step is often
-  // fractional (2.5 × 10^n), and rounding collapses distinct ticks onto one
-  // string — 0, 0.5, 1, 1.5 printed "0", "1", "1", "2".
-  const yTicks = yTimeline
-    ? bottomOriginYTicks(
-        yTimeline.ticks.filter(t => t.isNice).map(t => t.value),
-        yAxisMax,
-        formatTimelineLabel
-      )
-    : null
 
   // Heatmap participant row labels, capped + pre-truncated (truncatedRowLabels
   // owns the budget rule). Reads the canvas WIDTH, not the frame; the frame
@@ -208,12 +204,21 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
   // participants: the empty result's timeline is fabricated.
   let axes: FrameAxes | null
   if (participantCount === 0) axes = null
-  else if (!heatmap) axes = { ...timeAxes, left: { ticks: yTicks ?? undefined, title: data.yAxisLabel } }
+  else if (!heatmap)
+    axes = {
+      bottom: timeAxes.bottom,
+      // The value axis, like the time axis: Extended Wilkinson for its real height.
+      left: {
+        ticksFor: timelineTicksFor({ minValue: 0, maxValue: yAxisMax }, { orientation: 'vertical', invert: true }),
+        title: data.yAxisLabel,
+      },
+      outline: 'axes',
+    }
   else axes = isCompact ? timeAxes : { ...timeAxes, left: { reserve: participantLabels } }
 
   const gradientLegend: GradientLegendSlot | null = heatmap
     ? {
-        colorScale: resolvePalette(settings.colorScale, PRESET_PALETTES.HEAT.colors),
+        colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
         // Raw, not rounded: rounding turned a 0.2 to 0.9 ramp into "0 to 1".
         valueRange: [data.valueMin, data.valueMax],
         effectiveMaxValue: data.valueMax,
@@ -222,7 +227,11 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
     : null
 
   return {
-    placeholder: data.noMetric ? METRIC_MISSING_MESSAGE : null,
+    placeholder: data.noMetric
+      ? METRIC_MISSING_MESSAGE
+      : data.participants.length === 0 && data.leftOut
+        ? noWindowPlaceholder(data.leftOut.reason)
+        : null,
     axes,
     gutters: gutters(isCompact ? participantIndexAxisWidth(participantCount) : undefined),
     gradientLegend,
@@ -255,7 +264,7 @@ function evolvingScene(
     isCompact: chrome.isCompact,
     participantLabels: chrome.participantLabels,
     yAxisMax: chrome.yAxisMax,
-    lut: overlay ? null : lutOf(settings.colorScale ?? PRESET_PALETTES.HEAT.colors),
+    lut: overlay ? null : lutOf(settings.colorScale ?? DEFAULT_SCALE),
     aggregates: overlay ? overlayAggregates(data, frame.width) : null,
   }
 }
@@ -366,10 +375,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
       }
     } else {
       const rowHeight = frame.height / data.participants.length
-      participantIdx = Math.max(
-        0,
-        Math.min(data.participants.length - 1, Math.floor((my - frame.y) / rowHeight))
-      )
+      participantIdx = clamp(Math.floor((my - frame.y) / rowHeight), 0, data.participants.length - 1)
     }
 
     if (participantIdx === null) {
@@ -385,13 +391,8 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
         // The WINDOW, so the number matches the band drawn behind the pointer —
         // the paint span is narrower than the measurement and reading it as the
         // measurement understates it by up to windowSize/stepSize.
-        {
-          key: w ? 'Window' : 'Time',
-          value: w
-            ? `${Math.round(w.windowStartMs)}–${Math.round(w.windowEndMs)} ms`
-            : `${Math.round(t)} ms`,
-        },
-        { key: data.yAxisLabel, value: w ? w.value.toFixed(2) : 'No data' },
+        w ? windowRow(w.windowStartMs, w.windowEndMs) : { key: 'Time', value: msText(t) },
+        { key: data.yAxisLabel, value: w ? toFixedMinus(w.value, 2) : 'No data' },
       ],
       anchorX: mx,
       anchorY: my,
@@ -433,8 +434,8 @@ function drawHoveredWindowChrome(
     // 0.15). Both come from this participant's own window.
     const win = spanX(w.windowStartMs, w.windowEndMs)
     const step = spanX(w.startMs, w.endMs)
-    if (win.width > 0) fillCrosshairBand(ctx, win.x, y, win.width, h, 0.08)
-    if (step.width > 0) fillCrosshairBand(ctx, step.x, y, step.width, h, 0.15)
+    if (win.width > 0) markCrosshairStrip(ctx, win.x, y, win.width, h, 0.08)
+    if (step.width > 0) markCrosshairStrip(ctx, step.x, y, step.width, h, 0.15)
     return step
   }
 
@@ -456,7 +457,7 @@ function drawHoveredWindowChrome(
       const step = bandWindow(w, frame.y + p * rowHeight, rowHeight)
       // The row under the pointer, banded twice, so it reads as the one you are on.
       if (p === hoveredParticipantIndex && step.width > 0) {
-        fillCrosshairBand(ctx, step.x, frame.y + p * rowHeight, step.width, rowHeight, 0.15)
+        markCrosshairStrip(ctx, step.x, frame.y + p * rowHeight, step.width, rowHeight, 0.15)
       }
     }
   }
@@ -509,12 +510,11 @@ function renderHeatmap(
   const timelineMin = scene.data.timeline.minValue
   const duration = Math.max(1, scene.data.timeline.maxValue - timelineMin)
   const lut = scene.lut!
-  const lutMax = HEATMAP_LUT_SIZE - 1
   paintRowCells(ctx, frame, participantCount, [timelineMin, timelineMin + duration], (p, put) => {
     for (const w of participants[p].windows) {
       if (!Number.isFinite(w.value)) continue
-      const normalized = Math.max(0, Math.min(1, (w.value - valueMin) * invValueRange))
-      put(w.startMs, w.endMs, lut[(normalized * lutMax + 0.5) | 0])
+      const normalized = clamp((w.value - valueMin) * invValueRange, 0, 1)
+      put(w.startMs, w.endMs, lut[bandIndex(normalized, lut.length)])
     }
   })
 }
@@ -608,7 +608,7 @@ function renderOverlayLines(
   )
   if (maxCount === 0) return
 
-  const alpha = Math.max(0.04, Math.min(0.5, 2 / Math.sqrt(participantCount)))
+  const alpha = clamp(2 / Math.sqrt(participantCount), 0.04, 0.5)
   packOverlayDensity(counts, maxCount, alpha, OVERLAY_INDIVIDUAL_RGB, layer.pixels)
   layer.ctx.putImageData(layer.image, 0, 0)
   const prevSmoothing = ctx.imageSmoothingEnabled

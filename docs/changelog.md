@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.11.x
+
+### 1.11.0
+
+* *Released on December 2, 2026*
+* **Time Range from Events**: The Time range of every plot, the Metric Data export, and the command line can start and end at an event (its first, n-th, or last occurrence, plus an offset), so each participant gets their own window, such as *Task start → Response*. Participants without the event are left out and counted. See [Time range](/docs/visualizations/aoi-comparison#time-range).
+* **Stimulus Comparison**: A new plot compares one metric between stimuli: one dot per participant, with the mean and its 95% CI. See [Stimulus Comparison](/docs/visualizations/stimulus-comparison).
+* **Metrics**: Added *Trial duration*, *Returns*, and *AOIs fixated*, and a **Skip fixations outside AOIs** option for transition metrics. With a time range set, *Time to first fixation*, *eye movement*, and *event* count from the start of the range instead of time 0. See [Transitions](/docs/metrics/transitions).
+* **Comparison Plots**: The 95% CI of the mean uses Student's t with n − 1 degrees of freedom instead of the normal approximation (±1.96 SE), which is too narrow for small samples, and for metrics drawn per fixation or visit it counts each participant's events together rather than as independent observations. Intervals are wider than in earlier versions.
+* **Event Data**: Event files can be added to loaded eye-tracking data as one undo step, keeping AOI names, plots, and selections, and events inside eye-tracking files (such as Tobii's Event column) are no longer dropped when event files are uploaded with them. See [Adding events to loaded data](/docs/upload-data/events#adding-events-to-loaded-data).
+* **Command Line**: Reworked around one command that writes, `set`, and operations in the app's own words, one a line (`rename aois 'Logo *' Logo`, `selection participants Experts = P03 P07`, `metric medianFix = fixationDuration of any fixation stat median across mean`). Nothing is skipped silently: an operation that cannot be applied stops the run with the reason. See [Headless GazePlotter](/docs/advanced/headless).
+* **Other Changes**: SMI BeGaze fixation positions are read, and an export with both eyes asks which one to read (both were read, counting fixations twice). The Fixation Heatmap kernel is round. CSV numbers are written to 7 significant digits instead of float noise, and in the Metric Data export a participant with no fixation on a stimulus has no rows instead of zeros.
+* **Fixes**: Splitting merged stimuli and participants keeps fixations and AOI edits where they belong. Figure qualifiers read as in a publication (*Transitions / count (Fixation pairs; summed; t ∈ [100, 5000] ms)*), and number labels round consistently.
+
 ## 1.10.x
 
 ### 1.10.6
@@ -33,7 +47,7 @@
 
 * *Released on October 26, 2026*
 * **Headless GazePlotter**: The `gazeplotter` command line computes the metrics table from recordings in Node 20+, with the same code the app runs, so it matches the app's export. See [Headless GazePlotter](/docs/advanced/headless).
-* **Analysis**: One JSON file holds everything a workspace adds to raw recordings (renames, merges, selections, metrics), to replay on other recordings of the same study. Export it from the **Export** dialog. See [The Analysis](/docs/advanced/headless#the-analysis).
+* **Analysis**: One JSON file holds everything a workspace adds to raw recordings (renames, merges, selections, metrics), to replay on other recordings of the same study. Export it from the **Export** dialog. See [Operations](/docs/advanced/headless#operations).
 * **Combining Workspaces**: Opening several workspace files at once combines them into one, for example two data collections of one study. See [Combining workspaces](/docs/export/workspace#combining-workspaces).
 * **Usability Improvements**: Right-click menus on plots, the canvas, and library cards; keyboard shortcuts (press **?** for the list); Undo in plot removal toasts; exports that remember your choices and let you pick AOIs, eye-movement types, and event channels; new plots that follow the selected plot's stimulus and participants; clearer empty states, errors, and tooltips.
 

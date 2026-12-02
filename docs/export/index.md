@@ -28,9 +28,9 @@ Export statistical eye-tracking metrics in long (tidy) or wide CSV formats for a
 
 Export fixation sequences for scanpath analysis in the ScanGraph tool. Converts gaze data to letter-coded sequences.
 
-### [Analysis Export](/docs/advanced/headless/#the-analysis)
+### [Operations Export](/docs/advanced/headless/#operations)
 
-Export the workspace's Analysis as JSON: the renames, merges, selections, and metric definitions, by name. The [command line](/docs/advanced/headless/) replays it on other recordings of the same study.
+Export the workspace's analysis as operations, one line each: the renames, merges, selections, and metric definitions, by name. The [command line](/docs/advanced/headless/) replays them on other recordings of the same study.
 
 ## Export Access
 

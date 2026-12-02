@@ -5,13 +5,14 @@
  * draw it into a recording context.
  */
 import { describe, expect, it } from 'vitest'
+import { smoothRamp } from '$lib/color'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import type { SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { recordingContext } from './helpers/canvasRecorder'
 import { renderPlot } from '$lib/plots/shared/plotRender'
 
-const SCALE = ['#ffffff', '#000000']
+const SCALE = smoothRamp(['#ffffff', '#000000'])
 
 function input(over: Partial<MatrixInput> = {}): MatrixInput {
   return {
@@ -19,7 +20,7 @@ function input(over: Partial<MatrixInput> = {}): MatrixInput {
     labels: ['A', 'B'],
     xAxisTitle: 'To',
     yAxisTitle: 'From',
-    colorScale: SCALE,
+    colorRamp: SCALE,
     legendTitle: 'Transitions / count',
     getCellTooltip: (row, col) => [{ key: 'Cell', value: `${row},${col}` }],
     ...over,
@@ -71,6 +72,11 @@ describe('matrix kit', () => {
     expect(scene.render.formatCellValue(Number.NaN)).toBe('—')
   })
 
+  it('prints a negative cell (a correlation r) with the typographic minus', () => {
+    const { scene } = sceneOf(input())
+    expect(scene.render.formatCellValue(-0.5)).toBe('−0.50')
+  })
+
   it('guards a cell too small to read', () => {
     const big = sceneOf(input())
     expect(matrixKit.fit!(big.scene, big.ctx)).toBeNull()
@@ -89,8 +95,8 @@ describe('matrix kit', () => {
 
   it('hit-tests a cell into its tooltip and payload', () => {
     const { scene, ctx } = sceneOf(input())
-    const { xOffset, yOffset, cellSize } = scene.layout
-    const hit = matrixKit.hit!(scene, xOffset + cellSize * 1.5, yOffset + cellSize * 0.5, ctx.frame, scene.input)
+    const { xOffset, yOffset, cellWidth, cellHeight } = scene.layout
+    const hit = matrixKit.hit!(scene, xOffset + cellWidth * 1.5, yOffset + cellHeight * 0.5, ctx.frame, scene.input)
     expect(hit?.data).toEqual({ row: 0, col: 1 })
     expect(hit?.content).toEqual([{ key: 'Cell', value: '0,1' }])
   })
@@ -114,6 +120,7 @@ describe('matrix kit', () => {
     expect(matrixKit.fit!(scene, ctx)).toBeNull()
     const rec = recordingContext()
     matrixKit.draw(rec.ctx, scene, ctx.frame)
+    // Cells are plain rects edge to edge; only the field's outline is rounded.
     expect(rec.count('fillRect')).toBeGreaterThanOrEqual(n * n)
   })
 
@@ -136,18 +143,18 @@ describe('matrix kit', () => {
     expect(sceneOf(input({ labelIds: ['1', '-1'], highlights: ['9'] })).scene.render.dimCell).toBeUndefined()
 
     const { layout } = scene
-    const rowLabel = matrixKit.hit!(scene, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellSize * 1.5, scene as never, scene.input)
+    const rowLabel = matrixKit.hit!(scene, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellHeight * 1.5, scene as never, scene.input)
     expect(rowLabel?.data).toEqual({ label: 1 })
     expect(rowLabel?.content).toEqual([{ key: '', value: 'Highlight B' }])
     const toggled: unknown[] = []
     matrixKit.click!({ label: 1 }, { input: () => scene.input, toggle: (k: string, v: string) => toggled.push(k, v) } as never)
     expect(toggled).toEqual(['highlights', '-1'])
-    // A rotated column label: up and to the right of its column's foot.
+    // A column label: just above its column's foot (upright or rotated).
     const foot = layout.yOffset - layout.individualLabelMargin
-    const colLabel = matrixKit.hit!(scene, layout.xOffset + layout.cellSize * 0.5 + 6, foot - 6, scene as never, scene.input)
+    const colLabel = matrixKit.hit!(scene, layout.xOffset + layout.cellWidth * 0.5 + 6, foot - 6, scene as never, scene.input)
     expect(colLabel?.data).toEqual({ label: 0 })
     // Without ids the labels stay inert.
     const plain = sceneOf(input()).scene
-    expect(matrixKit.hit!(plain, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellSize * 1.5, plain as never, plain.input)).toBeNull()
+    expect(matrixKit.hit!(plain, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellHeight * 1.5, plain as never, plain.input)).toBeNull()
   })
 })

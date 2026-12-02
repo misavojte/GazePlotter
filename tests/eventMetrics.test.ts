@@ -266,12 +266,12 @@ describe('event-vector metrics (scanSource: events)', () => {
     })
     expect(scalarValue(engine, pickInst('l1', 'eventLatency', 'Music'))).toBe(-5)
     expect(scalarValue(engine, pickInst('l2', 'eventLatency', 'Marker'))).toBe(0)
-    // Bounded [110, 400): overlapping occurrences report their actual onset,
-    // never the clip; the out-of-range Marker instant drops to NaN.
+    // Bounded [110, 400): latencies count from 110. An occurrence in progress
+    // when the range starts (onset 50) has latency 0; onset 250 is 140.
     const bounded = createEngine()
     expect(
       vectorValues(bounded, vectorInst('l3', 'eventLatency'), { timeStart: 110, timeEnd: 400 })
-    ).toEqual([50, 250, 0])
+    ).toEqual([0, 140, 0])
   })
 
   it('a participant with no occurrences: 0 counts and times, NaN latency and duration', () => {

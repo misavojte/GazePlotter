@@ -1,8 +1,17 @@
+import { toFixedMinus } from '$lib/shared/format'
+import { clamp } from '$lib/shared/math'
 import { SYSTEM_SANS_SERIF_STACK } from '$lib/shared/textMeasure'
-import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
+import { UI_COLORS, smoothRamp } from '$lib/color'
+import { mixOklab } from '$lib/color/oklab'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { MatrixLayout } from '$lib/plots/shared/matrixLayout'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
+import {
+  CORRELATION_NEGATIVE_COLOR,
+  CORRELATION_NEGATIVE_TEXT_COLOR,
+  CORRELATION_POSITIVE_COLOR,
+  CORRELATION_POSITIVE_TEXT_COLOR,
+} from '../const'
 import type { MetricCorrelationResult } from '../types'
 
 function rangeOf(values: number[]): { min: number; max: number } {
@@ -43,17 +52,20 @@ function fitCellFont(
   return true
 }
 
-function cellBackground(r: number | null): string {
-  if (r === null) return INACTIVE_COLOR
-  const clamped = Math.max(-1, Math.min(1, r))
-  const alpha = Math.abs(clamped) * 0.12
-  if (clamped >= 0) return `rgba(202, 0, 32, ${alpha.toFixed(3)})`
-  return `rgba(33, 102, 172, ${alpha.toFixed(3)})`
-}
+/**
+ * The SPLOM's cell fills as a colour scale over r in [-1, 1], for the shared
+ * matrix field: a neutral surface at 0, tinted 12% towards blue (r = -1) or
+ * red (r = 1). A faint tint, so the dots and r values on top stay the data.
+ */
+export const SPLOM_COLOR_RAMP = smoothRamp([
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_NEGATIVE_COLOR, 0.12),
+  UI_COLORS.SURFACE_SUBTLE,
+  mixOklab(UI_COLORS.SURFACE_SUBTLE, CORRELATION_POSITIVE_COLOR, 0.12),
+])
 
 function rColor(r: number): string {
   if (Math.abs(r) < 0.5) return UI_COLORS.TEXT_SECONDARY
-  return r > 0 ? '#a00015' : '#1a4a8a'
+  return r > 0 ? CORRELATION_POSITIVE_TEXT_COLOR : CORRELATION_NEGATIVE_TEXT_COLOR
 }
 
 /**
@@ -67,7 +79,8 @@ function cellProjection(
   row: number,
   col: number
 ) {
-  const { xOffset, yOffset, cellSize } = layout
+  // The correlation matrix is square: its cells too (cellWidth = cellHeight).
+  const { xOffset, yOffset, cellWidth: cellSize } = layout
   const pad = Math.max(3, cellSize * 0.08)
   const inner = cellSize - pad * 2
   const xR = ranges[col]
@@ -76,11 +89,11 @@ function cellProjection(
   const yDen = yR.max - yR.min || 1
   const innerX = xOffset + col * cellSize + pad
   const innerY = yOffset + row * cellSize + pad
-  const dotR = Math.max(1.2, Math.min(2.8, inner / 40))
+  const dotR = clamp(inner / 40, 1.2, 2.8)
   return {
     dotR,
     /** Cursor-ring radius: bounded by the cell so it cannot bleed past its edge. */
-    ringR: Math.min(dotR + 3, Math.max(dotR + 1, inner / 2)),
+    ringR: clamp(inner / 2, dotR + 1, dotR + 3),
     px: (x: number) => innerX + ((x - xR.min) / xDen) * inner,
     py: (y: number) => innerY + inner - ((y - yR.min) / yDen) * inner,
   }
@@ -119,20 +132,22 @@ export function createSplomCursorRing(result: MetricCorrelationResult) {
 }
 
 /**
- * SPLOM cell painter for the matrix kit's `drawCells`: diagonal shows the
- * metric unit, upper triangle the r value, lower triangle a scatter of the
- * per-participant value pairs. Per-metric value ranges place the scatter
- * points inside each cell.
+ * SPLOM cell content for the matrix kit's `drawCells`, on top of the shared
+ * field (filled from SPLOM_COLOR_RAMP, the diagonal a hole): the diagonal
+ * shows the metric unit, the upper triangle the r value, the lower triangle a
+ * scatter of the per-participant value pairs. Per-metric value ranges place
+ * the scatter points inside each cell.
  */
 export function createSplomCellRenderer(result: MetricCorrelationResult) {
   const ranges = result.vectors.map(v => rangeOf(v.values))
   const n = result.metrics.length
 
   return (ctx: CanvasRenderingContext2D, layout: MatrixLayout) => {
-    const { xOffset, yOffset, cellSize } = layout
+    // The correlation matrix is square: its cells too (cellWidth = cellHeight).
+    const { xOffset, yOffset, cellWidth: cellSize } = layout
 
-    const scatterFontSize = Math.min(14, Math.max(9, cellSize / 5))
-    const rFontSize = Math.min(20, Math.max(11, cellSize / 3.2))
+    const scatterFontSize = clamp(cellSize / 5, 9, 14)
+    const rFontSize = clamp(cellSize / 3.2, 11, 20)
 
     for (let row = 0; row < n; row++) {
       for (let col = 0; col < n; col++) {
@@ -141,8 +156,9 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
         const y = yOffset + row * cellSize
 
         if (row === col) {
-          ctx.fillStyle = UI_COLORS.SURFACE_SUBTLE
-          ctx.fillRect(x, y, cellSize, cellSize)
+          // A hole in the field: a metric is not paired with itself, the same
+          // blank as the heatmap view's diagonal. Only its unit, the scale the
+          // cells in its row and column share, sits in it.
           const text = result.metrics[row].unit || result.metrics[row].label
           if (!fitCellFont(ctx, text, 500, scatterFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
@@ -152,12 +168,9 @@ export function createSplomCellRenderer(result: MetricCorrelationResult) {
           continue
         }
 
-        ctx.fillStyle = cellBackground(cell.r)
-        ctx.fillRect(x, y, cellSize, cellSize)
-
         if (row < col) {
           // Upper triangle: r value
-          const label = cell.r === null ? '—' : cell.r.toFixed(2)
+          const label = cell.r === null ? '—' : toFixedMinus(cell.r, 2)
           if (!fitCellFont(ctx, label, 600, rFontSize, cellSize - CELL_TEXT_INSET)) continue
           ctx.fillStyle = cell.r === null ? UI_COLORS.TEXT_SECONDARY : rColor(cell.r)
           ctx.textAlign = 'center'

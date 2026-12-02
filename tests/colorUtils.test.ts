@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
-  interpolateColor,
+  mixOklab,
   getColorForValue,
+  smoothRamp,
+  lightnessOf,
   isDarkColor,
   getContrastTextColor,
+  desaturateToWhite,
+  dimmedColor,
   CATEGORICAL_PALETTE,
   DEFAULT_AOI_COLORS,
 } from '$lib/color'
@@ -13,48 +17,63 @@ import { getDefaultColor } from '$lib/data/engine'
 const normalizeHex = (hex: string) => hex.toLowerCase()
 
 describe('colorUtils', () => {
-  describe('interpolateColor', () => {
-    it('should interpolate between white and black', () => {
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0))).toBe(
-        '#ffffff'
-      )
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 1))).toBe(
-        '#000000'
-      )
-      expect(normalizeHex(interpolateColor('#FFFFFF', '#000000', 0.5))).toBe(
-        '#808080'
-      )
+  describe('dimmedColor', () => {
+    it('is desaturateToWhite at 0.85', () => {
+      for (const hex of ['#ff0000', '#1a2b3c', '#000000', '#ffffff', '#0f0']) {
+        expect(dimmedColor(hex)).toBe(desaturateToWhite(hex, 0.85))
+      }
+    })
+  })
+
+  // Blends are perceptual (OKLab): lightness moves evenly with the factor, so
+  // the midpoint of white and black is a mid grey to the eye (#636363), not
+  // the sRGB average (#808080), which reads light.
+  describe('mixOklab', () => {
+    it('keeps the ends and meets them exactly', () => {
+      expect(normalizeHex(mixOklab('#FFFFFF', '#000000', 0))).toBe('#ffffff')
+      expect(normalizeHex(mixOklab('#FFFFFF', '#000000', 1))).toBe('#000000')
     })
 
-    it('should interpolate between two arbitrary colors', () => {
-      expect(normalizeHex(interpolateColor('#FF0000', '#0000FF', 0.5))).toBe(
-        '#800080'
-      )
+    it('puts the perceptual midpoint halfway in lightness', () => {
+      expect(mixOklab('#FFFFFF', '#000000', 0.5)).toBe('#636363')
+      expect(lightnessOf(mixOklab('#FFFFFF', '#000000', 0.5))).toBeCloseTo(0.5, 2)
+    })
+
+    it('moves lightness evenly with the factor', () => {
+      const a = '#000000'
+      const b = '#ff6432'
+      const la = lightnessOf(a)
+      const lb = lightnessOf(b)
+      for (const t of [0.25, 0.75]) {
+        expect(lightnessOf(mixOklab(a, b, t))).toBeCloseTo(la + (lb - la) * t, 2)
+      }
+    })
+
+    it('does not darken the middle of a hue change (no muddy sRGB dip)', () => {
+      const mid = mixOklab('#FF0000', '#0000FF', 0.5)
+      expect(lightnessOf(mid)).toBeGreaterThan(lightnessOf('#800080'))
+    })
+
+    it('accepts 3-digit shorthand on either end', () => {
+      expect(mixOklab('#03F', '#FFF', 0.5)).toBe(mixOklab('#0033ff', '#ffffff', 0.5))
+      expect(mixOklab('#000000', '#0F0', 0.5)).toBe(mixOklab('#000000', '#00ff00', 0.5))
     })
 
     it('should handle same color interpolation', () => {
-      expect(normalizeHex(interpolateColor('#FF0000', '#FF0000', 0.5))).toBe(
-        '#ff0000'
-      )
+      expect(normalizeHex(mixOklab('#FF0000', '#FF0000', 0.5))).toBe('#ff0000')
     })
   })
 
   describe('getColorForValue', () => {
     it('should handle two-color scale', () => {
-      const colorScale = ['#000000', '#FFFFFF']
-      expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
-        '#000000'
-      )
-      expect(normalizeHex(getColorForValue(100, 0, 100, colorScale))).toBe(
-        '#ffffff'
-      )
-      expect(normalizeHex(getColorForValue(50, 0, 100, colorScale))).toBe(
-        '#808080'
-      )
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
+      expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe('#000000')
+      expect(normalizeHex(getColorForValue(100, 0, 100, colorScale))).toBe('#ffffff')
+      expect(normalizeHex(getColorForValue(50, 0, 100, colorScale))).toBe('#636363')
     })
 
     it('should handle three-color scale', () => {
-      const colorScale = ['#000000', '#FF0000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FF0000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
         '#000000'
       )
@@ -67,21 +86,21 @@ describe('colorUtils', () => {
     })
 
     it('should handle zero value', () => {
-      const colorScale = ['#000000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 100, colorScale))).toBe(
         '#000000'
       )
     })
 
     it('should handle zero max value', () => {
-      const colorScale = ['#000000', '#FFFFFF']
+      const colorScale = smoothRamp(['#000000', '#FFFFFF'])
       expect(normalizeHex(getColorForValue(0, 0, 0, colorScale))).toBe(
         '#000000'
       )
     })
 
     it('maps zero to the midpoint on a diverging scale with a negative min', () => {
-      const colorScale = ['#2166ac', '#ffffff', '#ca0020']
+      const colorScale = smoothRamp(['#2166ac', '#ffffff', '#ca0020'])
       expect(normalizeHex(getColorForValue(0, -1, 1, colorScale))).toBe(
         '#ffffff'
       )
@@ -117,6 +136,14 @@ describe('colorUtils', () => {
     it('should handle edge cases', () => {
       // Gray at exactly 50% brightness
       expect(isDarkColor('#7F7F7F')).toBe(true)
+    })
+  })
+
+  describe('3-digit shorthand contrast', () => {
+    it('should classify shorthand like its expanded form', () => {
+      expect(isDarkColor('#03F')).toBe(true)
+      expect(isDarkColor('#FF0')).toBe(false)
+      expect(getContrastTextColor('#03F')).toBe('#FFFFFF')
     })
   })
 

@@ -1,4 +1,5 @@
-export { exportAnalysis, applyAnalysis, ANALYSIS_SCHEMA } from './analysis'
-export type { Analysis, Rename, Members, Merge } from './analysis'
-export { inspect, metricCatalog } from './inspect'
+export { exportAnalysis, applyAnalysis, didYouMean, nearOrAll, matcher, survivor, ANALYSIS_SCHEMA } from './analysis'
+export { applyOperation, analysisToOperations, operationLines } from './operations'
+export type { Analysis, AnalysisInput, Rename, Members } from './analysis'
+export { inspect, metricCatalog, metricDetail, metricInstances } from './inspect'
 export type { Inspection } from './inspect'

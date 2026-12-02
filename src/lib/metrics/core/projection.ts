@@ -106,6 +106,25 @@ export function leafOf(p: Projection): LeafProjection {
   return p.kind === 'windowed' ? p.inner : p
 }
 
+export function windowOf(p: Projection): WindowSpec | undefined {
+  return p.kind === 'windowed' ? p.window : undefined
+}
+
+export function inWindow(leaf: LeafProjection, window?: WindowSpec | null): Projection {
+  return window ? { kind: 'windowed', window, inner: leaf } : leaf
+}
+
+/** The AOIs (by name), eye-movement type and event channel a projection names, as written, in that order. */
+export function namedReferences(p: Projection): { what: 'AOI' | 'eye-movement type' | 'event channel'; name: string }[] {
+  const leaf = leafOf(p)
+  const aois = 'aoiRef' in leaf ? [leaf.aoiRef] : 'fromAoi' in leaf ? [leaf.fromAoi, leaf.toAoi] : []
+  return [
+    ...aois.flatMap(ref => (ref.by === 'name' ? [{ what: 'AOI' as const, name: ref.name }] : [])),
+    ...('categoryName' in leaf ? [{ what: 'eye-movement type' as const, name: leaf.categoryName }] : []),
+    ...('eventName' in leaf ? [{ what: 'event channel' as const, name: leaf.eventName }] : []),
+  ]
+}
+
 // ─── Apply context + result ─────────────────────────────────────────────────
 
 export interface ApplyContext {

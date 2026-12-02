@@ -3,8 +3,9 @@ import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { fixationLayerVisible, getParticipantsIds } from '$lib/data/engine'
 import { scarfKit } from './kit'
 import { buildScarfTooltipContent } from './tooltip'
-import { scarfDataMax, scarfRange, transformDataToScarfPlot } from './transformer'
+import { eventLocked, scarfDataMax, scarfRange, transformDataToScarfPlot } from './transformer'
 import { isAoiLayerHighlight } from '../const'
+import { lockedRows } from '$lib/plots/shared/timeRange'
 import type { ScarfData, ScarfPlotSettings } from '../types'
 
 /**
@@ -33,18 +34,20 @@ export function visibleHighlights(
 /**
  * The PLOT CURSOR's TIME scope: only 'absolute' x is elapsed ms — 'ordinal' is a
  * segment index and 'relative' a percent of each row's own session, so a shared
- * ms would be a lie in both. `null` keeps the plot out of BOTH directions, which
- * is why the kit carries no mode conditional.
+ * ms would be a lie in both, as it is on an axis locked on a start event (time
+ * from each row's own onset). `null` keeps the plot out of BOTH directions,
+ * which is why the kit carries no mode conditional.
  */
 export const absoluteTimeScope = (settings: ScarfPlotSettings): number | null =>
-  settings.timeline === 'absolute' ? settings.stimulusId : null
+  settings.timeline === 'absolute' && !settings.timelineStartEvent?.trim() ? settings.stimulusId : null
 
 /**
  * True while the range is fully auto (no start, no end, no stimulus limits):
- * only then does the timeline sync. 'relative' is a fixed 0-100 scale.
+ * only then does the timeline sync. 'relative' is a fixed 0-100 scale; an
+ * event range is never auto.
  */
 export function isAutoRange(settings: ScarfPlotSettings): boolean {
-  if (settings.timeline === 'relative') return false
+  if (settings.timeline === 'relative' || eventLocked(settings)) return false
   const { start, end, limits } = scarfRange(settings)
   return !(start > 0 || end > 0) && !(Array.isArray(limits) && limits[1] > 0)
 }
@@ -60,12 +63,14 @@ export function scarfOwnMax(engine: DataEngine, settings: ScarfPlotSettings): nu
 export function getScarfData(engine: DataEngine, settings: ScarfPlotSettings): ScarfData | null {
   const meta = engine.metadata
   if (!meta) return null
+  const ids = getParticipantsIds(engine, settings, settings.stimulusId)
   return transformDataToScarfPlot(
     engine,
     settings.stimulusId,
-    getParticipantsIds(engine, settings, settings.stimulusId),
+    ids,
     settings,
-    meta.noAoiTreatment
+    meta.noAoiTreatment,
+    eventLocked(settings) ? lockedRows(engine, settings.stimulusId, ids, settings) : undefined
   )
 }
 

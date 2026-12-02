@@ -75,3 +75,13 @@ The average duration of distinct entries (visits) into an AOI boundary. A "visit
 - **Invariants**: Collapses consecutive fixations within the same AOI first to calculate distinct visits. 
 - **Measurement class**: Intensive (normalized). A per-participant average visit length, averaged across participants. For total dwell, use Absolute Dwell Time.
 - **Scientific Meaning**: Measures the cohesion of visual processing. Longer average visit durations imply that once a participant enters a region, they stay to process it thoroughly, whereas short visit durations suggest repeated brief scanning visits.
+
+### 6. Trial Duration (`trialDuration`)
+The extent of the participant's gaze record on the stimulus: one number for the stimulus, within the time range when one is set.
+
+- **Raw Shape**: `scalar`
+- **Unit**: `ms`
+- **Windowing**: Forbidden. Every window would report its own size.
+- **Invariants**: From time 0 (or the start of the time range) to the end of the participant's last record on the stimulus (or the end of the range). Time 0 is set by the importer: the participant's first record on the stimulus for most formats, the trial onset where the export gives trial time (SMI BeGaze). No export says when the stimulus left the screen, so time after the last record is not counted. Where the export holds fixations only, the first and last records are fixations, so the time before the first fixation is not counted either. Unlike the fixation time (Absolute Dwell Time on the whole stimulus), it includes saccades, blinks, and gaps, including periods of data loss.
+- **Measurement class**: Extensive (additive total). Across participants the sum is the time recorded; the mean is the typical trial length.
+- **Scientific Meaning**: The denominator of a rate per second (transitions, returns, or fixations per second of viewing), so that a condition with longer trials does not look busier just for lasting longer. Since it includes data loss, a trial with much data loss gets a lower rate than its valid gaze would give.

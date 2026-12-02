@@ -5,6 +5,7 @@
  * `plotCursor.svelte.ts`.
  */
 import { alignToPixelCenter, clipRect, strokeCrosshairGuides } from './canvasUtils'
+import type { TimelineDomain } from './timelineUtils'
 
 /** The cursor as a kit sees it: the port's two channels as plain sets (`plotCursor.svelte.ts`). */
 export interface CursorRead {
@@ -41,7 +42,7 @@ export interface TimeGuideBand {
  */
 export function timeGuideX(
   band: TimeGuideBand,
-  timeline: { minValue: number; maxValue: number },
+  timeline: TimelineDomain,
   time: number | null
 ): number | null {
   if (time === null) return null
@@ -58,7 +59,7 @@ export function timeGuideX(
  */
 export function timeGuideXs(
   band: TimeGuideBand,
-  timeline: { minValue: number; maxValue: number },
+  timeline: TimelineDomain,
   times: readonly number[]
 ): number[] {
   const xs: number[] = []
@@ -72,7 +73,7 @@ export function timeGuideXs(
 /** The inverse of {@link timeGuideX} (before its alignment), unclamped. */
 export function timeAtX(
   band: TimeGuideBand,
-  timeline: { minValue: number; maxValue: number },
+  timeline: TimelineDomain,
   px: number
 ): number {
   const ratio = band.width > 0 ? (px - band.x) / band.width : 0
@@ -122,7 +123,7 @@ export interface TimeAxis {
    * an empty result's fabricated timeline must not be projected into.
    */
   readonly band: TimeGuideBand | null
-  readonly timeline: { minValue: number; maxValue: number }
+  readonly timeline: TimelineDomain
   /** The participant id per row, for plots whose rows are participants. */
   readonly rowIds?: readonly number[]
 }

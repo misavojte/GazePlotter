@@ -11,6 +11,7 @@ import { DatasetBuilder } from './sink'
 import type { IngestSource, SourceProbe } from './source'
 import { drainSource, openSource, probeFromBytes, sourceBlob } from './source'
 import type { ParseSettings } from '../types'
+import { answerText, answerWords, readAnswer, type Answer } from './question'
 
 /**
  * The formats a job dispatches over. Injected (the kernel never imports
@@ -116,34 +117,43 @@ export class IngestJob {
         streamSources.push(source)
       }
     }
+    const formats: string[] = []
     if (archiveDef) {
       const { settings } = await archiveDef.read(archiveInputs, sink, this.ctx)
       lastSettings = settings
+      formats.push(settings.type)
     }
 
-    // 3. Stream sources, sequentially, in upload order.
+    // 3. Stream sources, sequentially, in upload order; a question is asked once per upload.
+    const answers = new Map<string, Answer>()
     for (const source of streamSources) {
       const opened = await openSource(source)
       const probe = probeFromBytes(source.name, opened.firstChunk)
       const match = detectStreamFormat(this.formats.stream, probe)
       if (!match) throw new Error('Unknown file type')
 
-      const userInput = match.def.requiresUserInput?.(match.typeId)
-        ? await this.ctx.prompt(match.def.promptId ?? match.typeId)
-        : ''
-      const settings = buildParseSettings(
-        match.def,
-        match.typeId,
-        probe,
-        userInput
-      )
-      sink.beginFile(settings, match.def.emptyDatasetError?.(userInput) ?? null)
+      const ask = match.def.ask?.when(match.typeId, probe) ? match.def.ask.question : null
+      let answer: Answer | null = null
+      let answered = ''
+      if (ask) {
+        if (!answers.has(ask.id)) {
+          const text = await this.ctx.prompt(ask.id)
+          const read = readAnswer(ask, text)
+          if (!read) throw new Error(`${source.name}: ${ask.id} is ${answerWords(ask)}, not ${text || 'nothing'}`)
+          answers.set(ask.id, read)
+        }
+        answer = answers.get(ask.id)!
+        answered = `${ask.id}=${answerText(answer)}`
+      }
+      const settings = buildParseSettings(match.def, match.typeId, probe, answered)
+      sink.beginFile(settings, match.def.emptyDatasetError?.(answer) ?? null, source.name)
       await match.def.read(
-        { opened, typeId: match.typeId, probe, settings, userInput },
+        { opened, typeId: match.typeId, probe, settings, answer },
         sink,
         this.ctx
       )
       lastSettings = settings
+      formats.push(settings.type)
     }
 
     if (lastSettings === null) throw new Error('Unknown file type')
@@ -152,6 +162,7 @@ export class IngestJob {
       kind: 'dataset',
       data,
       settings: lastSettings,
+      formats,
       ...(sink.warnings.length > 0 ? { warnings: [...sink.warnings] } : {}),
     }
   }

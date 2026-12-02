@@ -36,8 +36,6 @@ export const RECURRENCE_MASKINGS: {
 ]
 
 export const RECURRENCE_LAYOUT = {
-  /** Tick count per axis (nice whole-number steps). */
-  tickCount: 5,
   /** Cap on a recurrent dot's radius (px). */
   maxDotRadius: 5,
   /** Dot radius as a share of the spacing between neighbouring fixations. */

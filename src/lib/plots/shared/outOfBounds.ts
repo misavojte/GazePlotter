@@ -37,35 +37,39 @@ export const OUT_OF_BOUNDS_DEFAULTS: OutOfBoundsSettings = {
 }
 
 /** The color range of a plot keyed per stimulus (`stimulusColorRange` field). */
-export const stimulusColorRange = (s: any): readonly number[] | undefined =>
+export const stimulusColorRange = (s: {
+  stimuliColorValueRanges?: Record<number, readonly number[]>
+  stimulusId: number
+}): readonly number[] | undefined =>
   s.stimuliColorValueRanges?.[s.stimulusId]
 
 /**
- * The "Out of bounds" caption group: `Below min | Show text` and `Above max |
- * Show text` rows, each shown only while that end of `range` is set (0 = Auto).
- * `labels: false` drops the toggles for plots whose cells never print a value.
+ * The out-of-bounds rows: "Below min color", "Below min text", "Above max
+ * color", "Above max text", each end shown only while that end of `range` is
+ * set (0 = Auto). The labels name the group, so no caption is needed.
+ * `labels: false` drops the text toggles for plots whose cells never print a value.
  */
-export function outOfBoundsFields({
+export function outOfBoundsFields<S>({
   labels = true,
-  range = stimulusColorRange,
+  range,
   showWhen,
 }: {
   labels?: boolean
   /** The plot's color range [min, max]. */
-  range?: (settings: any) => readonly number[] | undefined
+  range?: (settings: S) => readonly number[] | undefined
   showWhen?: (ctx: SectionFieldCtx) => boolean
 } = {}): SectionField[] {
   const endSet = (end: 0 | 1) => {
-    const set = commonIs(s => (range(s)?.[end] ?? 0) > 0, true)
-    return { group: 'Out of bounds', pair: true, showWhen: (ctx: SectionFieldCtx) => (showWhen?.(ctx) ?? true) && set(ctx) }
+    const set = commonIs(s => ((range ?? stimulusColorRange)(s)?.[end] ?? 0) > 0, true)
+    return { showWhen: (ctx: SectionFieldCtx) => (showWhen?.(ctx) ?? true) && set(ctx) }
   }
   const below = endSet(0)
   const above = endSet(1)
   const fields: SectionField[] = [
-    { kind: 'color', key: 'belowMinColor', label: 'Below min', ...below },
-    { kind: 'boolean', key: 'showBelowMinLabels', label: 'Show text', ...below },
-    { kind: 'color', key: 'aboveMaxColor', label: 'Above max', ...above },
-    { kind: 'boolean', key: 'showAboveMaxLabels', label: 'Show text', ...above },
+    { kind: 'color', key: 'belowMinColor', label: 'Below min color', ...below },
+    { kind: 'boolean', key: 'showBelowMinLabels', label: 'Below min text', ...below },
+    { kind: 'color', key: 'aboveMaxColor', label: 'Above max color', ...above },
+    { kind: 'boolean', key: 'showAboveMaxLabels', label: 'Above max text', ...above },
   ]
   return labels ? fields : fields.filter(f => f.kind === 'color')
 }

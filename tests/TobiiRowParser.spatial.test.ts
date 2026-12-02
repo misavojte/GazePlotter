@@ -10,7 +10,7 @@ describe('TobiiRowParser - Spatial Parsing', () => {
     const rows = lines.slice(1)
     const deserializer = new TobiiRowParser(
       header,
-      '{"stimulusStartSuffix":"geostul_snap IntervalStart","stimulusEndSuffix":"geostul_snap IntervalEnd"}',
+      { stimulusStartSuffix: 'geostul_snap IntervalStart', stimulusEndSuffix: 'geostul_snap IntervalEnd' },
       '\t'
     )
     const { outputs, processRows } = createAdapterHarness(deserializer)

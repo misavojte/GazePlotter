@@ -6,7 +6,7 @@
 import type { ParamDef } from './params'
 import type { MeasurementClass, GroupReduction } from './measurement'
 import { defineMetric } from './defineMetric'
-import { enumParam } from './params'
+import { boolParam, enumParam } from './params'
 import {
   initTransitionAcc,
   processFixation,
@@ -24,10 +24,19 @@ const modeParam = enumParam(
   ],
 )
 
+/**
+ * Built-in for every transition metric: fixations outside every AOI are not
+ * there. A → (background) → B is then a transition from A to B, and in visit
+ * mode A → (background) → A is one visit. Off by default: the outside is then a
+ * row and a column of its own.
+ */
+const skipNoAoiParam = boolParam('skip_no_aoi', 'Skip fixations outside AOIs', false)
+
 export interface DefineTransitionMetricSpec<P> {
   id: string
   label: string
   description: string
+  emptyWhen?: string
   /** Per-recipe unit (`count`, `ms`, `%`, …). */
   unit: string
   /** `extensive` for counts/summed dwell, `intensive` for
@@ -52,11 +61,12 @@ export interface DefineTransitionMetricSpec<P> {
 export function defineTransitionMetric<P>(
   spec: DefineTransitionMetricSpec<P>,
 ): void {
-  const params = [modeParam, ...(spec.extraParams ?? [])] as const
+  const params = [modeParam, ...(spec.extraParams ?? []), skipNoAoiParam] as const
   defineMetric({
     id: spec.id,
     label: spec.label,
     description: spec.description,
+    emptyWhen: spec.emptyWhen,
     unit: spec.unit,
     category: 'transition',
     rawShape: 'aoi-pair-matrix',
@@ -74,6 +84,7 @@ export function defineTransitionMetric<P>(
     accumulation: 'stateful',
     init: ({ slots }) => initTransitionAcc(slots.totalSlots, spec.withAux ?? false),
     onFixation: (acc, fix, { params: p }) => {
+      if ((p as { skip_no_aoi?: boolean }).skip_no_aoi && fix.slots.length === 0) return
       processFixation(
         acc,
         fix,

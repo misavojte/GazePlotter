@@ -8,9 +8,9 @@ import { reconcileStimulusScopedHighlights } from '$lib/plots/shared/highlightRe
 import { prefixedHighlights } from '$lib/plots/shared/highlightLink'
 import { OUT_OF_BOUNDS_COLORS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
 import { getAois, getParticipantsMaxEndTime } from '$lib/data/engine'
-import { PRESET_PALETTES } from '$lib/color/palettes'
 import { RIDGELINE_SCALE } from './const'
 import type { AoiStreamPlotSettings } from './types'
+import { lockEventOf } from '$lib/plots/shared/timeRange'
 
 // Mode-gated sub-controls hide while `alignment` diverges across a bulk
 // selection — one plot's mode-specific options are meaningless for a mixed set.
@@ -33,10 +33,12 @@ export const aoiStreamPlotDefinition = definePlot<
     {
       key: 'aoiStreamPlot:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'alignment',
+          label: 'Layout',
           options: [
             { label: 'Stream', value: 'stream', detail: 'Stacked around a centered baseline' },
             { label: 'Distribution', value: 'distribution', detail: 'Stacked on a zero baseline' },
@@ -59,15 +61,12 @@ export const aoiStreamPlotDefinition = definePlot<
         {
           kind: 'stimulusColorRange',
           key: 'stimuliColorValueRanges',
-          group: 'Color scale',
           showWhen: alignmentIs('heatmap'),
         },
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Color scale',
-          defaultMin: PRESET_PALETTES.HEAT.colors[0],
-          defaultMax: PRESET_PALETTES.HEAT.colors[2],
+          palette: 'ylorrd',
           showWhen: alignmentIs('heatmap'),
         },
         // No "Show text" toggles: heatmap bins are colored only, never printed.
@@ -85,8 +84,9 @@ export const aoiStreamPlotDefinition = definePlot<
       input: s => ({ highlights: s.highlights ?? [] }),
     },
   },
-  // x is absolute ms in all four alignments.
-  cursor: { time: s => s.stimulusId },
+  // x is absolute ms in all four alignments, except locked on a start event
+  // (time from each participant's own onset), which shares no ms.
+  cursor: { time: s => (lockEventOf(s) ? null : s.stimulusId) },
   sync: [
     // Same-width plots with a fully-auto timeline share their timeline max, so
     // they compare directly. Customizing any range opts the plot out.

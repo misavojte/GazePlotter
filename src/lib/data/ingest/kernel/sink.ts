@@ -102,10 +102,13 @@ export class DatasetBuilder implements DatasetSink {
   /** Called by the job before each file's read (never by formats). */
   beginFile(
     settings: ParseSettings,
-    emptyDatasetError: string | null = null
+    emptyDatasetError: string | null = null,
+    /** The file's name, said when a cell several files hold is joined. */
+    name = ''
   ): void {
     this.writer.setEncoding(settings.encoding)
     this.writer.setEmptyDatasetError(emptyDatasetError)
+    this.writer.beginFile(name)
   }
 
   addSegment(row: SegmentRow): void {
@@ -142,7 +145,7 @@ export class DatasetBuilder implements DatasetSink {
 
   buildFinalData(): DataType {
     const data = this.writer.buildFinalData()
-    this.warnings.push(...this.writer.skippedSegmentWarnings())
+    this.warnings.push(...this.writer.skippedSegmentWarnings(), ...this.writer.joinedCellWarnings())
     // Events for an excluded (stimulus, participant) group are dropped too:
     // the group was excluded because its stimulus extent is invalid, so events
     // timed against it are meaningless. `'*'` (all-participant) events carry no

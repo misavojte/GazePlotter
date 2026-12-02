@@ -1,4 +1,5 @@
 import { throttleByRaf } from '$lib/shared/throttle'
+import { createDragCursor } from './dragCursor'
 import { createPointerSession } from './pointerSession'
 import type { GridInteractionController } from './controller.svelte'
 import type {
@@ -27,6 +28,7 @@ export function resizeHandleAction(
   initialParams: ResizeHandleActionParams
 ) {
   let params = initialParams
+  const setResizeCursor = createDragCursor()
 
   const move = throttleByRaf((point: InteractionPoint) => {
     params.interaction.updateResize(point)
@@ -39,7 +41,7 @@ export function resizeHandleAction(
     stopPropagationOnStart: true,
     onStart(point: InteractionPoint) {
       const direction = params.direction ?? 'br'
-      document.body.style.cursor = cursorFor(direction)
+      setResizeCursor(cursorFor(direction))
       params.interaction.beginResize(params.item, params.min, point, direction)
     },
     onMove(point: InteractionPoint) {
@@ -50,13 +52,13 @@ export function resizeHandleAction(
         params.interaction.updateResize(point)
       }
       const commit = params.interaction.finishResize()
-      document.body.style.cursor = ''
+      setResizeCursor('')
       if (commit) {
         params.onCommit(commit)
       }
     },
     onCancel() {
-      document.body.style.cursor = ''
+      setResizeCursor('')
       params.interaction.cancel()
     },
   })
@@ -69,7 +71,7 @@ export function resizeHandleAction(
       session.update(buildHandlers())
     },
     destroy() {
-      document.body.style.cursor = ''
+      setResizeCursor('')
       session.destroy()
     },
   }

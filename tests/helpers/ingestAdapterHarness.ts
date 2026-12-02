@@ -1,6 +1,7 @@
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { TobiiRowParser } from '$lib/data/ingest/formats/lib/rows/TobiiRowParser'
 import type { EventContribution } from '$lib/data/ingest/kernel/sink'
+import type { TobiiParsingConfig } from '$lib/data/ingest/formats/lib/rows/tobiiParsingConfig'
 
 export type EmittedSegment = {
   start: number
@@ -140,7 +141,7 @@ export function tobiiRow(
 /** Runs a TobiiRowParser over the rows (finalized), collecting all it emits. */
 export function runTobiiParser(
   rows: string[],
-  config = '',
+  config: TobiiParsingConfig = {},
   header: string[] = TOBII_HEADER
 ): {
   outputs: EmittedSegment[]

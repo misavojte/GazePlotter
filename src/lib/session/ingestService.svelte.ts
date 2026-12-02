@@ -1,9 +1,12 @@
 // The engine's worker entry, bundled by the consumer's Vite (`?worker`).
 import IngestWorker from '$lib/data/ingest/worker?worker'
 import {
+  addEventsModal,
   eventFileMappingModal,
+  ingestQuestionModal,
   mediaAssignmentModal,
 } from '$lib/modals/import/definitions'
+import { describeEventFiles, listNames } from '$lib/modals/import/add-events/summary'
 import {
   processAoiVisibilityFromText,
   buildEventChannelsFromParsed,
@@ -12,7 +15,7 @@ import { mergeIntoStimulusMap, type StimulusMap } from '$lib/data/ingest/formats
 import {
   csvEventContributions,
   eventOnlyDataset,
-  eventUpdatesOf,
+  eventUpdatesMergedWithLoaded,
   partitionUploadFiles,
   resolveCsvEvents,
   seedStarterMetrics,
@@ -28,14 +31,18 @@ import {
 } from '$lib/data/engine'
 import { matchMediaFilesToStimuli, mediaKindOf } from '$lib/data/media/stimulusMedia'
 import { buildStimulusMediaFromFile } from './mediaUpload'
-import { INGEST_PROMPTS } from './ingestPrompts'
+import { QUESTIONS } from '$lib/data/ingest/formats/questions'
 import type { IngestResult } from '$lib/data/ingest/kernel/result'
 import { defaultLayoutFor } from '$lib/workspace'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import type { OpenFiles } from './openFiles'
 import type { ErrorService } from '$lib/errors'
-import { formatDuration } from '$lib/shared/format'
-import { formatFileSize } from '$lib/shared/format'
+import {
+  countText,
+  formatDuration,
+  formatFileSize,
+  sumFileSizes,
+} from '$lib/shared/format'
 import type { DataType, ParsedData } from '$lib/data/types'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import type {
@@ -100,8 +107,7 @@ function formatEntityCounts(data: DataType): string {
   const participants = data.participants?.data?.length
   const stimuli = data.stimuli?.data?.length
   if (participants === undefined || stimuli === undefined) return ''
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-  return `${plural(participants, 'participant', 'participants')}, ${plural(stimuli, 'stimulus', 'stimuli')}`
+  return `${countText(participants, 'participant')}, ${countText(stimuli, 'stimulus', 'stimuli')}`
 }
 
 /**
@@ -114,7 +120,7 @@ function formatFileInfo(fileNames: string[], fileSizes: number[]): string {
     return `${fileNames[0]} (${formatFileSize(fileSizes[0])})`
   }
 
-  const totalSize = fileSizes.reduce((sum, size) => sum + size, 0)
+  const totalSize = sumFileSizes(fileSizes)
   const fileCount = fileNames.length
   let fileInfo = `${fileCount} files (${formatFileSize(totalSize)})`
 
@@ -144,7 +150,9 @@ class IngestWorkerClient {
     private readonly onFail: (failureMetadata: FileMetadataFailureType) => void,
     private readonly onProgress: (loaded: number, total: number) => void,
     private readonly ui: IngestUiServices,
-    private readonly quiet = false
+    private readonly quiet: boolean,
+    /** A closed question stopped the upload: nothing was read. */
+    private readonly onStopped: () => void
   ) {
     this.worker = new IngestWorker()
     this.worker.onmessage = this.handleMessage.bind(this)
@@ -166,7 +174,7 @@ class IngestWorkerClient {
     const fileArray = files
     this.fileNames = fileArray.map(file => file.name)
     this.fileSizes = fileArray.map(file => file.size)
-    this.totalFileSize = this.fileSizes.reduce((sum, size) => sum + size, 0)
+    this.totalFileSize = sumFileSizes(this.fileSizes)
     this.parsingSumTime = 0
     this.parsingAnchorTime = Date.now()
     this.onProgress(0, this.totalFileSize)
@@ -241,7 +249,7 @@ class IngestWorkerClient {
     // Seeded HERE, on the main thread: the worker's segment writer emits an
     // empty list so it never bundles the metric registry.
     seedStarterMetrics(result.data)
-    this.handleData({ data: result.data, classified: result.settings })
+    this.handleData({ data: result.data, classified: result.settings, warnings: result.warnings })
   }
 
   private handleWorkspaceDone(
@@ -262,9 +270,11 @@ class IngestWorkerClient {
   private handleData({
     data,
     classified,
+    warnings,
   }: {
     data: DataType
     classified: ParseSettings
+    warnings?: string[]
   }): void {
     const parseDuration = this.settleWithSuccess('Read', formatEntityCounts(data))
     if (parseDuration === null) return
@@ -275,6 +285,7 @@ class IngestWorkerClient {
       parseSettings: classified,
       parseDate: new Date().toISOString(),
       parseDuration,
+      warnings,
       gazePlotterVersion: GAZEPLOTTER_VERSION,
       clientUserAgent: navigator.userAgent,
     }
@@ -391,40 +402,31 @@ class IngestWorkerClient {
     this.onFail(failureMetadata)
   }
 
-  private handlePromptRequest(promptId: string): void {
+  /** Asks the question. Closing it stops the upload: nothing was read, the data stays. */
+  private handlePromptRequest(id: string): void {
     this.parsingSumTime += Date.now() - this.parsingAnchorTime
-    this.openPrompt(promptId)
-      .then(userInput => {
+    const question = QUESTIONS.find(q => q.id === id)!
+    this.ui.modalState
+      .open({ ...ingestQuestionModal, title: question.title }, { question })
+      .then(answer => {
+        if (answer === null) {
+          if (!this.markSettled()) return
+          this.ui.toastState.addInfo('The question was closed, so nothing was loaded.')
+          this.onStopped()
+          return
+        }
         this.parsingAnchorTime = Date.now()
-        // The prompt modal is already popped by the time `open` resolves
-        // (finish/close pop before resolving) — closing here again would
-        // pop whatever unrelated modal happens to be active.
+        // `open` resolves after the modal is popped: closing again would pop another.
         this.postWorkerMessage(
-          { type: 'prompt-response', data: userInput },
-          { stage: 'dispatch-prompt-response', promptId }
+          { type: 'prompt-response', data: answer },
+          { stage: 'dispatch-prompt-response', promptId: id }
         )
       })
       .catch(error => {
-        this.handleError(error, { stage: 'ingest-prompt', promptId })
+        this.handleError(error, { stage: 'ingest-prompt', promptId: id })
       })
   }
 
-  private openPrompt(promptId: string): Promise<string> {
-    const spec = INGEST_PROMPTS[promptId]
-    if (!spec) {
-      return Promise.reject(
-        new Error(`Unknown ingest prompt requested by worker: ${promptId}`)
-      )
-    }
-    return this.ui.modalState.open(spec.modal, {}).then(value => {
-      if (value !== null) {
-        return value
-      }
-
-      if (spec.cancelToast) this.ui.toastState.addInfo(spec.cancelToast)
-      return spec.cancelValue
-    })
-  }
 }
 
 export class IngestService {
@@ -446,6 +448,9 @@ export class IngestService {
   isUserDataset = $state(false)
 
   private nextLoadFromUser = true
+  /** Set while event files are read and asked about, before any parse:
+   *  a second upload then is refused like one during a parse. */
+  private addingEvents = false
   private hostLoader: DataLoader | null = null
   /** Set while the host loader runs, so a newer load can supersede it. */
   private hostAbort: AbortController | null = null
@@ -539,13 +544,41 @@ export class IngestService {
     // One upload at a time: a second drop mid-parse would spawn a competing
     // worker committing into the same session. A started load deliberately has
     // no cancel, and a refused one is never asked the replace question.
-    if (this.reading) {
+    if (this.reading || this.addingEvents) {
       this.deps.toastState.addInfo(
         'Data is still loading. Try again when it has finished.'
       )
       return false
     }
     const allFiles = Array.from(files)
+
+    // Event files alone, onto loaded gaze data: asked whether they join it
+    // rather than replace it. Decided by content, so a lone .json is a
+    // workspace or Tobii events by what it holds.
+    let partition: Awaited<ReturnType<typeof partitionUploadFiles>> | null = null
+    if (!fromHost && this.deps.engine.metadata?.capabilities.segmented === true) {
+      this.addingEvents = true
+      try {
+        partition = await partitionUploadFiles(allFiles, { loneJsonMayBeEvents: true })
+        const { eyeFiles, eventFiles, mediaFiles } = partition
+        if (eyeFiles.length === 0 && mediaFiles.length === 0 && eventFiles.length > 0) {
+          const added = await this.addEventFilesToLoaded(eventFiles)
+          if (added !== 'new') return added
+        }
+      } catch (error) {
+        this.deps.errorService.report({
+          origin: 'ingest',
+          severity: 'recoverable',
+          userMessage: 'The event files could not be added. The loaded data is unchanged.',
+          cause: error,
+          context: { fileNames: allFiles.map(f => f.name) },
+        })
+        return false
+      } finally {
+        this.addingEvents = false
+      }
+    }
+
     const replacesDataset = allFiles.some(file => mediaKindOf(file) === null)
     if (!fromHost && replacesDataset && this.deps.confirmReplace?.() === false) return false
 
@@ -553,14 +586,14 @@ export class IngestService {
     if (!fromHost) this.cancelHostLoad()
     const first = allFiles[0].name
     const source = allFiles.length === 1 ? first : `${first} and ${allFiles.length - 1} more`
-    const total = allFiles.reduce((sum, file) => sum + file.size, 0)
+    const total = sumFileSizes(allFiles.map(file => file.size))
     this.reading = { source, loaded: 0, total, waiting: null }
     this.nextLoadFromUser = !fromHost
     const quiet = fromHost && this.deps.quietInitialLoad === true
 
     try {
       const { eyeFiles, eventFiles, mediaFiles } =
-        await partitionUploadFiles(allFiles)
+        partition ?? (await partitionUploadFiles(allFiles))
 
       // Media-only upload: attach to the ALREADY-LOADED dataset (stimuli must
       // exist to match against) — never a dataset replacement, so the grid,
@@ -640,7 +673,12 @@ export class IngestService {
             modalState: this.deps.modalState,
             toastState: this.deps.toastState,
           },
-          quiet
+          quiet,
+          () => {
+            // Nothing was read: the previous dataset shows again.
+            this.explicitStatus = 'ready'
+            resolve(false)
+          }
         )
         client.sendFiles(eyeFiles)
       })
@@ -827,7 +865,7 @@ export class IngestService {
         this.deps.grid.triggerRedraw()
       }
       const n = updates.length
-      const attachedMsg = `Attached ${n} image or video file${n > 1 ? 's' : ''} to stimuli.`
+      const attachedMsg = `Attached ${countText(n, 'image or video file')} to stimuli.`
       if (replaced.length > 0) {
         const names = replaced.slice(0, 3).join(', ') + (replaced.length > 3 ? '…' : '')
         this.deps.toastState.addSuccess(
@@ -839,7 +877,7 @@ export class IngestService {
     }
     if (failed.length > 0) {
       this.deps.toastState.addWarning(
-        `${failed.length} media file${failed.length > 1 ? 's' : ''} could not be decoded (${failed
+        `${countText(failed.length, 'media file')} could not be decoded (${failed
           .slice(0, 3)
           .join(', ')}${failed.length > 3 ? '…' : ''}).`
       )
@@ -856,12 +894,7 @@ export class IngestService {
     eventFiles: ClaimedEventFile[],
     quiet: boolean
   ): Promise<boolean> {
-    const csvFiles: File[] = []
-    const legacyFiles: File[] = []
-    for (const { file, format } of eventFiles) {
-      if (format.consume === 'contributions') csvFiles.push(file)
-      else legacyFiles.push(file)
-    }
+    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
 
     if (csvFiles.length === 0) {
       this.deps.errorService.report({
@@ -881,7 +914,7 @@ export class IngestService {
         legacyFiles.slice(0, 3).map(f => f.name).join(', ') +
         (legacyFiles.length > 3 ? ', ...' : '')
       this.deps.toastState.addWarning(
-        `${legacyFiles.length} XML/JSON event file${legacyFiles.length > 1 ? 's' : ''} ignored (${names}): they annotate eye-tracking data, so upload them together with it.`
+        `${countText(legacyFiles.length, 'XML/JSON event file')} ignored (${names}): they annotate eye-tracking data, so upload them together with it.`
       )
     }
 
@@ -906,7 +939,7 @@ export class IngestService {
     warnings.push(...built.warnings)
     if (warnings.length > 0) {
       this.deps.toastState.addWarning(
-        `Event CSV: ${warnings.length} warning${warnings.length > 1 ? 's' : ''} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
+        `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
       )
     }
 
@@ -936,90 +969,166 @@ export class IngestService {
     return true
   }
 
+
+  /**
+   * Event files onto a LOADED gaze dataset, asked first: added (one undo
+   * step; everything else stays), opened as a new dataset (CSV only; the
+   * caller goes on with the replacing load), or cancelled. CSV rows match
+   * stimuli and participants by name before asking, so the dialog can say
+   * which files match; rows that match nothing are reported, not dropped
+   * silently. XML/JSON files are assigned in Map Event Files after Add.
+   */
+  private async addEventFilesToLoaded(
+    eventFiles: ClaimedEventFile[]
+  ): Promise<boolean | 'new'> {
+    const engine = this.deps.engine
+    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
+    const events = await csvEventContributions(csvFiles)
+    const csv = resolveCsvEvents(engine, events.byFile)
+    const matched = csvFiles
+      .map(f => f.name)
+      .filter(name => !csv.unmatchedFiles.includes(name))
+
+    const choice = await this.deps.modalState.open(addEventsModal, {
+      summary: describeEventFiles({
+        matched,
+        unmatched: csv.unmatchedFiles,
+        toMap: legacyFiles.map(f => f.name),
+      }),
+      canAdd: matched.length > 0 || legacyFiles.length > 0,
+      canOpenAsNew: legacyFiles.length === 0,
+    })
+    if (choice === null) return false
+    if (choice === 'new') return 'new'
+
+    const stimulusMap = csv.stimulusMap
+    if (legacyFiles.length > 0) {
+      const legacy = await this.mapLegacyEventFiles(legacyFiles)
+      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
+      else if (stimulusMap.size === 0) {
+        this.deps.toastState.addInfo('Event file mapping was cancelled. No events were added.')
+        return false
+      }
+    }
+
+    this.warnCsvParse(events.warnings)
+    const { rows, stimuli, participants } = csv.unmatched
+    if (rows > 0) {
+      const named = [
+        stimuli.length > 0 &&
+          `stimulus ${listNames(stimuli.map(name => `"${name}"`))}`,
+        participants.length > 0 &&
+          `participant ${listNames(participants.map(name => `"${name}"`))}`,
+      ].filter(Boolean)
+      this.deps.toastState.addWarning(
+        `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
+      )
+    }
+
+    const merged = eventUpdatesMergedWithLoaded(engine, stimulusMap)
+    if (merged.updates.length === 0) {
+      this.deps.toastState.addInfo(
+        'No events were added: every file was skipped or had no matching rows.'
+      )
+      return false
+    }
+    if (
+      !this.deps.applyCommand({
+        type: 'importEventData',
+        updates: merged.updates,
+        source: 'ingest.events',
+      })
+    ) {
+      return false
+    }
+    const { channels, stimuli: stimulusCount } = merged
+    this.deps.toastState.addSuccess(
+      `Added ${countText(channels, 'event channel')} to ${countText(stimulusCount, 'stimulus', 'stimuli')}.`
+    )
+    return true
+  }
+
+  /** Map Event Files for XML/JSON event files; null when it was cancelled. */
+  private async mapLegacyEventFiles(legacyFiles: File[]): Promise<StimulusMap | null> {
+    const engine = this.deps.engine
+    const meta = engine.metadata
+    if (!meta) return null
+    const mapping = await this.deps.modalState.open(eventFileMappingModal, {
+      fileNames: legacyFiles.map(f => f.name),
+      stimuliOptions: getStimuliOptions(engine),
+      participantOptions: getParticipantOptions(engine),
+    })
+    if (!mapping) return null
+
+    const participantCount = meta.participants.data.length
+    const stimulusMap: StimulusMap = new Map()
+    for (let i = 0; i < legacyFiles.length; i++) {
+      if (mapping[i].skip) continue
+      const { stimulusId, participantId } = mapping[i]
+      const text = await legacyFiles[i].text()
+      const highestEndTime = getStimulusHighestEndTime(engine, stimulusId)
+      const parsed = processAoiVisibilityFromText(text, highestEndTime)
+      const aoiData = meta.aois.data[stimulusId]
+      const { channelDefs, eventBuffers } = buildEventChannelsFromParsed(
+        parsed,
+        participantId,
+        participantCount,
+        aoiData
+      )
+
+      const legacyMap = new Map<string, { def: string[]; perParticipant: number[][] }>()
+      for (let ch = 0; ch < channelDefs.length; ch++) {
+        legacyMap.set(channelDefs[ch][0], {
+          def: channelDefs[ch],
+          perParticipant: eventBuffers[ch].map(buf => [...buf]),
+        })
+      }
+
+      mergeIntoStimulusMap(stimulusMap, new Map([[stimulusId, legacyMap]]))
+    }
+    return stimulusMap
+  }
+
+  private warnCsvParse(warnings: string[]): void {
+    if (warnings.length === 0) return
+    this.deps.toastState.addWarning(
+      `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
+    )
+  }
+
   private async processEventFilesPostLoad(
     eventFiles: ClaimedEventFile[]
   ): Promise<void> {
     const engine = this.deps.engine
-    const meta = engine.metadata
-    if (!meta) return
+    if (!engine.metadata) return
 
-    const participantCount = meta.participants.data.length
-
-    // Partition by consumption mode (claimed formats from the registry)
-    const csvFiles: File[] = []
-    const legacyFiles: File[] = []
-    for (const { file, format } of eventFiles) {
-      if (format.consume === 'contributions') {
-        csvFiles.push(file)
-      } else {
-        legacyFiles.push(file)
-      }
-    }
+    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
 
     // Unified stimulus map for merging both sources
     const stimulusMap: StimulusMap = new Map()
 
     // --- Process legacy (XML/JSON) event files via mapping modal ---
     if (legacyFiles.length > 0) {
-      const mapping = await this.deps.modalState.open(eventFileMappingModal, {
-        fileNames: legacyFiles.map(f => f.name),
-        stimuliOptions: getStimuliOptions(engine),
-        participantOptions: getParticipantOptions(engine),
-      })
-
-      if (!mapping && csvFiles.length === 0) {
+      const legacy = await this.mapLegacyEventFiles(legacyFiles)
+      if (!legacy && csvFiles.length === 0) {
         this.deps.toastState.addInfo(
           'Event file mapping was cancelled. Data loaded without events.'
         )
         return
       }
-
-      if (mapping) {
-        for (let i = 0; i < legacyFiles.length; i++) {
-          if (mapping[i].skip) continue
-          const { stimulusId, participantId } = mapping[i]
-          const text = await legacyFiles[i].text()
-          const highestEndTime = getStimulusHighestEndTime(engine, stimulusId)
-          const parsed = processAoiVisibilityFromText(text, highestEndTime)
-          const aoiData = meta.aois.data[stimulusId]
-          const { channelDefs, eventBuffers } = buildEventChannelsFromParsed(
-            parsed,
-            participantId,
-            participantCount,
-            aoiData
-          )
-
-          const legacyMap = new Map<
-            string,
-            { def: string[]; perParticipant: number[][] }
-          >()
-          for (let ch = 0; ch < channelDefs.length; ch++) {
-            legacyMap.set(channelDefs[ch][0], {
-              def: channelDefs[ch],
-              perParticipant: eventBuffers[ch].map(buf => [...buf]),
-            })
-          }
-
-          mergeIntoStimulusMap(stimulusMap, new Map([[stimulusId, legacyMap]]))
-        }
-      }
+      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
     }
 
     // --- Process CSV event files (no modal needed) ---
     const events = await csvEventContributions(csvFiles)
-    const csvWarnings = [
+    this.warnCsvParse([
       ...events.warnings,
       ...resolveCsvEvents(engine, events.byFile, stimulusMap).warnings,
-    ]
+    ])
 
-    if (csvWarnings.length > 0) {
-      this.deps.toastState.addWarning(
-        `Event CSV: ${csvWarnings.length} warning${csvWarnings.length > 1 ? 's' : ''} (${csvWarnings.slice(0, 3).join('; ')}${csvWarnings.length > 3 ? '...' : ''})`
-      )
-    }
-
-    // --- Build merged updates and apply ---
-    const mergedUpdates = eventUpdatesOf(stimulusMap)
+    // Merged into the loaded channels, not replacing them: the gaze files may
+    // have brought events of their own (Tobii's Event column, for one).
+    const mergedUpdates = eventUpdatesMergedWithLoaded(engine, stimulusMap).updates
 
     if (mergedUpdates.length === 0) {
       this.deps.toastState.addInfo(
@@ -1033,10 +1142,23 @@ export class IngestService {
     // derived from the freshly-reset grid — bump the redraw epoch or the
     // imported events stay invisible until an unrelated command fires.
     this.deps.grid.triggerRedraw()
-    const totalProcessed =
-      csvFiles.length + (legacyFiles.length > 0 ? legacyFiles.length : 0)
+    const totalProcessed = csvFiles.length + legacyFiles.length
     this.deps.toastState.addSuccess(
-      `${totalProcessed} event file${totalProcessed > 1 ? 's' : ''} processed successfully`
+      `${countText(totalProcessed, 'event file')} processed successfully`
     )
   }
+}
+
+/** CSV event files resolve by name; XML/JSON ones need Map Event Files. */
+function splitEventFiles(eventFiles: ClaimedEventFile[]): {
+  csvFiles: File[]
+  legacyFiles: File[]
+} {
+  const csvFiles: File[] = []
+  const legacyFiles: File[] = []
+  for (const { file, format } of eventFiles) {
+    if (format.consume === 'contributions') csvFiles.push(file)
+    else legacyFiles.push(file)
+  }
+  return { csvFiles, legacyFiles }
 }

@@ -12,6 +12,7 @@ defineMetric({
   label: 'Fixation duration',
   description: 'Per AOI: a summary of the durations (ms) of fixations whose dwell covers it, collapsed per participant (mean unless a summary projection chooses otherwise). Longer fixations typically indicate deeper cognitive processing.',
   unit: 'ms',
+  emptyWhen: 'The AOI has no fixation (within the time range or window).',
   category: 'duration',
   rawShape: 'aoi-vector',
   windowUnit: 'ms',

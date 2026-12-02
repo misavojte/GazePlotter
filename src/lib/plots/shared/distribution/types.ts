@@ -1,5 +1,6 @@
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { Scope } from '$lib/metrics'
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 
 /**
  * The figure's data contract: ONE DISTRIBUTION PER CATEGORY SLOT, drawn as a
@@ -30,7 +31,12 @@ export interface SummaryStatistics {
   min: number
   max: number
   sd: number
-  sem: number
+  /** Half-width of the 95 % confidence interval of the mean: the
+   *  participant-clustered SE × Student's t with (participants − 1) degrees of
+   *  freedom. `NaN` with fewer than two participants. */
+  ci95: number
+  /** Participants the values came from (`count` when each gave one value). */
+  participants: number
   whiskerLow: number // max(min, Q1 - 1.5*IQR)
   whiskerHigh: number // min(max, Q3 + 1.5*IQR)
   count: number
@@ -63,6 +69,15 @@ export interface DistributionAxis {
   scopes: readonly Scope[]
   /** Display names, parallel to `scopes` — the dot-hover attribution. */
   participantNames: readonly string[]
+  /**
+   * Set where a slot is a stimulus, not an entry of one stimulus's vector: the
+   * scopes of slot `i` (its participants on that stimulus) and their names.
+   * Each scope then gives one scalar, one dot. `slot` is unread.
+   */
+  slotScopes?: readonly Pick<DistributionAxis, 'scopes' | 'participantNames'>[]
+  /** Participants of the selection left out for having no time window here
+   *  (an event range whose event their trial lacks), with the first reason. */
+  leftOut?: LeftOut
 }
 
 /** One category slot: its distribution, its summary, and its chrome. */
@@ -79,7 +94,7 @@ export interface CategoryDistribution {
 
 export interface DistributionResult {
   data: CategoryDistribution[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   /**
    * Raw maximum across individual values (and whiskers for the boxplot
    * overlay), before nice-rounding is applied to the timeline. Exposed so
@@ -90,6 +105,8 @@ export interface DistributionResult {
   noMetric?: boolean
   /** True when the slots exist but no participant in the selection is on the stimulus. */
   noParticipants?: boolean
+  /** See `DistributionAxis.leftOut`. */
+  leftOut?: LeftOut
   /**
    * True when the metric aggregates as a `proportion` (e.g. `fixated`): the
    * figure renders a plain proportional bar, not a beeswarm. The value is

@@ -26,7 +26,7 @@
     commitNameSelections,
     stagedDomainNames,
   } from '../shared/nameKeyedSelection'
-  import { referencedSelectionIds } from '../shared/selectionAdapters'
+  import { referencedSelectionIds } from '$lib/data/selectionIds'
   import type { NameSelection } from '$lib/data/types'
 
   export interface Props {
@@ -163,6 +163,21 @@
       })
       if (!saved) return
     }
+    // A plot on this stimulus whose time range starts or ends at a renamed
+    // channel follows the rename, as the selections above do.
+    const renamed = (name: unknown) => (typeof name === 'string' && name ? renameMap.get(name.trim()) : undefined)
+    workspace.updateEachItemSettings(
+      grid.items.map(i => i.id),
+      s => {
+        const settings = s as { stimulusId?: number; timelineStartEvent?: string; timelineEndEvent?: string }
+        if (settings.stimulusId !== stimulusId()) return null
+        const start = renamed(settings.timelineStartEvent)
+        const end = renamed(settings.timelineEndEvent)
+        if (!start && !end) return null
+        return { ...(start ? { timelineStartEvent: start } : {}), ...(end ? { timelineEndEvent: end } : {}) } as never
+      },
+      source
+    )
     modalState.close()
   }
 </script>

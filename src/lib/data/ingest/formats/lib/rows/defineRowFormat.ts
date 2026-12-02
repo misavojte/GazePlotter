@@ -2,6 +2,7 @@ import type {
   StreamFormatDefinition,
   StreamFormatInput,
 } from '../../../kernel/format'
+import type { Answer } from '../../../kernel/question'
 import type { IngestContext } from '../../../kernel/context'
 import type { DatasetSink } from '../../../kernel/sink'
 import type { SourceProbe } from '../../../kernel/source'
@@ -13,15 +14,15 @@ import { LeadingRows, type RowScanFeed } from './rowScan'
  * Everything a row format gets to construct its `RowParser` for one file.
  * Covers the constructor variance across vendors: most take
  * (header, delimiter, encoding); some add the file name (GazePoint, Ogama,
- * Varjo derive the stimulus from it); Tobii additionally takes the user
- * input and the raw header bytes.
+ * Varjo derive the stimulus from it); Tobii and BeGaze also take the answer
+ * to their question, Tobii the raw header bytes.
  */
 export interface RowParserContext {
   header: string[]
   headerBytes: Uint8Array
   fileName: string
   settings: ParseSettings
-  userInput: string
+  answer: Answer | null
 }
 
 export interface RowFormatSpec {
@@ -30,9 +31,8 @@ export interface RowFormatSpec {
   detect(probe: SourceProbe): string | null
   columnDelimiter: string | ((probe: SourceProbe) => string)
   headerRowId?: number
-  promptId?: string
-  requiresUserInput?(typeId: string): boolean
-  emptyDatasetError?(userInput: string): string | null
+  ask?: StreamFormatDefinition['ask']
+  emptyDatasetError?(answer: Answer | null): string | null
   createRowParser(ctx: RowParserContext): RowParser
 }
 
@@ -50,8 +50,7 @@ export function defineRowFormat(spec: RowFormatSpec): StreamFormatDefinition {
     detect: spec.detect,
     columnDelimiter: spec.columnDelimiter,
     headerRowId: spec.headerRowId,
-    promptId: spec.promptId,
-    requiresUserInput: spec.requiresUserInput,
+    ask: spec.ask,
     emptyDatasetError: spec.emptyDatasetError,
     read: (input, sink, ctx) => readRows(spec, input, sink, ctx),
   }
@@ -63,7 +62,7 @@ async function readRows(
   sink: DatasetSink,
   ctx: IngestContext
 ): Promise<void> {
-  const { opened, settings, userInput } = input
+  const { opened, settings, answer } = input
   const decoder = new TextDecoder(settings.encoding)
   const leading = new LeadingRows(settings.encoding, settings.rowDelimiter)
   let rowIndex = 0
@@ -82,7 +81,7 @@ async function readRows(
       headerBytes,
       fileName: opened.name,
       settings,
-      userInput,
+      answer,
     })
     // Bind once; the per-row call stays monomorphic (see DatasetSink).
     created.onSegment = sink.addSegmentBytes

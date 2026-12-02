@@ -45,8 +45,10 @@ enforces it. The replacement for all of them: a **format** detects, and its
    specificity position. Done — detection, the worker, persistence, and the
    UI all derive from the registry.
 
-If the format needs user input mid-parse, declare a `promptId` and register
-the modal in `src/lib/session/ingestPrompts.ts` (main thread); the worker protocol never changes.
+If the format needs a decision before reading, describe the question as data in
+`formats/questions.ts` and declare `ask: { question, when }`: the app's one
+question dialog and the command line's `--prompt` render it, and nothing else
+changes.
 
 **Companion files** (a vendor exporting `data.csv` + `meta.json` that only
 make sense together): write a `detect` that recognizes _both_ shapes and
@@ -87,7 +89,7 @@ AOI-visibility XML/JSON) need the mapping modal and stay in
    only. Benchmark budget: ±5% vs `tests/ingestBenchmark.baseline.md`.
 4. **Prompts are sequential.** The job reads sources one at a time, so at
    most one `IngestContext.prompt` is pending — prompt implementations may
-   rely on it. Cancel resolves with the prompt's declared `cancelValue`.
+   rely on it. One upload asks each question once; closing it stops the upload.
 5. **One row spine.** `lib/rows/rowScan.ts` splits rows and scans columns
    in one pass for every row format, encoding (UTF-8, UTF-16LE/BE; UTF-16
    in code units) and row ending (LF, CRLF, CR), including the header rows
@@ -127,5 +129,4 @@ message bridge that wires `IngestContext` to `postMessage`; characterization
 tests run the same `IngestJob` in-process. The app's main-thread side lives
 outside the engine, in `src/lib/session/ingestService.svelte.ts` (send
 sources to the worker, apply the Result, the interactive mapping modal for
-legacy event files, media attachment); its prompt modals are registered in
-`src/lib/session/ingestPrompts.ts`.
+legacy event files, media attachment, the question dialog).

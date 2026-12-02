@@ -1,6 +1,8 @@
 import { getParticipant, getSegment } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
+import { msText, timeSpanRows } from '$lib/plots/shared/labels'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
  * Content builder for the scarf segment tooltip. The view closes it over the
@@ -12,9 +14,9 @@ export const buildScarfTooltipContent = (
   stimulusId: number,
   participantId: number,
   segmentId: number
-): Array<{ key: string; value: string }> => {
+): TooltipRow[] => {
   const segment = getSegment(engine, stimulusId, participantId, segmentId)
-  const content: Array<{ key: string; value: string }> = [
+  const content: TooltipRow[] = [
     {
       key: 'Participant',
       value: getParticipant(engine, participantId).displayedName,
@@ -32,9 +34,7 @@ export const buildScarfTooltipContent = (
   }
   content.push(
     { key: 'Order index', value: segmentId.toString() },
-    { key: 'Start', value: `${segment.start.toFixed(1)} ms` },
-    { key: 'End', value: `${segment.end.toFixed(1)} ms` },
-    { key: 'Duration', value: `${(segment.end - segment.start).toFixed(1)} ms` }
+    ...timeSpanRows(segment.start, segment.end)
   )
   return content
 }
@@ -51,19 +51,15 @@ export const buildScarfEventTooltipContent = (
   start: number,
   end: number,
   isPoint: boolean
-): Array<{ key: string; value: string }> => {
-  const content: Array<{ key: string; value: string }> = [
+): TooltipRow[] => {
+  const content: TooltipRow[] = [
     { key: 'Participant', value: participant },
     { key: 'Event', value: eventName },
   ]
   if (isPoint) {
-    content.push({ key: 'Time', value: `${start.toFixed(1)} ms` })
+    content.push({ key: 'Time', value: msText(start) })
   } else {
-    content.push(
-      { key: 'Start', value: `${start.toFixed(1)} ms` },
-      { key: 'End', value: `${end.toFixed(1)} ms` },
-      { key: 'Duration', value: `${(end - start).toFixed(1)} ms` }
-    )
+    content.push(...timeSpanRows(start, end))
   }
   return content
 }

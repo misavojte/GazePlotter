@@ -11,6 +11,8 @@ import {
   seededEventsSelection,
 } from '$lib/data/types'
 import type { SegmentRow } from '../types'
+import { naturalCompare } from '$lib/shared/naturalCompare'
+import { countText } from '$lib/shared/format'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
@@ -52,6 +54,11 @@ class SegmentBucket {
   state: 0 | 1 | 2 = 0
   // Index into SegmentWriter.provisional while PROVISIONAL; -1 otherwise.
   handle = -1
+
+  // The file of each run of rows, flat [file, first row, ...]: a file's rows of a
+  // cell come in one run, as files are read one after another.
+  runs: number[] = []
+  lastFile = -2
 
   constructor(initialCapacity = 2000) {
     this.data = new Float64Array(initialCapacity * 3)
@@ -188,6 +195,12 @@ export class SegmentWriter {
   private totalSegments = 0
   private totalAoiHits = 0
 
+  // The file being read (its index in fileNames); -1 when none was begun (archives read as one).
+  private fileIndex = -1
+  private fileNames: string[] = []
+  // Cells several files hold, as built: what joinedCellWarnings says.
+  private joined: { s: number; p: number; files: number[]; identical: number; overlapping: number }[] = []
+
   // Segments addSegmentBytes rejected, by reason.
   private skippedNotFinite = 0
   private skippedReversed = 0
@@ -293,8 +306,48 @@ export class SegmentWriter {
       this.buckets[sIdx][pIdx] = new SegmentBucket()
     }
 
-    this.buckets[sIdx][pIdx].add(start, end, categoryId, aoiIds, spatial)
+    const bucket = this.buckets[sIdx][pIdx]
+    // Which file each run of a cell's rows came from: one integer check a row.
+    if (bucket.lastFile !== this.fileIndex) {
+      bucket.runs.push(this.fileIndex, bucket.count)
+      bucket.lastFile = this.fileIndex
+    }
+    bucket.add(start, end, categoryId, aoiIds, spatial)
     this.totalSegments++
+  }
+
+  /** Called before each file's rows: files are told apart in a cell that several hold. */
+  beginFile(name: string): void {
+    this.fileIndex = this.fileNames.length
+    this.fileNames.push(name)
+  }
+
+  /**
+   * Cells several files hold are joined (one export split across files, or
+   * per-AOI rows): identical rows are kept once. Said, a warning per group of
+   * files, with the rows that overlap in time without being identical, which
+   * a split never has and two sessions of one participant do.
+   */
+  joinedCellWarnings(): string[] {
+    const groups = new Map<string, typeof this.joined>()
+    for (const cell of this.joined) {
+      const key = cell.files.join('\u0000')
+      groups.set(key, [...(groups.get(key) ?? []), cell])
+    }
+    return [...groups.values()].map(cells => {
+      const files = cells[0].files.map(f => this.fileNames[f] || 'a file').join(' and ')
+      const name = (c: (typeof cells)[number]) => `${this.participantNames[c.p]} on ${this.stimuliNames[c.s]}`
+      const identical = cells.reduce((n, c) => n + c.identical, 0)
+      const overlapping = cells.filter(c => c.overlapping > 0)
+      const some = (list: typeof cells, most: number) => list.slice(0, most).map(name).join(', ') + (list.length > most ? `, … ${list.length}` : '')
+      return (
+        `${countText(cells.length, 'participant–stimulus cell')} held by ${files} joined (${some(cells, 3)}): ` +
+        `${countText(identical, 'identical row')} kept once` +
+        (overlapping.length > 0
+          ? `; rows that overlap in time but differ in ${some(overlapping, 10)}: two sessions of one participant? Check them`
+          : '')
+      )
+    })
   }
 
   /**
@@ -371,7 +424,7 @@ export class SegmentWriter {
   /** One import warning per reason a segment was rejected; empty when none. */
   skippedSegmentWarnings(): string[] {
     const skipped = (count: number, why: string) =>
-      count > 0 ? [`${count} ${count === 1 ? 'segment' : 'segments'} skipped: ${why}`] : []
+      count > 0 ? [`${countText(count, 'segment')} skipped: ${why}`] : []
     return [
       ...skipped(this.skippedNotFinite, 'start or end time is not a number'),
       ...skipped(this.skippedReversed, 'end time before start time'),
@@ -469,6 +522,18 @@ export class SegmentWriter {
         const bAoiBuf = bucket.aoiBuffer
         const bSpatial = bucket.spatialData
 
+        // A cell several files hold: count what joining them did (only then: no cost otherwise).
+        const runs = bucket.runs
+        const joined = runs.length > 2
+        const fileOf = (row: number) => {
+          let f = runs[0]
+          for (let r = 2; r < runs.length && runs[r + 1] <= row; r += 2) f = runs[r]
+          return f
+        }
+        let keptFile = -3
+        let identical = 0
+        let overlapping = 0
+
         for (let i = 0; i < indices.length; i++) {
           const idx = indices[i]
           const ptr = idx * 3
@@ -485,6 +550,7 @@ export class SegmentWriter {
             end === lastEnd &&
             cat === lastCat
           ) {
+            if (joined && fileOf(idx) !== keptFile) identical++
             // MERGE: Add AOIs to previous segment
             if (aoiCount > 0) {
               const prevSegIndex = (segPtr - 1) * SEGMENT_STRIDE
@@ -498,6 +564,12 @@ export class SegmentWriter {
               finalSegBuffer[prevSegIndex + SegmentField.AOI_COUNT] += aoiCount
             }
           } else {
+            if (joined) {
+              // Overlapping the last kept row of another file without being it: a second session, not a split.
+              const file = fileOf(idx)
+              if (!isFirst && file !== keptFile && start < lastEnd) overlapping++
+              keptFile = file
+            }
             // NEW SEGMENT
             const outBase = segPtr * SEGMENT_STRIDE
             finalSegBuffer[outBase + SegmentField.START_TIME] = start
@@ -538,6 +610,7 @@ export class SegmentWriter {
 
         indexTable[tableIdx + 1] = segPtr
         fixationIndexTable[tableIdx + 1] = fixPtr
+        if (joined) this.joined.push({ s, p, files: [...new Set(runs.filter((_, at) => at % 2 === 0))], identical, overlapping })
       }
 
       aoiRangeEnd[s] = poolPtr
@@ -571,34 +644,10 @@ export class SegmentWriter {
       prunedAoiNamesPerStimulus.push(pruned)
     }
 
-    // Natural sort comparator that handles numeric sequences correctly (2, 3, ..., 10 instead of 10, 2, 3, ...)
-    const naturalSort = (aStr: string, bStr: string): number => {
-      const aChunks = aStr.split(/(\d+)/g)
-      const bChunks = bStr.split(/(\d+)/g)
-
-      for (let i = 0; i < Math.max(aChunks.length, bChunks.length); i++) {
-        const aChunk = aChunks[i] ?? ''
-        const bChunk = bChunks[i] ?? ''
-
-        if (aChunk === bChunk) continue
-
-        const aNum = Number(aChunk)
-        const bNum = Number(bChunk)
-
-        if (!isNaN(aNum) && !isNaN(bNum)) {
-          return aNum - bNum
-        }
-
-        return aChunk.localeCompare(bChunk)
-      }
-
-      return 0
-    }
-
     // Naturally sorted order vectors (names were decoded at intern time)
     const naturalOrder = (names: string[]): number[] =>
       Array.from({ length: names.length }, (_, i) => i).sort((a, b) =>
-        naturalSort(names[a], names[b])
+        naturalCompare(names[a], names[b])
       )
     const stimuliNames = this.stimuliNames
     const participantNames = this.participantNames

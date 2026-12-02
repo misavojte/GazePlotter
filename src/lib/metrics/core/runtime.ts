@@ -26,7 +26,7 @@ import {
   type WindowedProjection,
 } from './projection'
 import type { ExtendedInterpretedDataType } from '$lib/data/types'
-import { fillWindowFrame, scopeDurationOf, segmentInRange } from './dsl'
+import { fillWindowFrame, participantWindow, scopeDurationOf, segmentInRange, windowsKey } from './dsl'
 import type { AoiSlotInfo, FixationEvent, GroupResult, GroupScope, InitCtx, MetricRecipe, OutputShape, WindowFrame } from './dsl'
 import type { GroupReduction } from './measurement'
 import type { MetricInstance } from '../instances'
@@ -53,6 +53,18 @@ export interface Scope {
    */
   aoiSelectionId?: AoiNarrowing
 }
+
+/** The single-participant scope of the group's `index`-th participant. */
+export function participantScope(group: GroupScope, index: number): Scope {
+  return {
+    engine: group.engine,
+    stimulusId: group.stimulusId,
+    participantId: group.participantIds[index],
+    ...participantWindow(group, index),
+    aoiSelectionId: group.aoiSelectionId,
+  }
+}
+
 
 /**
  * Metric result cache.
@@ -772,6 +784,13 @@ function computeFixationWindowed(
  * participant's run is clamped to their own data-end, so a shorter recording
  * simply contributes nothing at trailing windows rather than a synthesised 0,
  * and every window reduces over only the participants present in it.
+ *
+ * With per-participant `windows` (a range anchored on an event), window k of
+ * every participant starts at THAT participant's window start + k × step, so
+ * the windows line up across participants, and the result's `timeline` holds
+ * the offsets from the window start (0, step, …). A window start before time 0
+ * (an early event with a negative offset) keeps its grid: the windows that
+ * would start before 0 are skipped, never shifted.
  */
 export function runWindowedGroup(
   recipe: MetricRecipe<any, any>,
@@ -784,6 +803,7 @@ export function runWindowedGroup(
   if (!slots) return null
 
   const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
+  if (group.windows) return runWindowedGroupAligned(recipe, instance, group, group.windows, projection, method, slots, isVector)
 
   const tStart = group.timeStart ?? 0
   let tEnd = group.timeEnd ?? 0
@@ -804,17 +824,7 @@ export function runWindowedGroup(
     tStart, tEnd, window.windowSize,
     window.stepSize > 0 ? window.stepSize : window.windowSize
   )
-  const W = timeline.length
-
-  const stride = isVector ? slots.totalSlots : 1
-
-  // The reduction STREAMS: each participant's result folds into flat typed
-  // sufficient-statistics (sum + finite-count per window·slot) and is then
-  // discarded. Peak memory O(W·slots), not O(P·W·slots) — retaining
-  // `number[][][]` per participant was a ~500 MB blow-up on huge datasets.
-  const groupSum = new Float64Array(W * stride)
-  const groupCount = new Int32Array(W * stride)
-  let refMissing = false
+  const fold = groupFold(timeline.length, isVector ? slots.totalSlots : 1)
 
   for (const pid of group.participantIds) {
     // Clamp to this participant's recording end. Without it, windows past
@@ -830,37 +840,121 @@ export function runWindowedGroup(
       timeEnd: Math.min(tEnd, pEnd),
       aoiSelectionId: group.aoiSelectionId,
     }
-    const r = runWindowed(recipe, instance, scope, projection, slots)
-    if (r.refMissing) refMissing = true
+    foldIn(fold, runWindowed(recipe, instance, scope, projection, slots), isVector, 0)
+  }
+  return reduceFold(fold, method, isVector, slots, timeline)
+}
 
-    if (isVector) {
-      const vs = r.vectors ?? []
-      const wMax = Math.min(vs.length, W)
-      for (let w = 0; w < wMax; w++) {
-        const row = vs[w]
-        const base = w * stride
-        for (let s = 0; s < stride; s++) {
-          const x = row[s]
-          if (Number.isFinite(x)) {
-            groupSum[base + s] += x
-            groupCount[base + s]++
-          }
-        }
-      }
-    } else {
-      const vals = r.values ?? []
-      const wMax = Math.min(vals.length, W)
-      for (let w = 0; w < wMax; w++) {
-        const x = vals[w]
+/** `runWindowedGroup` over per-participant windows: window k of each starts at its own window start + k × step. */
+function runWindowedGroupAligned(
+  recipe: MetricRecipe<any, any>,
+  instance: MetricInstance,
+  group: GroupScope,
+  windows: readonly { timeStart: number; timeEnd: number }[],
+  projection: WindowedProjection,
+  method: GroupReduction,
+  slots: AoiSlotInfo,
+  isVector: boolean,
+): ProjectedResult {
+  const { windowSize } = projection.window
+  const step = projection.window.stepSize > 0 ? projection.window.stepSize : windowSize
+  if (!(windowSize > 0)) return emptyTimeseries(isVector, slots)
+
+  // Each participant's scope, on its own grid: the first window starting at or
+  // after time 0 (index `skip`), to the window end clamped to the recording end.
+  const runs: { scope: Scope; skip: number }[] = []
+  let W = 0
+  group.participantIds.forEach((pid, index) => {
+    const { timeStart, timeEnd } = windows[index]
+    const pEnd = getParticipantEndTime(group.engine, group.stimulusId, pid)
+    const skip = timeStart < 0 ? Math.ceil(-timeStart / step) : 0
+    const start = timeStart + skip * step
+    const end = timeEnd > 0 ? Math.min(timeEnd, pEnd) : pEnd
+    const count = buildTimeline(start, end, windowSize, step).length
+    if (count === 0) return
+    W = Math.max(W, skip + count)
+    runs.push({
+      scope: {
+        engine: group.engine,
+        stimulusId: group.stimulusId,
+        participantId: pid,
+        timeStart: start,
+        timeEnd: end,
+        aoiSelectionId: group.aoiSelectionId,
+      },
+      skip,
+    })
+  })
+  const timeline = Array.from({ length: W }, (_, k) => k * step)
+  const fold = groupFold(W, isVector ? slots.totalSlots : 1)
+  for (const { scope, skip } of runs) {
+    foldIn(fold, runWindowed(recipe, instance, scope, projection, slots), isVector, skip)
+  }
+  return reduceFold(fold, method, isVector, slots, timeline)
+}
+
+/**
+ * The group reduction STREAMS: each participant's result folds into flat typed
+ * sufficient-statistics (sum + finite-count per window·slot) and is then
+ * discarded. Peak memory O(W·slots), not O(P·W·slots) — retaining
+ * `number[][][]` per participant was a ~500 MB blow-up on huge datasets.
+ */
+interface GroupFold {
+  W: number
+  stride: number
+  sum: Float64Array
+  count: Int32Array
+  refMissing: boolean
+}
+
+const groupFold = (W: number, stride: number): GroupFold => ({
+  W,
+  stride,
+  sum: new Float64Array(W * stride),
+  count: new Int32Array(W * stride),
+  refMissing: false,
+})
+
+/** Fold one participant's windows in, its window 0 at group window `offset`. */
+function foldIn(fold: GroupFold, r: ProjectedResult, isVector: boolean, offset: number): void {
+  const { W, stride, sum, count } = fold
+  if (r.refMissing) fold.refMissing = true
+  if (isVector) {
+    const vs = r.vectors ?? []
+    const wMax = Math.min(vs.length, W - offset)
+    for (let w = 0; w < wMax; w++) {
+      const row = vs[w]
+      const base = (w + offset) * stride
+      for (let s = 0; s < stride; s++) {
+        const x = row[s]
         if (Number.isFinite(x)) {
-          groupSum[w] += x
-          groupCount[w]++
+          sum[base + s] += x
+          count[base + s]++
         }
       }
     }
+  } else {
+    const vals = r.values ?? []
+    const wMax = Math.min(vals.length, W - offset)
+    for (let w = 0; w < wMax; w++) {
+      const x = vals[w]
+      if (Number.isFinite(x)) {
+        sum[w + offset] += x
+        count[w + offset]++
+      }
+    }
   }
+}
 
-  // The exact result `reduceFinite` produces over the same finite cell values.
+/** The exact result `reduceFinite` produces over the same finite cell values. */
+function reduceFold(
+  fold: GroupFold,
+  method: GroupReduction,
+  isVector: boolean,
+  slots: AoiSlotInfo,
+  timeline: number[],
+): ProjectedResult {
+  const { W, stride, sum, count, refMissing } = fold
   const isSum = method === 'sum'
   if (isVector) {
     const vectors: number[][] = new Array(W)
@@ -868,8 +962,8 @@ export function runWindowedGroup(
       const v = new Array<number>(stride)
       const base = w * stride
       for (let s = 0; s < stride; s++) {
-        const c = groupCount[base + s]
-        v[s] = c === 0 ? Number.NaN : isSum ? groupSum[base + s] : groupSum[base + s] / c
+        const c = count[base + s]
+        v[s] = c === 0 ? Number.NaN : isSum ? sum[base + s] : sum[base + s] / c
       }
       vectors[w] = v
     }
@@ -877,8 +971,8 @@ export function runWindowedGroup(
   }
   const values = new Array<number>(W)
   for (let w = 0; w < W; w++) {
-    const c = groupCount[w]
-    values[w] = c === 0 ? Number.NaN : isSum ? groupSum[w] : groupSum[w] / c
+    const c = count[w]
+    values[w] = c === 0 ? Number.NaN : isSum ? sum[w] : sum[w] / c
   }
   return timeseriesResult(false, slots, timeline, values, [], refMissing)
 }
@@ -1143,7 +1237,7 @@ export function cacheSetRaw(engine: DataEngine, instance: MetricInstance, stimul
  */
 export function runScanGroup(recipe: MetricRecipe<any, any>, instance: MetricInstance, group: GroupScope): GroupResult {
   const sig = slotSignatures(group.engine, group.stimulusId, group.aoiSelectionId)
-  const key = `g|${inputTokens(group.engine, instance.baseId, group.stimulusId)}o${sig.order}|${instance.baseId}|${paramsKey(instance.params)}|${group.stimulusId}|${group.participantIds.join(',')}|${group.timeStart ?? 0}|${group.timeEnd ?? 0}`
+  const key = `g|${inputTokens(group.engine, instance.baseId, group.stimulusId)}o${sig.order}|${instance.baseId}|${paramsKey(instance.params)}|${group.stimulusId}|${group.participantIds.join(',')}|${windowsKey(group)}`
   const map = cacheMapFor(group.engine)
   const cached = map?.get(key) as GroupResult | undefined
   if (cached) return cached

@@ -5,6 +5,9 @@ import {
   withQualifiers,
   rangeQualifier,
   timeRangeQualifier,
+  msText,
+  timeSpanRows,
+  windowRow,
 } from '../src/lib/plots/shared/labels'
 import type { MetricInstance } from '../src/lib/metrics'
 
@@ -56,15 +59,15 @@ describe('withQualifiers (mid-dot grammar)', () => {
   })
   it('appends one qualifier after a mid-dot', () => {
     expect(withQualifiers('Transition probability / %', 'No-AOI excluded'))
-      .toBe('Transition probability / % · No-AOI excluded')
+      .toBe('Transition probability / % (No-AOI excluded)')
   })
   it('joins several qualifiers with mid-dots', () => {
     expect(withQualifiers('Fixation count / count', 'mean ± 95% CI', 't ∈ [100, 5000] ms'))
-      .toBe('Fixation count / count · mean ± 95% CI · t ∈ [100, 5000] ms')
+      .toBe('Fixation count / count (mean ± 95% CI; t ∈ [100, 5000] ms)')
   })
   it('drops falsy and blank qualifiers (so callers can inline conditionals)', () => {
     expect(withQualifiers('Q', false, null, undefined, '', '   ', 'kept'))
-      .toBe('Q · kept')
+      .toBe('Q (kept)')
   })
 })
 
@@ -104,12 +107,49 @@ describe('timeRangeQualifier', () => {
   })
 })
 
+describe('msText', () => {
+  it('rounds to whole ms, ties away from zero', () => {
+    expect(msText(1234.6)).toBe('1235 ms')
+    expect(msText(0.5)).toBe('1 ms')
+    expect(msText(2.5)).toBe('3 ms')
+    expect(msText(-0.5)).toBe('−1 ms')
+  })
+  it('never prints a negative zero', () => {
+    expect(msText(-0.4)).toBe('0 ms')
+  })
+})
+
+describe('timeSpanRows', () => {
+  it('words Start, End and Duration in whole ms', () => {
+    expect(timeSpanRows(1234.6, 1480.2)).toEqual([
+      { key: 'Start', value: '1235 ms' },
+      { key: 'End', value: '1480 ms' },
+      { key: 'Duration', value: '246 ms' },
+    ])
+  })
+})
+
+describe('windowRow', () => {
+  it('words the window compactly with the unit once, in whole ms', () => {
+    expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100 to 600 ms' })
+  })
+  it('keeps a negative (event-locked) start legible', () => {
+    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '−200 to 300 ms' })
+  })
+  it('keeps a both-negative range legible', () => {
+    expect(windowRow(-300, -100)).toEqual({ key: 'Window', value: '−300 to −100 ms' })
+  })
+  it('rounds a negative tie away from zero', () => {
+    expect(windowRow(-200.5, 300).value).toBe('−201 to 300 ms')
+  })
+})
+
 describe('composed plot labels (the unified grammar)', () => {
   // Colorbar, bar-axis, and window compositions are pinned through the real
   // buildMetricLabel entry point in metricInstanceLabel.test.ts. Kept here:
   // the order-index composition, which no buildMetricLabel path produces.
   it('scarf ordinal x-axis: order-index range qualifier', () => {
     expect(withQualifiers('Order index', rangeQualifier('i', 5, 20)))
-      .toBe('Order index · i ∈ [5, 20]')
+      .toBe('Order index (i ∈ [5, 20])')
   })
 })

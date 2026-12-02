@@ -36,6 +36,8 @@ export const STARTING_METRICS: readonly StartingMetricSpec[] = [
   { id: 'absoluteTime', baseId: 'absoluteTime' },
   { id: 'relativeTime', baseId: 'relativeTime' },
   { id: 'visitCount', baseId: 'visitCount' },
+  { id: 'fixatedAoiCount', baseId: 'fixatedAoiCount' },
+  { id: 'trialDuration', baseId: 'trialDuration' },
   { id: 'visitDuration', baseId: 'visitDuration' },
   { id: 'fixationCount', baseId: 'fixationCount' },
   { id: 'fixationDuration', baseId: 'fixationDuration' },
@@ -196,6 +198,26 @@ export const STARTING_METRICS: readonly StartingMetricSpec[] = [
     id: 'transitionRelativeFrequency-fix',
     baseId: 'transitionRelativeFrequency',
     params: { mode: 'fixation' },
+  },
+  {
+    // A stay on the AOI between is one step, however many fixations it took.
+    id: 'returnCount-visit',
+    baseId: 'returnCount',
+    params: { mode: 'visit' },
+  },
+  // One number per trial from each count matrix above: what a correlation, a
+  // stimulus comparison, or a trial table needs, without writing a projection.
+  {
+    id: 'transitionCount-visit-total',
+    baseId: 'transitionCount',
+    params: { mode: 'visit' },
+    projection: { kind: 'matrix-aggregate', reducer: 'sum', exclude: 'diagonal' },
+  },
+  {
+    id: 'returnCount-visit-total',
+    baseId: 'returnCount',
+    params: { mode: 'visit' },
+    projection: { kind: 'matrix-aggregate', reducer: 'sum', exclude: 'diagonal' },
   },
 
   // ── rqa starters ──────────────────────────────────────────────────

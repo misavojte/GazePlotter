@@ -16,13 +16,14 @@
  *   )
  */
 
-import { FONT_PRIMARY, GRIDLINE_PRIMARY } from './const'
+import { FONT_PRIMARY, GRIDLINE_PRIMARY, SCALE_TEXT_COLOR } from './const'
 import {
   truncateTextToPixelWidth,
   estimateTextWidth,
 } from '$lib/shared/textMeasure'
 import { alignToPixelCenter } from '$lib/plots/shared/canvasUtils'
-import { desaturateToWhite } from '$lib/color'
+import { dimmedColor } from '$lib/color'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 // ============================================================================
 // TYPES
@@ -129,7 +130,9 @@ export const LEGEND_CONFIG: LegendConfig = {
   groupTitleSpacing: 3,
   fontFamily: FONT_PRIMARY.FAMILY,
   fontSize: FONT_PRIMARY.SIZE,
-  fontColor: FONT_PRIMARY.COLOR,
+  // A legend is a key the eye consults, like the scale: its swatches carry the
+  // identity, its text is muted (as on the colorbar).
+  fontColor: SCALE_TEXT_COLOR,
   topPadding: 0,
   lineDash: [2, 2] as const,
   nonFixationHeight: 4,
@@ -559,7 +562,7 @@ export function drawLegend(
     const isDimmed = isHighlightActive && !isHighlighted
 
     const effectiveColor = isDimmed
-      ? desaturateToWhite(item.color, 0.85)
+      ? dimmedColor(item.color)
       : item.color
     ctx.fillStyle = effectiveColor
     // Whole pixels: a filled swatch on a half pixel blurs its edges. Centred in the row.
@@ -573,7 +576,12 @@ export function drawLegend(
       ctx.strokeRect(x + 0.5, boxTop + 0.5, iconWidth - 1, barHeight - 1)
       ctx.fillRect(x, boxTop + barHeight + 1, iconWidth, item.height)
     } else {
-      ctx.fillRect(x, Math.round(item.y + (item.rowHeight - item.height) / 2), iconWidth, item.height)
+      // The same soft corners as the matrix field and the colorbar; a thin
+      // non-fixation bar becomes a pill.
+      const y = Math.round(item.y + (item.rowHeight - item.height) / 2)
+      ctx.beginPath()
+      ctx.roundRect(x, y, iconWidth, item.height, Math.min(2, item.height / 2))
+      ctx.fill()
     }
   }
 
@@ -594,7 +602,7 @@ export function drawLegend(
     ctx.globalAlpha = 1.0
 
     const effectiveFontColor = isDimmed
-      ? desaturateToWhite(fontColor, 0.85)
+      ? dimmedColor(fontColor)
       : fontColor
     ctx.fillStyle = effectiveFontColor
 
@@ -709,7 +717,7 @@ export function getLegendTooltipPosition(
 export function getLegendTooltipContent(
   item: LegendItemGeometry,
   isHighlighted: boolean
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   return highlightTooltip(item.name, isHighlighted)
 }
 

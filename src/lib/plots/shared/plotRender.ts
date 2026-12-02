@@ -12,6 +12,7 @@ import {
   gradientBandHeight,
   resolveCanvasFrame,
   type CanvasSize,
+  type FrameAxes,
   type FrameHit,
   type PlotFrame,
 } from './frame'
@@ -36,6 +37,8 @@ export interface PlotLayout<C extends KitChrome = KitChrome> {
   chrome: C
   size: CanvasSize
   frame: PlotFrame
+  /** The chrome's axes with every `ticksFor` resolved for this frame: what is drawn. */
+  axes: FrameAxes | null
   /** The placed colorbar, or null. */
   gradientLegend: GradientLegendGeometry | null
 }
@@ -72,7 +75,7 @@ export function resolveLayout<I, C extends KitChrome>(
           ...slot,
         })
       : null
-  return { chrome, size, frame, gradientLegend }
+  return { chrome, size, frame, axes: chrome.axes ? resolved.axes : null, gradientLegend }
 }
 
 export function buildScene<I, C extends KitChrome, S>(
@@ -113,13 +116,14 @@ export function paintPlot<C extends KitChrome, S>(
     kit.draw(ctx, scene, f)
   }
 
-  const axes = layout.chrome.axes
+  const axes = layout.axes
   if (axes) {
     drawPlotArea(ctx, {
       x: f.x,
       y: f.y,
       width: f.width,
       height: f.height,
+      outline: axes.outline,
       ticks: {
         bottom: axes.bottom?.ticks,
         top: axes.top?.ticks,

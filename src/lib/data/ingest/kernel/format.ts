@@ -23,6 +23,7 @@ import type { IngestResult } from './result'
 import type { DatasetSink, EventContribution } from './sink'
 import type { OpenedSource, SourceProbe } from './source'
 import type { ParseSettings } from '../types'
+import type { Answer, IngestQuestion } from './question'
 
 /** Everything a stream format's `read` receives for one source. */
 export interface StreamFormatInput {
@@ -33,8 +34,8 @@ export interface StreamFormatInput {
   typeId: string
   probe: SourceProbe
   settings: ParseSettings
-  /** Prompt answer when the format requires user input, '' otherwise. */
-  userInput: string
+  /** The answer, when the format's question was asked. */
+  answer: Answer | null
 }
 
 export interface StreamFormatDefinition {
@@ -53,15 +54,13 @@ export interface StreamFormatDefinition {
   columnDelimiter: string | ((probe: SourceProbe) => string)
   /** 0-based row index of the header row. Default 0 (Ogama: 8). */
   headerRowId?: number
-  /** Prompt to run (via `IngestContext.prompt`) before reading, when
-      `requiresUserInput(typeId)` is true. */
-  promptId?: string
-  requiresUserInput?(typeId: string): boolean
+  /** Asked before reading when `when` holds; once per upload. */
+  ask?: { question: IngestQuestion; when(typeId: string, probe: SourceProbe): boolean }
   /**
    * Format-specific message for "parsing produced no stimuli", shown instead
    * of the generic one. Return null to keep the generic message.
    */
-  emptyDatasetError?(userInput: string): string | null
+  emptyDatasetError?(answer: Answer | null): string | null
   /**
    * Read one source into the sink. Called once per matched source, in
    * upload order (so a format never sees sources it didn't claim, and
@@ -150,14 +149,15 @@ export function buildParseSettings(
   def: StreamFormatDefinition,
   typeId: string,
   probe: SourceProbe,
-  userInput: string
+  /** `id=answer` as typed; '' when nothing was asked. */
+  answered: string
 ): ParseSettings {
   return {
     type: typeId,
     rowDelimiter: probe.rowDelimiter,
     columnDelimiter: resolveColumnDelimiter(def, probe),
     encoding: probe.encoding,
-    userInputSetting: userInput,
+    userInputSetting: answered,
     headerRowId: def.headerRowId ?? 0,
   }
 }

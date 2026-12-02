@@ -3,10 +3,13 @@ import { getMetric, getRecipe } from './core/defineMetric'
 import { resolveParams, paramToLabel } from './core/params'
 import {
   identityFor,
+  inWindow,
   isSummaryLeaf,
   leafOf,
   leafSummaryStatistic,
   projectionToLabel,
+  windowOf,
+  type LeafProjection,
   type Projection,
   type ProjectionLabelPart,
 } from './core/projection'
@@ -98,6 +101,16 @@ export function resolveInstance(
   return instances.find(i => i.id === id)
 }
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+type RawInstance = Record<string, unknown> & { baseId: string; projection: Projection }
+
+/** The projection leaf of raw JSON, or undefined when it is not an instance with one. */
+function rawLeaf(inst: unknown): LeafProjection | undefined {
+  return isRecord(inst) && inst.projection ? leafOf(inst.projection as Projection) : undefined
+}
+
 /**
  * Does this serialized instance carry an `aggregate-aoi` extreme its metric no
  * longer names? Every plot contract rejects such an instance, so left in the
@@ -106,14 +119,23 @@ export function resolveInstance(
  * engine); unknown recipes never strand, this build's registry not being the
  * arbiter of theirs.
  */
-export function isStrandedAoiAggregate(inst: any): boolean {
-  const proj = inst?.projection
-  const leaf = proj?.kind === 'windowed' ? proj.inner : proj
+export function isStrandedAoiAggregate(inst: unknown): boolean {
+  const leaf = rawLeaf(inst)
   if (!leaf || leaf.kind !== 'aggregate-aoi') return false
-  const recipe = getRecipe(inst?.baseId)
+  const recipe = getRecipe((inst as RawInstance).baseId)
   if (!recipe) return false
   const extreme: unknown = leaf.reducer
   return !((extreme === 'max' || extreme === 'min') && !!recipe.aoiAggregate?.[extreme])
+}
+
+/** Does this serialized instance pick a type or channel without a text name? `namedReferences` trusts the types, so a session file must not pass one on. */
+export function picksUnnamed(inst: unknown): boolean {
+  const leaf = rawLeaf(inst)
+  if (!leaf) return false
+  return (
+    (leaf.kind === 'pick-category' && typeof leaf.categoryName !== 'string') ||
+    (leaf.kind === 'pick-event' && typeof leaf.eventName !== 'string')
+  )
 }
 
 /**
@@ -128,23 +150,24 @@ export function isStrandedAoiAggregate(inst: any): boolean {
  * mean — the accepted cost of the move. Raw untyped JSON; unknown recipes pass
  * through with their params verbatim.
  */
-export function carrySummaryStatistic(inst: any): any {
-  const statistic = inst?.params?.statistic
+export function carrySummaryStatistic(inst: unknown): unknown {
+  if (!isRecord(inst) || !isRecord(inst.params)) return inst
+  const statistic = inst.params.statistic
   if (typeof statistic !== 'string') return inst
-  if (!getMetric(inst?.baseId)?.meta.sampleSummary) return inst
+  if (!getMetric(inst.baseId as string)?.meta.sampleSummary) return inst
 
   const { statistic: _drop, ...params } = inst.params
-  const proj = inst.projection
-  const leaf = proj?.kind === 'windowed' ? proj.inner : proj
+  const proj = inst.projection as Projection | undefined
+  const leaf = proj && leafOf(proj)
   // Already migrated (or hand-authored): never overwrite an explicit choice.
   if (!leaf || !isSummaryLeaf(leaf) || leaf.statistic !== undefined) {
     return { ...inst, params }
   }
-  const next = { ...leaf, statistic }
+  const next = { ...leaf, statistic } as LeafProjection // statistic is raw, unvalidated JSON here
   return {
     ...inst,
     params,
-    projection: proj.kind === 'windowed' ? { ...proj, inner: next } : next,
+    projection: inWindow(next, windowOf(proj)),
   }
 }
 

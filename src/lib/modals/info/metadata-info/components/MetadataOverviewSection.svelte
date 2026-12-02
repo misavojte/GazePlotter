@@ -2,6 +2,7 @@
   import MetadataSection from './MetadataSection.svelte'
   import InfoRow from './InfoRow.svelte'
   import { Card } from '$lib/shared/components'
+  import { countText } from '$lib/shared/format'
   import type { MetadataOverview } from '../helpers'
 
   interface Props {
@@ -43,7 +44,7 @@
           <div class="aoi-item">
             <span class="stimulus-name">{stimulus.stimulusName}</span>
             <span class="aoi-count"
-              >{stimulus.count} AOI{stimulus.count !== 1 ? 's' : ''}</span
+              >{countText(stimulus.count, 'AOI')}</span
             >
           </div>
         {/each}
@@ -59,8 +60,8 @@
           <div class="aoi-item">
             <span class="stimulus-name">{stimulus.stimulusName}</span>
             <span class="aoi-count"
-              >{stimulus.channels} channel{stimulus.channels !== 1 ? 's' : ''},
-              {stimulus.events} event{stimulus.events !== 1 ? 's' : ''}</span
+              >{countText(stimulus.channels, 'channel')},
+              {countText(stimulus.events, 'event')}</span
             >
           </div>
         {/each}

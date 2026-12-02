@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotViewContext } from '$lib/plots/definePlot'
-import { getParticipantsMaxEndTime } from '$lib/data/engine'
+import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
+import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { resolveColumnBudget } from '$lib/plots/shared/displayBudget'
 import { calculatePlotWidthPx } from '$lib/plots/shared/plotSizeUtility'
 import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
@@ -18,16 +19,22 @@ export function evolvingMetricsInput(
   settings: EvolvingMetricsSettings,
   ctx?: PlotViewContext
 ) {
-  const timelineMax =
-    (settings.timelineEnd ?? 0) > 0
-      ? settings.timelineEnd!
-      : getParticipantsMaxEndTime(engine, settings, settings.stimulusId)
+  const { stimulusId } = settings
   const plotWidthPx =
     ctx && ctx.itemWidth > 0 ? calculatePlotWidthPx(ctx.itemWidth, DEFAULT_GRID_CONFIG) : undefined
+  // An event range locks the rows on it; its axis comes from their windows.
+  const range = hasEventBound(settings)
+    ? { locked: lockedRows(engine, stimulusId, getParticipantsIds(engine, settings, stimulusId), settings) }
+    : {
+        timelineMin: settings.timelineStart ?? 0,
+        timelineMax:
+          (settings.timelineEnd ?? 0) > 0
+            ? settings.timelineEnd!
+            : getParticipantsMaxEndTime(engine, settings, stimulusId),
+      }
   const data = getEvolvingMetricsData(engine, {
     ...settings,
-    timelineMin: settings.timelineStart ?? 0,
-    timelineMax,
+    ...range,
     maxColumns: resolveColumnBudget(plotWidthPx),
   })
   return { data, settings }

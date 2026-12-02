@@ -1,8 +1,10 @@
+import type { ColorScale } from '$lib/color/scale'
 import type { StimulusBackground } from '$lib/plots/shared/stimulusBackground'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { GridGeometry } from '$lib/metrics/core/fixationDensity'
 import type { ParticipantScope } from '$lib/data/types'
 import type { PlaybackSettings } from '$lib/plots/shared/playbackFields'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 
 export type FixationHeatmapAccumulate = 'duration' | 'count'
 export type FixationHeatmapNormalization = 'share' | 'mean'
@@ -18,7 +20,7 @@ export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & 
   /** Kernel radius in gaze units (sigma = R / 3); 0 = Auto. */
   radius: number
   view: FixationHeatmapViewKind
-  colorScale: string[]
+  colorScale: ColorScale
   /** Value at the top colour, in the map's unit; 0 = Auto (the map's own peak). */
   scaleMax: number
   /** Heat overlay opacity [%]. */
@@ -31,6 +33,13 @@ export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & 
   background: StimulusBackground
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
 }
 
 /** One contributing participant: W_j > 0. */
@@ -59,6 +68,9 @@ export interface FixationHeatmapData {
   grid: GridGeometry
   /** Kernel-weighted map value per cell, row-major (cols x rows). */
   values: Float32Array
+  /** Per cell, how far inside the nearest fixation's radius it is (see
+   *  stampReach): where the edge of "someone looked here" runs between cells. */
+  reach: Float32Array
   /** Peak over the shown cells: inside the media rect with media, else all. */
   max: number
   radius: number
@@ -82,6 +94,8 @@ export interface FixationHeatmapData {
   participantIndex: Uint32Array
   participants: HeatmapParticipant[]
   summary: HeatmapDataSummary
+  /** Selected participants without a time window (an event their trial lacks): not in the map. */
+  leftOut?: LeftOut
 }
 
 export type FixationHeatmapUnavailableReason =
@@ -90,7 +104,9 @@ export type FixationHeatmapUnavailableReason =
   | 'none-in-range'
   | 'no-coordinates'
   | 'none-on-media'
+  /** No selected participant has a time window (`leftOut` says why). */
+  | 'no-window'
 
 export type FixationHeatmapTransformResult =
   | { kind: 'ok'; data: FixationHeatmapData }
-  | { kind: 'unavailable'; reason: FixationHeatmapUnavailableReason }
+  | { kind: 'unavailable'; reason: FixationHeatmapUnavailableReason; leftOut?: LeftOut }

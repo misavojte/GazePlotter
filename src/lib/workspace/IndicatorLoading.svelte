@@ -64,7 +64,7 @@
     if (progress.total === null) {
       return `${formatSizeProgress(bytes.current, null)} downloaded${progress.sizePending ? '' : ', total size unknown'}`
     }
-    // Before the first byte the total is just the size: "4.0 MB".
+    // Before the first byte the total is just the size: "4.0 MiB".
     if (fraction === null) return formatSizeProgress(progress.total, null)
     return formatSizeProgress(bytes.current, progress.total)
   })

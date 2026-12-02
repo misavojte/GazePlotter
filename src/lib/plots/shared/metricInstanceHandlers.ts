@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { createMetricInstance } from '$lib/metrics'
+import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { GroupReduction, MetricInstance, Projection } from '$lib/metrics'
 
 /**
@@ -59,9 +60,7 @@ function uniqueLabel(instances: MetricInstance[], label: string): string {
   const taken = new Set(instances.map(i => i.label))
   if (!taken.has(label)) return label
   const base = label.replace(/ \(\d+\)$/, '')
-  let n = 2
-  while (taken.has(`${base} (${n})`)) n++
-  return `${base} (${n})`
+  return withFreeSuffix(base, name => taken.has(name))
 }
 
 function baseHandlers(

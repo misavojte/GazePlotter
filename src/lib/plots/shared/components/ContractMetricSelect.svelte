@@ -31,6 +31,8 @@
     label?: string
     /** Multi-selection "Mixed": the bound plots disagree on the metric. */
     mixed?: boolean
+    /** "Edit…" beside the select (the metric library). */
+    editAction?: { label: string; onclick: () => void }
   }
 
   let {
@@ -40,6 +42,7 @@
     onMetricsChange,
     label = 'Metric',
     mixed = false,
+    editAction,
   }: Props = $props()
 
   // Routing single- vs multi-select handlers from `contract.multiSelect` —
@@ -69,6 +72,7 @@
   {label}
   {contract}
   {mixed}
+  {editAction}
   instances={engine.metadata?.metricInstances ?? []}
   selectedIds={metricInstanceIds}
   {...handlers}

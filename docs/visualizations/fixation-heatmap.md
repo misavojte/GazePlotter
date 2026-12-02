@@ -69,7 +69,7 @@ The collapsed section header shows the view.
 - **Color scale**: How map values become colors. Heatmap only; the opacity map shows **Scale max** on its own, between the two mask fields.
   - **Color scale picker**: The gradient stops (default *Yellow to Red*).
   - **Scale max / ms (0 = Auto)**: The value that takes the top color, in the map's unit (the label shows *ms*, *fixations*, or *%*). 0 = Auto: this map's own peak, rounded up at the third significant digit. In the opacity map, Auto is half the peak, so the most viewed regions show fully clear rather than only the single peak. Values above an explicit maximum take the top color, shown as a cap at the end of the legend. Changing **Accumulate** or **Normalization** resets it to 0.
-  - **Opacity / %**: Heat opacity, 0 to 100 (default 70). Values in the lowest 5 % of the scale fade in from transparent, so blobs have soft edges.
+  - **Opacity / %**: Heat opacity, 0 to 100 (default 70). On a continuous scale, values in the lowest 5 % fade in from transparent, so blobs have soft edges. A stepped scale has no fade: its first class covers every place within the radius of at least one fixation, with a hard edge.
 - **Mask color**: The opacity map's mask (default black). Opacity map only.
 - **Mask opacity / %**: The mask's opacity where the map is 0, from 0 to 100 (default 90). Opacity map only.
 - **Show fixations**: Draws every mapped fixation as a small dark dot over the heat, exposing how many fixations, and which outliers, the map rests on.
@@ -84,8 +84,11 @@ The collapsed section header shows the view.
 
 ### Time range
 Limit the fixations the map is built from (Tobii Pro Lab's Time of interest).
-- **Start / ms**: Fixations before it are left out; one that straddles it is clipped (duration) or counted by its midpoint (count).
-- **End / ms (0 = Auto)**: The upper bound, or 0 for the end of the recording.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+- A fixation that straddles a bound is clipped (duration) or counted by its midpoint (count). With an event, each participant contributes only the fixations of their own window.
+- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. When nobody has a window, the plot says so instead.
+- Playback is off while the range has an event: each participant's window sits at a different recording time, so no one playhead fits them all. The play bar stays, disabled, and says why.
 
 ### Export
 Located at the bottom of the Pane:
@@ -129,10 +132,10 @@ For participant j with located fixations i in the time range, each fixation adds
 
 W_j is participant j's total weight over located fixations in the time range, inside or outside the media; fixations without coordinates are in neither W_j nor the map. N counts the selected participants with W_j > 0.
 
-- **Kernel**: K is a Gaussian with σ = R / 3, shifted to reach exactly zero at R, and 1 at its center. A lone 300 ms fixation of one participant therefore peaks at 300 ms. K is the product of two one-dimensional kernels, so it is zero beyond R along each axis; past R on the diagonal it holds under 1 %.
+- **Kernel**: K is a Gaussian with σ = R / 3, shifted to reach exactly zero at R, and 1 at its center. A lone 300 ms fixation of one participant therefore peaks at 300 ms. K is round: it depends only on the distance from the fixation, so each fixation reaches a disc of radius R and nothing beyond. The map is exactly zero wherever no fixation lies within R.
 - **Width**: The kernel's full width at half maximum (FWHM) is about 0.78 R. Tobii Pro Lab's kernel has an FWHM of about R, so the same radius looks about 22 % tighter here.
-- **Grid**: Values are computed on a grid of R / 16 cells, placed identically for every participant selection and time range of a stimulus, so maps of one stimulus line up cell by cell. A grid holds at most about 4.2 million cells; a very small R on a very large stimulus would need more, so its cells grow, and when they exceed R / 12 the data summary warns that peaks read low.
-- **Within R** in the tooltip is a disc of radius R; it ignores the kernel's corner tails beyond R, which are under 1 %.
+- **Grid**: Values are computed on a grid of R / 16 cells, each from the fixations' exact positions, placed identically for every participant selection and time range of a stimulus, so maps of one stimulus line up cell by cell. A grid holds at most about 4.2 million cells; a very small R on a very large stimulus would need more, so its cells grow, and when they exceed R / 12 the data summary warns that peaks read low.
+- **Within R** in the tooltip is the same disc of radius R that the kernel reaches.
 
 ### Choosing a Radius
 GazePlotter has no viewing geometry, so R is set in gaze units. A common choice is σ of about 1° of visual angle, which covers foveal vision and typical tracker accuracy; then R is about 3° in pixels. One degree spans 2 · d · tan(0.5°) on the screen at viewing distance d. For example, a 23.8-inch 1920 px wide screen (52.7 cm) viewed from 65 cm gives 1.13 cm, or about 41 px per degree: σ = 41 px, R = 123 px.

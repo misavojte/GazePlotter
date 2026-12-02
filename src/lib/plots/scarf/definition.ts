@@ -29,11 +29,12 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
     {
       key: 'scarf:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'timeline',
-          group: 'Timeline mode',
+          label: 'Timeline',
           options: [
             { label: 'Absolute', value: 'absolute', detail: 'Elapsed time in ms' },
             {

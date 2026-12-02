@@ -18,13 +18,12 @@ import {
   strokeCrispRect,
   strokeParallelLines,
 } from '$lib/plots/shared/canvasUtils'
+import { clamp } from '$lib/shared/math'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
-import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY } from './const'
-import type { AdaptiveTimeline } from './timelineUtils'
+import { AREA_DIVIDER, GRIDLINE_PRIMARY, FONT_PRIMARY, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
 
 /** Tick-mark length (px) outward from the border; an edge with mirrored ticks reserves it. */
 export const TICK_LENGTH = 5
-const TICK_LABEL_GAP = 10 // gap from the edge baseline to the label
 
 export interface PlotAreaTicks {
   /** Normalised positions along the edge (0 = left/top, 1 = right/bottom). */
@@ -33,11 +32,25 @@ export interface PlotAreaTicks {
   labels?: string[]
 }
 
+/**
+ * Which edges of the data rect are stroked. The rule: a line is drawn only
+ * where it is an axis that carries values, or where it is the edge of data
+ * that fills the rect.
+ * - `box`: all four. Images, whose edge is the stimulus edge.
+ * - `axes`: left and bottom. An xy plane with a value axis on each edge.
+ * - `bottom`: the x value axis only. Row plots (scarf, comparison rows,
+ *   row heatmaps): the rows are categories and need no axis line.
+ * - `left`: the y value axis only. Column plots, the transpose of `bottom`.
+ */
+export type PlotAreaOutline = 'box' | 'axes' | 'bottom' | 'left'
+
 export interface PlotAreaSpec {
   x: number
   y: number
   width: number
   height: number
+  /** Defaults to `box`. */
+  outline?: PlotAreaOutline
   ticks?: {
     bottom?: PlotAreaTicks
     top?: PlotAreaTicks
@@ -135,7 +148,7 @@ export function drawPlotArea(
   ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
   ctx.lineWidth = 1
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
-  ctx.fillStyle = FONT_PRIMARY.COLOR
+  ctx.fillStyle = SCALE_TEXT_COLOR
 
   if (spec.ticks?.bottom) {
     drawHorizontalEdge(
@@ -183,15 +196,31 @@ export function drawPlotArea(
   }
 
   // --- 2. Border (last — covers any overlapping tick baselines) ---
-  strokeCrispRect(
-    ctx,
-    floorLeft,
-    floorTop,
-    floorWidth,
-    floorHeight,
-    GRIDLINE_PRIMARY.COLOR,
-    1
-  )
+  const outline = spec.outline ?? 'box'
+  if (outline !== 'box') {
+    ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    if (outline === 'axes' || outline === 'left') {
+      ctx.moveTo(floorLeft + 0.5, floorTop)
+      ctx.lineTo(floorLeft + 0.5, floorBottom + (outline === 'axes' ? 0.5 : 1))
+    }
+    if (outline === 'axes' || outline === 'bottom') {
+      ctx.moveTo(floorLeft, floorBottom + 0.5)
+      ctx.lineTo(floorRight + 1, floorBottom + 0.5)
+    }
+    ctx.stroke()
+  } else {
+    strokeCrispRect(
+      ctx,
+      floorLeft,
+      floorTop,
+      floorWidth,
+      floorHeight,
+      GRIDLINE_PRIMARY.COLOR,
+      1
+    )
+  }
 
   ctx.restore()
 }
@@ -208,7 +237,7 @@ function drawHorizontalEdge(
 ): void {
   const yLine = alignToPixelCenter(edgeY)
   const tickEnd = isBottom ? yLine + TICK_LENGTH : yLine - TICK_LENGTH
-  const labelY = isBottom ? edgeY + TICK_LABEL_GAP : edgeY - TICK_LABEL_GAP
+  const labelY = isBottom ? edgeY + PLOT_TICK_LABEL_GAP : edgeY - PLOT_TICK_LABEL_GAP
   const positions = ticks.positions
   const labels = ticks.labels
   const len = positions.length
@@ -250,7 +279,7 @@ function drawVerticalEdge(
 ): void {
   const xLine = alignToPixelCenter(edgeX)
   const tickEnd = isLeft ? xLine - TICK_LENGTH : xLine + TICK_LENGTH
-  const labelX = isLeft ? edgeX - TICK_LABEL_GAP : edgeX + TICK_LABEL_GAP
+  const labelX = isLeft ? edgeX - PLOT_TICK_LABEL_GAP : edgeX + PLOT_TICK_LABEL_GAP
   const positions = ticks.positions
   const labels = ticks.labels
   const len = positions.length
@@ -272,62 +301,6 @@ function drawVerticalEdge(
     const label = labels[i]
     if (!label) continue
     const y = alignToPixelCenter(floorTop + Math.round(positions[i] * floorHeight))
-    ctx.fillText(label, labelX, Math.min(floorBottom - half, Math.max(floorTop + half, y)))
+    ctx.fillText(label, labelX, clamp(y, floorTop + half, floorBottom - half))
   }
-}
-
-/**
- * Converts an AdaptiveTimeline into PlotAreaTicks (filters to "nice" ticks).
- * Shared helper so every caller uses the same filter consistently.
- */
-export function niceTimelineTicks(timeline: AdaptiveTimeline): PlotAreaTicks {
-  const niceTicks = timeline.ticks.filter(t => t.isNice)
-  return {
-    positions: niceTicks.map(t => t.position),
-    labels: niceTicks.map(t => t.label),
-  }
-}
-
-/**
- * Builds PlotAreaTicks from numeric tick values against a max (e.g. Y-axis
- * bottom-origin: baseline at bottom, tick values mapped to `value / axisMax`).
- * Position 0 = top, 1 = bottom (canvas y-down), so we invert.
- */
-export function bottomOriginYTicks(
-  values: number[],
-  axisMax: number,
-  format: (v: number) => string = String
-): PlotAreaTicks {
-  const invMax = axisMax > 0 ? 1 / axisMax : 0
-  return {
-    positions: values.map(v => 1 - v * invMax),
-    labels: values.map(v => format(v)),
-  }
-}
-
-/**
- * Builds PlotAreaTicks from numeric tick values around a vertical centre
- * (e.g. diverging/centered Y-axis). Each positive value emits two ticks
- * (`+v` above centre, `-v` below). Use `labeled: false` for a tick-only edge.
- */
-export function centeredYTicks(
-  values: number[],
-  axisHalfRange: number,
-  format: (v: number) => string = String,
-  labeled: boolean = true
-): PlotAreaTicks {
-  const positions: number[] = []
-  const labels: string[] = []
-  const invRange = axisHalfRange > 0 ? 1 / axisHalfRange : 0
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]
-    const offset = v * invRange * 0.5 // half-height in normalised space
-    positions.push(0.5 - offset)
-    if (labeled) labels.push(format(v))
-    if (v > 0) {
-      positions.push(0.5 + offset)
-      if (labeled) labels.push(`-${format(v)}`)
-    }
-  }
-  return labeled ? { positions, labels } : { positions }
 }

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import ModalButtons from '$lib/modals/shared/components/ModalButtons.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { formatFileSize } from '$lib/shared/format'
+  import { formatFileSize, sumFileSizes } from '$lib/shared/format'
   import { formatDuration } from '$lib/shared/format'
   import { Card } from '$lib/shared/components'
   import MetadataExclusionsSection from './components/MetadataExclusionsSection.svelte'
@@ -19,7 +19,6 @@
     formatMetadataDate,
     getMetadataMemoryInfo,
     isCurrentParsingSameAsSource,
-    sumFileSizes,
   } from './helpers'
 
   const { errorService, ingest, engine, exportService } =
@@ -61,21 +60,6 @@
   })
 
   const dataExclusions = $derived(engine.metadata?.dataExclusions ?? [])
-
-  /**
-   * Keyed user-input settings (the Tobii parsing config) render as
-   * label/value rows; any other value renders raw.
-   */
-  function userInputEntries(value: string): [string, string][] | null {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
-        return null
-      return Object.entries(parsed).map(([k, v]) => [k, String(v)])
-    } catch {
-      return null
-    }
-  }
 
   function exportMetadata(): void {
     const exportDate = new Date()
@@ -202,21 +186,12 @@
             </div>
           </div>
 
-          {#if 'userInputSetting' in fileMetadata.parseSettings}
-            {@const entries = userInputEntries(
-              fileMetadata.parseSettings.userInputSetting
-            )}
-            {#if entries}
-              {#each entries as [key, value] (key)}
-                <InfoRow label={`${key}:`} value={value} />
-              {/each}
-            {:else}
-              <InfoRow
-                label="User input setting:"
-                value={fileMetadata.parseSettings.userInputSetting || '(empty)'}
-              />
-            {/if}
+          {#if fileMetadata.parseSettings.userInputSetting}
+            <InfoRow label="Answer:" value={fileMetadata.parseSettings.userInputSetting} />
           {/if}
+          {#each fileMetadata.warnings ?? [] as note, i (i)}
+            <InfoRow label="Note:" value={note} />
+          {/each}
         </div>
       </Card>
     {/if}

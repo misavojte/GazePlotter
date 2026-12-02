@@ -172,25 +172,8 @@ export const CROSSHAIR_COLOR = '#007acc'
  *  step line) reuses it instead of duplicating the appearance. */
 export const CROSSHAIR_DASH = [2, 2]
 
-/**
- * Translucent crosshair band — the shared hover-highlight fill. Alpha varies
- * by plot, and bands may stack (evolving-metrics layers a 0.08 window band
- * under a 0.15 step band); each call composites like a bare fillRect.
- */
-export function fillCrosshairBand(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  alpha: number
-): void {
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.fillStyle = CROSSHAIR_COLOR
-  ctx.fillRect(x, y, width, height)
-  ctx.restore()
-}
+/** Corner radius (px) of every hover tint: the matrix field's and colorbar's soft corner. */
+const STRIP_RADIUS = 3
 
 /**
  * Dashed 1px crosshair guide lines, batched into one stroke.
@@ -248,7 +231,6 @@ export interface HighlightRect {
   width: number
   height: number
   alpha?: number
-  along?: 'x' | 'y' | 'both'
 }
 
 /** One full-band strip per row (rows `pitch` apart from `band.y`), for markCrosshairStrips. */
@@ -264,114 +246,12 @@ export const rowStrips = (
     width: band.width,
     height: pitch,
     alpha,
-    along: 'x',
   }))
 
-let _segmentsScratch: number[] = []
-
 /**
- * Given a set of rectangular highlight regions, calculates flat [x1, y1, x2, y2, ...]
- * coordinate segments for dashed guide lines strictly along the OUTER edges of their union.
- * Inner dashed lines at crossings or shared abutting borders are omitted.
- */
-export function getOuterCrosshairSegments(rects: readonly HighlightRect[]): readonly number[] {
-  _segmentsScratch.length = 0
-  for (let i = 0; i < rects.length; i++) {
-    const along = rects[i].along ?? 'both'
-    if (along === 'x' || along === 'both') {
-      pushOuterEdge(rects, i, true, true)
-      pushOuterEdge(rects, i, true, false)
-    }
-    if (along === 'y' || along === 'both') {
-      pushOuterEdge(rects, i, false, true)
-      pushOuterEdge(rects, i, false, false)
-    }
-  }
-  return _segmentsScratch
-}
-
-/**
- * One edge of one rect: collect the spans other rects cover on it, then push
- * what remains. A rect strictly crossing the edge always covers it; on a
- * coincident edge the OPPOSITE edge (their union is seamless there) covers
- * outright while the SAME edge dedups by index, so exactly one owner draws it.
- * `horizontal` picks the edge axis; `isNear` is top/left vs bottom/right.
- */
-function pushOuterEdge(
-  rects: readonly HighlightRect[],
-  i: number,
-  horizontal: boolean,
-  isNear: boolean
-): void {
-  const r = rects[i]
-  const fixed = horizontal
-    ? isNear ? r.y : r.y + r.height
-    : isNear ? r.x : r.x + r.width
-  const spanMin = horizontal ? r.x : r.y
-  const spanMax = horizontal ? r.x + r.width : r.y + r.height
-
-  const covered: Array<{ min: number; max: number }> = []
-  for (let j = 0; j < rects.length; j++) {
-    if (j === i) continue
-    const o = rects[j]
-    const oAlong = o.along ?? 'both'
-    const oNear = horizontal ? o.y : o.x
-    const oFar = horizontal ? o.y + o.height : o.x + o.width
-    const alongMatches =
-      oAlong === 'both' || oAlong === (horizontal ? 'x' : 'y')
-    const sameEdge = isNear ? oNear : oFar
-    const oppositeEdge = isNear ? oFar : oNear
-    if (
-      (fixed > oNear && fixed < oFar) ||
-      (fixed === oppositeEdge && alongMatches) ||
-      (fixed === sameEdge && alongMatches && j < i)
-    ) {
-      covered.push(
-        horizontal
-          ? { min: o.x, max: o.x + o.width }
-          : { min: o.y, max: o.y + o.height }
-      )
-    }
-  }
-  subtractIntervalsAndPush(spanMin, spanMax, alignToPixelCenter(fixed), horizontal, covered)
-}
-
-function subtractIntervalsAndPush(
-  start: number,
-  end: number,
-  cross: number,
-  horizontal: boolean,
-  covered: readonly { min: number; max: number }[]
-): void {
-  let remaining = [{ min: start, max: end }]
-  for (let cIdx = 0; cIdx < covered.length && remaining.length > 0; cIdx++) {
-    const c = covered[cIdx]
-    const next: Array<{ min: number; max: number }> = []
-    for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
-      const r = remaining[rIdx]
-      if (c.max <= r.min || c.min >= r.max) {
-        next.push(r)
-      } else {
-        if (c.min > r.min) next.push({ min: r.min, max: c.min })
-        if (c.max < r.max) next.push({ min: c.max, max: r.max })
-      }
-    }
-    remaining = next
-  }
-  for (let k = 0; k < remaining.length; k++) {
-    const seg = remaining[k]
-    if (seg.max > seg.min) {
-      if (horizontal) _segmentsScratch.push(seg.min, cross, seg.max, cross)
-      else _segmentsScratch.push(cross, seg.min, cross, seg.max)
-    }
-  }
-}
-
-/**
- * Renders one or more highlight areas (strips, cells, or bands), filling their translucent
- * background in a single unified path pass (so meeting/crossing areas have uniform color
- * with zero alpha stacking) and drawing dashed outlines ONLY on the outer perimeter of their union.
- * Inner dashed lines at crossings or abutting borders are automatically omitted.
+ * Renders one or more highlight areas (strips, cells, or bands) as one tonal
+ * layer: a single path pass, so meeting or crossing areas have one uniform
+ * tint with no alpha stacking.
  */
 export function markCrosshairStrips(
   ctx: CanvasRenderingContext2D,
@@ -382,28 +262,27 @@ export function markCrosshairStrips(
 
   const alpha = rects[0].alpha ?? defaultAlpha
 
-  // Fill all rects in a single path pass so overlapping areas (crossings) do not stack alpha
+  // A tonal layer, the way Material 3 marks a hovered surface: a tint with
+  // softly rounded corners (the radius the matrix field and colorbar use) and
+  // no outline. Its own edges show where the row or column runs; a dashed
+  // border around it only added noise. All rects fill in ONE path pass, so a
+  // crossing does not stack alpha.
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.fillStyle = CROSSHAIR_COLOR
   ctx.beginPath()
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]
-    ctx.rect(r.x, r.y, r.width, r.height)
+    const radius = Math.max(0, Math.min(STRIP_RADIUS, r.width / 2, r.height / 2))
+    ctx.roundRect(r.x, r.y, r.width, r.height, radius)
   }
   ctx.fill()
   ctx.restore()
-
-  const segments = getOuterCrosshairSegments(rects)
-  if (segments.length > 0) {
-    strokeCrosshairGuides(ctx, segments)
-  }
 }
 
 /**
- * THE strip mark: "this row / column is designated". A translucent band plus its
- * two LONG edges dashed — `along: 'x'` for a row (horizontal edges), `'y'` for a
- * column.
+ * THE strip mark: "this row / column is designated". A tonal band with soft
+ * corners. Bands may stack (evolving-metrics layers a 0.08 window under a 0.15 step).
  */
 export function markCrosshairStrip(
   ctx: CanvasRenderingContext2D,
@@ -411,10 +290,9 @@ export function markCrosshairStrip(
   y: number,
   width: number,
   height: number,
-  alpha: number,
-  along: 'x' | 'y'
+  alpha: number
 ): void {
-  markCrosshairStrips(ctx, [{ x, y, width, height, alpha, along }])
+  markCrosshairStrips(ctx, [{ x, y, width, height, alpha }])
 }
 
 /**

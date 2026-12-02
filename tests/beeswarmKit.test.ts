@@ -6,12 +6,13 @@
  */
 import { describe, expect, it } from 'vitest'
 import { beeswarmKit, type BeeswarmInput } from '$lib/plots/shared/distribution/beeswarm/kit'
-import { DOT_RADIUS, dimmedColor, valueToPixel } from '$lib/plots/shared/distribution/beeswarm/renderers'
+import { DOT_RADIUS, valueToPixel } from '$lib/plots/shared/distribution/beeswarm/renderers'
+import { dimmedColor } from '$lib/color'
 import { FONT_PRIMARY } from '$lib/plots/shared/const'
 import { computeSummaryStatistics } from '$lib/plots/shared/distribution/summaryStatistics'
 import type { CategoryDistribution } from '$lib/plots/shared/distribution/types'
 import type { SceneContext } from '$lib/plots/shared/kit'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { recordingContext } from './helpers/canvasRecorder'
 
@@ -29,7 +30,7 @@ function slot(label: string, values: number[], names?: string[]): CategoryDistri
 function input(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
   return {
     data: [slot('AOI A', [10, 20, 30, 40]), slot('AOI B', [50, 60, 70])],
-    timeline: createAdaptiveTimeline(0, 100, 6),
+    timeline: timelineDomain(0, 100),
     axisLabel: 'Dwell time / ms',
     orientation: 'horizontal',
     statisticalOverlay: 'meanCi95',
@@ -126,6 +127,28 @@ describe('beeswarm kit', () => {
     expect(stats?.content.find(r => r.value.startsWith('Mean'))?.value).toBe('Mean = 25 ms')
 
     expect(beeswarmKit.hit!(scene, onDot, ctx.frame.bottom + 5, ctx.frame, scene.input)).toBeNull()
+  })
+
+  it('rounds stats by magnitude: whole from 100, one decimal from 1, two significant below', () => {
+    const base = slot('AOI A', [10, 20, 30, 40])
+    const stats = { ...computeSummaryStatistics([10, 20, 30, 40]), mean: 1234.567, sd: 12.34, median: 0.0123 }
+    const i = input({ data: [{ ...base, stats }] })
+    const { scene, ctx } = sceneOf(i)
+    const empty = valueToPixel(scene.layout, 90, true)
+    const hit = beeswarmKit.hit!(scene, empty, scene.layout.items[0].categoryCenter, ctx.frame, i)
+    const rows = hit!.content.map(r => r.value)
+    expect(rows).toContain('Mean = 1235 ms')
+    expect(rows).toContain('SD = 12.3 ms')
+    expect(rows).toContain('Median = 0.012 ms')
+  })
+
+  it('shows no SD row for a single value: it is undefined, not zero', () => {
+    const i = input({ data: [slot('AOI A', [450])] })
+    const { scene, ctx } = sceneOf(i)
+    const hit = beeswarmKit.hit!(scene, valueToPixel(scene.layout, 90, true), scene.layout.items[0].categoryCenter, ctx.frame, i)
+    const rows = hit!.content.map(r => r.value)
+    expect(rows).toContain('Mean = 450 ms')
+    expect(rows.some(r => r.startsWith('SD ='))).toBe(false)
   })
 
   it('has no cursor marks: the overlay repaints for its own hover only', () => {

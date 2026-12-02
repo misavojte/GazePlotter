@@ -17,6 +17,19 @@ describe('CSV Encoder', () => {
       expect(formatNumberForCsv(undefined)).toBe('')
       expect(formatNumberForCsv(Infinity)).toBe('')
     })
+
+    it('writes 7 significant digits, the whole integer part, and never an exponent', () => {
+      // A float32 time read back as a double.
+      expect(formatNumberForCsv(479.9949951171875)).toBe('479.995')
+      expect(formatNumberForCsv(17276.51837158203)).toBe('17276.52')
+      expect(formatNumberForCsv(66.66666666666667)).toBe('66.66667')
+      expect(formatNumberForCsv(12345678.9)).toBe('12345679')
+      expect(formatNumberForCsv(0.000000123456789)).toBe('0.0000001234568')
+      expect(formatNumberForCsv(2.99999999)).toBe('3')
+      expect(formatNumberForCsv(-0.5)).toBe('-0.5')
+      expect(formatNumberForCsv(1500)).toBe('1500')
+      expect(formatNumberForCsv(1234.5678901, ',')).toBe('1234,568')
+    })
   })
 
   describe('escapeCsvField', () => {
@@ -33,6 +46,11 @@ describe('CSV Encoder', () => {
       expect(escapeCsvField('hello\nworld', ',')).toBe('"hello\nworld"')
     })
 
+    it('escapes fields containing carriage returns', () => {
+      expect(escapeCsvField('a\rb', ',')).toBe('"a\rb"')
+      expect(escapeCsvField('a\r\nb', ',')).toBe('"a\r\nb"')
+    })
+
     it('does not escape if not needed', () => {
       expect(escapeCsvField('hello world', ',')).toBe('hello world')
     })
@@ -47,6 +65,17 @@ describe('CSV Encoder', () => {
       ]
       const result = generateCsvString(header, rows)
       expect(result).toBe('Name,Value\nA,10\nB,20')
+    })
+
+    it('writes a decimal comma as Excel does in those locales: `;` and a BOM', () => {
+      expect(generateCsvString(['Name', 'Value'], [['Sofía', '1,5']], { decimalSeparator: ',' })).toBe('﻿Name;Value\nSofía;1,5')
+    })
+
+    it('writes null cells empty and quotes CR, LF and embedded quotes', () => {
+      const result = generateCsvString(['a', 'b', 'c', 'd'], [
+        [null, 'a\rb', 'x\ny', 'say "hi"'],
+      ])
+      expect(result).toBe('a,b,c,d\n,"a\rb","x\ny","say ""hi"""')
     })
 
     it('uses custom delimiter', () => {

@@ -1,13 +1,12 @@
+import { hexToRgb } from './conversions'
+
 /**
  * Determines if a color is light or dark
  * @param hexColor - Hex color to evaluate
  * @returns boolean - true if the color is dark, false if light
  */
 export function isDarkColor(hexColor: string): boolean {
-  // Parse hex color
-  const r = parseInt(hexColor.slice(1, 3), 16)
-  const g = parseInt(hexColor.slice(3, 5), 16)
-  const b = parseInt(hexColor.slice(5, 7), 16)
+  const { r, g, b } = hexToRgb(hexColor)
 
   // Calculate perceived brightness using the formula
   // (0.299*R + 0.587*G + 0.114*B)
@@ -24,4 +23,21 @@ export function isDarkColor(hexColor: string): boolean {
  */
 export function getContrastTextColor(backgroundColor: string): string {
   return isDarkColor(backgroundColor) ? '#FFFFFF' : '#000000'
+}
+
+/** WCAG relative luminance (0–1) of a hex colour. */
+function relativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex)
+  const lin = (v: number) => {
+    const c = v / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** WCAG contrast ratio between two hex colours (1–21). */
+export function contrastRatio(a: string, b: string): number {
+  const x = relativeLuminance(a)
+  const y = relativeLuminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }

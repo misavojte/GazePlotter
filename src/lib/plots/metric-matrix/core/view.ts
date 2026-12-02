@@ -1,4 +1,6 @@
+import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
@@ -51,7 +53,7 @@ export function deriveMetricMatrixView(
 
   // [min, max]; max 0 = auto (the figure derives the finite data max itself).
   const colorValueRange: [number, number] = settings.scaleRange ?? [0, 0]
-  const colorScale = settings.colorScale ?? []
+  const colorRamp = resolveScale(settings.colorScale, 'blues')
 
   return plotView(matrixKit, {
     matrix: data.values,
@@ -62,7 +64,7 @@ export function deriveMetricMatrixView(
     rowParticipantIds: data.rows.map(r => r.id),
     xAxisTitle: METRIC_MATRIX_DEFAULTS.xAxisTitle,
     yAxisTitle: METRIC_MATRIX_DEFAULTS.yAxisTitle,
-    colorScale,
+    colorRamp,
     colorValueRange,
     // NA buckets (state !== null) store NaN — never the scale minimum: a
     // missing recording must not read as a low value.
@@ -75,6 +77,9 @@ export function deriveMetricMatrixView(
     // The grid width varies with the stimulus count; pin the gradient legend
     // to one fixed length centered under the figure (no dynamic shortening).
     legendFixedWidth: true,
+    // Participants × stimuli are two kinds of thing: columns widen into the
+    // free width so the stimulus names can read horizontally.
+    cells: 'fit',
     placeholder,
     fitSteps: [
       'Reduce the number of participants or stimuli shown',
@@ -90,7 +95,7 @@ function buildTooltip(
   data: MetricMatrixData,
   row: number,
   col: number
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   const i = row * data.cols.length + col
   const st = data.state[i]
   const rows = [

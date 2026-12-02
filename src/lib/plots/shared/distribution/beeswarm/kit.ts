@@ -6,15 +6,16 @@
  * card, aria label) arrives in the input; nothing here speaks one consumer's
  * language by default.
  */
-import { measureTextHeight, truncateTextToPixelWidth } from '$lib/shared/textMeasure'
+import { dimmedColor } from '$lib/color'
+import { measureTextHeight,truncateTextToPixelWidth } from '$lib/shared/textMeasure'
 import { rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
   clipRect,
-  fillCrosshairBand,
+  markCrosshairStrip,
   strokeCrosshairGuides,
 } from '$lib/plots/shared/canvasUtils'
-import { FONT_PRIMARY, PLOT_BORDER_PX, ROW_LABEL_GAP } from '$lib/plots/shared/const'
+import { FONT_PRIMARY, PLOT_BORDER_PX, PLOT_TICK_LABEL_GAP } from '$lib/plots/shared/const'
 import {
   METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
@@ -23,10 +24,11 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameHit } from '$lib/plots/shared/frame'
 import { defineKit } from '$lib/plots/shared/kit'
+import { formatCompact } from '$lib/plots/shared/labels'
 import { highlightTooltip } from '$lib/plots/shared/legendRendering'
 import { TICK_LENGTH, fillPlotAreaBackground } from '$lib/plots/shared/plotArea'
-import { valueAxisTicks } from '$lib/plots/shared/ticks'
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineTicksFor } from '$lib/plots/shared/ticks'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import {
   drawCategoryDelimiters,
@@ -35,7 +37,6 @@ import {
   drawSwarmPoints,
   DOT_PITCH,
   DOT_RADIUS,
-  dimmedColor,
   valueToPixel,
   type BeeswarmLayout,
 } from './renderers'
@@ -53,7 +54,7 @@ const CATEGORY_LABEL_GAP = 6
 
 export interface BeeswarmInput {
   data: CategoryDistribution[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   axisLabel: string
   orientation: 'horizontal' | 'vertical'
   statisticalOverlay?: StatisticalOverlayType
@@ -71,6 +72,8 @@ export interface BeeswarmInput {
   itemTooltipKey?: string
   cannotFitHints?: string[]
   emptyPlaceholder?: PlotPlaceholderContent
+  /** Why nobody has a time window (an event range): said before any plot's own empty text. */
+  noWindow?: PlotPlaceholderContent
   ariaLabel?: string
   /**
    * Highlighted slot ids. The category labels are the legend: a label toggles
@@ -82,11 +85,6 @@ export interface BeeswarmInput {
 
 /** The hovered row and the pointer's position along the value axis, or a hovered category label. */
 export type BeeswarmHover = { rowIndex: number; valuePx: number } | { label: number }
-
-function fmt(v: number, unit: string): string {
-  const num = v % 1 === 0 ? v.toString() : v.toFixed(2)
-  return unit ? `${num} ${unit}` : num
-}
 
 function findNearbyParticipants(
   values: number[],
@@ -112,12 +110,17 @@ function pushStats(
 ) {
   if (!stats || stats.count <= 0) return
   content.push(
-    { key: 'Stats', value: `n = ${stats.count}` },
-    { key: '', value: `Mean = ${fmt(stats.mean, unit)}` },
-    { key: '', value: `Median = ${fmt(stats.median, unit)}` },
-    { key: '', value: `SD = ${fmt(stats.sd, unit)}` },
-    { key: '', value: `95% CI = ±${fmt(stats.sem * 1.96, unit)}` }
+    {
+      key: 'Stats',
+      // Several values per participant: the CI's n is the participants.
+      value: stats.participants < stats.count ? `n = ${stats.count} (${stats.participants} participants)` : `n = ${stats.count}`,
+    },
+    { key: '', value: `Mean = ${formatCompact(stats.mean, unit)}` },
+    { key: '', value: `Median = ${formatCompact(stats.median, unit)}` }
   )
+  // Below two values SD and the interval are undefined; 0 would read as perfect agreement.
+  if (Number.isFinite(stats.sd)) content.push({ key: '', value: `SD = ${formatCompact(stats.sd, unit)}` })
+  if (Number.isFinite(stats.ci95)) content.push({ key: '', value: `95% CI = ±${formatCompact(stats.ci95, unit)}` })
 }
 
 export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
@@ -132,18 +135,17 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       data.map(d => d.label),
       Math.min(size.width * 0.4, 150)
     )
-    const labelled = valueAxisTicks(timeline, { invert: isVertical })
-    const mirror = valueAxisTicks(timeline, { invert: isVertical, ticksOnly: true })
+    // Value ticks chosen for the axis's real length (Extended Wilkinson).
+    const labelled = timelineTicksFor(timeline, isVertical ? { orientation: 'vertical', invert: true } : {})
     return {
       placeholder: input.noMetric
         ? METRIC_MISSING_MESSAGE
         : input.noParticipants
-          ? NO_PARTICIPANTS_MESSAGE
+          ? (input.noWindow ?? NO_PARTICIPANTS_MESSAGE)
           : data.length === 0
             ? (input.emptyPlaceholder ?? 'Nothing to compare on this stimulus')
             : null,
-      // A dot on the value axis's min/max overhangs the border by its radius; the
-      // opposite edge carries the mirrored tick marks.
+      // A dot on the value axis's min/max overhangs the plot edge by its radius.
       gutters: {
         pad: isVertical
           ? { top: DOT_RADIUS, right: TICK_LENGTH + PLOT_BORDER_PX }
@@ -152,11 +154,12 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       // Vertical: the category labels under the columns are the draw's own.
       axes: isVertical
         ? {
-            left: { ticks: labelled, title: input.axisLabel },
-            right: { ticks: mirror },
+            left: { ticksFor: labelled, title: input.axisLabel },
             bottom: { reserve: data.map(d => d.label) },
+            // Like the scarf: the categories need no axis line, the values do.
+            outline: 'left',
           }
-        : { bottom: { ticks: labelled, title: input.axisLabel }, top: { ticks: mirror } },
+        : { bottom: { ticksFor: labelled, title: input.axisLabel }, outline: 'bottom' },
       rowLabels: rowColumn.labels,
       rowLabelWidth: rowColumn.width,
     }
@@ -264,7 +267,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
           alignToPixelCenter(frame.bottom + scene.categoryLabelOffset)
         )
       } else {
-        ctx.fillText(scene.rowLabels[i], frame.x - ROW_LABEL_GAP, alignToPixelCenter(item.categoryCenter))
+        ctx.fillText(scene.rowLabels[i], frame.x - PLOT_TICK_LABEL_GAP, alignToPixelCenter(item.categoryCenter))
       }
     }
   },
@@ -312,26 +315,16 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
       const { x: plotLeft, y: plotTop, width: plotWidth, height: plotHeight } = frame
       const halfCat = item.categoryWidth / 2
 
+      // The shared strip mark (a tonal band, as in the scarf and the matrices),
+      // plus the one guide at the pointer's value.
       if (scene.isVertical) {
-        fillCrosshairBand(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2)
-        const left = alignToPixelCenter(item.categoryCenter - halfCat)
-        const right = alignToPixelCenter(item.categoryCenter + halfCat)
+        markCrosshairStrip(ctx, item.categoryCenter - halfCat, plotTop, item.categoryWidth, plotHeight, 0.2)
         const y = alignToPixelCenter(mouseValuePx)
-        strokeCrosshairGuides(ctx, [
-          left, plotTop, left, plotTop + plotHeight,
-          right, plotTop, right, plotTop + plotHeight,
-          plotLeft, y, plotLeft + plotWidth, y,
-        ])
+        strokeCrosshairGuides(ctx, [plotLeft, y, plotLeft + plotWidth, y])
       } else {
-        fillCrosshairBand(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2)
-        const top = alignToPixelCenter(item.categoryCenter - halfCat)
-        const bottom = alignToPixelCenter(item.categoryCenter + halfCat)
+        markCrosshairStrip(ctx, plotLeft, item.categoryCenter - halfCat, plotWidth, item.categoryWidth, 0.2)
         const x = alignToPixelCenter(mouseValuePx)
-        strokeCrosshairGuides(ctx, [
-          plotLeft, top, plotLeft + plotWidth, top,
-          plotLeft, bottom, plotLeft + plotWidth, bottom,
-          x, plotTop, x, plotTop + plotHeight,
-        ])
+        strokeCrosshairGuides(ctx, [x, plotTop, x, plotTop + plotHeight])
       }
     },
   },
@@ -362,7 +355,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
     const content: FrameHit['content'] = [
       { key: scene.input.itemTooltipKey ?? 'Category', value: dataItem.label },
       // The axis value under the pointer, not a data point.
-      { key: 'At pointer', value: fmt(mouseValue, unit) },
+      { key: 'At pointer', value: formatCompact(mouseValue, unit) },
     ]
 
     // The cursor counts as being on a dot when it is within the dot, so the
@@ -406,7 +399,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
     const item = scene.layout.items[index]
     return {
       content: highlightTooltip(item.data.label, scene.lit[index]),
-      anchorX: scene.isVertical ? item.categoryCenter : frame.x - ROW_LABEL_GAP,
+      anchorX: scene.isVertical ? item.categoryCenter : frame.x - PLOT_TICK_LABEL_GAP,
       anchorY: scene.isVertical
         ? frame.bottom + scene.labelDepth
         : item.categoryCenter + LABEL_FONT_SIZE / 2,

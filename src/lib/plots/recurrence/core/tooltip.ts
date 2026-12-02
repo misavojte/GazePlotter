@@ -1,3 +1,5 @@
+import { msText } from '$lib/plots/shared/labels'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import type { RecurrenceData } from '../types'
 
 /**
@@ -10,7 +12,7 @@ export function buildRecurrenceTooltipContent(
   data: RecurrenceData,
   row: number,
   col: number
-): Array<{ key: string; value: string }> {
+): TooltipRow[] {
   const idx = row * data.fixationCount + col
   const isRecurrent = !!data.matrix[idx]
   const content = [{ key: 'Fixations', value: `i ${row + 1}, j ${col + 1}` }]
@@ -21,7 +23,7 @@ export function buildRecurrenceTooltipContent(
   }
   content.push({ key: 'Recurrent', value: isRecurrent ? 'Yes' : 'No' })
   if (isRecurrent && data.durationMatrix) {
-    content.push({ key: 'Duration sum', value: `${data.durationMatrix[idx].toFixed(0)} ms` })
+    content.push({ key: 'Duration sum', value: msText(data.durationMatrix[idx]) })
   }
   return content
 }

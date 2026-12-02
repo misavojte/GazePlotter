@@ -156,7 +156,6 @@
   .toast {
     pointer-events: auto;
     border-radius: var(--rounded-md);
-    box-shadow: var(--shadow-lg);
     color: var(--c-white);
     margin-top: 8px;
     width: 280px;

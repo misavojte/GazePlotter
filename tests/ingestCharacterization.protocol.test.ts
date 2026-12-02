@@ -93,16 +93,16 @@ describe('worker protocol', () => {
       expect(posted.some(p => p.message.type === 'prompt')).toBe(true)
     })
     const prompt = posted.find(p => p.message.type === 'prompt')
-    expect(prompt!.message.promptId).toBe('tobii-parsing-input')
+    expect(prompt!.message.promptId).toBe('tobii-stimuli')
     // Worker is now suspended awaiting the answer; deliver it.
-    await send('prompt-response', '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}')
+    await send('prompt-response', 'intervals')
     await processing
 
     const done = posted.find(p => p.message.type === 'done')
     expect(done).toBeDefined()
     expect(done!.message.result.settings.type).toBe('tobii-with-event')
     expect(done!.message.result.settings.userInputSetting).toBe(
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
+      'tobii-stimuli=intervals'
     )
     expect(done!.message.result.data.stimuli.data).toEqual([['geostul_snap']])
   })
@@ -133,7 +133,7 @@ describe('worker protocol', () => {
     })
     await send(
       'prompt-response',
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
+      'intervals'
     )
     await processing
 

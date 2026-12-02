@@ -59,8 +59,10 @@ Configure the visual presentation. The view decides which further controls appea
 
 ### Time range
 Filter the temporal range.
-- **Start / ms**: Limit the minimum time boundary.
-- **End / ms (0 = Auto)**: Limit the maximum time boundary, or leave at 0 for automatic duration matching.
+- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
+- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
+- **Locked on the event**: with an event at the start, time 0 of the x-axis is that event in each participant's trial, and each participant is measured in their own window and placed at the time from their own onset, so all line up on it; the axis title says so, for example *Time from Task start / ms*. Each participant ends at their own end of the range. Linked hovering pauses while the plot is locked.
+- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. When nobody has a window, the plot says so instead.
 
 ### Areas of Interest
 Filters which Areas of Interest (AOIs) are active for the metric calculation. No fixations are dropped, and whole-stimulus metrics (the `-any` instances) are unaffected.

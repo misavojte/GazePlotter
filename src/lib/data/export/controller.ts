@@ -41,11 +41,18 @@ async function archiveBatch(
   const entries: ZipWriteEntry[] = []
   const total = batch.length
   let count = 0
+  const taken = new Set<string>()
+  // Names that sanitise to the same entry, or differ only by case or Unicode normalisation form, are one file to extractors.
+  const key = (s: string) => s.normalize('NFC').toLowerCase()
 
   for (const item of batch) {
     count++
     await reportProgress(onProgress, count, total, `Packaging ${item.fileName}`)
-    entries.push({ name: `${item.fileName}_${zipFileName}.csv`, content: item.content })
+    const base = sanitizeFileName(`${item.fileName}_${zipFileName}`)
+    let name = `${base}.csv`
+    for (let n = 2; taken.has(key(name)); n++) name = `${base} (${n}).csv`
+    taken.add(key(name))
+    entries.push({ name, content: item.content })
   }
 
   await reportProgress(onProgress, total, total, 'Generating ZIP archive...')

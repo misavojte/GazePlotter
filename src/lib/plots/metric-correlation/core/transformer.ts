@@ -1,6 +1,8 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { DataCapabilities } from '$lib/data/types'
 import { getParticipantsIds } from '$lib/data/engine'
+import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { rangeFields, timeRangeOf } from '$lib/plots/shared/timeRange'
 import {
   getMetric,
   instanceMatchesContract,
@@ -39,7 +41,13 @@ export function getMetricCorrelationData(
   const meta = engine.metadata
   if (!meta) return emptyResult(settings)
 
-  const participantIds = getParticipantsIds(engine, settings, settings.stimulusId)
+  // Each participant's own window; one without (an event the trial lacks) is left out, and said.
+  const { participantIds, windows, leftOut } = resolveWindows(
+    engine,
+    settings.stimulusId,
+    getParticipantsIds(engine, settings, settings.stimulusId),
+    timeRangeOf(settings)
+  )
 
   const { metrics, instances } = resolveMetrics(
     settings.metricInstanceIds,
@@ -60,8 +68,7 @@ export function getMetricCorrelationData(
       engine,
       stimulusId: settings.stimulusId,
       participantId: pid,
-      timeStart: settings.timelineStart ?? 0,
-      timeEnd: settings.timelineEnd ?? 0,
+      ...windows[p],
       aoiSelectionId: settings.aoiSelectionId,
     }
     const results = queryBatch(instances, pScope)
@@ -86,8 +93,8 @@ export function getMetricCorrelationData(
     correlationMethod: settings.correlationMethod,
     sampleSize: participantIds.length,
     participantIds,
-    timelineStart: settings.timelineStart ?? 0,
-    timelineEnd: settings.timelineEnd ?? 0,
+    ...rangeFields(settings),
+    ...(leftOut ? { leftOut } : {}),
   }
 }
 

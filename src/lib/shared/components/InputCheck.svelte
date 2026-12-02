@@ -14,6 +14,7 @@
     onchange?: (event: CustomEvent) => void
   }
   import { untrack } from 'svelte'
+  import { inPaneRow } from './paneRow'
 
   let {
     label,
@@ -26,6 +27,11 @@
     mixed = false,
     onchange = () => {},
   }: Props = $props()
+
+  // Pane row: the label takes the label column and the box sits where every
+  // other control starts.
+  const paneRow = inPaneRow()
+  const row = $derived(paneRow && compact)
 
   const generatedId = untrack(() => `check-${crypto.randomUUID()}`)
   const inputId = $derived(id ?? generatedId)
@@ -41,7 +47,7 @@
   }
 </script>
 
-<label class:noLabel={!hasLabel} class:compact={compact} class:disabled>
+<label class:noLabel={!hasLabel} class:compact={compact} class:disabled class:row>
   <span class="check-wrap" class:size-xs={compact} class:compact={compact}>
     <input
       type="checkbox"
@@ -153,11 +159,12 @@
     border-color: var(--c-midgrey);
   }
 
-  /* Indeterminate = "Mixed" across a multi-selection: filled box with a dash. */
+  /* Indeterminate = "Mixed" across a multi-selection: filled box with a dash.
+     Checked is ink, the one "on" colour. */
   .check:checked,
   .check:indeterminate {
-    background: var(--c-brand);
-    border-color: var(--c-brand);
+    background: var(--c-on);
+    border-color: var(--c-on);
   }
 
   .check:active {
@@ -165,8 +172,66 @@
   }
 
   .check:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--c-brand) 35%, transparent);
+    outline: 2px solid var(--c-info);
     outline-offset: 2px;
+  }
+
+  /* Compact: the dense-panel well at 16px. An empty box has no value text to
+     identify it, so its hairline sits one step firmer than a field's. */
+  .check-wrap.compact {
+    --check-size: 16px;
+    --check-icon-size: 10px;
+  }
+
+  .compact .check {
+    border: 0;
+    background: var(--c-well);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+  }
+
+  .compact .check:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-strong);
+  }
+
+  .compact .check:checked,
+  .compact .check:indeterminate {
+    background: var(--c-on);
+    box-shadow: none;
+  }
+
+  .compact .check:focus-visible {
+    outline-offset: 1px;
+  }
+
+  /* Pane row: label in the 120px column, box at the control edge, on the
+     same 32px band as every other pane row (InputScaffold). */
+  label.row {
+    display: grid;
+    grid-template-columns: 120px auto;
+    column-gap: 8px;
+    align-items: center;
+    justify-content: start;
+    min-height: 32px;
+    padding: 0;
+  }
+
+  label.row .check-wrap {
+    order: 2;
+  }
+
+  label.row .label-content {
+    order: 1;
+    min-width: 0;
+  }
+
+  /* Same type as every other pane label (outranks the compact 11px label). */
+  label.row.compact .main-label {
+    font-size: var(--text-sm);
+    line-height: 16px;
+    letter-spacing: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .check-icon,

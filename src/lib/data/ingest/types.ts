@@ -54,7 +54,16 @@ export interface FileInputType {
 export interface FileMetadataSuccessType extends FileInputType {
   status: 'success'
   parseSettings: ParseSettings
-  parseDuration: number // seconds
+  parseDuration: number // ms
+  /**
+   * Bytes the parser took in, counted as it read. Set by the command line:
+   * a read that stopped short of `fileSizes` shows as the two differing,
+   * which a size taken from the same reader could never show. Absent in
+   * records made by the app.
+   */
+  bytesRead?: number
+  /** Non-fatal notices of the parse, as said at the time (events dropped, the eye read, ...). */
+  warnings?: string[]
   gazePlotterVersion: string
   clientUserAgent: string // e.g. "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }

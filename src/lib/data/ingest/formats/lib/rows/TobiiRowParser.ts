@@ -1,9 +1,5 @@
 import { RowParser } from './RowParser'
-import type { TobiiParsingConfig } from './tobiiParsingConfig'
-import {
-  parseTobiiUserInput,
-  TOBII_SYSTEM_EVENTS,
-} from './tobiiParsingConfig'
+import { TOBII_SYSTEM_EVENTS, type TobiiParsingConfig } from './tobiiParsingConfig'
 import { pairIntervalTimes } from '$lib/data/intervalPairing'
 import {
   bytesEqual,
@@ -371,7 +367,7 @@ export class TobiiRowParser extends RowParser {
 
   constructor(
     header: string[],
-    userInput: string,
+    config: TobiiParsingConfig,
     columnDelimiter: string,
     encoding: 'utf-8' | 'utf-16le' | 'utf-16be' = 'utf-8',
     headerBytes?: Uint8Array
@@ -510,7 +506,6 @@ export class TobiiRowParser extends RowParser {
     /* Event extraction setup. System noise is denylisted by exact name;
        stimulus marker rows are consumed by the stimulus handlers below and
        never reach handleEventRow. */
-    const config = parseTobiiUserInput(userInput)
     this.eventTextDecoder = new TextDecoder(encoding)
     for (const name of TOBII_SYSTEM_EVENTS) {
       this.eventDenylistBytes.push(encodeString(name, this.encoding))

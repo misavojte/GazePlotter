@@ -10,6 +10,7 @@ defineMetric({
   label: 'Event duration',
   description: 'Per event channel: duration (ms) of occurrences on that channel, collapsed per participant (mean unless a summary projection chooses otherwise). An instant marker has zero extent and stays in the sample as a genuine 0. NaN for channels the participant has no occurrences on; distribution plots pool the raw per-occurrence sample instead.',
   unit: 'ms',
+  emptyWhen: 'The channel has no occurrence (within the time range or window).',
   category: 'events',
   rawShape: 'event-vector',
   windowUnit: 'ms',

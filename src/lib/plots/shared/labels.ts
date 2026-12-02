@@ -6,34 +6,35 @@ import {
   type MetricInstance,
   type ProjectionLabelPart,
 } from '$lib/metrics'
+import { typographicMinus } from '$lib/shared/format'
+import { roundHalfAway } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /**
  * Axis / legend / colorbar label grammar — ONE format for every plot.
  *
  * A label is a **quantity** optionally followed by **shaping qualifiers**:
  *
- *     <Quantity> / <unit> · <qualifier> · <qualifier> · …
+ *     <Quantity> / <unit> (<qualifier>; <qualifier>; …)
  *
  *   - The quantity + unit use the IUPAC quantity/unit convention
  *     (`"Absolute dwell time / ms"`, `"Transition probability / %"`); the
  *     `/ unit` is dropped when the quantity is dimensionless.
  *   - Shaping qualifiers (window/step, "No-AOI excluded", a statistic, a
- *     correlation N, a sub-stimulus time range, …) trail behind, each joined
- *     by a mid-dot. This is the same separator the metrics layer already uses
- *     for projection/window readouts (`projectionToLabel`, `windowLabel`,
- *     `defaultInstanceLabel`), so a metric instance label and a plot label
- *     read as one continuous grammar.
+ *     correlation N, a sub-stimulus time range, …) follow in ONE parenthetical,
+ *     separated by semicolons (commas belong to the interval notation inside,
+ *     `t ∈ [100, 5000] ms`), as figure labels in publications are written.
+ *     Names (a metric instance's label) are kept as they are, whatever they hold.
  *
- * NEVER use brackets `[unit]`, parentheticals `(qualifier)`, or ad-hoc
- * comma/semicolon clauses — those were the inconsistencies this module
- * replaces. Every plot routes its axis/legend/colorbar text through here so
+ * NEVER use brackets `[unit]`, separators of other kinds, or ad-hoc clauses
+ * outside the one parenthetical. Every plot routes its axis/legend/colorbar text through here so
  * the format is identical everywhere; only the inputs differ to reflect a
  * plot's real semantics (a time-series plot puts its binning window on the
  * time axis; an aggregate plot puts the metric's projection in the quantity).
  */
 
-/** The mid-dot qualifier separator. Shared with the metrics-layer readouts. */
-const QUALIFIER_SEPARATOR = ' · '
+/** Between qualifiers inside the parenthetical. */
+const QUALIFIER_SEPARATOR = '; '
 
 /**
  * IUPAC quantity/unit: `"<quantity> / <unit>"`, or just `"<quantity>"` when the
@@ -73,7 +74,7 @@ function metricOf(instance: MetricInstance | null | undefined): Metric | undefin
 }
 
 /**
- * Append shaping qualifiers to a primary label with the mid-dot grammar.
+ * Append shaping qualifiers to a primary label: `Quantity / unit (q1; q2)`.
  * Falsy / blank qualifiers are dropped, so callers can pass conditionals
  * inline (`hideNoAoi && 'No-AOI excluded'`, `timeRangeQualifier(a, b)`).
  */
@@ -81,11 +82,13 @@ export function withQualifiers(
   primary: string,
   ...qualifiers: Array<string | null | undefined | false>
 ): string {
-  const present = qualifiers.filter(
-    (q): q is string => typeof q === 'string' && q.trim().length > 0
-  )
+  // A metrics-layer readout joins its own parts with a mid-dot ("AOI · 500 ms
+  // window"); in a figure label each part is a qualifier of its own.
+  const present = qualifiers
+    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    .flatMap(q => q.split(' · '))
   return present.length
-    ? `${primary}${QUALIFIER_SEPARATOR}${present.join(QUALIFIER_SEPARATOR)}`
+    ? `${primary} (${present.join(QUALIFIER_SEPARATOR)})`
     : primary
 }
 
@@ -201,7 +204,15 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
 }
 
 /** Gaze units: whole numbers at pixel scale, three significant digits for normalized data. */
-export const formatGaze = (v: number) => (Math.abs(v) >= 10 ? String(Math.round(v)) : String(Number(v.toPrecision(3))))
+export const formatGaze = (v: number) =>
+  typographicMinus(Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
+
+/** Map values and amounts: whole from 100 up, one decimal from 1, two significant digits below, trailing zeros trimmed (0.04, 1e-7). */
+// 99.95 is the cut, not 100: below it toFixed(1) would print "100.0" in the whole-number band.
+export const formatAmount = (v: number) =>
+  typographicMinus(
+    Math.abs(v) >= 99.95 ? String(roundHalfAway(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : String(Number(v.toPrecision(2)))
+  )
 
 /** One tooltip row for a gaze point, shared so every plot words it the same. */
 export const gazePositionRow = (x: number, y: number) => ({
@@ -209,8 +220,24 @@ export const gazePositionRow = (x: number, y: number) => ({
   value: `${formatGaze(x)}, ${formatGaze(y)}`,
 })
 
-/** Integers bare, else one decimal; a `unit` trails after a space. */
+/** A tooltip millisecond value: whole ms, ties away from zero (finer is false precision at eye-tracker rates). */
+export const msText = (ms: number) => `${typographicMinus(String(roundHalfAway(ms)))} ms`
+
+/** The Start / End / Duration tooltip rows, shared so every plot words them the same. */
+export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
+  { key: 'Start', value: msText(start) },
+  { key: 'End', value: msText(end) },
+  { key: 'Duration', value: msText(end - start) },
+]
+
+/** The sliding-window tooltip row; "to" separates because a dash next to a negative bound reads as a minus sign. */
+export const windowRow = (start: number, end: number): TooltipRow => ({
+  key: 'Window',
+  value: `${typographicMinus(String(roundHalfAway(start)))} to ${typographicMinus(String(roundHalfAway(end)))} ms`,
+})
+
+/** Integers bare, else the {@link formatAmount} rule (so 0.04 isn't "0.0"); a `unit` trails after a space. */
 export function formatCompact(v: number, unit = ''): string {
-  const num = Number.isInteger(v) ? String(v) : v.toFixed(1)
+  const num = Number.isInteger(v) ? typographicMinus(String(v)) : formatAmount(v)
   return unit ? `${num} ${unit}` : num
 }

@@ -17,7 +17,7 @@ describe('TobiiRowParser', () => {
     const rows = lines.slice(1)
     const deserializer = new TobiiRowParser(
       header,
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}',
+      { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' },
       '\t'
     )
     const { outputs, processRows } = createAdapterHarness(deserializer)

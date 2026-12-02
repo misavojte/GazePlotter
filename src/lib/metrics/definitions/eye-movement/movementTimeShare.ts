@@ -11,6 +11,7 @@ defineMetric({
   label: 'Eye-movement time share',
   description: 'Per eye-movement type: share (%) of the recording (or the bounded range / window) spent in segments of that type. 0 for types the recording contains no segments of.',
   unit: '%',
+  emptyWhen: 'The time computed over has no length.',
   category: 'eye-movement',
   rawShape: 'category-vector',
   windowUnit: 'ms',

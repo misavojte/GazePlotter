@@ -1,4 +1,6 @@
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { ColorScale } from '$lib/color/scale'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { ParticipantScope } from '$lib/data/types'
 
 export type EvolvingMetricsSettings = ParticipantScope & {
@@ -12,9 +14,16 @@ export type EvolvingMetricsSettings = ParticipantScope & {
    */
   metricInstanceIds: string[]
   presentation?: 'heatmap' | 'overlay'
-  colorScale?: string[]
+  colorScale?: ColorScale
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
 }
 
 /**
@@ -51,7 +60,7 @@ export interface EvolvingMetricsParticipant {
 
 export interface EvolvingMetricsResult {
   participants: EvolvingMetricsParticipant[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   xAxisLabel: string
   yAxisLabel: string
   maxTime: number
@@ -59,4 +68,6 @@ export interface EvolvingMetricsResult {
   valueMax: number
   /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
   noMetric?: boolean
+  /** Participants without a time window over an event range: no row, and said. */
+  leftOut?: LeftOut
 }

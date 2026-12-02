@@ -91,6 +91,31 @@ describe('validator heal (workspace load layer)', () => {
     expect(result.categories.data[2]?.[1]).toBe('Blink')
     expect(result.categories.data[0]?.[1]).toBe('Fixation')
   })
+
+  it('starts the suffix at the row index + 1 and skips names already taken', () => {
+    const payload = {
+      stimuli: { data: [['s0', 's0']], orderVector: [0] },
+      participants: { data: [['p0', 'p0']], orderVector: [0] },
+      categories: {
+        data: [
+          ['Fixation', 'Fixation', '#000000'],
+          ['Blink', 'Blink', '#222222'],
+          ['Saccade', 'Fixation', '#111111'],
+          ['Pursuit', 'Fixation', '#333333'],
+          ['Other', 'Fixation (4)', '#444444'],
+        ],
+        orderVector: [0, 1, 2, 3, 4],
+      },
+      aois: { data: [[]], orderVector: [[]] },
+      participantsGroups: [],
+      segments: [[[[0, 100, 0]]]],
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = processAndValidateData(payload as any)
+    expect(result.categories.data.map(r => r?.[1])).toEqual([
+      'Fixation', 'Blink', 'Fixation (3)', 'Fixation (5)', 'Fixation (4)',
+    ])
+  })
 })
 
 describe('grouped editor lock (modal layer)', () => {

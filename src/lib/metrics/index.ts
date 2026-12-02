@@ -35,6 +35,7 @@ export {
 export {
   projectionOutputShape,
   windowLabel,
+  windowOf,
 } from './core/projection'
 
 // ─── Capability algebra (measurement nature + cross-participant aggregation) ─

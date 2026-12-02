@@ -1,7 +1,10 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { withFreeSuffix } from '$lib/shared/namePattern'
+import { countText } from '$lib/shared/format'
 import { reportProgress, type ExportProgress } from '../progress'
 import {
   getParticipant,
+  getNumberOfFixations,
   getParticipantEndTime,
   getStimulus,
   getAois,
@@ -22,6 +25,7 @@ import {
   instanceMatchesContract,
   projectionOutputShape,
   windowLabel,
+  windowOf,
 } from '$lib/metrics'
 import {
   formatNumberForCsv,
@@ -30,6 +34,7 @@ import {
   resolveCsvFormatOptions,
 } from '../encoders/csv'
 import type { PlotMetricContract } from '$lib/metrics/filters'
+import { eventRangeText, resolveTimeWindow, type EventPoint, type TimeRange } from '$lib/data/engine/timeWindow'
 
 export const METRIC_EXPORT_CONTRACT_LONG: PlotMetricContract = {
   outputShape: ['scalar', 'aoi-vector', 'aoi-pair-matrix', 'participant-pair-matrix'],
@@ -50,6 +55,28 @@ export const METRIC_EXPORT_CONTRACT_WIDE: PlotMetricContract = {
   multiSelect: true,
 }
 
+/**
+ * Whether "every metric" (the app's export as it opens, the CLI's
+ * `--metrics all`) includes this instance. A windowed instance is a time
+ * series: a row per window outnumbers the rest of the table many times over,
+ * so it is exported only when chosen by name.
+ */
+export const inDefaultExport = (inst: MetricInstance): boolean => inst.projection.kind !== 'windowed'
+
+/** When a base metric's value is empty (undefined), not a number: its own
+ *  rule, or that it always has one. */
+export const baseEmptyWhen = (baseId: string): string =>
+  getMetric(baseId)?.meta.emptyWhen ?? 'Never: what was not observed counts as 0.'
+
+/**
+ * The same for an instance, for the codebook. A windowed instance also has no
+ * rows for a trial shorter than one window (a partial window is never computed).
+ */
+export function emptyWhen(inst: MetricInstance): string {
+  const rule = baseEmptyWhen(inst.baseId)
+  return inst.projection.kind === 'windowed' ? `${rule} A trial shorter than one window has no rows.` : rule
+}
+
 export type MetricDataExportOptions = {
   fileName: string
   /** Explicit participant selection, in engine order. Participant selections are
@@ -57,11 +84,27 @@ export type MetricDataExportOptions = {
    *  receives exactly the participants it emits. */
   participantIds: number[]
   stimulusIds: number[]
+  /**
+   * Conditions of each stimulus as columns right after `Stimulus`, in every
+   * layout: the factor names, and for a stimulus their values (empty where it
+   * has none). A column is never a metric: its name must not be a table's own
+   * (`TABLE_COLUMNS`).
+   */
+  factors?: { names: string[]; of: (stimulusId: number) => string[] }
   metricInstanceIds: string[]
   format: 'long' | 'wide'
   csvOptions?: CsvFormatOptions
+  /** ms from time 0, or, with `startEvent`/`endEvent`, from that event's first
+   *  onset in each trial (see `resolveTimeWindow`). `timeEnd` 0 = open. */
   timeStart?: number
   timeEnd?: number
+  startEvent?: string
+  endEvent?: string
+  /** Which occurrence (1-based, -1 = last) and point of it; see `TimeRange`. */
+  startOccurrence?: number
+  endOccurrence?: number
+  startPoint?: EventPoint
+  endPoint?: EventPoint
   /** Displayed names of the AOIs to compute on, as a plot's AOI selection
    *  does: fixations on the other AOIs count as No AOI. Unset = all AOIs. */
   aoiNames?: ReadonlySet<string>
@@ -120,11 +163,6 @@ function matrixSlotRef(slotIndex: number, aoiNames: readonly string[]): SlotRef 
   return { kind: 'name', name: aoiNames[slotIndex] ?? `Slot_${slotIndex}` }
 }
 
-/** Windowed projections carry a window size; everything else is unwindowed. */
-function windowSizeOf(inst: MetricInstance): number {
-  return inst.projection.kind === 'windowed' ? inst.projection.window.windowSize : 0
-}
-
 /**
  * One flattened output cell of a per-participant metric result: a value plus
  * whichever coordinates its shape carries (window, AOI slot, matrix pair). This
@@ -144,17 +182,31 @@ interface ExportCell {
   value: number
 }
 
+/**
+ * Whether a metric fills the Any_Fixation slot with a stimulus-level value.
+ * The same flag that admits `pick-any-fixation`; for any other metric the slot
+ * holds nothing meaningful (`fixated` left it 0, `relativeTime` 100 %), so the
+ * export writes no Any_Fixation row or column for it.
+ */
+function providesAnyFixation(inst: MetricInstance): boolean {
+  return getMetric(inst.baseId)?.meta.providesAnyFixation ?? false
+}
+
 function* resultCells(
   result: MetricResult,
-  windowSize: number,
+  inst: MetricInstance,
   aoiNames: readonly string[]
 ): Generator<ExportCell> {
+  const windowSize = windowOf(inst.projection)?.windowSize ?? 0
+  const skipSlot = (s: number, slots: AoiSlotInfo) =>
+    s === slots.anyFixationSlot && !providesAnyFixation(inst)
   switch (result.shape) {
     case 'scalar':
       yield { value: result.value }
       return
     case 'aoi-vector':
       for (let s = 0; s < result.slots.totalSlots; s++) {
+        if (skipSlot(s, result.slots)) continue
         yield { aoi: vectorSlotRef(s, result.slots, aoiNames), value: result.values[s] }
       }
       return
@@ -182,6 +234,7 @@ function* resultCells(
         const start = result.timeline[w]
         const vector = result.vectors[w] ?? []
         for (let s = 0; s < result.slots.totalSlots; s++) {
+          if (skipSlot(s, result.slots)) continue
           yield {
             window: { start, end: start + windowSize },
             aoi: vectorSlotRef(s, result.slots, aoiNames),
@@ -207,12 +260,38 @@ export function deduplicateMetricLabels(
   const resolved = new Map<string, string>()
   for (const inst of instances) {
     const base = inst.label || defaultInstanceLabel(inst.baseId)
-    let candidate = base
-    for (let n = 2; used.has(candidate); n++) candidate = `${base} (${n})`
+    const candidate = used.has(base) ? withFreeSuffix(base, name => used.has(name)) : base
     used.add(candidate)
     resolved.set(inst.id, candidate)
   }
   return resolved
+}
+
+export const KEY_COLUMNS = ['Participant_ID', 'Participant', 'Stimulus'] as const
+
+/** Every column a table can have besides one per metric: a factor may not be named like one. */
+export const TABLE_COLUMNS = [
+  ...KEY_COLUMNS, 'Window_Start', 'Window_End', 'AOI', 'From_AOI', 'To_AOI',
+  'Participant_B', 'Metric', 'Unit', 'Value',
+] as const
+
+const sanitizeColumnName = (name: string): string => name.replace(/\s+/g, '_')
+
+/** Value-column patterns of the wide export per instance, as the modal previews them. */
+export function wideFormatColumnPatterns(
+  instances: readonly MetricInstance[],
+  labelOf: (inst: MetricInstance) => string
+): string[] {
+  const patterns: string[] = []
+  for (const inst of instances) {
+    const label = sanitizeColumnName(labelOf(inst))
+    const shape = projectionOutputShape(inst.projection)
+    if (shape === 'scalar') patterns.push(label)
+    else if (shape === 'aoi-vector') patterns.push(`${label}_<AOI>`)
+    else if (shape === 'aoi-pair-matrix') patterns.push(`${label}_<From>_to_<To>`)
+    else if (shape === 'participant-pair-matrix') patterns.push(`${label}_<Participant>`)
+  }
+  return patterns
 }
 
 /**
@@ -221,7 +300,8 @@ export function deduplicateMetricLabels(
  * preview so the previewed column list always equals the exported one.
  */
 export function longFormatMetricColumns(
-  instances: readonly MetricInstance[]
+  instances: readonly MetricInstance[],
+  factorNames: readonly string[] = []
 ): {
   header: string[]
   needWindow: boolean
@@ -235,7 +315,7 @@ export function longFormatMetricColumns(
   const needMatrix = shapes.some(s => s === 'aoi-pair-matrix')
   const needParticipantB = shapes.some(s => s === 'participant-pair-matrix')
 
-  const header = ['Participant_ID', 'Participant', 'Stimulus']
+  const header: string[] = [...KEY_COLUMNS, ...factorNames]
   if (needWindow) header.push('Window_Start', 'Window_End')
   if (needAoi) header.push('AOI')
   if (needMatrix) header.push('From_AOI', 'To_AOI')
@@ -244,6 +324,10 @@ export function longFormatMetricColumns(
 
   return { header, needWindow, needAoi, needMatrix, needParticipantB }
 }
+
+/** The trials the table leaves out for want of a fixation, in words: the app's toast and the CLI's note say it alike. */
+export const noFixationText = (count: number) =>
+  `${countText(count, 'trial')} with no fixation (not recorded)`
 
 export async function exportMetrics(
   engine: DataEngine,
@@ -255,20 +339,66 @@ export async function exportMetrics(
   rows: number
   metricCount: number
   stimulusCount: number
+  /** Ids of the instances naming an AOI, type, or channel that some stimulus lacks. */
+  refMissing: string[]
+  /** Trials left out for having no time window (an event they lack). */
+  leftOut: { participant: string; stimulus: string; reason: string }[]
+  /** Trials with no fixation: the participant was not recorded there, so they have no rows. */
+  noFixation: { participant: string; stimulus: string }[]
 }> {
   const { decimalSeparator } = resolveCsvFormatOptions(options.csvOptions)
   const timeStart = options.timeStart ?? 0
   const timeEnd = options.timeEnd ?? 0
+  // An offset from an event may be negative; a time from time 0 may not.
   if (
     !Number.isFinite(timeStart) ||
     !Number.isFinite(timeEnd) ||
-    timeStart < 0 ||
-    timeEnd < 0
+    (timeStart < 0 && !options.startEvent) ||
+    (timeEnd < 0 && !options.endEvent)
   ) {
     throw new Error('Time range must be a non-negative number of milliseconds')
   }
-  if (timeEnd > 0 && timeEnd <= timeStart) {
+  if (!options.startEvent && !options.endEvent && timeEnd > 0 && timeEnd <= timeStart) {
     throw new Error('Time end must be greater than time start')
+  }
+  const range: TimeRange = {
+    start: timeStart,
+    end: timeEnd,
+    startEvent: options.startEvent,
+    endEvent: options.endEvent,
+    startOccurrence: options.startOccurrence,
+    endOccurrence: options.endOccurrence,
+    startPoint: options.startPoint,
+    endPoint: options.endPoint,
+  }
+  // Trials with no window (an event they lack), each said once.
+  const leftOut = new Map<string, { participant: string; stimulus: string; reason: string }>()
+  // A participant with no fixation on a stimulus was not recorded there: no rows, since their zeros would read as
+  // data. Said once per trial, in the result.
+  const noFixation = new Map<string, { participant: string; stimulus: string }>()
+  const recorded = (stimulusId: number, participantIds: number[]) =>
+    participantIds.filter(id => {
+      if (getNumberOfFixations(engine, stimulusId, id) > 0) return true
+      noFixation.set(`${stimulusId}|${id}`, {
+        participant: getParticipant(engine, id).displayedName,
+        stimulus: getStimulus(engine, stimulusId).displayedName,
+      })
+      return false
+    })
+  /** The trial's scope window, clamped to the participant's own recording end
+   *  (so windowed timelines stay ragged per participant), or null without one. */
+  const windowOf = (stimulusId: number, participantId: number) => {
+    const window = resolveTimeWindow(engine, stimulusId, participantId, range)
+    if (!window.ok) {
+      leftOut.set(`${stimulusId}|${participantId}`, {
+        participant: getParticipant(engine, participantId).displayedName,
+        stimulus: getStimulus(engine, stimulusId).displayedName,
+        reason: window.reason,
+      })
+      return null
+    }
+    const end = window.timeEnd > 0 ? window.timeEnd : getStimulusHighestEndTime(engine, stimulusId)
+    return { timeStart: window.timeStart, timeEnd: Math.min(end, getParticipantEndTime(engine, stimulusId, participantId)) }
   }
   const includeCodebook = !!options.includeCodebook
   // Passed where a plot passes its selection id; getAois resolves either.
@@ -310,20 +440,25 @@ export async function exportMetrics(
   const total = options.stimulusIds.length * options.participantIds.length
 
   if (options.format === 'long') {
-    const cols = longFormatMetricColumns(selectedInstances)
+    const cols = longFormatMetricColumns(selectedInstances, options.factors?.names)
     const { header } = cols
+    // The stimulus's own columns: its name, then its factors.
+    const stimulusCells = (stimulusId: number) => [
+      getStimulus(engine, stimulusId).displayedName,
+      ...(options.factors?.of(stimulusId) ?? []),
+    ]
 
     // One row builder for every shape: the fixed key columns, then only the
     // coordinate columns this export reserves, then the metric/unit/value tail.
     const pushRow = (
       participantId: number,
       participantName: string,
-      stimulusName: string,
+      stimulus: string[],
       label: string,
       unit: string,
       cell: ExportCell
     ) => {
-      const row = [participantId.toString(), participantName, stimulusName]
+      const row = [participantId.toString(), participantName, ...stimulus]
       if (cols.needWindow) {
         row.push(
           cell.window ? cell.window.start.toString() : '',
@@ -341,9 +476,8 @@ export async function exportMetrics(
 
     for (const stimulusId of options.stimulusIds) {
       const stimulusName = getStimulus(engine, stimulusId).displayedName
-      const participantIds = options.participantIds
+      const participantIds = recorded(stimulusId, options.participantIds)
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-      const effectiveTimeEnd = timeEnd > 0 ? timeEnd : getStimulusHighestEndTime(engine, stimulusId)
 
       // Per-participant metrics: each result flattens to cells via resultCells.
       for (const participantId of participantIds) {
@@ -357,13 +491,13 @@ export async function exportMetrics(
         // fabricated zero-value windows up to the stimulus-global end (the
         // evolving-metrics pattern). Plain metrics are unaffected — no segment
         // exists past the participant's end, so the clip is a no-op for them.
-        const participantEnd = getParticipantEndTime(engine, stimulusId, participantId)
+        const window = windowOf(stimulusId, participantId)
+        if (!window) continue
         const scope: Scope = {
           engine,
           stimulusId,
           participantId,
-          timeStart,
-          timeEnd: Math.min(effectiveTimeEnd, participantEnd),
+          ...window,
           aoiSelectionId,
         }
 
@@ -374,9 +508,9 @@ export async function exportMetrics(
           if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
 
           const label = resolvedLabels.get(inst.id) ?? inst.label
-          for (const cell of resultCells(result, windowSizeOf(inst), aoiNames)) {
+          for (const cell of resultCells(result, inst, aoiNames)) {
             if (keepCell(cell)) {
-              pushRow(participantId, participantName, stimulusName, label, result.unit, cell)
+              pushRow(participantId, participantName, stimulusCells(stimulusId), label, result.unit, cell)
             }
           }
         }
@@ -385,12 +519,15 @@ export async function exportMetrics(
       // Relational metrics are group-level: the upper triangle of the
       // participant×participant matrix, one row per unordered pair.
       if (relationalInstances.length > 0) {
+        const windowed = participantIds.flatMap(pid => {
+          const window = windowOf(stimulusId, pid)
+          return window ? [{ pid, window }] : []
+        })
         const groupScope: GroupScope = {
           engine,
           stimulusId,
-          participantIds,
-          timeStart,
-          timeEnd: effectiveTimeEnd,
+          participantIds: windowed.map(w => w.pid),
+          windows: windowed.map(w => w.window),
           aoiSelectionId,
         }
         for (const inst of relationalInstances) {
@@ -404,7 +541,7 @@ export async function exportMetrics(
 
           for (let i = 0; i < size; i++) {
             for (let j = i + 1; j < size; j++) {
-              pushRow(result.participantIds[i], names[i], stimulusName, label, result.unit, {
+              pushRow(result.participantIds[i], names[i], stimulusCells(stimulusId), label, result.unit, {
                 participantB: names[j],
                 value: result.matrix[i * size + j],
               })
@@ -480,7 +617,7 @@ export async function exportMetrics(
         const refs: SlotRef[] = [
           ...unionAoiNames.map(name => ({ kind: 'name', name }) as const),
           ...(hideNoAoi ? [] : [{ kind: 'noAoi' } as const]),
-          { kind: 'anyFixation' },
+          ...(providesAnyFixation(inst) ? [{ kind: 'anyFixation' } as const] : []),
         ]
         for (const aoi of refs) {
           rawColumns.push({
@@ -521,15 +658,10 @@ export async function exportMetrics(
       }
     }
 
-    // KEEP IN SYNC with the wide-format preview in export-metric-data/Modal.svelte.
-    function sanitizeColumnName(name: string): string {
-      return name.replace(/\s+/g, '_')
-    }
-
     // Collision-proof header dedup: every suffixed candidate is re-checked
     // against ALL names already taken (including the fixed key columns), so a
     // base that itself ends in `_2` can never yield a duplicate header.
-    const usedHeaders = new Set<string>(['Participant_ID', 'Participant', 'Stimulus'])
+    const usedHeaders = new Set<string>([...KEY_COLUMNS, ...(options.factors?.names ?? [])])
     const colIdToHeader = new Map<string, string>()
     for (const col of rawColumns) {
       const base = sanitizeColumnName(col.header)
@@ -539,7 +671,7 @@ export async function exportMetrics(
       colIdToHeader.set(col.id, candidate)
     }
 
-    const wideHeader = ['Participant_ID', 'Participant', 'Stimulus']
+    const wideHeader: string[] = [...KEY_COLUMNS, ...(options.factors?.names ?? [])]
     for (const col of rawColumns) {
       wideHeader.push(colIdToHeader.get(col.id)!)
     }
@@ -547,9 +679,8 @@ export async function exportMetrics(
     for (const stimulusId of options.stimulusIds) {
       const stimulus = getStimulus(engine, stimulusId)
       const stimulusName = stimulus.displayedName
-      const participantIds = options.participantIds
+      const participantIds = recorded(stimulusId, options.participantIds)
       const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.displayedName)
-      const effectiveTimeEnd = timeEnd > 0 ? timeEnd : getStimulusHighestEndTime(engine, stimulusId)
 
       // Relational results are group-level: computed ONCE per stimulus, then
       // read per row. `indexByPid` avoids an indexOf per cell.
@@ -558,12 +689,15 @@ export async function exportMetrics(
         { matrix: readonly number[]; size: number; indexByPid: Map<number, number> }
       >()
       if (relationalInstances.length > 0) {
+        const windowed = participantIds.flatMap(pid => {
+          const window = windowOf(stimulusId, pid)
+          return window ? [{ pid, window }] : []
+        })
         const groupScope: GroupScope = {
           engine,
           stimulusId,
-          participantIds,
-          timeStart,
-          timeEnd: effectiveTimeEnd,
+          participantIds: windowed.map(w => w.pid),
+          windows: windowed.map(w => w.window),
           aoiSelectionId,
         }
         for (const inst of relationalInstances) {
@@ -586,13 +720,13 @@ export async function exportMetrics(
 
         await reportProgress(onProgress, count, total, `Computing metrics for ${participantName} · ${stimulusName}`)
 
-        const participantEnd = getParticipantEndTime(engine, stimulusId, participantId)
+        const window = windowOf(stimulusId, participantId)
+        if (!window) continue
         const scope: Scope = {
           engine,
           stimulusId,
           participantId,
-          timeStart,
-          timeEnd: Math.min(effectiveTimeEnd, participantEnd),
+          ...window,
           aoiSelectionId,
         }
 
@@ -605,12 +739,17 @@ export async function exportMetrics(
           const result = batchResult.get(inst.id)
           if (!result) continue
           if (result.provenance.refMissing) refMissingMap.set(inst.id, true)
-          for (const cell of resultCells(result, 0, aoiNames)) {
+          for (const cell of resultCells(result, inst, aoiNames)) {
             cellByCol.set(wideColId(inst.id, cell), cell.value)
           }
         }
 
-        const rowValues = [participantId.toString(), participantName, stimulusName]
+        const rowValues = [
+          participantId.toString(),
+          participantName,
+          stimulusName,
+          ...(options.factors?.of(stimulusId) ?? []),
+        ]
         for (const col of rawColumns) {
           if (col.type === 'participant-pair') {
             const rel = relationalResults.get(col.metricId)
@@ -637,7 +776,7 @@ export async function exportMetrics(
   function buildResponse(dataContent: string) {
     let codebookContent: string | null = null
     if (includeCodebook) {
-      // Metric_ID joins a table row to its instance in the Analysis JSON.
+      // Metric_ID joins a table row to its instance in the operations (metric <id> = ...).
       const codebookHeader = [
         'Metric',
         'Metric_ID',
@@ -649,11 +788,13 @@ export async function exportMetrics(
         'Projection',
         'Window',
         'Output_Shape',
+        'Empty_When',
         'Time_Range',
         'AOIs',
         'Participants',
         'Stimuli',
         'AOI_Missing',
+        'Precision',
       ]
 
       const participantNames = options.participantIds
@@ -680,7 +821,8 @@ export async function exportMetrics(
 
         const maxEndStr = timeEnd > 0 ? `${timeEnd}` : 'max'
         const timeRangeStr =
-          timeStart === 0 && timeEnd === 0 ? 'full' : `t ∈ [${timeStart}, ${maxEndStr}] ms`
+          eventRangeText(range) ??
+          (timeStart === 0 && timeEnd === 0 ? 'full' : `t ∈ [${timeStart}, ${maxEndStr}] ms`)
 
         cbRows.push([
           deDupLabel,
@@ -695,11 +837,14 @@ export async function exportMetrics(
           formatProjectionReadout(inst) ?? '',
           windowStr,
           projectionOutputShape(inst.projection),
+          emptyWhen(inst),
           timeRangeStr,
           aoisUsed,
           participantNames,
           stimuliNames,
           isRefMissing.toString(),
+          // The rule of the CSV writer: what float32 storage holds.
+          '7 significant digits',
         ])
       }
 
@@ -712,6 +857,9 @@ export async function exportMetrics(
       rows: dataRows.length,
       metricCount: selectedInstances.length,
       stimulusCount: options.stimulusIds.length,
+      refMissing: [...refMissingMap.keys()],
+      leftOut: [...leftOut.values()],
+      noFixation: [...noFixation.values()],
     }
   }
 }

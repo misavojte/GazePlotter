@@ -9,8 +9,10 @@ import {
   WIDTH_ESTIMATION,
 } from './const'
 
+export type TooltipRow = { key: string; value: string }
+
 export interface TooltipStateType {
-  content: Array<{ key: string; value: string }>
+  content: TooltipRow[]
   x: number
   y: number
   width?: number
@@ -27,7 +29,7 @@ const newTooltipId = () => Math.random().toString(36).substring(2, 9)
  * Estimates the width of the tooltip based on its content.
  */
 export const estimateTooltipWidth = (
-  content: Array<{ key: string; value: string }>
+  content: TooltipRow[]
 ): number => {
   if (content.length === 0) return 0
   // Titles render at the value's size, so either can set the width.

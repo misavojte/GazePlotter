@@ -1,3 +1,4 @@
+import { migrateColorList, scaleRamp } from '$lib/color/scale'
 /**
  * The Metric Timeline kit (`evolving-metrics/core/kit.ts`): heatmap rows and the
  * overlay's density lines + mean/IQR aggregates. Pure functions, so no canvas
@@ -19,7 +20,7 @@ import { PLOT_LEGEND_GAP } from '$lib/plots/shared/const'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { recordingContext } from './helpers/canvasRecorder'
 
 const win = (startMs: number, endMs: number, value: number): EvolvingMetricsWindow => ({
@@ -39,7 +40,7 @@ function result(over: Partial<EvolvingMetricsResult> = {}): EvolvingMetricsResul
       // Only early data: the later time is a gap for Cy.
       { id: 30, label: 'Cy', windows: [win(0, 250, 1)] },
     ],
-    timeline: createAdaptiveTimeline(0, 1000, 6),
+    timeline: timelineDomain(0, 1000),
     xAxisLabel: 'Elapsed time / ms',
     yAxisLabel: 'Average fixation duration / ms',
     maxTime: 1000,
@@ -123,7 +124,8 @@ describe('metric timeline kit', () => {
     const over = sceneOf(input({ presentation: 'overlay' }))
     expect(over.chrome.gradientLegend).toBeNull()
     expect(over.chrome.axes?.left?.title).toBe('Average fixation duration / ms')
-    expect(over.chrome.axes?.left?.ticks?.labels?.length).toBeGreaterThan(1)
+    // Ticks are chosen for the axis's real height (Extended Wilkinson).
+    expect(over.chrome.axes?.left?.ticksFor?.(300).labels?.length).toBeGreaterThan(1)
     // The value axis runs to its nice max, which the lines are scaled to.
     expect(over.scene.yAxisMax).toBeGreaterThanOrEqual(8)
   })
@@ -144,13 +146,17 @@ describe('metric timeline kit', () => {
   })
 
   it('builds the heatmap LUT once per palette, the overlay aggregates once per pixel column', () => {
-    const scale = ['#ffffff', '#000000']
+    const scale = migrateColorList(['#ffffff', '#000000'])
     const a = sceneOf(input({ colorScale: scale })).scene
     const b = sceneOf(input({ colorScale: scale }), 800, 500).scene
     expect(a.lut).toHaveLength(256)
     expect(b.lut).toBe(a.lut)
     expect(a.lut?.[0]).not.toBe(a.lut?.[255])
     expect(a.aggregates).toBeNull()
+
+    // A stepped scale: one entry per class, so band edges fall exactly at k/N.
+    const stepped = { ...scale, steps: 5 }
+    expect(sceneOf(input({ colorScale: stepped })).scene.lut).toEqual(scaleRamp(stepped).colors)
 
     const { scene, ctx } = sceneOf(input({ presentation: 'overlay' }))
     expect(scene.lut).toBeNull()
@@ -194,7 +200,7 @@ describe('metric timeline kit', () => {
     expect(hit?.data?.t).toBeCloseTo(700)
     expect(hit?.content).toEqual([
       { key: 'Participant', value: 'Ben' },
-      { key: 'Window', value: '450–1050 ms' },
+      { key: 'Window', value: '450 to 1050 ms' },
       { key: 'Average fixation duration / ms', value: '8.00' },
     ])
     // A row without a window at that instant still names the time.

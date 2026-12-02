@@ -10,7 +10,7 @@ import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '$lib/plots/aoi-
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
-import { createAdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { recordingContext } from './helpers/canvasRecorder'
 
 const kit = aoiStreamKit
@@ -35,7 +35,7 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
       color: ['#ff0000', '#00ff00', '#0000ff', '#ff00ff', '#00ffff', '#ffff00'][i % 6],
       values: Float32Array.from(row),
     })),
-    timeline: createAdaptiveTimeline(0, binCount * 100, 6),
+    timeline: timelineDomain(0, binCount * 100),
     binCount,
     windowSize: 100,
     stepSize: 100,
@@ -46,6 +46,7 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
     yAxisLabel: 'Dwell time / ms',
     unit: 'ms',
     windowLabel: '100 ms window',
+    timeAxisTitle: 'Elapsed time / ms (100 ms window)',
     ...over,
   }
 }
@@ -123,9 +124,11 @@ describe('AOI Timeline kit', () => {
     expect(kit.hit!(scene, 100, 100, scene.frame, empty)).toBeNull()
   })
 
-  it('mirrors the value ticks for stream, reserves AOI labels and a colorbar for the heatmap', () => {
+  it('opens the stream to its two value axes, reserves AOI labels and a colorbar for the heatmap', () => {
     const stream = kit.chrome!(input(), { width: 600, height: 400, margin: 0 })
-    expect(stream.axes?.right?.ticks?.positions).toEqual(stream.axes?.left?.ticks?.positions)
+    expect(stream.axes?.right).toBeUndefined()
+    expect(stream.axes?.top).toBeUndefined()
+    expect(stream.axes?.outline).toBe('axes')
     expect(stream.gradientLegend).toBeNull()
     expect(stream.legendHeight).toBeGreaterThan(0)
 
@@ -135,7 +138,7 @@ describe('AOI Timeline kit', () => {
     expect(heat.legendHeight).toBe(0)
     // Auto max: the colorbar ends at the data max, like the cells.
     expect(heat.gradientLegend?.effectiveMaxValue).toBe(40)
-    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms · 100 ms window')
+    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms (100 ms window)')
   })
 
   it('spans the stream across the frame and reuses its buffers across sizes', () => {
@@ -185,7 +188,7 @@ describe('AOI Timeline kit', () => {
     const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, many)
     expect(hit?.data).toEqual({ kind: 'bin', binIndex: 0, x: frame.x + 5 })
     expect(hit?.content).toEqual([
-      { key: 'Window', value: '0 ms – 100 ms' },
+      { key: 'Window', value: '0 to 100 ms' },
       { key: 'Bin', value: '1 of 1' },
       { key: 'AOI 6', value: '6.5 ms' },
       { key: 'AOI 5', value: '5 ms' },
@@ -200,6 +203,17 @@ describe('AOI Timeline kit', () => {
     expect(last?.data).toMatchObject({ binIndex: 3 })
   })
 
+  it('rounds AOI values by magnitude: whole from 100, one decimal from 1, two significant below', () => {
+    const i = input({}, { data: result([[123.4], [1.26], [0.04]]) })
+    const { scene, frame } = sceneOf(i)
+    const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, i)
+    expect(hit?.content.slice(2)).toEqual([
+      { key: 'AOI 1', value: '123 ms' },
+      { key: 'AOI 2', value: '1.3 ms' },
+      { key: 'AOI 3', value: '0.04 ms' },
+    ])
+  })
+
   it('keys the overlay on guide pixels inside the window, not on the cursor arrays', () => {
     const { scene } = sceneOf(input())
     const key = (times: number[]) => kit.overlay!.key!(scene, { times, participants: [] }, input())
@@ -207,7 +221,7 @@ describe('AOI Timeline kit', () => {
     expect(key([200])).not.toBe(':')
     expect(key([200])).toBe(key([200, 9999]))
     // No bins: the fabricated empty timeline takes no guide.
-    const empty = sceneOf(input({}, { data: result([], { timeline: createAdaptiveTimeline(0, 100, 6) }) }))
+    const empty = sceneOf(input({}, { data: result([], { timeline: timelineDomain(0, 100) }) }))
     expect(kit.overlay!.key!(empty.scene, { times: [50], participants: [] }, input())).toBe(':')
   })
 

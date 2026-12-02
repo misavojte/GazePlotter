@@ -5,7 +5,10 @@ import type {
 } from '$lib/data/types'
 import { foldParticipantMerge, unfoldParticipantMerge } from './mergeFold'
 import {
+  carriedBefore,
   dropMergeEntry,
+  giveBackMembers,
+  type SelectionsOnUnfold,
   toNested,
   fromNested,
   type NestedDataset,
@@ -143,7 +146,9 @@ export function foldParticipantMergeDataset(
   data: NestedDataset,
   representativeId: number,
   memberIds: number[],
-  at: number
+  at: number,
+  /** The log entry this fold remakes, when it is one that was saved or unwound. */
+  recorded?: MergeLogEntry
 ): NestedDataset {
   const { dataset, entry } = foldParticipantMerge(
     { participants: data.participants, segments: data.segments, spatialData: data.spatialData },
@@ -153,11 +158,13 @@ export function foldParticipantMergeDataset(
     true
   )
 
-  const { selections, before } = foldParticipantSelections(
+  const folded = foldParticipantSelections(
     data.participantsSelections,
     representativeId,
     memberIds
   )
+  const selections = folded.selections
+  const before = carriedBefore(folded.before, recorded?.participantsSelectionsBefore)
 
   const events = data.eventData.events ?? []
   const byMember = foldParticipantEvents(events, representativeId, memberIds)
@@ -191,7 +198,8 @@ export function foldParticipantMergeDataset(
  */
 export function unfoldParticipantMergeDataset(
   data: NestedDataset,
-  entry: MergeLogEntry
+  entry: MergeLogEntry,
+  selections: SelectionsOnUnfold = 'giveBack'
 ): NestedDataset {
   const restored = unfoldParticipantMerge(
     { participants: data.participants, segments: data.segments, spatialData: data.spatialData },
@@ -200,13 +208,17 @@ export function unfoldParticipantMergeDataset(
   )
 
   let participantsSelections = data.participantsSelections
-  if (entry.participantsSelectionsBefore) {
+  if (entry.participantsSelectionsBefore && selections === 'giveBack') {
     const beforeById = new Map(
       entry.participantsSelectionsBefore.map(b => [b.id, b.participantsIds])
     )
+    const memberIds = entry.members.map(m => m.id)
     participantsSelections = data.participantsSelections.map(sel =>
       beforeById.has(sel.id)
-        ? { ...sel, participantsIds: beforeById.get(sel.id)!.slice() }
+        ? {
+            ...sel,
+            participantsIds: giveBackMembers(sel.participantsIds, beforeById.get(sel.id)!, entry.representativeId, memberIds),
+          }
         : sel
     )
   }
@@ -235,10 +247,11 @@ export const mergeParticipants = (
   data: DataType,
   representativeId: number,
   memberIds: number[],
-  at: number
+  at: number,
+  recorded?: MergeLogEntry
 ): DataType =>
   fromNested(
-    foldParticipantMergeDataset(toNested(data), representativeId, memberIds, at)
+    foldParticipantMergeDataset(toNested(data), representativeId, memberIds, at, recorded)
   )
 
 /** Exact inverse of {@link mergeParticipants} (binary boundary). */

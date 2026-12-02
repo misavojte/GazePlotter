@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
   import { SCANPATH_COLORS } from '$lib/plots/scanpath/const'
+  import { CROSSHAIR_COLOR } from '$lib/plots/shared/canvasUtils'
   import { UI_COLORS } from '$lib/color/palettes'
   import {
     densityAlpha,
@@ -14,6 +15,7 @@
     resizeRect,
     snapStep,
     snapValue,
+    stepDecimals,
     toView,
     toWorld,
     unionRect,
@@ -298,7 +300,7 @@
     if (region) {
       const r = viewRect(v, region)
       ctx.lineWidth = 1
-      ctx.strokeStyle = SCANPATH_COLORS.hoverRing
+      ctx.strokeStyle = CROSSHAIR_COLOR
       ctx.strokeRect(Math.round(r.x) + 0.5, Math.round(r.y) + 0.5, Math.round(r.w), Math.round(r.h))
       ctx.fillStyle = '#ffffff'
       const s = HANDLE_SIZE
@@ -474,7 +476,7 @@
     onchange(moveRect(region, dir[0] * by, dir[1] * by))
   }
 
-  const decimals = $derived(Math.max(0, -Math.floor(Math.log10(step))))
+  const decimals = $derived(stepDecimals(step))
 </script>
 
 <div class="frame" bind:clientWidth={width}>

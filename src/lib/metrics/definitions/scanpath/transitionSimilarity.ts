@@ -1,7 +1,7 @@
 import { defineMetric, getRecipe } from '../../core/defineMetric'
 import { pairMatrix } from '../../core/pairMatrix'
 import { enumParam } from '../../core/params'
-import { runRaw } from '../../core/runtime'
+import { participantScope, runRaw } from '../../core/runtime'
 import type { MetricInstance } from '../../instances'
 
 const params = [
@@ -38,6 +38,7 @@ defineMetric({
     'from 0 (no transition in common) to 1 (the same mix of transitions). Only the mix counts, not how many transitions there are or when. ' +
     'Visit changes counts moves between AOIs; Fixation pairs also counts staying in an AOI.',
   unit: '',
+  emptyWhen: 'Either participant has no transition (within the time range or window).',
   category: 'scanpath',
   rawShape: 'participant-pair-matrix',
   windowUnit: 'ms',
@@ -55,7 +56,7 @@ defineMetric({
       label: '',
       projection: { kind: 'identity-aoi-pair-matrix' },
     }
-    const vectors = participantIds.map(participantId => runRaw(counts, instance, { ...scope, participantId }))
+    const vectors = participantIds.map((_, index) => runRaw(counts, instance, participantScope(scope, index)))
     return { matrix: pairMatrix(vectors, cosine), participantIds }
   },
 })

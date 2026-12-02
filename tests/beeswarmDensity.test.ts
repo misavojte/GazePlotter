@@ -8,8 +8,9 @@ import {
   figureDensityPeak,
   type BeeswarmLayout,
 } from '../src/lib/plots/shared/distribution/beeswarm/renderers'
-import { createAdaptiveTimeline } from '../src/lib/plots/shared'
-import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
+import { timelineDomain } from '../src/lib/plots/shared'
+import type { CategoryDistribution, SummaryStatistics } from '../src/lib/plots/shared/distribution/types'
+import { computeSummaryStatistics } from '../src/lib/plots/shared/distribution/summaryStatistics'
 import { canvasRecorder } from './helpers/canvasRecorder'
 
 /**
@@ -31,7 +32,7 @@ function layoutWith(valuesPerItem: (number[] | null)[]): BeeswarmLayout {
     plotWidth: 500,
     plotHeight: 300,
     orientation: 'horizontal',
-    timeline: createAdaptiveTimeline(0, 1000, 6),
+    timeline: timelineDomain(0, 1000),
     items: valuesPerItem.map((vals, i) => ({
       categoryCenter: 60 + i * 90,
       categoryWidth: 80,
@@ -158,9 +159,9 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   // from the data maximum, so every statistic is inside it.
   function narrowLayout(): BeeswarmLayout {
     const l = layoutWith([[100, 500, 900]])
-    return { ...l, timeline: createAdaptiveTimeline(300, 600, 6) }
+    return { ...l, timeline: timelineDomain(300, 600) }
   }
-  function recordOverlay(stats: Record<string, number>, overlay: 'boxplot' | 'meanSd') {
+  function recordOverlay(stats: Partial<SummaryStatistics>, overlay: 'boxplot' | 'meanSd') {
     const layout = narrowLayout()
     layout.items[0].data = {
       individualValues: [400, 450, 500],
@@ -174,12 +175,12 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   it('drops a whisker cap whose value lies past the axis', () => {
     const inside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 40, sem: 10, whiskerLow: 350, whiskerHigh: 550 },
+        sd: 40, ci95: 10, participants: 1, whiskerLow: 350, whiskerHigh: 550 },
       'boxplot'
     )
     const outside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 40, sem: 10, whiskerLow: 100, whiskerHigh: 900 },
+        sd: 40, ci95: 10, participants: 1, whiskerLow: 100, whiskerHigh: 900 },
       'boxplot'
     )
     // Same marks minus the two caps that fell outside.
@@ -189,12 +190,12 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   it('drops an SD arm cap that runs past the axis but keeps the stem', () => {
     const inside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 50, sem: 10, whiskerLow: 400, whiskerHigh: 500 },
+        sd: 50, ci95: 10, participants: 1, whiskerLow: 400, whiskerHigh: 500 },
       'meanSd'
     )
     const outside = recordOverlay(
       { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 400, sem: 10, whiskerLow: 400, whiskerHigh: 500 },
+        sd: 400, ci95: 10, participants: 1, whiskerLow: 400, whiskerHigh: 500 },
       'meanSd'
     )
     expect(outside.length).toBe(inside.length - 2)
@@ -203,18 +204,20 @@ describe('marks outside the axis are omitted, not pinned to the border', () => {
   })
 
   it('drops the mean line when the mean itself is off the axis', () => {
-    const on = recordOverlay(
-      { count: 3, mean: 450, median: 450, q1: 400, q3: 500,
-        sd: 0, sem: 0, whiskerLow: 450, whiskerHigh: 450 },
-      'meanSd'
-    )
-    const off = recordOverlay(
-      { count: 3, mean: 900, median: 900, q1: 400, q3: 500,
-        sd: 0, sem: 0, whiskerLow: 900, whiskerHigh: 900 },
-      'meanSd'
-    )
+    const on = recordOverlay(computeSummaryStatistics([450, 450, 450]),'meanSd')
+    const off = recordOverlay(computeSummaryStatistics([900, 900, 900]),'meanSd')
     expect(on.some(s => s.lw === 3)).toBe(true)
     expect(off.some(s => s.lw === 3)).toBe(false)
+  })
+
+  it('draws only the mean line, no error bar, when the SD is undefined', () => {
+    const strokes = recordOverlay(
+      { count: 1, mean: 450, median: 450, q1: 450, q3: 450,
+        sd: NaN, ci95: NaN, participants: 1, whiskerLow: 450, whiskerHigh: 450 },
+      'meanSd'
+    )
+    expect(strokes.length).toBe(1)
+    expect(strokes[0].lw).toBe(3)
   })
 })
 

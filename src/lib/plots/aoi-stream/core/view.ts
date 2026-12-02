@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView, type PlotViewContext } from '$lib/plots/definePlot'
-import { getParticipantsMaxEndTime } from '$lib/data/engine'
+import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
+import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { resolveColumnBudget } from '$lib/plots/shared/displayBudget'
 import { calculatePlotWidthPx } from '$lib/plots/shared/plotSizeUtility'
 import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
@@ -27,9 +28,11 @@ function resolveTimeline(
 
 /**
  * True while the timeline is fully auto (no global end, no per-stimulus
- * limits): only then does it join the timeline sync.
+ * limits): only then does it join the timeline sync. An event range is never
+ * auto: its axis is the time from the event.
  */
 export function isAutoTimeline(settings: AoiStreamPlotSettings): boolean {
+  if (hasEventBound(settings)) return false
   const limits = settings.absoluteStimuliLimits?.[settings.stimulusId]
   return (
     (settings.timelineEnd ?? 0) === 0 && (limits?.[0] ?? 0) === 0 && (limits?.[1] ?? 0) === 0
@@ -42,15 +45,16 @@ export function aoiStreamInput(
   settings: AoiStreamPlotSettings,
   ctx?: PlotViewContext
 ) {
-  const { min, max } = resolveTimeline(engine, settings)
   const plotWidthPx =
     ctx && ctx.itemWidth > 0 ? calculatePlotWidthPx(ctx.itemWidth, DEFAULT_GRID_CONFIG) : undefined
-  const data = getAoiStreamPlotData(engine, {
-    ...settings,
-    timelineMin: min,
-    timelineMax: max,
-    maxColumns: resolveColumnBudget(plotWidthPx),
-  })
+  const maxColumns = resolveColumnBudget(plotWidthPx)
+  // An event range locks the rows on it; its axis comes from their windows.
+  const { stimulusId } = settings
+  const { min, max } = resolveTimeline(engine, settings)
+  const range = hasEventBound(settings)
+    ? { locked: lockedRows(engine, stimulusId, getParticipantsIds(engine, settings, stimulusId), settings) }
+    : { timelineMin: min, timelineMax: max }
+  const data = getAoiStreamPlotData(engine, { ...settings, ...range, maxColumns })
   return {
     data,
     settings,

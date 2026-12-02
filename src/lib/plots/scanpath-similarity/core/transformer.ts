@@ -1,5 +1,8 @@
+import { clamp } from '$lib/shared/math'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getParticipantsIds, getParticipant } from '$lib/data/engine'
+import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { queryGroup, type GroupScope, type PlotMetricContract } from '$lib/metrics'
 import { asShape, resolveMetric } from '$lib/plots/shared'
 import { memoByRef } from '$lib/plots/shared/kit'
@@ -31,15 +34,21 @@ export function similarityDataFor(
   if (!engine.metadata) return empty()
   const resolved = resolveMetric({ engine, id: settings.metricInstanceIds[0] ?? null, contract: CONTRACT })
   if (!resolved.ok) return empty({ noMetric: true })
-  const participantIds = getParticipantsIds(engine, settings, settings.stimulusId)
-  if (participantIds.length === 0) return empty()
+  // Each participant's own window; one without (an event the trial lacks) is left out, and said.
+  const { participantIds, windows, leftOut } = resolveWindows(
+    engine,
+    settings.stimulusId,
+    getParticipantsIds(engine, settings, settings.stimulusId),
+    timeRangeOf(settings)
+  )
+  const said = leftOut ? { leftOut } : {}
+  if (participantIds.length === 0) return { ...empty(), ...said }
 
   const scope: GroupScope = {
     engine,
     stimulusId: settings.stimulusId,
     participantIds,
-    timeStart: settings.timelineStart ?? 0,
-    timeEnd: settings.timelineEnd ?? 0,
+    windows,
     aoiSelectionId: settings.aoiSelectionId,
   }
   const result = asShape(queryGroup(resolved.instance, scope), 'participant-pair-matrix')
@@ -49,6 +58,7 @@ export function similarityDataFor(
     participantIds: result.participantIds,
     matrix: result.matrix,
     size: result.size,
+    ...said,
   }
 }
 
@@ -82,7 +92,7 @@ export function thresholdForEdgeShare(
   const sims = descendingSimilarities(simData.matrix)
   // Multiply before dividing: 0.41 * 300 floats to 122.999…, and the floor
   // would silently drop an edge the exact share allows.
-  const clamped = Math.min(Math.max(percent, 0), 100)
+  const clamped = clamp(percent, 0, 100)
   const wanted = Math.floor((clamped * sims.length) / 100)
   if (wanted <= 0) return Infinity
   const candidate = sims[wanted - 1]
@@ -118,7 +128,7 @@ export function resolvedThreshold(
 
 /** Share of COMPARABLE pairs drawn as edges at `threshold`, in percent (NaN
  *  pairs are out of both counts, mirroring thresholdForEdgeShare). One
- *  decimal, except a nonzero share never rounds to 0 — the readout must not
+ *  decimal, except a nonzero share below 0.05 keeps one significant figure — the readout must not
  *  claim an empty graph while edges visibly draw. */
 export function edgeSharePercent(
   simData: ScanpathSimilarityData,
@@ -130,7 +140,7 @@ export function edgeSharePercent(
   while (edges < sims.length && sims[edges] >= threshold) edges++
   const pct = (edges / sims.length) * 100
   const rounded = Math.round(pct * 10) / 10
-  return edges > 0 && rounded === 0 ? Math.round(pct * 100) / 100 : rounded
+  return edges > 0 && rounded === 0 ? Number(pct.toPrecision(1)) : rounded
 }
 
 export interface ScangraphClique {

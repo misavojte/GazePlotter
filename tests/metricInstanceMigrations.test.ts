@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest'
 import { runMigrations as runMigrationsTyped } from '../src/lib/data/ingest/workspace/migrations'
 const runMigrations = runMigrationsTyped as (parsedJson: unknown) => any
 import {
+  carrySummaryStatistic,
   createDefaultMetricInstances,
+  isStrandedAoiAggregate,
+  picksUnnamed,
   resolveInstance,
   type MetricInstance,
 } from '../src/lib/metrics/instances'
@@ -152,7 +155,8 @@ describe('V4 → V5 transition-matrix settings migration', () => {
       const created = (m.data.metricInstances as MetricInstance[]).find(i => i.id === id)
       expect(created).toBeDefined()
       expect(created!.baseId).toBe('transitionProbability')
-      expect(created!.params).toEqual({ mode: 'fixation', step })
+      // The parameter every transition metric has since 1.11 comes in at its default.
+      expect(created!.params).toEqual({ mode: 'fixation', step, skip_no_aoi: false })
     }
   })
 
@@ -668,6 +672,26 @@ describe('version-independent: unnamed aggregate-aoi extremes are pruned', () =>
   })
 })
 
+describe('version-independent: a type or channel pick without a text name is dropped', () => {
+  const file = (instances: unknown[]) => ({ version: 5, data: { metricInstances: instances }, gridItems: [], fileMetadata: null })
+  const inst = (id: string, projection: unknown) => ({ id, baseId: 'fixationDuration', params: {}, label: id, projection })
+
+  it('drops non-string and missing names, also inside a window, and keeps named picks', () => {
+    const m = runMigrations(file([
+      inst('num-type', { kind: 'pick-category', categoryName: 5 }),
+      inst('no-channel', { kind: 'pick-event' }),
+      inst('win-type', {
+        kind: 'windowed',
+        window: { windowSize: 1000, stepSize: 1000 },
+        inner: { kind: 'pick-category', categoryName: null },
+      }),
+      inst('type', { kind: 'pick-category', categoryName: 'Fixation' }),
+      inst('channel', { kind: 'pick-event', eventName: 'click' }),
+    ]))
+    expect((m.data.metricInstances as MetricInstance[]).map(i => i.id)).toEqual(['type', 'channel'])
+  })
+})
+
 describe('resolveInstance — direct lookup, no fallback', () => {
   const library: MetricInstance[] = [
     { id: 'transitionCount-fix',   baseId: 'transitionCount', params: { mode: 'fixation' }, label: 'TC fix',   projection: { kind: 'identity-aoi-pair-matrix' } },
@@ -839,5 +863,24 @@ describe('Scanpath playbackWindow → trailLength', () => {
 
   it('drops the retired syncPlayback switch', () => {
     expect(settingsOf({ stimulusId: 0, syncPlayback: false })).toEqual({ stimulusId: 0 })
+  })
+})
+
+describe('raw-JSON projection helpers without a projection', () => {
+  it('isStrandedAoiAggregate is false and carrySummaryStatistic leaves the instance untouched', () => {
+    const inst = { baseId: 'fixationDuration', params: {} }
+    expect(isStrandedAoiAggregate(inst)).toBe(false)
+    expect(carrySummaryStatistic(inst)).toBe(inst)
+  })
+
+  it.each([null, 'text', {}, { baseId: 'fixationDuration' }])('all three treat %j as a no-op', raw => {
+    expect(isStrandedAoiAggregate(raw)).toBe(false)
+    expect(picksUnnamed(raw)).toBe(false)
+    expect(carrySummaryStatistic(raw)).toBe(raw)
+  })
+
+  it('carrySummaryStatistic only consumes the stale param, inventing no projection', () => {
+    const out = carrySummaryStatistic({ baseId: 'fixationDuration', params: { statistic: 'median' } })
+    expect(out).toEqual({ baseId: 'fixationDuration', params: {} })
   })
 })

@@ -27,10 +27,8 @@ export const FLOW_CURVE_TENSION = 0
 
 export const Y_AXIS = {
   // The centered streamgraph uses a symmetric domain (e.g. [-50, +50] for 100%).
-  // Headroom the axis adds past the data so the band doesn't touch the edges. Now
-  // that `computeNiceYAxis` no longer snaps the extent up to a nice-tick multiple,
-  // this factor takes effect directly: 1.25 => the band fills ~80% of the height
-  // (was ~1/2 empty). Example: 100% total -> data half-range=50, axis half-range=62.5.
+  // Headroom the axis adds past the data so the band doesn't touch the edges:
+  // 1.25 => the band fills ~80% of the height. Example: 100% total -> data
+  // half-range=50, axis half-range=62.5.
   HEADROOM_FACTOR: 1.25,
-  TARGET_POSITIVE_TICKS: 3,
 }

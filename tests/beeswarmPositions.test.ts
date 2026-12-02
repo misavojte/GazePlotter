@@ -8,7 +8,7 @@ import {
   type BeeswarmLayout,
   type CategorySlotLayout,
 } from '$lib/plots/shared/distribution/beeswarm/renderers'
-import { createAdaptiveTimeline } from '$lib/plots/shared'
+import { timelineDomain } from '$lib/plots/shared'
 import type { CategoryDistribution } from '$lib/plots/shared/distribution/types'
 
 /**
@@ -32,7 +32,7 @@ function layoutOf(
     plotWidth: 500,
     plotHeight: 500,
     orientation,
-    timeline: createAdaptiveTimeline(0, 1000, 6),
+    timeline: timelineDomain(0, 1000),
     items: [],
   }
 }

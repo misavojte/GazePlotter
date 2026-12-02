@@ -1,12 +1,14 @@
+import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
+import { toFixedMinus } from '$lib/shared/format'
 import {
   buildMetricLabel,
   formatInstanceLabel,
   resolvePickedInstance,
-  timeRangeQualifier,
 } from '$lib/plots/shared'
+import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import {
   METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
@@ -88,20 +90,26 @@ export function deriveScanpathSimilarityView(
       colParticipantIds: ordered.participantIds,
       xAxisTitle: 'Participant',
       yAxisTitle: 'Participant',
-      colorScale: settings.colorScale ?? [],
+      colorRamp: resolveScale(settings.colorScale, 'blues'),
       colorValueRange: settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0],
+      // Every pair metric here is a [0, 1] score: auto spans the whole score,
+      // so 0.47 never borrows the colour of "identical". A typed max still wins.
+      boundedMax: 1,
       belowMinColor: settings.belowMinColor,
       aboveMaxColor: settings.aboveMaxColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
-      formatCellValue: (v: number) => v.toFixed(2),
+      formatCellValue: (v: number) => toFixedMinus(v, 2),
+      // Self-similarity is 1 by definition: no information, and it would take
+      // the darkest colour away from the pairs that differ.
+      maskDiagonal: true,
       // Similarity is a dimensionless [0,1] score — no unit, exactly like the
       // (dimensionless) correlation coefficient. The 0/1 bounds are shown by the
       // colorbar's end ticks; we don't fabricate a "%" or a "0–1" pseudo-unit.
       legendTitle: buildMetricLabel(resolvedInstance, {
         fallback: 'Similarity',
         projection: 'full',
-        extra: [timeRangeQualifier(settings.timelineStart ?? 0, settings.timelineEnd ?? 0)],
+        extra: [rangeQualifierOf(settings)],
       }),
       placeholder: noMetric
         ? METRIC_MISSING_MESSAGE
@@ -118,7 +126,7 @@ export function deriveScanpathSimilarityView(
           { key: 'Row', value: labels[row] },
           { key: 'Column', value: labels[col] },
           // NaN = no data to compare (both scanpaths empty, or no located fixation), not a score.
-          { key: valueLabel, value: Number.isFinite(v) ? v.toFixed(3) : 'No data to compare' },
+          { key: valueLabel, value: Number.isFinite(v) ? toFixedMinus(v, 3) : 'No data to compare' },
         ]
       },
     },

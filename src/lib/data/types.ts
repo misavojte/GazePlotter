@@ -2,8 +2,10 @@ import type { FileInputType, FileMetadataType } from './ingest/types'
 import type { BinarySegmentBuffers } from './binary'
 import { FIXATION_CATEGORY_ID, FIXATION_SEED_NAME } from './binary'
 import type { MetricInstance } from '$lib/metrics/instances'
+import type { Palette } from '../color/palettes'
 import type { PairingErrorKind } from './intervalPairing'
 export type { MetricInstance } from '$lib/metrics/instances'
+export type { Palette } from '../color/palettes'
 
 import { DEFAULT_NO_AOI_COLOR } from '../color/palettes'
 
@@ -254,6 +256,39 @@ export interface DatasetExclusionIssue {
  * none open, or a start that never ends). Persisted with the dataset so the
  * reason survives workspace save/load and can be reviewed in the metadata view.
  */
+/** What the names of one kind of thing say; only stimulus names can be read so far. */
+export interface StudyDesign {
+  stimulus?: string
+}
+
+/** Where a dataset came from: the version that imported it and each file, by name, size and SHA-256. */
+export interface DatasetSource {
+  gazeplotter: string
+  inputs: { name: string; bytes: number; sha256: string }[]
+}
+
+/**
+ * One call of `set` on a dataset: when, by which version, and what it was given:
+ * the recordings by name, and the operations as they were typed, so the
+ * history alone repeats the changes.
+ */
+export interface DatasetHistoryEntry {
+  when: string
+  gazeplotter: string
+  recordings: string[]
+  /** The operations done, in order, each written out in full (defaults, units, quoting): replaying them repeats the changes. */
+  do?: string[]
+  /** The lines as typed, when they differ from `do` (a shorter form, or a line that could not be done and was skipped). */
+  typed?: string[]
+  /** The studies whose analysis was replayed (`--do other.gazeplotter`), as they were then: their lines are in `do`. */
+  from?: { name: string; sha256: string }[]
+  /** SHA-256 of the study before this change: a run record of the study as it was names this hash. */
+  before?: string
+  /** The answers given to format questions (`id=value`). */
+  prompt?: string[]
+  lenient?: true
+}
+
 export interface DatasetExclusionNotice {
   stimulus: string
   participant: string
@@ -299,6 +334,19 @@ export interface MergeMember {
   aoiDictRemap?: MergeDictRemap
   channelDictRemap?: MergeDictRemap
   /**
+   * Stimulus axis, written when a merged dataset is unfolded for saving: the
+   * rows this member appended to the representative's AOI (and event-channel)
+   * dictionary, as they are then. A row may have been renamed or recoloured
+   * since the merge; the file keeps the original dictionaries, so without
+   * these the next load would give the rows their old names back. With them,
+   * and the remap above, a load re-folds to exactly what was saved.
+   */
+  aoiRowsAfter?: string[][]
+  channelRowsAfter?: string[][]
+  /** Likewise the representative's display order of those dictionaries, as far as this member's rows. */
+  aoiOrderAfter?: number[]
+  channelOrderAfter?: number[]
+  /**
    * Stimulus axis only (M4): per `(member-local channel, participant)` event
    * cell the representative absorbed, with `boundary` = the representative
    * buffer's prior length. Un-merge splits it back exactly. The representative
@@ -343,6 +391,12 @@ export interface MergeLogEntry {
    * changed ones is the simplest exact inverse. Absent when none changed.
    */
   participantsSelectionsBefore?: { id: number; participantsIds: number[] }[]
+  /**
+   * Stimulus axis only, likewise: stimulus selections that held a member, as
+   * they were before the representative took its place. Absent when none did
+   * (and in logs written before stimulus selections followed a merge).
+   */
+  stimuliSelectionsBefore?: { id: number; memberIds: number[] }[]
   /** Epoch ms when the operation happened, for the audit trail. */
   at: number
 }
@@ -364,11 +418,23 @@ export interface DataType {
   /** Saved event-channel selections, name-keyed (absent in older workspaces). */
   eventsSelections?: NameSelection[]
   metricInstances: MetricInstance[]
+  /** The workspace's own colour palettes (the Color Palette Library), saved
+   *  with the file. Absent in older workspaces and when none was made. */
+  palettes?: Palette[]
   stimuli: AttributeDataType
   segments: BinarySegmentBuffers
   noAoiTreatment: NoAoiTreatmentType
   eventData: EventDataType
   /** Groups dropped at import time, with why. Absent when nothing was dropped. */
+  /**
+   * What the names say: `stimulus` is a pattern such as `{task}_{difficulty}`
+   * that reads conditions out of stimulus names. Absent when none is set.
+   */
+  design?: StudyDesign
+  /** The recordings this dataset was imported from, for the run record. Absent in files made elsewhere. */
+  source?: DatasetSource
+  /** Every `set` that made or changed this dataset, oldest first: the audit trail. Absent in files made elsewhere. */
+  history?: DatasetHistoryEntry[]
   dataExclusions?: DatasetExclusionNotice[]
   /**
    * Append-only log of entity merges (see PLANMERGE.md). Absent when nothing was
@@ -471,11 +537,15 @@ export interface RawIngestPayload {
   categoriesSelections?: EntitySelection[]
   eventsSelections?: NameSelection[]
   metricInstances?: MetricInstance[]
+  palettes?: Palette[]
   stimuli: AttributeDataType
   segments?: unknown
   noAoiTreatment?: NoAoiTreatmentType
   eventData?: RawEventDataType
   spatialData?: unknown
+  design?: StudyDesign
+  source?: DatasetSource
+  history?: DatasetHistoryEntry[]
   dataExclusions?: DatasetExclusionNotice[]
   merges?: MergeLogEntry[]
   stimuliMedia?: Record<number, StimulusMedia>

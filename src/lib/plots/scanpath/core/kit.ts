@@ -3,8 +3,10 @@
  * them parked, or during playback the trail ending at the shell's moment, older
  * members fading (the stimulus space and its shell: `shared/stimulusSpace.ts`).
  */
-import { getColorForValue, interpolateColor } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { formatPlaybackTime } from '$lib/shared/format'
+import { clamp } from '$lib/shared/math'
+import { getColorForValue, mixOklab } from '$lib/color'
+import { resolveScale } from '$lib/color/scale'
 import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { StimulusMedia } from '$lib/data/types'
@@ -67,7 +69,7 @@ function isVisible(t: Trail, f: ScanpathFixation): boolean {
 function ageAlpha(t: Trail, f: ScanpathFixation): number {
   if (t.floor === -Infinity) return 1
   const age = (t.cutoff - f.start) / t.length
-  return 1 - 0.8 * Math.min(1, Math.max(0, age))
+  return 1 - 0.8 * clamp(age, 0, 1)
 }
 
 /** The rendered onset span, fixed through playback: color always means
@@ -106,8 +108,8 @@ function scanpathScene(
     showNumbers: s.showNumbers ?? true,
     colorMode: s.colorMode ?? 'time',
     solidColor: s.solidColor ?? SCANPATH_COLORS.fixationFill,
-    // Time-extent coloring: fill sampled from the colorScale by onset.
-    gradientStops: resolvePalette(s.colorScale, PRESET_PALETTES.VIRIDIS.colors),
+    // Time-extent coloring: fill sampled from the colour scale's ramp by onset.
+    colorRamp: resolveScale(s.colorScale, 'viridis'),
     gradientDomain: gradientDomainOf(data),
     densityScale: densityScaleOf(data?.fixations.length ?? 0),
   }
@@ -129,13 +131,13 @@ function radiusFor(scene: Scene, duration: number): number {
 function displayRadiusFor(scene: Scene, f: ScanpathFixation): number {
   const { cutoff } = scene.trail
   if (cutoff === Infinity) return radiusFor(scene, f.duration)
-  return radiusFor(scene, Math.min(Math.max(0, cutoff - f.start), f.duration))
+  return radiusFor(scene, clamp(cutoff - f.start, 0, f.duration))
 }
 
 function fillFor(scene: Scene, f: ScanpathFixation): string {
   if (scene.colorMode === 'solid') return scene.solidColor
   const [t0, t1] = scene.gradientDomain
-  return getColorForValue((f.start - t0) / (t1 - t0), 0, 1, scene.gradientStops)
+  return getColorForValue((f.start - t0) / (t1 - t0), 0, 1, scene.colorRamp)
 }
 
 /** Visible fixations active at the cursor's times (another plot's hover,
@@ -175,9 +177,6 @@ function hitFixation(scene: Scene, x: number, y: number, frame: PlotFrame): numb
   return best
 }
 
-/** Seconds with one decimal: fixation onsets are sub-second apart. */
-const formatOnset = (ms: number) => `${(ms / 1000).toFixed(1)} s`
-
 /** Time-gradient key: `Onset 0.0 s [gradient] 4.2 s`, right-aligned on the
     X-axis title row, so it costs no plot height and lands in exports.
     Skipped when the plot is too narrow to clear the title. */
@@ -193,8 +192,8 @@ function drawTimeLegend(ctx: CanvasRenderingContext2D, scene: Scene, frame: Plot
   ctx.save()
   ctx.font = `${AXIS_CONFIG.fontSize}px ${AXIS_CONFIG.fontFamily}`
   const caption = 'Onset'
-  const from = formatOnset(t0)
-  const to = formatOnset(t1)
+  const from = formatPlaybackTime(t0)
+  const to = formatPlaybackTime(t1)
   const captionW = ctx.measureText(caption).width
   const fromW = ctx.measureText(from).width
   const toW = ctx.measureText(to).width
@@ -221,7 +220,7 @@ function drawTimeLegend(ctx: CanvasRenderingContext2D, scene: Scene, frame: Plot
   x += fromW + GAP
   const barX = Math.round(x)
   const barY = Math.round(midY - BAR_H / 2)
-  drawGradientBar(ctx, { x: barX, y: barY, width: BAR_W, height: BAR_H }, scene.gradientStops)
+  drawGradientBar(ctx, { x: barX, y: barY, width: BAR_W, height: BAR_H }, scene.colorRamp)
   ctx.fillStyle = AXIS_CONFIG.color
   ctx.fillText(to, barX + BAR_W + GAP, midY)
   ctx.restore()
@@ -299,7 +298,7 @@ function drawNumbers(
     // held inside it vertically, so an edge fixation's number is never cut.
     const cx = stimulusX(space, f.x, frame)
     const tx = cx + r + L.numberOffset + w > frame.right ? cx - r - L.numberOffset - w : cx + r + L.numberOffset
-    const ty = Math.min(frame.bottom - h, Math.max(frame.y + h, stimulusY(space, f.y, frame) - r * 0.4))
+    const ty = clamp(stimulusY(space, f.y, frame) - r * 0.4, frame.y + h, frame.bottom - h)
     const cells: number[] = []
     for (let cx = Math.floor(tx / CELL); cx <= (tx + w) / CELL; cx++) {
       for (let cy = Math.floor((ty - h) / CELL); cy <= (ty + h) / CELL; cy++) {
@@ -347,7 +346,7 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
       ctx.fillStyle = fill
       ctx.fill()
       ctx.globalAlpha = age
-      ctx.strokeStyle = interpolateColor(fill, '#000000', 0.35)
+      ctx.strokeStyle = mixOklab(fill, '#000000', 0.35)
       ctx.lineWidth = L.circleStrokeWidth
       ctx.stroke()
       // White halo just outside the outline, so a marker reads on any background.
@@ -370,25 +369,13 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
     draw: (ctx, scene, frame, { hover, cursor }) => {
       const { data, space } = scene
       if (!data || !space) return
-      for (const i of cursorFixations(scene, cursor)) {
+      const hovered = hover?.fixationIndex
+      const marked = hovered == null ? [] : [hovered]
+      for (const i of [...cursorFixations(scene, cursor), ...marked]) {
         const f = data.fixations[i]
+        if (!f) continue
         markCrosshairNode(ctx, stimulusX(space, f.x, frame), stimulusY(space, f.y, frame), displayRadiusFor(scene, f) + 3)
       }
-      const hovered = hover?.fixationIndex
-      if (hovered == null) return
-      const f = data.fixations[hovered]
-      if (!f) return
-      ctx.save()
-      ctx.beginPath()
-      ctx.arc(stimulusX(space, f.x, frame), stimulusY(space, f.y, frame), displayRadiusFor(scene, f) + 2.5, 0, Math.PI * 2)
-      // White gap ring first, accent ring on top — legible on any background.
-      ctx.strokeStyle = '#ffffff'
-      ctx.lineWidth = 4
-      ctx.stroke()
-      ctx.strokeStyle = SCANPATH_COLORS.hoverRing
-      ctx.lineWidth = 2
-      ctx.stroke()
-      ctx.restore()
     },
   },
 

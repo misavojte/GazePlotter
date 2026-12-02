@@ -109,10 +109,13 @@
                 <Check size={10} strokeWidth={2.5} />
               {/if}
             </span>
-          {:else if it.thumbnail}
-            <!-- Static SVG from the code base (MenuDisplayItem.thumbnail), never user data. -->
+          {/if}
+          {#if it.thumbnail}
+            <!-- SVG built by our own code (plot glyphs, palette swatches from
+                 hex-validated colours), never free user text. A select shows it
+                 beside its radio. -->
             <span class="thumbnail" aria-hidden="true">{@html it.thumbnail}</span>
-          {:else if it.icon}
+          {:else if !showIndicator && it.icon}
             {@const Icon = it.icon}
             <Icon size={'1em'} strokeWidth={1} />
           {/if}
@@ -186,12 +189,20 @@
   .thumbnail {
     flex-shrink: 0;
     display: flex;
+    align-items: center;
     width: 48px;
     height: 32px;
     border-radius: var(--rounded);
     background: var(--c-white);
     box-shadow: inset 0 0 0 1px var(--c-border);
     overflow: hidden;
+  }
+
+  /* A colour-scale swatch is its own shape: no card around it. */
+  .thumbnail:has(> :global(svg[height='12'])) {
+    height: 12px;
+    background: none;
+    box-shadow: none;
   }
 
   button:disabled .thumbnail {

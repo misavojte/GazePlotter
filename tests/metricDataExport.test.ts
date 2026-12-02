@@ -6,6 +6,8 @@ import {
   deduplicateMetricLabels,
   METRIC_EXPORT_CONTRACT_LONG,
   METRIC_EXPORT_CONTRACT_WIDE,
+  KEY_COLUMNS,
+  wideFormatColumnPatterns,
   type MetricDataExportOptions,
 } from '../src/lib/data/export/mappers/metrics'
 import { instanceMatchesContract, type MetricInstance } from '../src/lib/metrics'
@@ -180,6 +182,27 @@ describe('Metric Data Export Mapping', () => {
     expect(lines).toContain('1,ParticipantTwo,StimulusOne,CTA,Absolute Dwell Time,ms,0')
   })
 
+  it('writes Any_Fixation only for metrics with a whole-stimulus value', async () => {
+    // `fixated` never fills the slot (it printed 0 for a participant with
+    // fixations), `relativeTime` fills it with its own denominator (100 %).
+    const data = createTestData()
+    data.metricInstances.push(
+      { id: 'fixated-inst', baseId: 'fixated', params: {}, label: 'Fixated', projection: { kind: 'identity-aoi-vector' } },
+      { id: 'share-inst', baseId: 'relativeTime', params: {}, label: 'Share', projection: { kind: 'identity-aoi-vector' } }
+    )
+    const ids = ['absoluteTime-inst', 'fixated-inst', 'share-inst']
+
+    const long = (await exportWith(loadedEngine(data), { metricInstanceIds: ids })).dataContent.split('\n')
+    const anyFixation = long.filter(l => l.split(',')[3] === 'Any_Fixation').map(l => l.split(',')[4])
+    expect(new Set(anyFixation)).toEqual(new Set(['Absolute Dwell Time']))
+    expect(long).toContain('0,ParticipantOne,StimulusOne,Nav,Fixated,%,100')
+
+    const wide = (await exportWith(loadedEngine(data), { metricInstanceIds: ids, format: 'wide' })).dataContent
+    const header = wide.split('\n')[0].split(',')
+    expect(header.filter(h => h.endsWith('_Any_Fixation'))).toEqual(['Absolute_Dwell_Time_Any_Fixation'])
+    expect(header).toContain('Fixated_No_AOI')
+  })
+
   it('exports long format with windowed instances, adding Window_Start and Window_End columns', async () => {
     const engine = loadedEngine()
 
@@ -319,11 +342,11 @@ describe('Metric Data Export Mapping', () => {
     const cbLines = res.codebookContent!.split('\n')
     const cbHeader = cbLines[0]
     expect(cbHeader).toBe(
-      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Time_Range,AOIs,Participants,Stimuli,AOI_Missing'
+      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Empty_When,Time_Range,AOIs,Participants,Stimuli,AOI_Missing,Precision'
     )
 
     expect(cbLines).toContain(
-      'Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false'
+      'Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,Never: what was not observed counts as 0.,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false,7 significant digits'
     )
   })
 
@@ -336,7 +359,8 @@ describe('Metric Data Export Mapping', () => {
     })
 
     const lines = res.dataContent.split('\n')
-    expect(lines[0]).toBe('Participant_ID;Participant;Stimulus;AOI;Metric;Unit;Value')
+    // A BOM, so Excel reads the names as UTF-8.
+    expect(lines[0]).toBe('﻿Participant_ID;Participant;Stimulus;AOI;Metric;Unit;Value')
     expect(lines).toContain('0;ParticipantOne;StimulusOne;Nav;Absolute Dwell Time;ms;1000')
   })
 
@@ -400,6 +424,35 @@ describe('Metric Data Export Mapping', () => {
     expect(wideHeader).not.toContain('Levenshtein_similarity_ParticipantOne')
   })
 
+  it('gives a participant with no fixation on a stimulus no rows, and lists the trial', async () => {
+    // The same rule for the app and the CLI: unrecorded is not zero.
+    const data = makeDataType([[[[0, 1000, 0, 1]], []]], {
+      stimuli: { data: [['S1', 'StimulusTwo']], orderVector: [0] },
+      participants: {
+        data: [
+          ['P1', 'ParticipantOne'],
+          ['P2', 'ParticipantTwo'],
+        ],
+        orderVector: [0, 1],
+      },
+      metricInstances: [
+        {
+          id: 'absoluteTime-inst',
+          baseId: 'absoluteTime',
+          params: {},
+          label: 'Absolute Dwell Time',
+          projection: { kind: 'identity-aoi-vector' as const },
+        },
+      ],
+      aois: { data: [[['dummy', 'dummy', 'gray'], ['Logo', 'Logo', 'green']]], orderVector: [[1]] },
+    })
+    const res = await exportWith(loadedEngine(data), { metricInstanceIds: ['absoluteTime-inst'] })
+    const lines = res.dataContent.split('\n')
+    expect(lines.some(l => l.includes(',ParticipantOne,StimulusTwo,'))).toBe(true)
+    expect(lines.some(l => l.includes(',ParticipantTwo,'))).toBe(false)
+    expect(res.noFixation).toEqual([{ participant: 'ParticipantTwo', stimulus: 'StimulusTwo' }])
+  })
+
   it('rejects a non-finite or inverted time range', async () => {
     const engine = loadedEngine()
 
@@ -450,6 +503,71 @@ describe('Metric Data Export Mapping', () => {
     const p1Row = lines.find(l => l.startsWith('0,ParticipantOne,StimulusOne'))!.split(',')
     expect(p1Row[realIdx]).toBe('1000')
     expect(p1Row[syntheticIdx]).toBe('0')
+  })
+})
+
+describe('wide-format header dedup', () => {
+  it('suffixes metric labels that collide with key columns or with each other', async () => {
+    const data = createTestData()
+    const labels = ['Participant', 'Stimulus', 'Mean dwell', 'Mean_dwell']
+    data.metricInstances.push(
+      ...labels.map((label, i) => ({
+        id: `scalar-${i}`,
+        baseId: 'absoluteTime',
+        params: {},
+        label,
+        projection: { kind: 'aggregate-aoi' as const, reducer: 'max' as const },
+      }))
+    )
+    const res = await exportWith(loadedEngine(data), {
+      metricInstanceIds: labels.map((_, i) => `scalar-${i}`),
+      format: 'wide',
+    })
+    expect(res.dataContent.split('\n')[0].split(',')).toEqual([
+      'Participant_ID',
+      'Participant',
+      'Stimulus',
+      'Participant_2',
+      'Stimulus_2',
+      'Mean_dwell',
+      'Mean_dwell_2',
+    ])
+  })
+})
+
+describe('wide-format column preview', () => {
+  const inst = (label: string, kind: string): MetricInstance =>
+    ({ id: label, baseId: 'x', params: {}, label, projection: { kind } }) as unknown as MetricInstance
+
+  it('gives one pattern per output shape, with whitespace sanitised', () => {
+    const patterns = wideFormatColumnPatterns(
+      [
+        inst('Plain Scalar', 'identity-scalar'),
+        inst('Per AOI', 'identity-aoi-vector'),
+        inst('AOI Pair', 'identity-aoi-pair-matrix'),
+        inst('Pair Sim', 'identity-participant-pair-matrix'),
+      ],
+      i => i.label
+    )
+    expect(patterns).toEqual([
+      'Plain_Scalar',
+      'Per_AOI_<AOI>',
+      'AOI_Pair_<From>_to_<To>',
+      'Pair_Sim_<Participant>',
+    ])
+  })
+
+  it('previews the exact prefix of a real wide export header', async () => {
+    const engine = loadedEngine()
+    const res = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'], format: 'wide' })
+    const [pattern] = wideFormatColumnPatterns(
+      engine.metadata!.metricInstances.filter(i => i.id === 'absoluteTime-inst'),
+      i => i.label
+    )
+    const header = res.dataContent.split('\n')[0].split(',')
+    expect(header.slice(0, KEY_COLUMNS.length)).toEqual([...KEY_COLUMNS])
+    expect(pattern).toBe('Absolute_Dwell_Time_<AOI>')
+    expect(header[KEY_COLUMNS.length].startsWith(pattern.replace('<AOI>', ''))).toBe(true)
   })
 })
 

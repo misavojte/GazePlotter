@@ -4,13 +4,14 @@
  * (one row per AOI). The scene carries the stream coordinates, so the draw,
  * the marks above the axes and the hover all read one geometry.
  */
+import { clamp } from '$lib/shared/math'
 import { desaturateToWhite } from '$lib/color'
-import { PRESET_PALETTES, resolvePalette } from '$lib/color/palettes'
+import { resolveScale } from '$lib/color/scale'
 import { AXIS_CONFIG, drawRowLabels, truncatedRowLabels } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
   clipRect,
-  fillCrosshairBand,
+  markCrosshairStrip,
   strokeCrosshairGuides,
 } from '$lib/plots/shared/canvasUtils'
 import {
@@ -29,7 +30,7 @@ import {
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameAxes, FrameHit, GradientLegendSlot } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
-import { withQualifiers } from '$lib/plots/shared/labels'
+import { formatCompact, windowRow } from '$lib/plots/shared/labels'
 import {
   LEGEND_CONFIG,
   calculateFlatLegendHeight,
@@ -40,11 +41,9 @@ import {
 } from '$lib/plots/shared/legendRendering'
 import {
   TICK_LENGTH,
-  bottomOriginYTicks,
-  centeredYTicks,
-  niceTimelineTicks,
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
+import { centeredTicksFor, timelineTicksFor } from '$lib/plots/shared/ticks'
 import { RIDGELINE_CONTENT_FILL } from '../const'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '../types'
 import {
@@ -55,6 +54,7 @@ import {
 } from './layout'
 import { drawCatmullRom } from './path'
 import type { AoiStreamInput } from './view'
+import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
 
 type Alignment = NonNullable<AoiStreamPlotSettings['alignment']>
 
@@ -85,28 +85,24 @@ function streamAxes(
 ): FrameAxes | null {
   if (data.binCount <= 0) return null
   // Pixel-independent axis domains; `yDomain` is the one the stream coordinates scale by.
-  const xAxisTicks = niceTimelineTicks(data.timeline)
-  // Time is the main axis here, so the binning window is a mid-dot qualifier on
-  // the time label (e.g. "Elapsed time / ms · 500 ms window / 100 ms step"); no
-  // time-range qualifier — the axis itself shows the range.
-  const bottom = { ticks: xAxisTicks, title: withQualifiers('Elapsed time / ms', data.windowLabel) }
-  const top = { ticks: { positions: xAxisTicks.positions } }
-  if (alignment === 'heatmap') return { bottom, top, left: { reserve: heatmapAoiLabels } }
+  // The title (e.g. "Elapsed time / ms · 500 ms window / 100 ms step") is the
+  // transformer's. Ticks are chosen for the axis's real width (Extended Wilkinson).
+  const bottom = { ticksFor: timelineTicksFor(data.timeline), title: data.timeAxisTitle }
+  // Row plots (heatmap, ridgeline): only the time axis is a line.
+  if (alignment === 'heatmap') return { bottom, left: { reserve: heatmapAoiLabels }, outline: 'bottom' }
   if (alignment === 'ridgeline') {
     // Whole percents only, so '100' is the widest scale-bar label.
-    return { bottom, top, left: { title: data.yAxisLabel, reserve: ['0', '100'] } }
+    return { bottom, left: { title: data.yAxisLabel, reserve: ['0', '100'] }, outline: 'bottom' }
   }
+  // The domain stays the stream's own (the layers are scaled to it); within it,
+  // Extended Wilkinson picks the values for the axis's real height, like every
+  // other value axis.
   const yDomain = computeAoiStreamYAxis(data, alignment)
-  const left =
+  const ticksFor =
     alignment === 'stream'
-      ? centeredYTicks(yDomain.axisTicks, yDomain.axisHalfRange)
-      : bottomOriginYTicks(yDomain.axisTicks, yDomain.yAxisMax)
-  return {
-    bottom,
-    top,
-    left: { ticks: left, title: data.yAxisLabel },
-    right: { ticks: { positions: left.positions } },
-  }
+      ? centeredTicksFor(yDomain.axisHalfRange)
+      : timelineTicksFor({ minValue: 0, maxValue: yDomain.yAxisMax }, { orientation: 'vertical', invert: true })
+  return { bottom, left: { ticksFor, title: data.yAxisLabel }, outline: 'axes' }
 }
 
 /** Highlighted series ids; null when none of them is drawn here (nothing dims). */
@@ -150,7 +146,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       alignment !== 'heatmap'
         ? null
         : {
-            colorScale: resolvePalette(settings.colorScale, PRESET_PALETTES.HEAT.colors),
+            colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
             valueRange: input.colorValueRange,
             effectiveMaxValue: resolveHeatRange(input.colorValueRange, data.maxValue)[1],
             title: data.yAxisLabel,
@@ -165,7 +161,11 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
         : PLOT_BORDER_PX + TICK_LENGTH
 
     return {
-      placeholder: data.noMetric ? METRIC_MISSING_MESSAGE : null,
+      placeholder: data.noMetric
+        ? METRIC_MISSING_MESSAGE
+        : data.participants === 0 && data.leftOut
+          ? noWindowPlaceholder(data.leftOut.reason)
+          : null,
       axes: streamAxes(data, alignment, heatmapAoiLabels),
       // PLOT_LEGEND_GAP is folded into the legend block; the legend anchors at
       // frame.legendY + PLOT_LEGEND_GAP.
@@ -209,7 +209,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
           syncedMTopOverride: input.syncedMTopOverride ?? null,
           highlightMaskById: highlightMask(highlights, data.series),
           ridgelineScale: settings.ridgelineScale,
-          colorScale: settings.colorScale,
+          colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
           colorValueRange: input.colorValueRange,
           belowMinColor: settings.belowMinColor,
           aboveMaxColor: settings.aboveMaxColor,
@@ -425,8 +425,8 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       const halfWindowPx = (windowBins * binWidth) / 2
       const xStart = Math.max(frame.x, binCenterX - halfWindowPx)
       const xEnd = Math.min(frame.x + frame.width, binCenterX + halfWindowPx)
-      if (xEnd > xStart) fillCrosshairBand(ctx, xStart, frame.y, xEnd - xStart, frame.height, 0.08)
-      fillCrosshairBand(ctx, binX, frame.y, binWidth, frame.height, 0.15)
+      if (xEnd > xStart) markCrosshairStrip(ctx, xStart, frame.y, xEnd - xStart, frame.height, 0.08)
+      markCrosshairStrip(ctx, binX, frame.y, binWidth, frame.height, 0.15)
 
       const x = alignToPixelCenter(hover.x)
       strokeCrosshairGuides(ctx, [x, frame.y, x, frame.bottom])
@@ -439,20 +439,18 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     // nothing to report a position in.
     if (data.binCount <= 0) return null
     const binWidth = frame.width / data.binCount
-    const binIndex = Math.max(0, Math.min(data.binCount - 1, Math.floor((mx - frame.x) / binWidth)))
+    const binIndex = clamp(Math.floor((mx - frame.x) / binWidth), 0, data.binCount - 1)
 
     const binStartTime = data.timeline.minValue + binIndex * data.stepSize
     const binEndTime = binStartTime + data.windowSize
     const content: FrameHit['content'] = [
-      { key: 'Window', value: `${Math.round(binStartTime)} ms – ${Math.round(binEndTime)} ms` },
+      windowRow(binStartTime, binEndTime),
       { key: 'Bin', value: `${binIndex + 1} of ${data.binCount}` },
     ]
 
     // Show each AOI's value in the metric's native unit, matching the y-axis.
     // (Do NOT synthesise a "%" — `values` are ms/count/% group-aggregated
     // values, not participant shares.)
-    const unitSuffix = data.unit ? ` ${data.unit}` : ''
-    const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}${unitSuffix}`
     const aoiValues: { label: string; value: number }[] = []
     for (const seriesItem of data.series) {
       const value = seriesItem.values[binIndex]
@@ -462,12 +460,12 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     }
     aoiValues.sort((a, b) => b.value - a.value)
     for (const aoi of aoiValues.slice(0, 4)) {
-      content.push({ key: aoi.label, value: fmt(aoi.value) })
+      content.push({ key: aoi.label, value: formatCompact(aoi.value, data.unit) })
     }
     if (aoiValues.length > 4) {
       const remaining = aoiValues.slice(4)
       const otherSum = remaining.reduce((sum, aoi) => sum + aoi.value, 0)
-      content.push({ key: `Other ${remaining.length} AOIs`, value: fmt(otherSum) })
+      content.push({ key: `Other ${remaining.length} AOIs`, value: formatCompact(otherSum, data.unit) })
     }
 
     return {

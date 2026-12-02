@@ -320,13 +320,14 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     expect(scalarValue(engine, pickInst('l', 'movementLatency', 'Saccade'))).toBe(100)
   })
 
-  it('movementLatency on a bounded scope reports true onsets, not clipped frame starts', () => {
+  it('movementLatency on a bounded scope counts from the start of the range', () => {
     const engine = createEngine()
-    // [110, 400): fixation [0,100] falls out entirely; saccade [100,130]
-    // overlaps the bound and reports its actual start, not 110.
+    // [110, 400): onsets 130, 100, 200 since time 0. The saccade [100,130] is in
+    // progress when the range starts, so its latency is 0 (never the clip, never
+    // the onset before the range); the others count from 110.
     expect(
       vectorValues(engine, vectorInst('l', 'movementLatency'), { timeStart: 110, timeEnd: 400 })
-    ).toEqual([130, 100, 200])
+    ).toEqual([20, 0, 90])
   })
 
   it('movementLatency vetoes windowing: no windowed projection, no Metric Timeline', () => {

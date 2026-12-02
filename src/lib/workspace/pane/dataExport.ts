@@ -9,6 +9,12 @@ type PlotScope = {
   participantId?: number
   timelineStart?: number
   timelineEnd?: number
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   aoiSelectionId?: number
   hideNoAoi?: boolean
 }
@@ -43,7 +49,9 @@ export function plotDataExport(
         'metrics',
         scope.stimulusId !== undefined && 'stimulus',
         'participants',
-        (scope.timelineStart || scope.timelineEnd) && 'time crop',
+        (scope.timelineStartEvent || scope.timelineEndEvent
+          ? 'event time range'
+          : (scope.timelineStart || scope.timelineEnd) && 'time crop'),
         scope.aoiSelectionId && 'AOI selection',
         scope.hideNoAoi && 'hidden No AOI',
       ]
@@ -56,6 +64,12 @@ export function plotDataExport(
           participantSelectionId,
           timeStart: scope.timelineStart,
           timeEnd: scope.timelineEnd,
+          timeStartEvent: scope.timelineStartEvent || undefined,
+          timeEndEvent: scope.timelineEndEvent || undefined,
+          timeStartOccurrence: scope.timelineStartOccurrence,
+          timeEndOccurrence: scope.timelineEndOccurrence,
+          timeStartPoint: scope.timelineStartPoint,
+          timeEndPoint: scope.timelineEndPoint,
           aoiSelectionId: scope.aoiSelectionId,
           hideNoAoi: scope.hideNoAoi,
         }),

@@ -1,16 +1,22 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { INACTIVE_COLOR } from '$lib/color'
-import { withQualifiers, timeRangeQualifier } from '$lib/plots/shared/labels'
+import { INACTIVE_COLOR, smoothRamp } from '$lib/color'
+import { withQualifiers } from '$lib/plots/shared/labels'
+import { toFixedMinus } from '$lib/shared/format'
+import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getMetricCorrelationData } from './transformer'
-import { createSplomCellRenderer, createSplomCursorRing } from './splom'
-import { MIN_CORRELATION_SAMPLES } from '../const'
+import { createSplomCellRenderer, createSplomCursorRing, SPLOM_COLOR_RAMP } from './splom'
+import {
+  CORRELATION_NEGATIVE_COLOR,
+  CORRELATION_POSITIVE_COLOR,
+  MIN_CORRELATION_SAMPLES,
+} from '../const'
 import type { MetricCorrelationResult, MetricCorrelationSettings } from '../types'
 
-const HEATMAP_COLOR_SCALE = ['#2166ac', '#ffffff', '#ca0020']
+const HEATMAP_COLOR_RAMP = smoothRamp([CORRELATION_NEGATIVE_COLOR, '#ffffff', CORRELATION_POSITIVE_COLOR])
 
 /**
  * Cells with missing data rest on fewer pairs than the selection's N, so the
@@ -31,7 +37,7 @@ function buildLegendTitle(result: MetricCorrelationResult): string {
     `${method} correlation coefficient`,
     `N = ${baseN}`,
     minN < baseN ? `min pairwise n = ${minN}` : null,
-    timeRangeQualifier(result.timelineStart ?? 0, result.timelineEnd ?? 0)
+    rangeQualifierOf(result)
   )
 }
 
@@ -66,7 +72,7 @@ export function deriveMetricCorrelationView(
           // r is undefined for two reasons with different remedies.
           value:
             cell.r !== null
-              ? cell.r.toFixed(4)
+              ? toFixedMinus(cell.r, 4)
               : cell.n < MIN_CORRELATION_SAMPLES
                 ? `Too few pairs (n < ${MIN_CORRELATION_SAMPLES})`
                 : 'Undefined: a metric is constant',
@@ -74,18 +80,6 @@ export function deriveMetricCorrelationView(
         { key: 'Pairs (n)', value: String(cell.n) },
       ]
     },
-  }
-
-  if (isSplom) {
-    return plotView(matrixKit, {
-      ...shared,
-      matrix: new Float64Array(0),
-      legendTitle: null,
-      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL_SIZE,
-      tooltipWidth: 220,
-      drawCells: createSplomCellRenderer(result),
-      drawCellsCursor: createSplomCursorRing(result),
-    })
   }
 
   // Flat row-major matrix of r values. NaN marks "undefined" (null r) so the
@@ -96,12 +90,36 @@ export function deriveMetricCorrelationView(
     const c = result.cells[i]
     flatMatrix[i] = c.r === null ? Number.NaN : c.r
   }
+
+  if (isSplom) {
+    // The same field as every matrix (the diagonal a hole), faintly tinted by
+    // r; the dots, r values and units are drawn on top of it.
+    return plotView(matrixKit, {
+      ...shared,
+      matrix: flatMatrix,
+      colorRamp: SPLOM_COLOR_RAMP,
+      colorValueRange: [-1, 1],
+      nonFiniteColor: INACTIVE_COLOR,
+      maskDiagonal: true,
+      // The method and N under the figure, as the heatmap view has them; no
+      // bar, as the faint tint only echoes the r values printed in the cells.
+      legendTitle: buildLegendTitle(result),
+      legendTitleOnly: true,
+      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL_SIZE,
+      tooltipWidth: 220,
+      drawCells: createSplomCellRenderer(result),
+      drawCellsCursor: createSplomCursorRing(result),
+    })
+  }
+
   return plotView(matrixKit, {
     ...shared,
     matrix: flatMatrix,
-    colorScale: HEATMAP_COLOR_SCALE,
+    colorRamp: HEATMAP_COLOR_RAMP,
     colorValueRange: [-1, 1],
     nonFiniteColor: INACTIVE_COLOR,
+    // A metric's correlation with itself is 1 by definition.
+    maskDiagonal: true,
     legendTitle: buildLegendTitle(result),
     tooltipWidth: 200,
   })

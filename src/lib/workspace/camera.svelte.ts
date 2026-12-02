@@ -12,6 +12,7 @@
  * the whole screen can switch to canvas-first, where the plain wheel pans as
  * well (`wheelPan`) and so does one finger.
  */
+import { clamp } from '$lib/shared/math'
 import type { PixelBounds } from './grid/pixels'
 
 /** Minimum zoom level (most zoomed out). */
@@ -46,7 +47,7 @@ const ENTRANCE_MS = 700
 
 /** Clamp a value to the valid zoom range. */
 export function clampZoom(value: number): number {
-  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value))
+  return clamp(value, ZOOM_MIN, ZOOM_MAX)
 }
 
 export type Point = { x: number; y: number }
@@ -161,7 +162,7 @@ export class WorkspaceCamera {
       const roomW = size.width - FRAME_INSET.left - FRAME_INSET.right
       const roomH = size.height - FRAME_INSET.top - FRAME_INSET.bottom
       const fit = Math.min(roomW / width, roomH / height)
-      zoom = Math.min(ZOOM_MAX, Math.max(OPEN_ZOOM_MIN, fit))
+      zoom = clamp(fit, OPEN_ZOOM_MIN, ZOOM_MAX)
       centring = Math.max(0, (roomW - width * zoom) / 2)
     }
     return {
@@ -343,7 +344,7 @@ export class WorkspaceCamera {
       const min = margin - end * state.zoom
       const max = frame - margin - start * state.zoom
       if (min > max) return (min + max) / 2
-      return Math.min(max, Math.max(min, position))
+      return clamp(position, min, max)
     }
     return {
       zoom: state.zoom,

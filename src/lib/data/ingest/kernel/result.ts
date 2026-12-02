@@ -16,6 +16,8 @@ export type IngestResult =
       data: DataType
       /** Parse settings of the last processed file (provenance display). */
       settings: ParseSettings
+      /** The format each file was read as, in order: where time 0 is differs between formats. */
+      formats?: string[]
       /** Non-fatal issues (e.g. dropped event contributions) for toasts. */
       warnings?: string[]
     }

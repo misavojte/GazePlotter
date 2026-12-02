@@ -225,6 +225,11 @@ export const PLOT_GLYPHS: Record<PlotType, string> = {
       `<path d="M8.5 ${y - 2.5} V${y + 2.5} M11.5 ${y - 2.5} V${y + 2.5}" stroke="${EVENT}" stroke-width="1"/>` +
       rect(8.5, y - 1, 3, 2, EVENT, Q[1], 0)
   ),
+  // Row marker: a stimulus, as the frame of a screen.
+  stimulusComparison: compare(
+    () => MUTED,
+    (_, y) => `<rect x="7.5" y="${y - 2}" width="5" height="4" rx="0.5" fill="none" stroke="${INK}" stroke-width="1"/>`
+  ),
   evolvingMetrics: metricTimeline(),
   metricMatrix: svg(cells(7, [[0, 2, 3, 1, 2], [3, 1, 1, 3, 0], [1, 3, 0, 2, 3]], () => AOI[0])),
   metricCorrelation: metricCorrelation(),

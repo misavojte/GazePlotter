@@ -92,7 +92,7 @@
   }
 
   input.compact:focus {
-    border-color: var(--c-brand);
+    border-color: var(--c-info);
   }
 
   input:disabled {

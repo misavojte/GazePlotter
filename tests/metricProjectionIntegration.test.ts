@@ -18,6 +18,7 @@ import {
   getMetric,
   type PlotMetricContract,
 } from '../src/lib/metrics'
+import { inWindow, leafOf, windowOf } from '../src/lib/metrics/core/projection'
 
 const STIM = 1
 const PID = 0
@@ -132,5 +133,27 @@ describe('projection via query()', () => {
     const instance = testInstance('transitionCount', { kind: 'matrix-diagonal' }, { params: { mode: 'fixation' } })
     const r = query(instance, makeScope(engine))
     expect(r.shape).toBe('aoi-vector')
+  })
+})
+
+describe('windowOf / inWindow', () => {
+  const leaf = { kind: 'identity-scalar' } as const
+  const window = { windowSize: 500, stepSize: 250 }
+  const windowed = { kind: 'windowed', window, inner: leaf } as const
+
+  it('reads the window of a windowed projection and none from a leaf', () => {
+    expect(windowOf(windowed)).toEqual(window)
+    expect(windowOf(leaf)).toBeUndefined()
+  })
+
+  it('wraps a leaf in a window, and returns the bare leaf for a missing or null window', () => {
+    expect(inWindow(leaf, window)).toEqual(windowed)
+    expect(inWindow(leaf)).toBe(leaf)
+    expect(inWindow(leaf, null)).toBe(leaf)
+  })
+
+  it('round-trips through leafOf and windowOf', () => {
+    expect(inWindow(leafOf(windowed), windowOf(windowed))).toEqual(windowed)
+    expect(inWindow(leafOf(leaf), windowOf(leaf))).toEqual(leaf)
   })
 })

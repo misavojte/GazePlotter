@@ -12,7 +12,7 @@ import type { ScanpathData, ScanpathFixation, ScanpathPlotSettings } from '$lib/
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
-import type { PlayerState, StimulusInput } from '$lib/plots/shared/stimulusSpace'
+import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
 import type { StimulusMedia } from '$lib/data/types'
 
 const fixation = (rank: number, x: number, y: number, start: number, duration: number): ScanpathFixation => ({
@@ -31,6 +31,7 @@ const FIXATIONS = [
 ]
 
 const DATA: ScanpathData = {
+  window: { start: 0, end: 0 },
   fixations: FIXATIONS,
   bbox: { minX: 100, maxX: 350, minY: 100, maxY: 260 },
   minDuration: 100,
@@ -42,6 +43,8 @@ const input = (over: Partial<ScanpathInput & StimulusInput> = {}): ScanpathInput
   settings: { participantId: 7 } as ScanpathPlotSettings,
   data: DATA,
   dataEnd: 1300,
+  span: { start: 0, end: 0 },
+  playbackOff: null,
   unavailableMessage: null,
   media: null,
   trailLength: 0,
@@ -101,9 +104,8 @@ describe('scanpath kit', () => {
 
   it('settles the gutters: the frame its ticks carve shows exactly those ticks', () => {
     for (const [width, height] of [[600, 450], [333, 271], [900, 300]]) {
-      const { chrome, scene } = sceneOf(input(), width, height)
-      expect(scene.space!.xTicks).toEqual(chrome.axes.bottom?.ticks)
-      expect(scene.space!.yTicks).toEqual(chrome.axes.left?.ticks)
+      const { chrome, frame } = sceneOf(input(), width, height)
+      expect(chrome.axes).toEqual(stimulusAxes(chrome.world!, frame.width, frame.height))
     }
   })
 
@@ -180,7 +182,11 @@ describe('scanpath kit', () => {
     expect(rec.calls.some(c => c.method === 'fillText' && c.args[0] === '0.0 s')).toBe(true)
     const before = rec.count('arc')
     scanpathKit.overlay!.draw(rec.ctx, scene, frame, { hover: { fixationIndex: 2 }, cursor: { times: [350], participants: [] }, input: i })
-    // The cursor's node mark, then the hover's ring (one path, stroked white then accent).
-    expect(rec.count('arc') - before).toBe(2)
+    const both = rec.count('arc') - before
+    const hoverOnly = recordingContext()
+    scanpathKit.overlay!.draw(hoverOnly.ctx, scene, frame, { hover: { fixationIndex: 2 }, cursor: { times: [], participants: [] }, input: i })
+    // The hover is the same shared node mark the cursor draws, not a ring of its own.
+    expect(hoverOnly.count('arc')).toBe(both / 2)
+    expect(hoverOnly.calls.some(c => c.method === 'stroke')).toBe(true)
   })
 })

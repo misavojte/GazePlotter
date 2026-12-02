@@ -22,7 +22,7 @@ You can reduce the vector into a single numerical value:
 
 ## Metric Recipes
 
-GazePlotter supports four core recipes for counts, detection and latencies:
+GazePlotter supports five core recipes for counts, detection and latencies:
 
 ### 1. Fixation Count (`fixationCount`)
 The total number of separate fixations landing within each Area of Interest (AOI).
@@ -44,12 +44,12 @@ The number of times a participant entered and exited an AOI. A visit consists of
 - **Scientific Meaning**: Reflects search-and-compare behaviors. A high visit count with short visit durations suggests the participant was toggling back and forth to compare information across regions.
 
 ### 3. Time to First Fixation (`timeToFirstFixation` / TTFF)
-The elapsed time (in milliseconds) from stimulus onset (time = 0) until the onset of the very first fixation landing within a target AOI.
+The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, until the onset of the very first fixation landing within a target AOI. What time 0 is depends on the source; see the time-base note under [Time to First Eye Movement](/docs/metrics/eye-movement/).
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `ms`
 - **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. A rolling window would calculate "time to first fixation within this window" (which is just relative entry latency), which violates the standard eye-tracking definition.
-- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell.
+- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell. With a time range set, the clock starts at the start of the range: the first fixation on the AOI in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within an interval that starts at a different moment in each trial.)
 - **Measurement class**: Intensive (normalized). A per-participant latency, averaged across participants; latencies do not add into a cohort total.
 - **Scientific Meaning**: A measure of visual salience. AOIs with low TTFF values are highly salient and captured the participant's attention first, either due to bottom-up visual features (e.g., high contrast, bright colors) or top-down task goals.
 
@@ -62,3 +62,13 @@ Whether the participant fixated each AOI: 100 if they did, 0 if they did not.
 - **Parameters**: **Min fixations** (default 1) and **Min dwell** (ms, default 0). An AOI counts as fixated only when it meets both.
 - **Measurement class**: Proportion. Across participants the mean is the share of participants who fixated the AOI, drawn as a proportional bar.
 - **Scientific Meaning**: Also called hit ratio or noticed rate. Shows whether an AOI was noticed at all, regardless of how long it was looked at.
+
+### 5. AOIs Fixated (`fixatedAoiCount`)
+How many different AOIs the participant fixated at least once: one number for the stimulus.
+
+- **Raw Shape**: `scalar`
+- **Unit**: `count`
+- **Windowing**: Supported. An AOI counts in every window a fixation on it overlaps.
+- **Measurement class**: Intensive. Across participants it is averaged; a sum over participants would count the same AOIs again.
+- **Grouping**: AOIs of one displayed name are one AOI, so with AOIs grouped by renames it counts the groups. Fixations outside every AOI add nothing.
+- **Scientific Meaning**: How much of what there was to look at was looked at. Beside the fixation count it tells searching widely (many AOIs, few fixations each) from looking back (few AOIs, many fixations each).

@@ -1,4 +1,5 @@
 import { RowParser } from './RowParser'
+import { countText } from '$lib/shared/format'
 import { bytesEqual, encodeString } from '$lib/data/ingest/utils/byteUtils'
 
 export class VarjoRowParser extends RowParser {
@@ -57,7 +58,7 @@ export class VarjoRowParser extends RowParser {
     const count = this.malformedTimeRows
     if (count > 0) {
       this.onWarning?.(
-        `${count} ${count === 1 ? 'row' : 'rows'} skipped: Time is not in yyyy:MM:dd:HH:mm:ss:SSS format`
+        `${countText(count, 'row')} skipped: Time is not in yyyy:MM:dd:HH:mm:ss:SSS format`
       )
     }
   }

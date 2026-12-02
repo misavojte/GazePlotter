@@ -1,4 +1,6 @@
-import type { AdaptiveTimeline } from '$lib/plots/shared/timelineUtils'
+import type { ColorScale } from '$lib/color/scale'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
 
@@ -16,7 +18,7 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
   highlights?: string[]
   absoluteStimuliLimits: [number, number][]
   alignment?: 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
-  colorScale?: string[]
+  colorScale?: ColorScale
   /** Per-stimulus color value ranges [min, max] for the heatmap gradient;
    *  `max === 0` means auto (data max). Like the out-of-bounds fills, inert
    *  outside `alignment: 'heatmap'`. */
@@ -24,6 +26,13 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
   ridgelineScale?: number
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   hideNoAoi?: boolean
 }
 
@@ -36,7 +45,7 @@ export interface AoiStreamPlotSeries {
 
 export interface AoiStreamPlotResult {
   series: AoiStreamPlotSeries[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   /** Number of windows produced by the metric — matches `series[0].values.length`. */
   binCount: number
   /**
@@ -88,6 +97,10 @@ export interface AoiStreamPlotResult {
    * same phrasing regardless of metric.
    */
   windowLabel: string
+  /** The time axis title: `Elapsed time / ms`, or the time from the start event, with its qualifiers. */
+  timeAxisTitle: string
   /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
   noMetric?: boolean
+  /** Participants without a time window over an event range: not in the plot, and said. */
+  leftOut?: LeftOut
 }

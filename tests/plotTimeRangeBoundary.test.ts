@@ -126,8 +126,7 @@ describe('collectScanpath — boundary rule B (start ∈ [timeStart, timeEnd))',
       [0],
       aois,
       false,
-      100,
-      200,
+      () => ({ timeStart: 100, timeEnd: 200 }),
     )
     expect(entries).toHaveLength(1)
     expect(entries[0].scanpath).toBe('A')

@@ -23,7 +23,7 @@ function streamFromString(content: string) {
 async function parseTobii(content: string) {
   const job = new IngestJob(['tobii.tsv'], FORMAT_REGISTRY, {
     prompt: async () =>
-      '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}',
+      'intervals',
     reportBytes: () => {},
   })
   const result = await job.add(

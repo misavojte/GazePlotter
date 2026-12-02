@@ -3,6 +3,7 @@
  * `k / (n - 1)` along each axis, so fixation 1 lies on the axis line and
  * fixation n on the opposite border.
  */
+import { clamp } from '$lib/shared/math'
 
 /** Distance (px) between neighbouring fixations along a side of `side` px. */
 export function latticeStep(n: number, side: number): number {
@@ -27,5 +28,5 @@ export function nearestFixation(
   if (n < 2 || side <= 0) return -1
   if (offset < -slop || offset > side + slop) return -1
   const k = Math.round(offset / latticeStep(n, side))
-  return Math.min(n - 1, Math.max(0, k))
+  return clamp(k, 0, n - 1)
 }

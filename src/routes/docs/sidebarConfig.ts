@@ -215,6 +215,12 @@ export const SIDEBAR: readonly SidebarItem[] = [
         description: 'Compare event channels, such as dynamic AOI visibility or task markers, on one metric: counts, active time, durations, or onset latency across participants.'
       },
       {
+        name: 'Stimulus Comparison',
+        href: '/docs/visualizations/stimulus-comparison',
+        seoTitle: 'Stimulus Comparison: Eye-Tracking Metrics per Stimulus',
+        description: 'Compare one eye-tracking metric, such as fixation count or time to first fixation, across stimuli or conditions: one dot per participant, with the mean and 95% CI.'
+      },
+      {
         name: 'Transition Matrix',
         href: '/docs/visualizations/transition-matrix',
         seoTitle: 'AOI Transition Matrix for Eye Tracking',
@@ -355,7 +361,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Headless GazePlotter',
         href: '/docs/advanced/headless',
         seoTitle: 'Eye-Tracking Metrics from the Command Line',
-        description: 'Compute eye-tracking metrics without the app: the gazeplotter command line replays a saved Analysis (renames, merges, selections, metrics) on new recordings, for R, Python, and AI pipelines.'
+        description: 'Compute eye-tracking metrics tables from recordings on the command line, with the same code as the app: for scripts, R, Python, and AI agents.'
       },
     ],
   },

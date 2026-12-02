@@ -5,6 +5,9 @@
  * (clicked nodes) and the selected clique are emphasised in the data layer; the
  * hover and the PLOT CURSOR mark a node's neighbourhood in the overlay.
  */
+import { countText, toFixedMinus } from '$lib/shared/format'
+import { clamp } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
 import { UI_COLORS } from '$lib/color'
 import {
@@ -12,7 +15,6 @@ import {
   markCrosshairNode,
   strokeCrosshairRing,
 } from '$lib/plots/shared/canvasUtils'
-import { PLOT_BORDER_PX } from '$lib/plots/shared/const'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
 import {
   METRIC_MISSING_MESSAGE,
@@ -31,9 +33,6 @@ import {
 } from './forceLayout'
 import type { ScangraphInput } from './view'
 
-const HIGHLIGHT_COLOR = '#e53e3e'
-const HIGHLIGHT_FILL = '#fbbf24'
-const HIGHLIGHT_CONNECTED_STROKE = '#e53e3e'
 /** Alpha for everything outside an active clique — the clique reads by the
  *  rest receding, not by extra marks on non-members. */
 const DIM_ALPHA = 0.25
@@ -116,8 +115,8 @@ function rectsOverlap(a: Rect, b: Rect): boolean {
 }
 
 function rectHitsCircle(rect: Rect, cx: number, cy: number, r: number): boolean {
-  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w))
-  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h))
+  const closestX = clamp(cx, rect.x, rect.x + rect.w)
+  const closestY = clamp(cy, rect.y, rect.y + rect.h)
   const dx = closestX - cx
   const dy = closestY - cy
   return dx * dx + dy * dy < r * r
@@ -202,7 +201,7 @@ function clipLabel(label: string): string {
 function getConnectionItems(
   data: ScangraphData,
   nodeId: number
-): { key: string; value: string }[] {
+): TooltipRow[] {
   const connections: { label: string; value: number }[] = []
   for (const link of data.links) {
     if (link.source === nodeId) {
@@ -215,14 +214,14 @@ function getConnectionItems(
   }
   connections.sort((a, b) => b.value - a.value)
 
-  const items: { key: string; value: string }[] = []
+  const items: TooltipRow[] = []
   const shown = Math.min(connections.length, MAX_TOOLTIP_CONNECTIONS)
   for (let i = 0; i < shown; i++) {
-    items.push({ key: '', value: `${connections[i].value.toFixed(3)} ${clipLabel(connections[i].label)}` })
+    items.push({ key: '', value: `${toFixedMinus(connections[i].value, 3)} ${clipLabel(connections[i].label)}` })
   }
   const remaining = connections.length - shown
   if (remaining > 0) {
-    items.push({ key: '', value: `+ ${remaining} connection${remaining > 1 ? 's' : ''} …` })
+    items.push({ key: '', value: `+ ${countText(remaining, 'connection')} …` })
   }
   return items
 }
@@ -233,7 +232,7 @@ function buildScene(input: ScangraphInput, frame: PlotFrame) {
   const nodeRadius =
     n === 0
       ? SCANGRAPH_LAYOUT.nodeRadius
-      : Math.round(Math.max(3, Math.min(8, Math.min(frame.width, frame.height) / (n * 1.2))) * 10) / 10
+      : Math.round(clamp(Math.min(frame.width, frame.height) / (n * 1.2), 3, 8) * 10) / 10
 
   const nl = normalizedLayout(data)
   const sx = Math.max(1, frame.width) / CANON
@@ -286,11 +285,10 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
   label: 'ScanGraph visualization',
   clip: false,
 
-  // No axes, only the outline. The border pixel is padded right and bottom,
-  // where a full-size rect would crop it; the force layout fills the frame.
+  // No axes and no outline: graph positions carry no scale, so a box would
+  // only fence in empty space. The force layout fills the frame.
   chrome: input => ({
-    axes: {},
-    gutters: { pad: { right: PLOT_BORDER_PX, bottom: PLOT_BORDER_PX } },
+    axes: null,
     placeholder: input.noMetric
       ? METRIC_MISSING_MESSAGE
       : input.data.nodes.length === 0
@@ -350,7 +348,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     }
     // Centre-to-centre: both endpoints of an emphasised edge are themselves
     // emphasised, so they stay opaque and occlude the stroke.
-    ctx.strokeStyle = HIGHLIGHT_COLOR
+    ctx.strokeStyle = SCANGRAPH_LAYOUT.highlightColor
     ctx.globalAlpha = 0.8
     for (const link of emphasised) {
       const s = nodes[link.source]
@@ -372,12 +370,14 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
       ctx.beginPath()
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2)
       ctx.fillStyle = isFilled
-        ? HIGHLIGHT_FILL
+        ? SCANGRAPH_LAYOUT.highlightFill
         : node.degree > 0
-          ? '#4a90d9'
+          ? SCANGRAPH_LAYOUT.nodeFill
           : UI_COLORS.TEXT_SECONDARY
       ctx.fill()
-      ctx.strokeStyle = isStroked ? HIGHLIGHT_CONNECTED_STROKE : '#fff'
+      ctx.strokeStyle = isStroked
+        ? SCANGRAPH_LAYOUT.highlightColor
+        : SCANGRAPH_LAYOUT.nodeRim
       ctx.lineWidth = isStroked ? 2 : 1.5
       ctx.stroke()
     }
@@ -390,7 +390,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     const { nodes, nodeRadius: r, cliqueSet, highlightSet } = scene
     const hasClique = cliqueSet.size > 0
     const priority = new Set<number>([...cliqueSet, ...highlightSet])
-    const fontSize = Math.max(8, Math.min(11, Math.round(r * 1.6)))
+    const fontSize = clamp(Math.round(r * 1.6), 8, 11)
     ctx.font = `${fontSize}px ${SYSTEM_SANS_SERIF_SMALL_STACK}`
     ctx.fillStyle = UI_COLORS.TEXT_PRIMARY
     ctx.textAlign = 'left'
@@ -491,7 +491,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
     return {
       content: [
         { key: 'Participants', value: `${clipLabel(s.label)} ↔ ${clipLabel(t.label)}` },
-        { key: 'Similarity', value: link.value.toFixed(3) },
+        { key: 'Similarity', value: toFixedMinus(link.value, 3) },
       ],
       anchorX: (s.x + t.x) / 2,
       anchorY: (s.y + t.y) / 2,

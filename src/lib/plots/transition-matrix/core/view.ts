@@ -1,10 +1,13 @@
+import { resolveScale, scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { formatCompact } from '$lib/plots/shared/labels'
+import { typographicMinus } from '$lib/shared/format'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getTransitionMatrixData } from './transformer'
+import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { getLegendTitle, TRANSITION_MATRIX_DEFAULTS } from '../const'
 import type { TransitionMatrixPlotSettings } from '../types'
 
@@ -27,8 +30,7 @@ export function deriveTransitionMatrixView(
     settings.stimulusId,
     settings,
     settings.metricInstanceIds[0] ?? null,
-    settings.timelineStart ?? 0,
-    settings.timelineEnd ?? 0,
+    timeRangeOf(settings),
     settings.hideNoAoi ?? false,
     settings.aoiSelectionId
   )
@@ -36,7 +38,6 @@ export function deriveTransitionMatrixView(
   const noMetric = transitionData.noMetric ?? false
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
-  const effectiveColorScale = settings.colorScale ?? []
   const currentStimulusColorRange: [number, number] =
     settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0]
   let ownDataMax = 0
@@ -52,7 +53,7 @@ export function deriveTransitionMatrixView(
       labelIds: [...aoiList.map(a => String(a.id)), '-1'].slice(0, aoiLabels.length),
       xAxisTitle: TRANSITION_MATRIX_DEFAULTS.xLabel,
       yAxisTitle: TRANSITION_MATRIX_DEFAULTS.yLabel,
-      colorScale: effectiveColorScale,
+      colorRamp: resolveScale(settings.colorScale, 'blues'),
       colorValueRange: currentStimulusColorRange,
       autoMaxDecimals: 0,
       belowMinColor: settings.belowMinColor,
@@ -64,11 +65,11 @@ export function deriveTransitionMatrixView(
       showAboveMaxLabels: settings.showAboveMaxLabels,
       hasLastRowSentinel: true,
       formatCellValue: formatCompact,
+      hideZeroValues: true,
       legendTitle: getLegendTitle(
         resolvedInstance,
         settings.hideNoAoi ?? false,
-        settings.timelineStart ?? 0,
-        settings.timelineEnd ?? 0
+        settings
       ),
       placeholder: noMetric
         ? METRIC_MISSING_MESSAGE
@@ -83,7 +84,7 @@ export function deriveTransitionMatrixView(
       getCellTooltip: (row, col) => {
         const value = matrix[row * aoiLabels.length + col] ?? 0
         // Six significant digits: no float noise, and a tiny probability never reads 0.
-        const shown = Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6)))
+        const shown = typographicMinus(Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6))))
         return [
           { key: 'From', value: aoiLabels[row] },
           { key: 'To', value: aoiLabels[col] },
@@ -95,7 +96,7 @@ export function deriveTransitionMatrixView(
       meta: {
         ownDataMax,
         syncGroupKey: String(resolvedInstance?.id ?? 'none'),
-        colorScaleKey: effectiveColorScale.join('|'),
+        colorScaleKey: scaleKey(settings.colorScale),
         isDefaultColorRange:
           currentStimulusColorRange[0] === 0 && currentStimulusColorRange[1] === 0,
       },

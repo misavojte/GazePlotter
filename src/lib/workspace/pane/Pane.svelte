@@ -2,17 +2,17 @@
   import { setContext } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { plotRegistry, getPlotDisplayName } from '$lib/plots/registry'
-  import { exportFiguresModal } from '$lib/modals/definitions'
-  import { plotDataExport } from './dataExport'
   import PaneHeader from './PaneHeader.svelte'
-  import PaneSection from './PaneSection.svelte'
-  import PaneEditLink from './PaneEditLink.svelte'
-  import PaneEditRow from './PaneEditRow.svelte'
   import PaneSheet from './PaneSheet.svelte'
   import PaneSectionList from './PaneSectionList.svelte'
   import BulkPaneSettings from './BulkPaneSettings.svelte'
   import { setPaneEditItems } from './paneEditItems'
-  import { PANE_ACCORDION_KEY, type PaneAccordion } from './accordion'
+  import {
+    PANE_ACCORDION_KEY,
+    readOpenStates,
+    rememberOpenStates,
+    type PaneAccordion,
+  } from './accordion'
   import { PANE_TRANSITION, slideFlex } from './transition'
   import { responsive } from '../responsive.svelte'
   import { isTextEntryTarget } from '../keys'
@@ -20,24 +20,15 @@
 
   const contextMenuState = useContextMenu()
 
-  // Shared open states for every PaneSection inside this Pane.
-  // Opening or closing one section does not affect other sections.
-  const accordion = $state<PaneAccordion>({ openStates: {} })
+  // Shared open states for every PaneSection inside this Pane, remembered in
+  // this browser. Opening or closing one section does not affect the others.
+  const accordion = $state<PaneAccordion>({ openStates: readOpenStates() })
   setContext(PANE_ACCORDION_KEY, accordion)
+  $effect(() => rememberOpenStates($state.snapshot(accordion.openStates)))
 
-  const { engine, grid, modalState } = getGazePlotterSession()
-
-  // One exporter, two doors: the single-plot pane preseeds its own item, the
-  // bulk pane preseeds the selection. Same modal either way.
-  function openExport() {
-    const ids = isBulk
-      ? grid.selectedItems.map(item => item.id)
-      : paneItem
-        ? [paneItem.id]
-        : []
-    if (ids.length === 0) return
-    modalState.open(exportFiguresModal, { itemIds: ids })
-  }
+  // Export is not a setting: it lives in the header's Export tab and the plot's
+  // right-click menu, so the pane holds settings only.
+  const { grid, modalState } = getGazePlotterSession()
 
   // Pane/sheet visibility is driven by paneOpenId (explicitly opened by a
   // click on desktop or by the mobile FAB). Selection alone no longer
@@ -69,12 +60,6 @@
   const bulkTitle = $derived(`${grid.selectedCount} plots selected`)
   const desktopAriaLabel = $derived(
     isBulk ? 'Bulk plot settings' : `${title} settings`
-  )
-
-  // The plot's data (also in its right-click menu). Declared after paneItem and
-  // isBulk: SSR evaluates $derived eagerly, so a forward reference throws (TDZ).
-  const dataExport = $derived.by(() =>
-    isBulk || !paneItem ? null : plotDataExport(paneItem.settings, engine, modalState)
   )
 
   // Desktop: closing the pane also deselects (clearSelection() clears
@@ -116,35 +101,19 @@
 
 </script>
 
-{#snippet exportSection()}
-  <PaneSection title="Export">
-    <PaneEditRow>
-      <PaneEditLink onclick={openExport}>
-        {isBulk ? 'Download plots' : 'Download plot'}
-      </PaneEditLink>
-      {#if dataExport}
-        <PaneEditLink onclick={dataExport.open} title={dataExport.title}>
-          {dataExport.label}
-        </PaneEditLink>
-      {/if}
-    </PaneEditRow>
-  </PaneSection>
-{/snippet}
-
 <!-- Desktop pane body: bulk shared-sections when several plots are selected,
      otherwise the single plot's full settings. One shell, one transition —
      only the content branches on cardinality. -->
 {#snippet desktopBody()}
   <!-- Keyed: a single/bulk switch remounts the body, resetting its scroll. -->
   {#key isBulk}
-    <PaneHeader title={isBulk ? bulkTitle : `${title} settings`} onClose={close} />
+    <PaneHeader title={isBulk ? bulkTitle : title} onClose={close} />
     <div class="body">
       {#if isBulk}
         <BulkPaneSettings items={grid.selectedItems} />
       {:else if paneItem}
         <PaneSectionList sections={paneSections} item={paneItem} />
       {/if}
-      {@render exportSection()}
     </div>
   {/key}
 {/snippet}
@@ -153,7 +122,6 @@
   {#if paneItem && paneSections.length}
     <PaneSheet {title} onClose={close}>
       <PaneSectionList sections={paneSections} item={paneItem} />
-      {@render exportSection()}
     </PaneSheet>
   {/if}
 {:else if isBulk || (paneItem && paneSections.length)}
@@ -179,14 +147,17 @@
 
 <style>
   .pane {
-    flex: 0 0 400px;
+    --pane-width: 400px;
+    flex: 0 0 var(--pane-width);
+    /* A flex item never narrower than its content's min-content would grow
+       with a long nowrap text (a section summary naming two long events);
+       0 keeps the pane at its width, and its content truncates instead. */
+    min-width: 0;
     align-self: stretch;
     background-color: var(--c-white);
     z-index: 2;
     box-sizing: border-box;
-    border-left: 1px solid var(--c-border);
-    /* A sheet over the canvas: a shade strong enough to read over busy plots. */
-    box-shadow: -8px 0 20px -6px color-mix(in srgb, var(--c-black) 14%, transparent);
+    border-left: 1px solid var(--c-border-overlay);
     transition: background-color var(--transition-slow) ease;
   }
 
@@ -198,8 +169,9 @@
     flex-direction: column;
     box-sizing: border-box;
     /* Keep content at natural width so the animated outer container clips
-       it rather than squishing it — gives a true slide feel. */
-    min-width: 400px;
+       it rather than squishing it — gives a true slide feel. The pane's
+       width less its 1px left border. */
+    min-width: calc(var(--pane-width) - 1px);
   }
 
   .body {

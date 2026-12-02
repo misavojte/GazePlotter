@@ -6,8 +6,10 @@ import type {
   NameSelection,
   MergeLogEntry,
   StimulusMedia,
+  EventDataUpdate,
 } from '$lib/data/types'
 import type { MetricInstance } from '$lib/metrics'
+import type { Palette } from '$lib/color/scale'
 import type {
   AllPlotSettings,
   GridItemLayoutUpdate,
@@ -74,6 +76,16 @@ export interface UpdateEventDataCommand extends BaseCommandInterface {
   orderVector?: number[]
 }
 
+// Event files added to the loaded dataset as ONE undo step: one
+// updateEventData child per stimulus (each update already holds the
+// stimulus's existing channels plus the added ones), whose recorded reverses
+// restore the previous channels on undo; the root's own reverse is a noop,
+// as for applyAxisEdits.
+export interface ImportEventDataCommand extends BaseCommandInterface {
+  type: 'importEventData'
+  updates: EventDataUpdate[]
+}
+
 export interface UpdateEventChannelsCommand extends BaseCommandInterface {
   type: 'updateEventChannels'
   stimulusId: number
@@ -133,6 +145,12 @@ export interface MergeEntitiesCommand extends BaseCommandInterface {
   memberIds: number[]
   /** Timestamp stamped into the log entry; carried so forward + reverse agree. */
   at: number
+  /**
+   * The merge this one remakes, as it was just before it was taken apart: an
+   * undone un-merge, or a group a dialog left unchanged. The AOIs keep the
+   * names and the grouping they had, instead of being matched by name anew.
+   */
+  recorded?: MergeLogEntry
 }
 
 export interface UnmergeEntitiesCommand extends BaseCommandInterface {
@@ -190,6 +208,13 @@ export interface UpdateCategoriesCommand extends BaseCommandInterface {
 export interface UpdateMetricInstancesCommand extends BaseCommandInterface {
   type: 'updateMetricInstances'
   instances: MetricInstance[]
+}
+
+// Color Palette Library command: the FULL list of the workspace's own palettes,
+// like the metric library (one handler, one snapshot reverse, one undo step).
+export interface UpdatePalettesCommand extends BaseCommandInterface {
+  type: 'updatePalettes'
+  palettes: Palette[]
 }
 
 // Settings change command.
@@ -269,6 +294,7 @@ export type WorkspaceCommand =
   | UpdateAoisCommand
   | UpdateEntitiesCommand
   | UpdateEventDataCommand
+  | ImportEventDataCommand
   | UpdateEventChannelsCommand
   | UpdateSelectionsCommand
   | UpdateStimulusMediaCommand
@@ -280,6 +306,7 @@ export type WorkspaceCommand =
   | NoopCommand
   | UpdateCategoriesCommand
   | UpdateMetricInstancesCommand
+  | UpdatePalettesCommand
   | UpdateSettingsCommand // includes position and size updates
   | UpdateLayoutCommand
   | TranslateLayoutCommand

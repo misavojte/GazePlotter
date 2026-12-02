@@ -1,4 +1,5 @@
 import { defineMetric } from '../../core/defineMetric'
+import { latencyInScope } from '../../core/dsl'
 
 /**
  * First-write-wins per channel slot: movementLatency transposed onto the
@@ -10,8 +11,9 @@ import { defineMetric } from '../../core/defineMetric'
 defineMetric({
   id: 'eventLatency',
   label: 'Time to first event',
-  description: 'Per event channel: elapsed time (ms) from the start of the stimulus timeline (time = 0) to the first occurrence on that channel. No value if the channel never occurs for the participant.',
+  description: 'Per event channel: elapsed time (ms) from time 0 (or the start of the time range) to the first occurrence on that channel. No value if the channel never occurs for the participant.',
   unit: 'ms',
+  emptyWhen: 'The event never occurred (within the time range or window).',
   category: 'events',
   rawShape: 'event-vector',
   windowUnit: 'ms',
@@ -23,9 +25,9 @@ defineMetric({
   accumulation: 'stateful',
   init: ({ axisSlotCount }) => new Float64Array(axisSlotCount).fill(Number.NaN),
   // fix.start is the occurrence's actual onset, never the scope-clipped frame.
-  onFixation: (acc, { axisSlot, start }) => {
+  onFixation: (acc, { axisSlot, start, frame }) => {
     if (axisSlot < 0) return
-    if (Number.isNaN(acc[axisSlot])) acc[axisSlot] = start
+    if (Number.isNaN(acc[axisSlot])) acc[axisSlot] = latencyInScope(start, frame)
   },
   finalize: acc => Array.from(acc),
 })

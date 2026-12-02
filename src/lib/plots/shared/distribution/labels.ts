@@ -1,5 +1,6 @@
 import type { MetricInstance } from '$lib/metrics'
-import { buildMetricLabel, timeRangeQualifier } from '$lib/plots/shared/labels'
+import { buildMetricLabel } from '$lib/plots/shared/labels'
+import { rangeQualifierOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { StatisticalOverlayType } from './types'
 
 /**
@@ -39,8 +40,7 @@ export const statisticQualifier = (overlay: StatisticalOverlayType): string | nu
  */
 export function getDistributionAxisLabel(
   instance: MetricInstance | null | undefined,
-  timelineStart = 0,
-  timelineEnd = 0,
+  range: TimelineRangeSettings,
   overlay: StatisticalOverlayType = 'none'
 ): string {
   return buildMetricLabel(instance, {
@@ -54,7 +54,7 @@ export function getDistributionAxisLabel(
     includeReduction: false,
     extra: [
       statisticQualifier(overlay),
-      timeRangeQualifier(timelineStart, timelineEnd),
+      rangeQualifierOf(range),
     ],
   })
 }

@@ -9,7 +9,9 @@
  * Timeline) and fixation-windowed (Metric Timeline) metrics.
  */
 import { describe, it, expect } from 'vitest'
+import type { WindowedInstance } from '../src/lib/plots/shared/metricResolver'
 import {
+  atDisplayStep,
   resolveColumnBudget,
   resolveDisplayStride,
   DEFAULT_MAX_COLUMNS,
@@ -105,5 +107,30 @@ describe('resolveDisplayStride', () => {
     expect(resolveDisplayStride(0, 10, 100).stride).toBe(1)
     expect(resolveDisplayStride(-5, 10, 100).stride).toBe(1)
     expect(resolveDisplayStride(100, 10, 0).stride).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('atDisplayStep', () => {
+  const instance = {
+    id: 'i',
+    baseId: 'dwell',
+    params: {},
+    label: 'L',
+    projection: { kind: 'windowed', window: { windowSize: 500, stepSize: 100 }, inner: { kind: 'aoi' } },
+  } as unknown as WindowedInstance
+
+  it('returns the same object at stride 1', () => {
+    expect(atDisplayStep(instance, { stride: 1, displayStep: 100 })).toBe(instance)
+  })
+
+  it('widens only the step when decimated, keeping inner, windowSize and other fields', () => {
+    const out = atDisplayStep(instance, { stride: 4, displayStep: 400 })
+    expect(out).not.toBe(instance)
+    expect(out.projection.window).toEqual({ windowSize: 500, stepSize: 400 })
+    expect(out.projection.inner).toBe(instance.projection.inner)
+    expect(out.projection.kind).toBe('windowed')
+    expect(out.id).toBe('i')
+    expect(out.label).toBe('L')
+    expect(instance.projection.window.stepSize).toBe(100)
   })
 })

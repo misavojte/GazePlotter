@@ -26,6 +26,8 @@
     label?: string
     /** Multi-selection "Mixed": the bound plots disagree on the metric. */
     mixed?: boolean
+    /** "Edit…" beside the select (the metric library). */
+    editAction?: { label: string; onclick: () => void }
   }
 
   let {
@@ -38,6 +40,7 @@
     contract,
     label,
     mixed = false,
+    editAction,
   }: Props = $props()
 
   const { engine, modalState } = getGazePlotterSession()
@@ -105,6 +108,7 @@
   {subLabel}
   {placeholder}
   {mixed}
+  {editAction}
   multiple={!isSingleSelect}
   emptyMessage="No metrics fit this plot"
   onchange={handleChange}

@@ -4,6 +4,7 @@ import type {
   WorkspaceCommandChain,
 } from './types'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import type { MergeLogEntry } from '$lib/data/types'
 import { createChildCommand } from './utils'
 import { mergeParticipants as computeParticipantMerge } from '$lib/data/merge/mergeParticipants'
 import { mergeStimuli as computeStimulusMerge } from '$lib/data/merge/mergeStimuli'
@@ -212,6 +213,20 @@ export function createWorkspaceCommandRegistry(
       ])
     }),
 
+    // Orchestrator, like applyAxisEdits: the children do the work and carry
+    // the reverses; on undo/redo the recorded children replay directly.
+    importEventData: (command, context) => {
+      if (context.isUndoRedoOperation) return
+      for (const update of command.updates) {
+        context.dispatch(
+          createChildCommand(
+            { type: 'updateEventData', ...update, source: command.source },
+            command.chainId
+          )
+        )
+      }
+    },
+
     updateEventChannels: redrawing(command =>
       engine.updateEventChannelsBatch([
         { stimulusId: command.stimulusId, channels: command.channels },
@@ -229,8 +244,8 @@ export function createWorkspaceCommandRegistry(
     },
 
     mergeEntities: redrawing(command => {
-      const { axis, representativeId, memberIds, at } = command
-      engine.mergeEntities(axis, representativeId, memberIds, at)
+      const { axis, representativeId, memberIds, at, recorded } = command
+      engine.mergeEntities(axis, representativeId, memberIds, at, recorded)
     }),
 
     unmergeEntities: redrawing(command => engine.unmergeEntities(command.entry)),
@@ -249,7 +264,20 @@ export function createWorkspaceCommandRegistry(
         context.dispatch(createChildCommand(cmd, chainId))
 
       // Every child is axis-tagged, so the axis is a pure passthrough here.
-      const active = (engine.metadata?.merges ?? []).filter(e => e.axis === axis)
+      const active = (engine.metadata?.merges ?? []).filter(e => e.axis === axis && e.op === 'merge')
+      // A group the dialog left as it was is put together again as it is now,
+      // not matched by name anew: what was renamed in it since stays renamed.
+      const sameGroup = (entry: MergeLogEntry, g: { representativeId: number; memberIds: number[] }) =>
+        entry.representativeId === g.representativeId &&
+        entry.members.length === g.memberIds.length &&
+        entry.members.every(m => g.memberIds.includes(m.id))
+      const recorded = new Map(
+        command.groups.flatMap(g => {
+          const entry = active.find(e => sameGroup(e, g))
+          const record = entry && engine.recordedMerge(entry)
+          return record ? [[g, record] as const] : []
+        })
+      )
       for (const entry of [...active].reverse()) {
         dispatchChild({ type: 'unmergeEntities', axis, entry, source })
       }
@@ -263,6 +291,7 @@ export function createWorkspaceCommandRegistry(
           representativeId: g.representativeId,
           memberIds: g.memberIds,
           at: g.at,
+          ...(recorded.has(g) ? { recorded: recorded.get(g) } : {}),
           source,
         })
       }
@@ -281,6 +310,9 @@ export function createWorkspaceCommandRegistry(
     updateCategories: redrawing(cmd => updateCategories(engine, cmd.categories)),
 
     updateMetricInstances: redrawing(cmd => engine.setMetricInstances(cmd.instances)),
+
+    // Plots keep their own copy of a palette's stops, so a library edit redraws nothing.
+    updatePalettes: cmd => engine.setPalettes(cmd.palettes),
 
     updateSettings: command => {
       for (const { itemId, settings } of command.updates) {
@@ -544,24 +576,30 @@ export function createWorkspaceCommandRegistry(
       if (!data) return null
       const fold =
         cmd.axis === 'participant' ? computeParticipantMerge : computeStimulusMerge
-      const merged = fold(data, cmd.representativeId, cmd.memberIds, cmd.at)
+      const merged = fold(data, cmd.representativeId, cmd.memberIds, cmd.at, cmd.recorded)
       const entry = merged.merges?.[merged.merges.length - 1]
       if (!entry) return null
       return { type: 'unmergeEntities', axis: cmd.axis, entry }
     },
 
-    unmergeEntities: cmd => ({
-      type: 'mergeEntities',
-      axis: cmd.axis,
-      representativeId: cmd.entry.representativeId,
-      memberIds: cmd.entry.members.map(m => m.id),
-      at: cmd.entry.at,
-    }),
+    unmergeEntities: cmd => {
+      // Computed before the un-merge runs: the merge as it is now, to remake it exactly on undo.
+      const recorded = engine.recordedMerge(cmd.entry)
+      return {
+        type: 'mergeEntities',
+        axis: cmd.axis,
+        representativeId: cmd.entry.representativeId,
+        memberIds: cmd.entry.members.map(m => m.id),
+        at: cmd.entry.at,
+        ...(recorded ? { recorded } : {}),
+      }
+    },
 
     // The orchestrator itself mutates nothing; its child commands carry the
     // real reverses. A noop keeps the bus's reverse-before-execute contract.
     reconcileMerges: () => ({ type: 'noop' }),
     applyAxisEdits: () => ({ type: 'noop' }),
+    importEventData: () => ({ type: 'noop' }),
 
     noop: () => ({ type: 'noop' }),
 
@@ -586,6 +624,11 @@ export function createWorkspaceCommandRegistry(
       const dataMeta = requireMetadata()
       const currentInstances = dataMeta.metricInstances ?? []
       return { type: 'updateMetricInstances', instances: [...currentInstances] }
+    },
+
+    updatePalettes: () => {
+      const dataMeta = requireMetadata()
+      return { type: 'updatePalettes', palettes: [...(dataMeta.palettes ?? [])] }
     },
 
     updateNoAoiTreatment: () => {

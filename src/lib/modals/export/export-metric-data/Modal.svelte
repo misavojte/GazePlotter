@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { Select, InputText, InputCheck } from '$lib/shared/components'
+  import { POINT_OPTIONS, endOfEvent, endSourceOptions, endSourceValue, occurrenceOptions, rangeSources } from '$lib/plots/shared/timeRange'
+  import { isDuring } from '$lib/data/engine/timeWindow'
   import {
     CheckboxListField,
     Step,
@@ -13,7 +15,10 @@
     METRIC_EXPORT_CONTRACT_LONG,
     METRIC_EXPORT_CONTRACT_WIDE,
     deduplicateMetricLabels,
+    inDefaultExport,
+    KEY_COLUMNS,
     longFormatMetricColumns,
+    wideFormatColumnPatterns,
   } from '$lib/data/export/mappers/metrics'
   import {
     CSV_DECIMAL_SEPARATOR_OPTIONS,
@@ -38,7 +43,6 @@
     instanceReadout,
     formatProjectionReadout,
     getMetric,
-    projectionOutputShape,
     defaultInstanceLabel,
   } from '$lib/metrics'
   import { aoiModificationModal, metricLibraryModal } from '../../definitions'
@@ -56,9 +60,17 @@
     participantSelectionId?: number
     stimulusId?: number
     metricInstanceIds?: string[]
-    /** Prefill: a plot's crop, in ms; 0 or unset = open-ended. */
+    /** Prefill: a plot's crop, in ms; 0 or unset = open-ended. With an event,
+     *  an offset from its first onset in each trial. */
     timeStart?: number
     timeEnd?: number
+    timeStartEvent?: string
+    timeEndEvent?: string
+    /** Which occurrence (1-based, -1 = last) and point of the event. */
+    timeStartOccurrence?: number
+    timeEndOccurrence?: number
+    timeStartPoint?: 'onset' | 'end'
+    timeEndPoint?: 'onset' | 'end'
     /** Prefill: a plot's AOI selection; 0 or unset = all AOIs. */
     aoiSelectionId?: number
     /** Prefill: a plot's Hide No AOI toggle. */
@@ -71,6 +83,12 @@
     metricInstanceIds,
     timeStart: presetStart,
     timeEnd: presetEnd,
+    timeStartEvent: presetStartEvent,
+    timeEndEvent: presetEndEvent,
+    timeStartOccurrence: presetStartOccurrence,
+    timeEndOccurrence: presetEndOccurrence,
+    timeStartPoint: presetStartPoint,
+    timeEndPoint: presetEndPoint,
     aoiSelectionId: presetAoiSelection,
     hideNoAoi: presetHideNoAoi,
   }: Props = $props()
@@ -99,12 +117,21 @@
   const presetTime = (ms: number | undefined) => (ms ? String(ms) : '')
   let timeStartStr = $state(untrack(() => presetTime(presetStart)))
   let timeEndStr = $state(untrack(() => presetTime(presetEnd)))
+  // A bound counts from time 0 ('') or from an event's first onset in each trial.
+  let startEvent = $state(untrack(() => presetStartEvent ?? ''))
+  let endEvent = $state(untrack(() => presetEndEvent ?? ''))
+  // Which occurrence and point of the event (as strings for the selects).
+  let startOccurrence = $state(untrack(() => String(presetStartOccurrence ?? 1)))
+  let endOccurrence = $state(untrack(() => String(presetEndOccurrence ?? 1)))
+  let startPoint = $state<'onset' | 'end'>(untrack(() => presetStartPoint ?? 'onset'))
+  let endPoint = $state<'onset' | 'end'>(untrack(() => presetEndPoint ?? 'onset'))
 
   // Prefill props are read once by design (untrack): they seed the selection,
   // they don't bind it.
   let selectedStimuliIds = $state(
     untrack(() => defaultStimulusSelection(engine, stimulusId))
   )
+  const chosenStimulusIds = $derived(Array.from(selectedStimuliIds).map(id => parseInt(id)))
 
   // Computed as a plot computes it: unticked AOIs count as No AOI. Lists the
   // chosen stimuli's AOIs; live, so AOI library edits show up on return.
@@ -136,7 +163,7 @@
       }
       const initialChecked = allInstances.filter(inst =>
         instanceMatchesContract(inst, activeContract, engine.capabilities) &&
-        inst.projection.kind !== 'windowed'
+        inDefaultExport(inst)
       )
       return new Set<string>(initialChecked.map(m => m.id))
     })()
@@ -250,7 +277,8 @@
       includeCodebook ? 'CSV + codebook' : 'CSV',
       ...csvConventionsSummary(delimiter, decimalSeparator),
     ]
-    if (timeStartStr.trim() !== '' || timeEndStr.trim() !== '') parts.push('cropped time range')
+    if (startEvent || endEvent) parts.push('time range from events')
+    else if (timeStartStr.trim() !== '' || timeEndStr.trim() !== '') parts.push('cropped time range')
     return parts.join(' · ')
   })
 
@@ -274,24 +302,11 @@
       const { header } = longFormatMetricColumns(selectedInstancesInOrder)
       return `Long format CSV with columns: ${header.join(', ')}.`
     } else {
-      const columns = ['Participant_ID', 'Participant', 'Stimulus']
-      const instNames: string[] = []
-      for (const inst of selectedInstancesInOrder) {
-        // Whitespace becomes '_' as in the exporter's header names
-        // (KEEP IN SYNC with sanitizeColumnName in mappers/metrics.ts).
-        const label = (previewLabels.get(inst.id) ?? inst.label).replace(/\s+/g, '_')
-        const shape = projectionOutputShape(inst.projection)
-        if (shape === 'scalar') {
-          instNames.push(label)
-        } else if (shape === 'aoi-vector') {
-          instNames.push(`${label}_<AOI>`)
-        } else if (shape === 'aoi-pair-matrix') {
-          instNames.push(`${label}_<From>_to_<To>`)
-        } else if (shape === 'participant-pair-matrix') {
-          instNames.push(`${label}_<Participant>`)
-        }
-      }
-      return `Wide format CSV (one row per participant × stimulus case) with columns: ${columns.join(', ')}, followed by value columns: ${instNames.join(', ')}.`
+      const instNames = wideFormatColumnPatterns(
+        selectedInstancesInOrder,
+        inst => previewLabels.get(inst.id) ?? inst.label
+      )
+      return `Wide format CSV (one row per participant × stimulus case) with columns: ${KEY_COLUMNS.join(', ')}, followed by value columns: ${instNames.join(', ')}.`
     }
   })
 
@@ -301,20 +316,64 @@
   const timeEnd = $derived(timeEndStr.trim() === '' ? undefined : Number(timeEndStr))
 
   const timeRangeError = $derived.by(() => {
-    const invalid = (v: number | undefined) =>
-      v !== undefined && (!Number.isFinite(v) || v < 0)
+    // An offset from an event may be negative; a time from time 0 may not.
+    const invalid = (v: number | undefined, offset: boolean) =>
+      v !== undefined && (!Number.isFinite(v) || (!offset && v < 0))
     // Name the field and echo what was typed: a unit slip ("5s") is the usual cause.
-    if (invalid(timeStart)) {
-      return `Time Start "${timeStartStr.trim()}" is not a non-negative number of milliseconds`
+    if (invalid(timeStart, !!startEvent)) {
+      return startEvent
+        ? `Start offset "${timeStartStr.trim()}" is not a number of milliseconds`
+        : `Start "${timeStartStr.trim()}" is not a non-negative number of milliseconds`
     }
-    if (invalid(timeEnd)) {
-      return `Time End "${timeEndStr.trim()}" is not a non-negative number of milliseconds`
+    if (invalid(timeEnd, !!endEvent)) {
+      return endEvent
+        ? `End offset "${timeEndStr.trim()}" is not a number of milliseconds`
+        : `End "${timeEndStr.trim()}" is not a non-negative number of milliseconds`
     }
-    if (timeEnd !== undefined && timeEnd <= (timeStart ?? 0)) {
-      return 'Time end must be greater than time start'
+    if (!startEvent && !endEvent && timeEnd !== undefined && timeEnd <= (timeStart ?? 0)) {
+      return 'End must be after start'
     }
     return null
   })
+
+  // What the bounds can count from, over the chosen stimuli, as in a plot's
+  // Time range: the source selects show only while there is a choice (or a
+  // bound names an event); without events, a note says so instead.
+  const sources = $derived(
+    rangeSources(engine, Array.from(selectedStimuliIds).map(id => parseInt(id)), [startEvent, endEvent])
+  )
+  const showSources = $derived(sources.hasEvents || !!startEvent || !!endEvent)
+  // The range as the engine reads it, for the "End of <event>" shortcut (as in a plot's pane).
+  const range = $derived({
+    startEvent: startEvent || undefined,
+    endEvent: endEvent || undefined,
+    start: timeStart,
+    end: timeEnd,
+    startOccurrence: Number(startOccurrence),
+    endOccurrence: Number(endOccurrence),
+    startPoint,
+    endPoint,
+  })
+  const during = $derived(isDuring(range))
+  const endOptions = $derived(endSourceOptions(engine, chosenStimulusIds, sources.options, startEvent))
+  // Switching a bound's source restarts it: a time is no offset, and another
+  // event starts again at its first onset. "End of <event>" is that event's
+  // first end after the start.
+  const setSource = (which: 'start' | 'end', value: string) => {
+    if (which === 'start') {
+      startEvent = value
+      timeStartStr = ''
+      startOccurrence = '1'
+      startPoint = 'onset'
+    } else {
+      const endOf = endOfEvent(value)
+      endEvent = endOf ?? value
+      timeEndStr = ''
+      endOccurrence = '1'
+      endPoint = endOf ? 'end' : 'onset'
+    }
+  }
+
 
   // ── Step completion: the badge turns into a check when its step is valid ───
   const stepMetricsDone = $derived(activeSelectedMetrics.length > 0)
@@ -344,6 +403,10 @@
       includeCodebook,
       timeStart,
       timeEnd,
+      startEvent: startEvent || undefined,
+      endEvent: endEvent || undefined,
+      ...(startEvent ? { startOccurrence: Number(startOccurrence), startPoint } : {}),
+      ...(endEvent ? { endOccurrence: Number(endOccurrence), endPoint } : {}),
       aoiNames: tickedAoiNames(aoiItems, selectedAois),
       hideNoAoi: aoiItems.length > 0 && !includeNoAoi,
     })
@@ -466,24 +529,53 @@
           options={CSV_DECIMAL_SEPARATOR_OPTIONS}
           bind:value={decimalSeparator}
         />
+        <!-- Each bound as in a plot's pane: source and number, then its occurrence and point. -->
+        {#if showSources}
+          <Select
+            label="Start at"
+            options={sources.options}
+            value={startEvent}
+            onchange={e => setSource('start', e.detail as string)}
+          />
+        {/if}
         <InputText
-          label="Time Start (ms)"
+          label={startEvent ? 'Start offset / ms' : 'Start / ms'}
           bind:value={timeStartStr}
-          placeholder="Empty = full recording"
+          placeholder={startEvent ? 'Empty = at the event' : 'Empty = full recording'}
         />
+        {#if startEvent}
+          <Select label="Start occurrence" options={occurrenceOptions(engine, chosenStimulusIds, startEvent, 'start', Number(startOccurrence))} bind:value={startOccurrence} />
+          <Select label="Start point" options={POINT_OPTIONS} bind:value={startPoint} />
+        {/if}
+        {#if showSources}
+          <Select
+            label="End at"
+            options={endOptions}
+            value={endSourceValue(range)}
+            onchange={e => setSource('end', e.detail as string)}
+          />
+        {/if}
         <InputText
-          label="Time End (ms)"
+          label={endEvent ? 'End offset / ms' : 'End / ms'}
           bind:value={timeEndStr}
-          placeholder="Empty = full recording"
+          placeholder={endEvent ? 'Empty = at the event' : 'Empty = full recording'}
         />
+        {#if endEvent && !during}
+          <Select label="End occurrence" options={occurrenceOptions(engine, chosenStimulusIds, endEvent, 'end', Number(endOccurrence))} bind:value={endOccurrence} />
+          <Select label="End point" options={POINT_OPTIONS} bind:value={endPoint} />
+        {/if}
       </FieldGrid>
+      {#if sources.note}
+        <!-- No action button: importing here would replace this dialog and its choices. -->
+        <HelpText>{sources.note} To add events, import event files in the workspace (Ctrl+O).</HelpText>
+      {/if}
       {#if timeRangeError}
         <HelpText tone="error">{timeRangeError}</HelpText>
       {/if}
       <div class="checkbox-row">
         <InputCheck
           label="Include metric codebook"
-          sublabel="Creates a ZIP with the data CSV, a codebook CSV describing each column, and the Analysis JSON with the workspace's renames, merges, selections, and metrics."
+          sublabel="Creates a ZIP with the data CSV, a codebook CSV describing each column, and the operations text with the workspace's renames, merges, selections, and metrics. A participant with no fixation on a stimulus has no rows there."
           bind:checked={includeCodebook}
         />
       </div>

@@ -16,6 +16,7 @@ import {
   snapRect,
   snapStep,
   snapValue,
+  stepDecimals,
   toView,
   toWorld,
   unionRect,
@@ -98,6 +99,10 @@ describe('bounds and views', () => {
 })
 
 describe('snapping', () => {
+  it('derives display decimals from the step', () => {
+    expect([1, 0.1, 0.01, 10].map(stepDecimals)).toEqual([0, 1, 2, 0])
+  })
+
   it('snaps pixel data to whole numbers and normalized data to decimals', () => {
     expect(snapStep({ scale: 0.3, offsetX: 0, offsetY: 0 })).toBe(1)
     expect(snapStep({ scale: 600, offsetX: 0, offsetY: 0 })).toBe(0.001)

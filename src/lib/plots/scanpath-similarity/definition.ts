@@ -9,7 +9,7 @@ import {
 import { SCANPATH_SIMILARITY_DEFAULTS } from './const'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { PRESET_PALETTES } from '$lib/color/palettes'
+import { paletteScale } from '$lib/color/scale'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
 import type { ScanpathSimilaritySettings } from './types'
@@ -83,10 +83,12 @@ export const scanpathSimilarityDefinition = definePlot<
     {
       key: 'scanpathSimilarity:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',
           key: 'view',
+          label: 'View',
           options: [
             { label: 'Matrix', value: 'matrix' },
             { label: 'ScanGraph', value: 'scangraph' },
@@ -108,36 +110,36 @@ export const scanpathSimilarityDefinition = definePlot<
         {
           kind: 'number',
           key: 'threshold',
-          // Like the heatmap's radius: 0 is Auto, and the label shows what Auto resolved to.
-          label: ctx => {
+          // Like the heatmap's radius: empty is Auto, and the field shows what Auto resolved to.
+          label: 'Threshold',
+          emptyLabel: 'Auto',
+          autoValue: ctx => {
             const s = ctx.settings as unknown as ScanpathSimilaritySettings
-            if ((s.threshold ?? SCANPATH_SIMILARITY_DEFAULTS.threshold) > 0) return 'Similarity threshold (0 = Auto)'
-            const p = resolvedThreshold(similarityDataFor(ctx.engine, s), s)
-            return `Similarity threshold (0 = Auto: ${p.toFixed(2)})`
+            return resolvedThreshold(similarityDataFor(ctx.engine, s), s).toFixed(2)
           },
           min: 0,
           max: 1,
           step: 0.01,
           default: 0,
           showWhen: viewIs('scangraph'),
-          pair: true,
         },
         {
           kind: 'number',
           key: 'edgePercent',
-          label: 'Edges (% of possible pairs)',
+          // The share of all participant pairs drawn as edges.
+          label: 'Edge share',
+          unit: '%',
           min: 0,
           max: 100,
           step: 1,
           default: 5,
           read: readEdgeShare,
           showWhen: viewIs('scangraph'),
-          pair: true,
         },
         {
           kind: 'number',
           key: 'minCliqueSize',
-          label: 'Min clique members',
+          label: 'Min clique size',
           min: 2,
           step: 1,
           default: 2,
@@ -146,10 +148,7 @@ export const scanpathSimilarityDefinition = definePlot<
         {
           kind: 'enum',
           key: 'selectedClique',
-          label: ctx => {
-            const cliques = getScangraphCliques(ctx.engine, ctx.settings as unknown as ScanpathSimilaritySettings)
-            return `Highlight clique (${cliques?.length ?? 0} available)`
-          },
+          label: 'Highlight clique',
           options: cliqueOptions,
           default: 'none',
           read: readSelectedClique,
@@ -158,7 +157,6 @@ export const scanpathSimilarityDefinition = definePlot<
         {
           kind: 'stimulusColorRange',
           key: 'stimuliColorValueRanges',
-          group: 'Color scale',
           inputMax: 1,
           step: 0.01,
           showWhen: viewIs('matrix'),
@@ -166,9 +164,7 @@ export const scanpathSimilarityDefinition = definePlot<
         {
           kind: 'colorScale',
           key: 'colorScale',
-          group: 'Color scale',
-          defaultMin: PRESET_PALETTES.BLUE.colors[0],
-          defaultMax: PRESET_PALETTES.BLUE.colors[2],
+          palette: 'blues',
           showWhen: viewIs('matrix'),
         },
         ...outOfBoundsFields({ showWhen: viewIs('matrix') }),
@@ -201,7 +197,7 @@ export const scanpathSimilarityDefinition = definePlot<
     edgePercent: 5,
     minCliqueSize: 2,
     selectedClique: 'none',
-    colorScale: [...PRESET_PALETTES.BLUE.colors],
+    colorScale: paletteScale('blues'),
     stimuliColorValueRanges: [],
     ...OUT_OF_BOUNDS_DEFAULTS,
   }),

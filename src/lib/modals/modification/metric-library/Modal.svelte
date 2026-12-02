@@ -1,13 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { flip } from 'svelte/animate'
-  import { cubicOut } from 'svelte/easing'
   import Copy from 'lucide-svelte/icons/copy'
   import GripVertical from 'lucide-svelte/icons/grip-vertical'
   import Pencil from 'lucide-svelte/icons/pencil'
   import X from 'lucide-svelte/icons/x'
   import Plus from 'lucide-svelte/icons/plus'
-  import { createListReorder } from '../shared/listReorder.action'
+  import {
+    createListReorder,
+    reorderEasing,
+    REORDER_FLIP_MS,
+  } from '../shared/listReorder.action'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { getGazePlotterSession } from '$lib/session'
   import { listMetrics } from '$lib/metrics/core/defineMetric'
@@ -23,6 +26,7 @@
   } from '$lib/metrics/filters'
   import type { Projection } from '$lib/metrics'
   import type { CreateInstanceHandler } from '$lib/plots/shared/metricInstanceHandlers'
+  import { plainClone } from '$lib/data/plainClone'
   import { pickMetricModal, configureMetricModal } from './definition-steps'
 
   export interface Props {
@@ -116,7 +120,7 @@
 
   function duplicateInstance(inst: MetricInstance) {
     const params = { ...inst.params }
-    const projection: Projection = JSON.parse(JSON.stringify(inst.projection))
+    const projection: Projection = plainClone(inst.projection)
     const label = `${inst.label} (copy)`
 
     modalState.push(configureMetricModal, {
@@ -148,7 +152,7 @@
         <div
           class="metric-card"
           class:dragging={dragItemId === inst.id}
-          animate:flip={{ duration: dragItemId === inst.id ? 0 : 150, easing: cubicOut }}
+          animate:flip={{ duration: dragItemId === inst.id ? 0 : REORDER_FLIP_MS, easing: reorderEasing }}
           use:contextMenuAction={{ trigger: 'pointer', items: cardMenu(inst) }}
         >
           <div class="card-row">
@@ -221,7 +225,6 @@
   .metric-card {
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
-    box-shadow: var(--shadow-sm);
     background: var(--c-lightgrey);
     overflow: hidden;
     transition: border-color var(--transition-fast), background var(--transition-fast);
@@ -235,7 +238,6 @@
       opacity: 0.3;
       border-style: dashed;
       border-color: var(--c-midgrey);
-      box-shadow: none;
     }
   }
 

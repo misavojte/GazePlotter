@@ -3,6 +3,7 @@ import { defineMetric } from '../../core/defineMetric'
 import { boolParam } from '../../core/params'
 import { collectAllScanpaths } from '../../core/scanpathEncoding'
 import { pairMatrix } from '../../core/pairMatrix'
+import { participantWindow } from '../../core/dsl'
 import { prepareScanpath, SIMILARITY, type SimilarityMethod } from '../../core/scanpathSimilarity'
 
 const params = [
@@ -32,6 +33,7 @@ export function defineScanpathSimilarityMetric(spec: {
     id: spec.id,
     label: spec.label,
     description: spec.description,
+    emptyWhen: 'Both scanpaths of the pair are empty (within the time range): nothing to compare.',
     unit: '',
     category: 'scanpath',
     rawShape: 'participant-pair-matrix',
@@ -51,8 +53,7 @@ export function defineScanpathSimilarityMetric(spec: {
         scope.participantIds,
         aois,
         collapsed,
-        scope.timeStart ?? 0,
-        scope.timeEnd ?? 0,
+        index => participantWindow(scope, index),
       )
       return {
         matrix: pairMatrix(entries.map(e => prepareScanpath(e.scanpath)), SIMILARITY[spec.method]),

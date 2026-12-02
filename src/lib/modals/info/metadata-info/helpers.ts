@@ -8,6 +8,7 @@ import type { DataCapabilities } from '$lib/data/types'
 import type { EventBufferReader } from '$lib/data/binary'
 import type { ErrorRecord } from '$lib/errors'
 import type { FileInputType, FileMetadataType } from '$lib/data/ingest/types'
+import { sumFileSizes } from '$lib/shared/format'
 import { describePairingError } from '$lib/data/intervalPairing'
 
 type MetadataSource = Pick<DataType, 'aois' | 'participants' | 'stimuli'> & {
@@ -138,10 +139,6 @@ export function formatMetadataDate(isoString: string): string {
 
 export function buildMetadataExportFileName(date: Date): string {
   return `GazePlotter_Metadata_${date.toISOString().split('T')[0]}.csv`
-}
-
-export function sumFileSizes(fileSizes: readonly number[]): number {
-  return fileSizes.reduce((sum, size) => sum + size, 0)
 }
 
 export function isCurrentParsingSameAsSource(
@@ -405,11 +402,10 @@ export function buildMetadataCsvReport(
     lines.push(
       `Column Delimiter,"${JSON.stringify(input.fileMetadata.parseSettings.columnDelimiter)}"`
     )
-    if ('userInputSetting' in input.fileMetadata.parseSettings) {
-      lines.push(
-        `User Input Setting,${input.fileMetadata.parseSettings.userInputSetting || '(empty)'}`
-      )
+    if (input.fileMetadata.parseSettings.userInputSetting) {
+      lines.push(`Answer,${csvCell(input.fileMetadata.parseSettings.userInputSetting)}`)
     }
+    for (const note of input.fileMetadata.warnings ?? []) lines.push(`Note,${csvCell(note)}`)
   }
 
   if (input.dataExclusions.length > 0) {

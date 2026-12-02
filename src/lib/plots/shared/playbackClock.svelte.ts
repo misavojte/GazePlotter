@@ -7,6 +7,7 @@
  * inside its span so frames never drift from the fixations; clocks sharing a
  * video outside one run pause each other.
  */
+import { clamp } from '$lib/shared/math'
 import { SvelteMap } from 'svelte/reactivity'
 import { sessionScoped } from '$lib/session/context'
 
@@ -152,7 +153,7 @@ export class PlaybackClock {
   seek(time: number): void {
     const { start, end } = this.span
     this.atRest = false
-    this.time = Math.min(Math.max(time, start), Math.max(start, end))
+    this.time = clamp(time, start, Math.max(start, end))
     this.lastAt = performance.now()
     const v = this.video
     if (v && this.playing) this.syncVideo(v, this.time, true)
@@ -249,7 +250,7 @@ export class PlaybackClock {
     const v = this.video
     if (!v || this.videoShared()) return
     v.el.pause()
-    const local = Math.min(Math.max(t - v.offset, 0), Math.max(0, durationMs(v.el) - 1))
+    const local = clamp(t - v.offset, 0, Math.max(0, durationMs(v.el) - 1))
     v.el.currentTime = Math.max(local / 1000, 0.001)
   }
 }

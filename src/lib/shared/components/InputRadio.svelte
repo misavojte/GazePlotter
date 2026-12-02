@@ -189,15 +189,15 @@
     left: 3px;
     top: 50%;
     transform: translateY(-50%) scale(0);
-    background: var(--c-brand);
-    border: 1px solid var(--c-brand);
+    background: var(--c-on);
+    border: 1px solid var(--c-on);
     border-radius: 50%;
     box-sizing: border-box;
     transition: transform var(--transition-fast) ease-out;
   }
 
   input[type='radio']:checked + label::before {
-    border-color: var(--c-brand);
+    border-color: var(--c-on);
   }
 
   input[type='radio']:checked + label::after {
@@ -206,6 +206,6 @@
   }
 
   input[type='radio']:focus-visible + label::before {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-brand) 35%, transparent);
+    box-shadow: 0 0 0 2px var(--c-info);
   }
 </style>

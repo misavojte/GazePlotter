@@ -14,7 +14,7 @@ import type { MatrixLayout } from '$lib/plots/shared'
 // `filledArcs` = the dots (data pass), `strokedArcs` = the rings (overlay pass).
 import { canvasRecorder as recorder } from './helpers/canvasRecorder'
 
-const LAYOUT = { xOffset: 10, yOffset: 20, cellSize: 100 } as MatrixLayout
+const LAYOUT = { xOffset: 10, yOffset: 20, cellWidth: 100, cellHeight: 100 } as MatrixLayout
 
 /** 3 metrics x 3 participants. p1 has a NaN on metric 2. */
 function result(participantIds: readonly number[] = [11, 22, 33]): MetricCorrelationResult {

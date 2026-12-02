@@ -5,6 +5,7 @@
  * texture, rasterised once per data/appearance change and memoised per data
  * object, so a resize only re-blits it.
  */
+import { clamp } from '$lib/shared/math'
 import { convertToHex, hexToRgb } from '$lib/color/conversions'
 import {
   alignToPixelCenter,
@@ -12,13 +13,13 @@ import {
   strokeCrosshairGuides,
   type PixelLayer,
 } from '$lib/plots/shared/canvasUtils'
-import { FONT_PRIMARY, GRIDLINE_SECONDARY, PLOT_TICK_LABEL_GAP } from '$lib/plots/shared/const'
+import { FONT_PRIMARY, GRIDLINE_SECONDARY, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from '$lib/plots/shared/const'
 import type { CursorRead } from '$lib/plots/shared/cursorMarks'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trackOnlyHit } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef, type KitChrome, type SceneContext } from '$lib/plots/shared/kit'
 import { packRgb } from '$lib/plots/shared/matrixTexture'
-import { indexTicks } from '$lib/plots/shared/ticks'
+import { indexTicksFor } from '$lib/plots/shared/ticks'
 import { RECURRENCE_LAYOUT } from '../const'
 import type { RecurrenceData, RecurrenceHighlight, RecurrenceMasking } from '../types'
 import { fixationAt, fixationMidpoint } from './collector'
@@ -183,7 +184,7 @@ function recurrenceScene(input: RecurrenceInput, { frame }: SceneContext) {
       if (durations[i] > maxDuration) maxDuration = durations[i]
     }
   }
-  const res = Math.max(1, Math.min(n, MAX_TEXTURE_PX))
+  const res = clamp(n, 1, MAX_TEXTURE_PX)
 
   return {
     data,
@@ -241,7 +242,8 @@ function drawMatrix(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
 function drawOriginLabel(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
   ctx.save()
   ctx.font = `${FONT_PRIMARY.SIZE}px ${FONT_PRIMARY.FAMILY}`
-  ctx.fillStyle = FONT_PRIMARY.COLOR
+  // A tick value like the others on both axes.
+  ctx.fillStyle = SCALE_TEXT_COLOR
   ctx.textAlign = 'right'
   ctx.textBaseline = 'hanging'
   ctx.fillText('1', s.x - PLOT_TICK_LABEL_GAP, s.y + s.side + PLOT_TICK_LABEL_GAP)
@@ -332,21 +334,24 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
   // No fit guard: a dense matrix draws as a texture. The placeholders are no
   // data and a matrix that is recurrent everywhere.
   chrome: (input): KitChrome => {
+    if (input.noWindow) return { placeholder: input.noWindow }
     const n = input.data?.fixationCount ?? 0
     if (n < 2) return { placeholder: FEWER_THAN_TWO }
     // Fixation k sits ON its tick: 1 at the axis line, N on the opposite border.
     // The axes share fixation 1 at the origin, so neither labels it: one "1" sits
     // off the corner instead (drawOriginLabel).
-    const xTicks = indexTicks(n, L.tickCount, { labelFirst: false })
-    const yTicks = indexTicks(n, L.tickCount, { invert: true, labelFirst: false })
+    // Extended Wilkinson for each axis's real length, whole fixation numbers only.
+    const xTicks = indexTicksFor(n, { labelFirst: false })
+    const yTicks = indexTicksFor(n, { invert: true, labelFirst: false, orientation: 'vertical' })
     return {
-      // The opposite edges mirror the ticks without labels. '1' reserves room for
+      // '1' reserves room for
       // the origin label drawAboveAxes puts in both gutters.
       axes: {
-        bottom: { ticks: xTicks, title: 'Fixation j', reserve: ['1'] },
-        left: { ticks: yTicks, title: 'Fixation i', reserve: ['1'] },
-        top: { ticks: { positions: xTicks.positions } },
-        right: { ticks: { positions: yTicks.positions } },
+        bottom: { ticksFor: xTicks, title: 'Fixation j', reserve: ['1'] },
+        left: { ticksFor: yTicks, title: 'Fixation i', reserve: ['1'] },
+        // The two index axes are the only lines; a closing box and mirrored
+        // ticks would repeat them.
+        outline: 'axes',
       },
       gutters: { aspect: 1, pad: { top: L.edgePadPx, right: L.edgePadPx } },
       placeholder: input.warning,

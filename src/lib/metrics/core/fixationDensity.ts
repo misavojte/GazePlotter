@@ -1,7 +1,8 @@
 /**
- * The fixation-density measure, canvas-free: weights splatted onto a grid in
- * gaze units, then blurred by a separable tapered Gaussian. Peak-normalised, so
- * a lone fixation of weight w peaks at w and the map keeps the weight's unit.
+ * The fixation-density measure, canvas-free: each fixation stamps a round
+ * tapered Gaussian onto a grid in gaze units, at its exact position, reaching a
+ * disc of its radius and nothing beyond. Peak-normalised, so a lone fixation of
+ * weight w peaks at w and the map keeps the weight's unit.
  * Shared by the heat map and the heat map overlap metric, so both use one
  * kernel, one Auto radius and one map extent.
  */
@@ -13,7 +14,7 @@ import type { StimulusMedia } from '$lib/data/types'
 import { fillWindowFrame, segmentInRange, type WindowFrame } from './dsl'
 import { percentileSorted } from './numeric'
 
-/** The located fixations of some participants on one stimulus within a time range. */
+/** The located fixations of some participants on one stimulus, each within their own time window. */
 export interface ScopedFixations {
   xs: Float32Array
   ys: Float32Array
@@ -39,8 +40,8 @@ export function scopedFixations(
   spatial: Float32Array,
   stimulusId: number,
   participantIds: readonly number[],
-  timeStart: number,
-  timeEnd: number,
+  /** Each participant's own time window, parallel to `participantIds` (end 0 = open). */
+  windows: readonly { timeStart: number; timeEnd: number }[],
   weight: 'duration' | 'count'
 ): ScopedFixations {
   let capacity = 0
@@ -64,6 +65,7 @@ export function scopedFixations(
     const { startIndex, endIndex } = reader.getFixationRange(stimulusId, participantIds[p])
     const rStart = reader.getParticipantStartTime(stimulusId, participantIds[p])
     const rEnd = reader.getParticipantEndTime(stimulusId, participantIds[p])
+    const { timeStart, timeEnd } = windows[p]
     for (let k = startIndex; k < endIndex; k++) {
       const i = fixIdx[k]
       const base = i * SEGMENT_STRIDE
@@ -147,21 +149,36 @@ export function gridFor(
 }
 
 /**
- * One side of the separable kernel, taps at 0, cell, 2 cell, ... : a Gaussian
- * shifted and rescaled to be 1 at the centre and exactly 0 at the radius, so the
- * map has no faint rim where a plain truncated Gaussian would stop at 1.1 %.
+ * e^x from + and × only, which every JS engine rounds the same way (Math.exp
+ * is not correctly rounded and differs between engines), so a map and the
+ * metric built on it are bit-identical in every browser. Halves x until it is
+ * small, sums the Taylor series, squares back: within 1e-13 relative for
+ * |x| ≤ 40, far past the kernel's range.
  */
-export function kernelTaps(radius: number, cell: number): Float32Array {
-  const sigma = radius * SIGMA_PER_RADIUS
-  const floor = Math.exp(-0.5 / (SIGMA_PER_RADIUS * SIGMA_PER_RADIUS))
-  const reach = Math.floor(radius / cell)
-  const taps = new Float32Array(reach + 1)
-  for (let k = 0; k <= reach; k++) {
-    const d = k * cell
-    const g = Math.exp(-(d * d) / (2 * sigma * sigma))
-    taps[k] = Math.max(0, (g - floor) / (1 - floor))
+export function exactExp(x: number): number {
+  let r = x
+  let halvings = 0
+  while (r > 0.0625 || r < -0.0625) {
+    r *= 0.5
+    halvings++
   }
-  return taps
+  let e = 1 + r * (1 + r * (1 / 2 + r * (1 / 6 + r * (1 / 24 + r * (1 / 120 + r * (1 / 720 + r * (1 / 5040 + r * (1 / 40320 + r / 362880))))))))
+  for (let h = 0; h < halvings; h++) e *= e
+  return e
+}
+
+/** The kernel's value at the radius before the taper: exp(−R² / 2σ²). */
+const RIM = exactExp(-0.5 / (SIGMA_PER_RADIUS * SIGMA_PER_RADIUS))
+
+/**
+ * The kernel at distance d from a fixation of weight 1, by q = (d / R)²: a
+ * Gaussian (sigma = R / 3) shifted and rescaled to be 1 at the centre and
+ * exactly 0 at the radius, so a fixation reaches a disc of radius R with no
+ * faint rim; 0 from the radius on.
+ */
+export function kernelProfile(q: number): number {
+  if (!(q < 1)) return 0
+  return (exactExp((-0.5 * Math.max(0, q)) / (SIGMA_PER_RADIUS * SIGMA_PER_RADIUS)) - RIM) / (1 - RIM)
 }
 
 /** The cell budget forced a cell too coarse for the radius: peaks read low. */
@@ -177,78 +194,202 @@ export function cellCentreOf(grid: GridGeometry, cell: number): { x: number; y: 
 }
 
 /**
- * Bilinear splat: each weight is shared among its four nearest cell centres,
- * which conserves mass and keeps sub-cell position. Shares landing off the grid
- * are dropped (the grid is padded by the radius, so those never reach the extent).
+ * One axis of the Gaussian at offsets m = 0, 1, 2, … from a start offset d0
+ * (cell units): exp(k(d0 + m)²) = exp(k d0²) · exp(2k d0)^m · exp(k m²). The
+ * last factor is a table per kernel, the middle a running product, so an axis
+ * costs two exponentials, not one per cell. Writes `count` factors into `out`.
  */
-export function splatFixations(
+function gaussianAxis(k: number, d0: number, count: number, table: Float64Array, out: Float64Array): void {
+  let g = exactExp(k * d0 * d0)
+  const step = exactExp(2 * k * d0)
+  for (let m = 0; m < count; m++) {
+    out[m] = g * table[m]
+    g *= step
+  }
+}
+
+/** exp(k m²) for m = 0 … length − 1, for the last kernel used (playback reuses it every frame). */
+let squaresKey = NaN
+let squares = new Float64Array(0)
+function squareTable(k: number, length: number): Float64Array {
+  if (k !== squaresKey || squares.length < length) {
+    squares = new Float64Array(Math.max(length, squares.length))
+    for (let m = 0; m < squares.length; m++) squares[m] = exactExp(k * m * m)
+    squaresKey = k
+  }
+  return squares
+}
+
+let columnFactors = new Float64Array(0)
+let rowFactors = new Float64Array(0)
+
+/**
+ * Add each fixation's kernel (see kernelProfile) to `out`, at the distance
+ * from its exact position to each cell centre, over the cells inside its
+ * radius. Round by construction, so the map is exactly 0 wherever no fixation
+ * is within the radius. Cells off the grid are skipped (the grid is padded by
+ * the radius, so those never reach the extent). The untapered Gaussian is the
+ * product of an x and a y factor, so each cell costs a multiply and a subtract.
+ */
+export function stampFixations(
   xs: Float32Array,
   ys: Float32Array,
   ws: Float32Array,
   count: number,
   grid: GridGeometry,
+  radius: number,
   out: Float32Array
 ): void {
   const { x0, y0, cell, cols, rows } = grid
   const inv = 1 / cell
+  const reach = radius * inv
+  const reach2 = reach * reach
+  if (!(reach2 > 0)) return
+  const sigma = reach * SIGMA_PER_RADIUS
+  const k2 = -0.5 / (sigma * sigma)
+  const span = 2 * Math.ceil(reach) + 2
+  const table = squareTable(k2, span)
+  if (columnFactors.length < span) {
+    columnFactors = new Float64Array(span)
+    rowFactors = new Float64Array(span)
+  }
+  const gx = columnFactors
+  const gyAt = rowFactors
+  const taper = 1 / (1 - RIM)
   for (let k = 0; k < count; k++) {
     const w = ws[k]
     if (w === 0) continue
-    const gx = (xs[k] - x0) * inv - 0.5
-    const gy = (ys[k] - y0) * inv - 0.5
-    const i0 = Math.floor(gx)
-    const j0 = Math.floor(gy)
-    const fx = gx - i0
-    const fy = gy - j0
-    if (j0 >= 0 && j0 < rows) {
-      const row = j0 * cols
-      if (i0 >= 0 && i0 < cols) out[row + i0] += w * (1 - fx) * (1 - fy)
-      if (i0 + 1 >= 0 && i0 + 1 < cols) out[row + i0 + 1] += w * fx * (1 - fy)
-    }
-    if (j0 + 1 >= 0 && j0 + 1 < rows) {
-      const row = (j0 + 1) * cols
-      if (i0 >= 0 && i0 < cols) out[row + i0] += w * (1 - fx) * fy
-      if (i0 + 1 >= 0 && i0 + 1 < cols) out[row + i0 + 1] += w * fx * fy
+    // Cell coordinates: cell (i, j) is centred at (i, j).
+    const cx = (xs[k] - x0) * inv - 0.5
+    const cy = (ys[k] - y0) * inv - 0.5
+    const iMin = Math.max(0, Math.ceil(cx - reach))
+    const iMax = Math.min(cols - 1, Math.floor(cx + reach))
+    const jLo = Math.max(0, Math.ceil(cy - reach))
+    const jHi = Math.min(rows - 1, Math.floor(cy + reach))
+    if (iMax < iMin || jHi < jLo) continue
+    gaussianAxis(k2, iMin - cx, iMax - iMin + 1, table, gx)
+    gaussianAxis(k2, jLo - cy, jHi - jLo + 1, table, gyAt)
+    const scaled = w * taper
+    const floor = scaled * RIM
+    for (let j = jLo; j <= jHi; j++) {
+      const dy = j - cy
+      const half = Math.sqrt(Math.max(0, reach2 - dy * dy))
+      const iLo = Math.max(iMin, Math.ceil(cx - half))
+      const iHi = Math.min(iMax, Math.floor(cx + half))
+      const gy = scaled * gyAt[j - jLo]
+      const row = j * cols
+      for (let i = iLo; i <= iHi; i++) {
+        const v = gx[i - iMin] * gy - floor
+        // Exactly on the rim rounding can dip below 0: the kernel is 0 there.
+        if (v > 0) out[row + i] += v
+      }
     }
   }
 }
 
-/**
- * Separable blur of `values` in place: rows into `scratch`, then columns back.
- * Both passes walk memory row by row; zero source cells are skipped, which is
- * most of a fixation map.
- */
-export function blurGaussian(
-  values: Float32Array,
-  grid: GridGeometry,
-  taps: Float32Array,
-  scratch: Float32Array
-): void {
-  const { cols, rows } = grid
-  const reach = taps.length - 1
-  scratch.fill(0)
+/** A reach grid's value where no fixation's ring was stamped. */
+export const OUTSIDE_REACH = -1
+
+/** Cells counted as empty (map value 0), summed over every rectangle from the
+ *  origin, reused between calls: one O(cells) pass makes "is any cell in this
+ *  box empty?" an O(1) question. */
+let emptySums = new Int32Array(0)
+
+function sumEmpty(values: Float32Array, cols: number, rows: number): Int32Array {
+  const stride = cols + 1
+  const size = stride * (rows + 1)
+  if (emptySums.length < size) emptySums = new Int32Array(size)
+  const sums = emptySums
+  sums.fill(0, 0, stride)
   for (let j = 0; j < rows; j++) {
     const row = j * cols
+    const at = (j + 1) * stride
+    sums[at] = 0
+    let line = 0
     for (let i = 0; i < cols; i++) {
-      const v = values[row + i]
-      if (v === 0) continue
-      const lo = Math.max(0, i - reach)
-      const hi = Math.min(cols - 1, i + reach)
-      for (let t = lo; t <= hi; t++) scratch[row + t] += v * taps[t > i ? t - i : i - t]
+      if (values[row + i] === 0) line++
+      sums[at + i + 1] = sums[at - stride + i + 1] + line
     }
   }
-  values.fill(0)
-  for (let j = 0; j < rows; j++) {
-    const lo = Math.max(0, j - reach)
-    const hi = Math.min(rows - 1, j + reach)
-    const src = j * cols
-    for (let t = lo; t <= hi; t++) {
-      const tap = taps[t > j ? t - j : j - t]
-      if (tap === 0) continue
-      const dst = t * cols
-      for (let i = 0; i < cols; i++) {
-        const v = scratch[src + i]
-        if (v !== 0) values[dst + i] += v * tap
+  return sums
+}
+
+/**
+ * Where the edge of "at least one fixation within R" runs between cells: per
+ * cell, 1 − (d / R)² to the nearest fixation of nonzero weight, positive
+ * inside a radius and negative outside, smooth across the rim, where the map
+ * itself just drops to 0. `values` is the map with these fixations stamped.
+ *
+ * Only read on squares between four cell centres that mix empty and covered
+ * cells, and every corner of such a square lies within two cells of the rim
+ * of the fixation that decides it. So only that ring is stamped, and only for
+ * fixations with an empty cell within four cells of their radius (a fixation
+ * deep inside covered ground has no edge to place). Elsewhere the grid is left
+ * as it was (OUTSIDE_REACH where `reach` started). Painting needs no more.
+ */
+export function stampReach(
+  xs: Float32Array,
+  ys: Float32Array,
+  ws: Float32Array,
+  count: number,
+  grid: GridGeometry,
+  radius: number,
+  values: Float32Array,
+  reach: Float32Array
+): void {
+  const { x0, y0, cell, cols, rows } = grid
+  const inv = 1 / cell
+  const r = radius * inv
+  if (!(r > 0)) return
+  const toShare = 1 / (r * r)
+  const outer2 = (r + 2) * (r + 2)
+  const inner2 = r > 2 ? (r - 2) * (r - 2) : -1
+  // Pruning costs one pass over the grid: worth it once the rings would cost more.
+  const prune = count * 8 * Math.PI * r > cols * rows
+  const sums = prune ? sumEmpty(values, cols, rows) : null
+  const stride = cols + 1
+  const box = r + 4
+  for (let k = 0; k < count; k++) {
+    if (ws[k] === 0) continue
+    const cx = (xs[k] - x0) * inv - 0.5
+    const cy = (ys[k] - y0) * inv - 0.5
+    if (sums) {
+      const a = Math.max(0, Math.ceil(cx - box))
+      const b = Math.min(cols, Math.floor(cx + box) + 1)
+      const c = Math.max(0, Math.ceil(cy - box))
+      const d = Math.min(rows, Math.floor(cy + box) + 1)
+      if (b > a && d > c) {
+        const empty = sums[d * stride + b] - sums[c * stride + b] - sums[d * stride + a] + sums[c * stride + a]
+        if (empty === 0) continue
+      }
+    }
+    const jLo = Math.max(0, Math.ceil(cy - r - 2))
+    const jHi = Math.min(rows - 1, Math.floor(cy + r + 2))
+    for (let j = jLo; j <= jHi; j++) {
+      const dy = j - cy
+      const dy2 = dy * dy
+      const row = j * cols
+      const outer = Math.sqrt(Math.max(0, outer2 - dy2))
+      const iLo = Math.max(0, Math.ceil(cx - outer))
+      const iHi = Math.min(cols - 1, Math.floor(cx + outer))
+      // The ring's inner gap on this row, [gapLo, gapHi], is not read.
+      let gapLo = iHi + 1
+      let gapHi = iHi
+      if (inner2 > dy2) {
+        const inner = Math.sqrt(inner2 - dy2)
+        gapLo = Math.floor(cx - inner) + 1
+        gapHi = Math.ceil(cx + inner) - 1
+      }
+      const leftEnd = Math.min(iHi, gapLo - 1)
+      for (let i = iLo; i <= leftEnd; i++) {
+        const dx = i - cx
+        const inside = 1 - (dx * dx + dy2) * toShare
+        if (inside > reach[row + i]) reach[row + i] = inside
+      }
+      for (let i = Math.max(iLo, gapHi + 1, leftEnd + 1); i <= iHi; i++) {
+        const dx = i - cx
+        const inside = 1 - (dx * dx + dy2) * toShare
+        if (inside > reach[row + i]) reach[row + i] = inside
       }
     }
   }

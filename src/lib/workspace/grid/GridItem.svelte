@@ -518,7 +518,6 @@
     border-radius: 50%;
     background: var(--c-white);
     border: 1.5px solid var(--c-info);
-    box-shadow: var(--shadow-sm);
     box-sizing: border-box;
     z-index: 7;
     transition: background var(--transition-fast) ease;

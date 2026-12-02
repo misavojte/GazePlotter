@@ -65,6 +65,18 @@
     --c-black: #1e293b; /* Slate 800: the one ink for all text */
     /* Border: translucent ink for a delicate, premium feel */
     --c-border: color-mix(in srgb, var(--c-black) 10%, transparent);
+    /* Floating layers (menus, modals, popovers): no shadow, a firmer hairline
+       so the layer reads over busy plots. Height is tone, not blur. */
+    --c-border-overlay: color-mix(in srgb, var(--c-black) 16%, transparent);
+    /* Dense controls are soft wells: a faint fill and a hairline that firms
+       on hover. A field reads as a field by its fill, value and caret. */
+    --c-well: color-mix(in srgb, var(--c-black) 3%, var(--c-white));
+    --c-well-edge: color-mix(in srgb, var(--c-black) 9%, transparent);
+    --c-well-edge-hover: color-mix(in srgb, var(--c-black) 22%, transparent);
+    --c-well-edge-strong: color-mix(in srgb, var(--c-black) 36%, transparent);
+    /* The one "on" colour for checks and chosen states: the brand, the same
+       red the menus' chosen radios use. */
+    --c-on: var(--c-brand);
 
     /* Status hues dark enough to be text on white (WCAG AA), from the same
        Tailwind family as the slate greys. Tints derive via color-mix. */
@@ -103,6 +115,8 @@
     --leading-relaxed: 1.5;
 
     --rounded: 4px;
+    /* Fields, rows and buttons in dense panels: one radius. */
+    --rounded-field: 6px;
     --rounded-md: 8px;
     --rounded-lg: 20px;
     --menu-border-color: var(--c-border);
@@ -111,6 +125,13 @@
     --transition-fast: 120ms;
     --transition-normal: 200ms;
     --transition-slow: 300ms;
+    /* Material 3's standard easing: quick out, soft landing. */
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+    /* State layer: every interactive surface darkens by the ink at these
+       opacities, one rule instead of per-component hover colours. */
+    --state-hover: 0.05;
+    --state-pressed: 0.08;
 
     /* Spacing Tokens */
     --spacing-xxs: 4px;
@@ -119,12 +140,5 @@
     --spacing-md: 16px;
     --spacing-lg: 24px;
     --spacing-xl: 32px;
-
-    /* Elevation Tokens (ink-based shadows) */
-    --shadow-sm: 0 1px 2px 0 color-mix(in srgb, var(--c-black) 5%, transparent);
-    --shadow: 0 1px 3px 0 color-mix(in srgb, var(--c-black) 10%, transparent), 0 1px 2px -1px color-mix(in srgb, var(--c-black) 10%, transparent);
-    --shadow-md: 0 4px 6px -1px color-mix(in srgb, var(--c-black) 8%, transparent), 0 2px 4px -2px color-mix(in srgb, var(--c-black) 4%, transparent);
-    --shadow-lg: 0 10px 15px -3px color-mix(in srgb, var(--c-black) 8%, transparent), 0 4px 6px -4px color-mix(in srgb, var(--c-black) 4%, transparent);
-    --shadow-xl: 0 20px 25px -5px color-mix(in srgb, var(--c-black) 10%, transparent), 0 8px 10px -6px color-mix(in srgb, var(--c-black) 5%, transparent);
   }
 </style>

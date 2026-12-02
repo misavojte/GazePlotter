@@ -276,7 +276,7 @@ describe('metadata-info helpers', () => {
     expect(csv).toContain('Section,Source Parsing')
     expect(csv).toContain('Status,SUCCESS')
     expect(csv).toContain('Parse Duration,DURATION(3)')
-    expect(csv).toContain('User Input Setting,manual')
+    expect(csv).toContain('Answer,"manual"')
     expect(csv).toContain('Distinct Event Channels,1')
     expect(csv).toContain('Total Events,2')
     expect(csv).toContain('Section,Events per Stimulus')

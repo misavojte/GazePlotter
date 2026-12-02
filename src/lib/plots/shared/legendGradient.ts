@@ -5,14 +5,16 @@
  * Designed to be plot-agnostic.
  */
 
-import { strokeCrispRect, strokeParallelLines } from '$lib/plots/shared/canvasUtils'
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
-import { GRIDLINE_PRIMARY, LEGEND_FONT } from './const'
-import { COLOR_FALLBACKS } from '$lib/color'
+import { groupThousands, typographicMinus } from '$lib/shared/format'
+import { clamp } from '$lib/shared/math'
+import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
+import { LEGEND_FONT } from './const'
+import { COLOR_FALLBACKS, UI_COLORS, rampGradientStops, type ColorRamp } from '$lib/color'
 import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
 
 /** Max wrapped lines for the colorbar title before it ellipsises (bounds the
@@ -20,11 +22,18 @@ import { estimateTextWidth, wrapTextToWidth } from '$lib/shared/textMeasure'
 const MAX_LEGEND_TITLE_LINES = 2
 
 /**
- * Formats a value for legend text rendering.
- * Rounds to a maximum of 3 decimal places and strips trailing zeros.
+ * Decimals that resolve the bar's span to about three significant digits:
+ * 100 to 1476.652 reads "100" to "1477", 0 to 1 reads "0" to "1".
  */
-function formatLegendValue(val: number): string {
-  return Number(val.toFixed(3)).toString()
+function legendDecimals(span: number): number {
+  if (!(span > 0) || !Number.isFinite(span)) return 0
+  return clamp(2 - Math.floor(Math.log10(span)), 0, 3)
+}
+
+/** A legend value at `decimals`, trailing zeros stripped, large integers grouped. */
+function formatLegendValue(val: number, decimals: number): string {
+  const rounded = Number(val.toFixed(decimals))
+  return Number.isInteger(rounded) ? groupThousands(rounded) : typographicMinus(rounded.toString())
 }
 
 export interface GradientLegendConfig {
@@ -36,8 +45,8 @@ export interface GradientLegendConfig {
   availableWidth: number
   /** Total available height (determines minimalist vs full mode) */
   availableHeight: number
-  /** Gradient colors */
-  colorScale: string[]
+  /** The bar's ramp */
+  colorRamp: ColorRamp
   /** [min, max] values */
   valueRange: [number, number]
   /** Effective max value (e.g. calculated auto-max) */
@@ -59,6 +68,9 @@ export interface GradientLegendConfig {
    * figure width in that case so the fixed bar centers under the whole plot.
    */
   fixedWidth?: boolean
+  /** The title alone, no bar or value labels: a caption for a figure whose
+   *  colour only echoes values printed in it (the SPLOM's r tint). */
+  titleOnly?: boolean
 }
 
 export interface LegendRect {
@@ -70,13 +82,15 @@ export interface LegendRect {
 
 export interface GradientLegendGeometry {
   isMinimalist: boolean
+  /** Title only (see GradientLegendConfig.titleOnly): no bar is drawn. */
+  titleOnly: boolean
   totalHeight: number
   width: number
   x: number
   y: number
 
   // Paint inputs carried from the config so drawing needs only the geometry.
-  colorScale: string[]
+  colorRamp: ColorRamp
   belowMinColor?: string | null
   aboveMaxColor?: string | null
   /** Printed range ends, for the caps' hover notes. */
@@ -110,8 +124,8 @@ const GRADIENT_LEGEND_BAR_HEIGHT = 12
 /** Width of an out-of-bounds end cap flanking the gradient bar. */
 const GRADIENT_LEGEND_CAP_WIDTH = 15
 
-/** Gap between the bottom of the gradient bar and the value labels. */
-const GRADIENT_LEGEND_LABEL_GAP = 10
+/** Gap between the bottom of the gradient bar and the value labels (no tick marks between). */
+const GRADIENT_LEGEND_LABEL_GAP = 4
 
 /** Minimum available height before the legend switches to minimalist mode. */
 const GRADIENT_LEGEND_MINIMALIST_THRESHOLD = 30
@@ -120,17 +134,20 @@ const GRADIENT_LEGEND_MINIMALIST_THRESHOLD = 30
 const GRADIENT_LEGEND_LABELS_MIN_HEIGHT = 35
 
 /**
- * Height of the full gradient legend: title, bar and value labels. With
- * `width`, reserves the lines `title` wraps to; else the 2-line worst case.
+ * Height of the full gradient legend: title, bar and value labels (`titleOnly`:
+ * the title alone). With `width`, reserves the lines `title` wraps to; else the
+ * 2-line worst case.
  */
-export function getGradientLegendRequiredHeight(title?: string, width?: number): number {
+export function getGradientLegendRequiredHeight(title?: string, width?: number, titleOnly = false): number {
   const { SIZE, FAMILY } = LEGEND_FONT
   const lines =
     title !== undefined && width !== undefined
       ? wrapTextToWidth(title, width, SIZE, FAMILY, MAX_LEGEND_TITLE_LINES).length
       : MAX_LEGEND_TITLE_LINES
+  const titleHeight = lines * Math.ceil(SIZE * 1.25)
+  if (titleOnly) return titleHeight
   return (
-    lines * Math.ceil(SIZE * 1.25) +
+    titleHeight +
     (lines ? GRADIENT_LEGEND_TITLE_GAP : 0) +
     GRADIENT_LEGEND_BAR_HEIGHT +
     GRADIENT_LEGEND_LABEL_GAP +
@@ -163,7 +180,9 @@ export function computeGradientLegendGeometry(
   const MINIMALIST_HEIGHT = 8
   const MAX_WIDTH = 300
 
-  const isMinimalist = availableHeight < GRADIENT_LEGEND_MINIMALIST_THRESHOLD
+  const titleOnly = config.titleOnly ?? false
+  // The thresholds size a bar; a caption needs only its own line height.
+  const isMinimalist = !titleOnly && availableHeight < GRADIENT_LEGEND_MINIMALIST_THRESHOLD
 
   // Out-of-bounds caps flank the bar, each only while a value can fall past its end.
   const hasBelowMin = !!config.belowMinColor && valueRange[0] > 0
@@ -173,8 +192,9 @@ export function computeGradientLegendGeometry(
     (hasAboveMax ? GRADIENT_LEGEND_CAP_WIDTH : 0)
   // `fixedWidth` skips the `* 0.8` shortening. The value labels centre on the
   // bar's ends, so the half-label past each end's cap needs room or it leaves the canvas.
-  const minText = formatLegendValue(valueRange[0])
-  const maxText = formatLegendValue(effectiveMaxValue)
+  const decimals = legendDecimals(effectiveMaxValue - valueRange[0])
+  const minText = formatLegendValue(valueRange[0], decimals)
+  const maxText = formatLegendValue(effectiveMaxValue, decimals)
   const hasLabels = !isMinimalist && availableHeight > GRADIENT_LEGEND_LABELS_MIN_HEIGHT
   const overhang = (text: string, cap: number) =>
     hasLabels ? Math.max(0, estimateTextWidth(text, LEGEND_FONT.SIZE, LEGEND_FONT.FAMILY) / 2 - cap) : 0
@@ -205,11 +225,12 @@ export function computeGradientLegendGeometry(
 
     return {
       isMinimalist: true,
+      titleOnly: false,
       totalHeight: MINIMALIST_HEIGHT + 10, // approximate
       width: totalBarWidth,
       x: legendX,
       y,
-      colorScale: config.colorScale,
+      colorRamp: config.colorRamp,
       belowMinColor: config.belowMinColor,
       aboveMaxColor: config.aboveMaxColor,
       minText,
@@ -230,7 +251,7 @@ export function computeGradientLegendGeometry(
   //   Title -> TITLE_GAP -> Gradient bar -> LABEL_GAP -> Value labels
 
   const { SIZE: legendFontSize } = LEGEND_FONT
-  const showTitle = availableHeight >= GRADIENT_LEGEND_MINIMALIST_THRESHOLD
+  const showTitle = titleOnly || availableHeight >= GRADIENT_LEGEND_MINIMALIST_THRESHOLD
   const titleLineHeight = Math.ceil(legendFontSize * 1.25)
   // Wrap the title to the legend's width (≤2 lines); height grows with the
   // line count, and the matrix/heatmap layouts already reserve room for 2.
@@ -244,8 +265,9 @@ export function computeGradientLegendGeometry(
   const BAR_HEIGHT = GRADIENT_LEGEND_BAR_HEIGHT
 
   // Total height the legend block occupies, derived from font size.
-  const requiredHeight =
-    titleHeight + (titleLines.length ? TITLE_GAP : 0) + BAR_HEIGHT + LABEL_GAP + legendFontSize
+  const requiredHeight = titleOnly
+    ? titleHeight
+    : titleHeight + (titleLines.length ? TITLE_GAP : 0) + BAR_HEIGHT + LABEL_GAP + legendFontSize
 
   // Center vertically
   const startY = y + Math.max(0, (availableHeight - requiredHeight) / 2)
@@ -265,7 +287,7 @@ export function computeGradientLegendGeometry(
 
   // Label text configuration
   const labelsObj =
-    hasLabels
+    hasLabels && !titleOnly
       ? {
           min: {
             text: minText,
@@ -282,11 +304,12 @@ export function computeGradientLegendGeometry(
 
   return {
     isMinimalist: false,
+    titleOnly,
     totalHeight: requiredHeight,
     width: totalBarWidth,
     x: legendX,
     y: startY,
-    colorScale: config.colorScale,
+    colorRamp: config.colorRamp,
     belowMinColor: config.belowMinColor,
     aboveMaxColor: config.aboveMaxColor,
     minText,
@@ -309,7 +332,7 @@ export function gradientCapHit(
   geometry: GradientLegendGeometry | null,
   x: number,
   y: number
-): { content: Array<{ key: string; value: string }>; anchorX: number; anchorY: number; cursor: string } | null {
+): { content: TooltipRow[]; anchorX: number; anchorY: number; cursor: string } | null {
   if (!geometry) return null
   const inside = (r: LegendRect | undefined): r is LegendRect =>
     !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
@@ -332,29 +355,55 @@ export function gradientCapHit(
 // ============================================================================
 
 /** The bar or an out-of-bounds end cap: a fill with the crisp legend border. */
-function fillCapRect(ctx: CanvasRenderingContext2D, rect: LegendRect, fill: string | CanvasGradient): void {
-  // Quantize to integers so the fill matches the strokeCrispRect border exactly.
+/** Corner radius (px) of the colorbar's outer ends, the same soft shape as the matrix field's corners. */
+const BAR_RADIUS = 3
+
+/**
+ * A filled bar segment with rounded OUTER corners only (`round` picks the
+ * ends), so the bar and its out-of-range caps join flat and read as one
+ * rounded piece. A hairline in the lightest border grey keeps a near-white end
+ * of the ramp visible on white without drawing a box around the colours.
+ */
+function fillCapRect(
+  ctx: CanvasRenderingContext2D,
+  rect: LegendRect,
+  fill: string | CanvasGradient,
+  round: { left: boolean; right: boolean } = { left: true, right: true }
+): void {
   const x = rect.x | 0
   const y = rect.y | 0
   const w = rect.width | 0
   const h = rect.height | 0
+  const r = Math.min(BAR_RADIUS, h / 2, w / 2)
+  const radii = [round.left ? r : 0, round.right ? r : 0, round.right ? r : 0, round.left ? r : 0]
   ctx.fillStyle = fill
-  ctx.fillRect(x, y, w, h)
-  strokeCrispRect(ctx, x, y, w, h, GRIDLINE_PRIMARY.COLOR, 1)
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, radii)
+  ctx.fill()
+  ctx.strokeStyle = UI_COLORS.BORDER_DEFAULT
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, radii.map(v => Math.max(0, v - 0.5)))
+  ctx.stroke()
 }
 
-/** A bordered left-to-right gradient bar; evenly spaced stops (one colour: it to black). */
-export function drawGradientBar(ctx: CanvasRenderingContext2D, rect: LegendRect, colors: readonly string[]): void {
+/** A bordered left-to-right bar of a ramp: a smooth ramp as a gradient, a
+ *  stepped one as flat bands with hard edges (one colour: it to black). */
+export function drawGradientBar(
+  ctx: CanvasRenderingContext2D,
+  rect: LegendRect,
+  ramp: ColorRamp,
+  round: { left: boolean; right: boolean } = { left: true, right: true }
+): void {
   const x = rect.x | 0
   const gradient = ctx.createLinearGradient(x, 0, x + (rect.width | 0), 0)
-  if (colors.length >= 2) {
-    const last = colors.length - 1
-    for (let i = 0; i <= last; i++) gradient.addColorStop(i / last, colors[i])
+  if (ramp.colors.length >= 2) {
+    for (const [offset, color] of rampGradientStops(ramp)) gradient.addColorStop(offset, color)
   } else {
-    gradient.addColorStop(0, colors[0] || COLOR_FALLBACKS.WHITE)
+    gradient.addColorStop(0, ramp.colors[0] || COLOR_FALLBACKS.WHITE)
     gradient.addColorStop(1, COLOR_FALLBACKS.BLACK)
   }
-  fillCapRect(ctx, rect, gradient)
+  fillCapRect(ctx, rect, gradient, round)
 }
 
 /**
@@ -364,7 +413,7 @@ export function drawGradientLegend(
   ctx: CanvasRenderingContext2D,
   geometry: GradientLegendGeometry
 ): void {
-  const { title, gradientRect, belowMinRect, aboveMaxRect, labels, colorScale } = geometry
+  const { title, gradientRect, belowMinRect, aboveMaxRect, labels, colorRamp } = geometry
   const { FAMILY: fontFamily, COLOR: fontColor } = LEGEND_FONT
 
   // 1. Draw Title (1–2 wrapped lines, stacked from title.y)
@@ -380,12 +429,17 @@ export function drawGradientLegend(
     }
   }
 
+  if (geometry.titleOnly) return
+
   // 2. Draw Gradient Bar (the 2/3-stop palettes, or a sampled ramp of any length)
-  drawGradientBar(ctx, gradientRect, colorScale)
+  // A cap takes over the rounded end on its side.
+  const hasBelow = !!(belowMinRect && geometry.belowMinColor)
+  const hasAbove = !!(aboveMaxRect && geometry.aboveMaxColor)
+  drawGradientBar(ctx, gradientRect, colorRamp, { left: !hasBelow, right: !hasAbove })
 
   // 2b. Out-of-bounds end caps
-  if (belowMinRect && geometry.belowMinColor) fillCapRect(ctx, belowMinRect, geometry.belowMinColor)
-  if (aboveMaxRect && geometry.aboveMaxColor) fillCapRect(ctx, aboveMaxRect, geometry.aboveMaxColor)
+  if (hasBelow) fillCapRect(ctx, belowMinRect!, geometry.belowMinColor!, { left: true, right: false })
+  if (hasAbove) fillCapRect(ctx, aboveMaxRect!, geometry.aboveMaxColor!, { left: false, right: true })
 
   // 3. Draw Layout Labels (Min/Max)
   if (labels) {
@@ -400,13 +454,9 @@ export function drawGradientLegend(
     if (labels.max) {
       ctx.fillText(labels.max.text, labels.max.x, labels.max.y)
     }
-
-    // 4. Draw down-ticks at both ends of the gradient bar
-    const tickY1 = (gradientRect.y + gradientRect.height) | 0
-    const edges = [gradientRect.x | 0, (gradientRect.x + gradientRect.width) | 0]
-    ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
-    ctx.lineWidth = 1
-    strokeParallelLines(ctx, false, 2, i => edges[i] + 0.5, tickY1, tickY1 + 5)
+    // Only the two ends, and no tick marks: each label centres on its end, and
+    // a rounded end curves away from the bar's bottom edge, so a tick there
+    // would hang in the air.
   }
 }
 

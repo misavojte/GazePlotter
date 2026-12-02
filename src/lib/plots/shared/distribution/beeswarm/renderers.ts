@@ -1,9 +1,9 @@
 import {
-  type AdaptiveTimeline,
+  type TimelineDomain,
   getTimelinePositionRatio,
 } from '$lib/plots/shared/timelineUtils'
 import { alignToPixelCenter, strokeParallelLines } from '$lib/plots/shared/canvasUtils'
-import { UI_COLORS, desaturateToWhite } from '$lib/color'
+import { UI_COLORS, dimmedColor } from '$lib/color'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 
 // --- Layout types (this figure's resolved geometry) ---
@@ -14,7 +14,7 @@ export interface BeeswarmLayout {
   plotWidth: number
   plotHeight: number
   orientation: 'horizontal' | 'vertical'
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   items: CategorySlotLayout[]
 }
 
@@ -25,9 +25,6 @@ export interface CategorySlotLayout {
   /** Off the highlight: every mark and the label fade (`dimmedColor`). */
   dimmed?: boolean
 }
-
-/** A slot off the highlight, faded as the Scarf's segments and the legend's items are. */
-export const dimmedColor = (color: string): string => desaturateToWhite(color, 0.85)
 
 // --- Constants ---
 
@@ -367,8 +364,14 @@ function crossLine(
   lineWidth: number
 ): void {
   const v = alignToPixelCenter(valuePx)
-  const lo = alignToPixelCenter(center - halfExtent)
-  const hi = alignToPixelCenter(center + halfExtent)
+  // A thick mark (the mean or median) gets round ends, the soft shape the
+  // swatches and tiles share; the round cap's overhang is taken off the length
+  // so the mark keeps its width. Hairline caps stay square and exact.
+  const round = lineWidth > 1
+  const trim = round ? lineWidth / 2 : 0
+  const lo = alignToPixelCenter(center - halfExtent + trim)
+  const hi = alignToPixelCenter(center + halfExtent - trim)
+  ctx.lineCap = round ? 'round' : 'butt'
   inked(ctx, lineWidth, () => {
     if (layout.orientation === 'vertical') {
       ctx.moveTo(lo, v)
@@ -378,6 +381,7 @@ function crossLine(
       ctx.lineTo(v, hi)
     }
   })
+  ctx.lineCap = 'butt'
 }
 
 /** A line along the value axis, at the slot's centre. */
@@ -466,12 +470,10 @@ export function drawStatisticalOverlay(
       }
     } else {
       const meanPx = valueToPixel(layout, stats.mean)
-      const hasError = stats.count >= 2
-      const error = hasError
-        ? overlayType === 'meanSd'
-          ? stats.sd
-          : stats.sem * 1.96
-        : 0
+      // SD is undefined below two values; the CI below two participants, however many fixations.
+      const spread = overlayType === 'meanSd' ? stats.sd : stats.ci95
+      const hasError = Number.isFinite(spread)
+      const error = hasError ? spread : 0
       if (hasError) {
         const lowPx = valueToPixel(layout, stats.mean - error)
         const highPx = valueToPixel(layout, stats.mean + error)

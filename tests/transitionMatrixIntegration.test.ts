@@ -51,8 +51,7 @@ describe('Transition Matrix Plot Transformer (Integration)', () => {
       stimulusId,
       {},
       TRANSITION_COUNT_INSTANCE_ID,
-      0,
-      0,
+      {},
       true // hideNoAoi = true
     )
 

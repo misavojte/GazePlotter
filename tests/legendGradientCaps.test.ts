@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { smoothRamp, type ColorRamp } from '$lib/color'
 import {
   computeGradientLegendGeometry,
   drawGradientLegend,
@@ -14,7 +15,7 @@ const MINIMAL: GradientLegendConfig = {
   y: 0,
   availableWidth: 400,
   availableHeight: 20,
-  colorScale: ['#000000', '#ffffff'],
+  colorRamp: smoothRamp(['#000000', '#ffffff']),
   valueRange: [0, 5],
   effectiveMaxValue: 5,
   title: 'Value',
@@ -108,6 +109,8 @@ describe('gradient legend out-of-bounds caps', () => {
       expect(cap).toMatchObject({ y: g.gradientRect.y, height: g.gradientRect.height })
     }
     expect(g.labels?.min).toMatchObject({ text: '2', x: g.gradientRect.x })
+    const negative = computeGradientLegendGeometry({ ...MINIMAL, availableHeight: 80, valueRange: [-0.5, 7], effectiveMaxValue: 7 })
+    expect(negative.labels?.min?.text).toBe('−0.5')
     expect(g.labels?.max).toMatchObject({
       text: '7',
       x: g.gradientRect.x + g.gradientRect.width,
@@ -116,22 +119,22 @@ describe('gradient legend out-of-bounds caps', () => {
 })
 
 /** Color stops the legend bar's gradient receives. */
-function barStops(colorScale: string[]): [number, string][] {
+function barStops(colorRamp: ColorRamp): [number, string][] {
   const stops: [number, string][] = []
   const noop = () => {}
   const ctx = {
     createLinearGradient: () => ({ addColorStop: (o: number, c: string) => stops.push([o, c]) }),
     fillRect: noop, strokeRect: noop, beginPath: noop, moveTo: noop, lineTo: noop,
-    stroke: noop, fillText: noop, save: noop, restore: noop,
+    roundRect: noop, fill: noop, stroke: noop, fillText: noop, save: noop, restore: noop,
   } as unknown as CanvasRenderingContext2D
-  drawGradientLegend(ctx, computeGradientLegendGeometry({ ...MINIMAL, colorScale }))
+  drawGradientLegend(ctx, computeGradientLegendGeometry({ ...MINIMAL, colorRamp }))
   return stops
 }
 
 describe('gradient legend bar stops', () => {
   it('keeps the 2- and 3-stop palettes as they were', () => {
-    expect(barStops(['#000000', '#ffffff'])).toEqual([[0, '#000000'], [1, '#ffffff']])
-    expect(barStops(['#000000', '#888888', '#ffffff'])).toEqual([
+    expect(barStops(smoothRamp(['#000000', '#ffffff']))).toEqual([[0, '#000000'], [1, '#ffffff']])
+    expect(barStops(smoothRamp(['#000000', '#888888', '#ffffff']))).toEqual([
       [0, '#000000'],
       [0.5, '#888888'],
       [1, '#ffffff'],
@@ -139,7 +142,18 @@ describe('gradient legend bar stops', () => {
   })
 
   it('spaces a sampled ramp of any length evenly', () => {
-    const ramp = ['#000000', '#333333', '#666666', '#999999', '#cccccc']
+    const ramp = smoothRamp(['#000000', '#333333', '#666666', '#999999', '#cccccc'])
     expect(barStops(ramp).map(s => s[0])).toEqual([0, 0.25, 0.5, 0.75, 1])
+  })
+
+  it('draws a stepped ramp as flat bands with hard edges', () => {
+    expect(barStops({ colors: ['#000000', '#888888', '#ffffff'], stepped: true })).toEqual([
+      [0, '#000000'],
+      [1 / 3, '#000000'],
+      [1 / 3, '#888888'],
+      [2 / 3, '#888888'],
+      [2 / 3, '#ffffff'],
+      [1, '#ffffff'],
+    ])
   })
 })

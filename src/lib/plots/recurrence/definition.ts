@@ -22,10 +22,12 @@ export const recurrencePlotDefinition = definePlot<
     {
       key: 'recurrencePlot:method',
       title: 'Method',
+      stage: 'calculation',
       fields: [
         {
           kind: 'enum',
           key: 'recurrenceMethod',
+          label: 'Recurrence',
           // Spatial methods need spatial data; without it only AOI remains.
           options: ctx =>
             ctx.engine.capabilities.spatial
@@ -37,7 +39,8 @@ export const recurrencePlotDefinition = definePlot<
         {
           kind: 'number',
           key: 'radius',
-          label: 'Radius [gaze units]',
+          label: 'Radius',
+          unit: 'gaze units',
           min: 1,
           max: 500,
           showWhen: methodIs('fixedDistance'),
@@ -51,12 +54,13 @@ export const recurrencePlotDefinition = definePlot<
           showWhen: methodIs('fixedGrid'),
         },
         { kind: 'boolean', key: 'showDuration', label: 'Duration weighting' },
-        { kind: 'number', key: 'minLineLength', label: 'Min line length', min: 2, max: 20 },
+        { kind: 'number', key: 'minLineLength', label: 'Min line length', unit: 'fixations', min: 2, max: 20 },
       ],
     },
     {
       key: 'recurrencePlot:visualization',
       title: 'Visualization',
+      stage: 'display',
       fields: [
         {
           kind: 'enum',

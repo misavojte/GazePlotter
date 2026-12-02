@@ -5,8 +5,9 @@
  * Types have been simplified and consolidated from the previous nested structure.
  */
 
-import type { AdaptiveTimeline } from '$lib/plots/shared'
+import type { TimelineDomain } from '$lib/plots/shared'
 import type { ParticipantScope } from '$lib/data/types'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 
 export type ScarfPlotSettings = ParticipantScope & {
   stimulusId: number
@@ -25,6 +26,13 @@ export type ScarfPlotSettings = ParticipantScope & {
   highlights?: string[]
   timelineStart?: number
   timelineEnd?: number
+  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
+  timelineStartEvent?: string
+  timelineEndEvent?: string
+  timelineStartOccurrence?: number
+  timelineEndOccurrence?: number
+  timelineStartPoint?: 'onset' | 'end'
+  timelineEndPoint?: 'onset' | 'end'
   ordinalStart?: number
   ordinalEnd?: number
   /** Exclude fixations with no AOI coverage from timeline rendering. */
@@ -192,7 +200,7 @@ export interface ScarfGazeSource {
  *
  * @property id - Unique identifier for this scarf data instance
  * @property stimulusId - ID of the stimulus to be plotted
- * @property timeline - AdaptiveTimeline object containing information about the timeline ticks and bounds
+ * @property timeline - TimelineDomain object containing information about the timeline ticks and bounds
  * @property stylingAndLegend - ScarfStyling object containing styling info for rendering segments
  * @property legendData - Group-aware legend data for viewport-driven legend rendering
  * @property participants - array of ScarfParticipant objects containing information about participants
@@ -203,7 +211,7 @@ export type ScarfData = {
   id: number
   stimulusId: number
   participants: ScarfParticipant[]
-  timeline: AdaptiveTimeline
+  timeline: TimelineDomain
   /** Styling data for rendering segments */
   stylingAndLegend: ScarfStyling
   /** Group-aware legend data - geometry is computed at render time based on viewport */
@@ -232,6 +240,8 @@ export type ScarfData = {
    * sits at a constant y. 0 when there is no event band.
    */
   eventZoneConcurrency?: number
+  /** Participants without a time window (an event range their trial lacks): no row, said on the x axis. */
+  leftOut?: LeftOut
 }
 
 export interface ScarfRectStyle {

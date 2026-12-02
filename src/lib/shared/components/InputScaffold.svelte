@@ -1,19 +1,13 @@
 <script lang="ts">
   /**
-   * InputScaffold is a base component that provides consistent styling and structure
-   * for form input components. It handles the layout of labels and input elements,
-   * ensuring consistent spacing and accessibility across all input types.
+   * The label + control frame every input component shares.
    *
-   * This component is used as a wrapper by other input components (Text, Number, File, etc.)
-   * to maintain a consistent look and feel throughout the application.
-   *
-   * @example
-   * ```svelte
-   * <InputScaffold label="Username" id="username">
-   *   <input type="text" />
-   * </InputScaffold>
-   * ```
+   * In a settings pane (`inPaneRow`) a labelled control is one row: the label
+   * in the 120px column, the control beside it, on one 32px band. Elsewhere
+   * the label sits above the control.
    */
+  import { inPaneRow } from './paneRow'
+
   interface Props {
     /** The text label for the input field */
     label: string
@@ -38,12 +32,12 @@
     children,
   }: Props = $props()
 
+  const row = inPaneRow()
 </script>
 
-<div class="input" class:compact={compact} class:fill class:noLabel={!showLabel}>
+<div class="input" class:compact class:fill class:noLabel={!showLabel} class:row={row && showLabel}>
   {#if showLabel}
-    <label class:compact-label={compact} for={id}>{label}</label
-    >
+    <label class:compact-label={compact} for={id}>{label}</label>
   {/if}
   {@render children?.()}
 </div>
@@ -69,6 +63,22 @@
     flex: 1;
   }
 
+  /* Pane row: label column + control column, the control 176px from the pane
+     edge (fields at 48 + 120 + 8). One 32px band per row (28px control + 2px
+     above and below), the pitch of a section row. Top-aligned, with the
+     label centred on the 28px control: a control that carries a line under
+     it (a metric's parameters) keeps its label level. No row hover: only the
+     control responds to a click, so only the control shows hover. */
+  .input.row {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: start;
+    min-height: 32px;
+    padding-block: 2px;
+    box-sizing: border-box;
+  }
+
   label {
     font-size: var(--text-sm);
     font-family: var(--font-small);
@@ -81,5 +91,16 @@
   label.compact-label {
     font-size: var(--text-xs);
     font-family: var(--font-small);
+  }
+
+  .row > label {
+    padding-block: 6px;
+    font-size: var(--text-sm);
+    line-height: 16px;
+    letter-spacing: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
   }
 </style>

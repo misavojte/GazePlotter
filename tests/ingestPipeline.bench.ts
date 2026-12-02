@@ -80,7 +80,7 @@ describe('ingest pipeline throughput', () => {
       await runJob(
         'bench.tsv',
         tobiiBytes,
-        '{"stimulusStartSuffix":"IntervalStart","stimulusEndSuffix":"IntervalEnd"}'
+        'intervals'
       )
     },
     { time: 3000, warmupIterations: 2 }

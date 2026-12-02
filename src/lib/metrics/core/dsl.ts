@@ -35,10 +35,27 @@ export interface GroupScope {
   participantIds: readonly number[]
   timeStart?: number
   timeEnd?: number
+  /**
+   * Each participant's own window, parallel to `participantIds`: a range
+   * anchored on an event differs per trial. Unset, every participant has
+   * `timeStart`/`timeEnd`. Read through {@link participantWindow}. A windowed
+   * projection over them is ALIGNED: window k of each participant starts at
+   * its own window start + k × step (see `runWindowedGroup`).
+   */
+  windows?: readonly { timeStart: number; timeEnd: number }[]
   /** Copied into each per-participant child scope, so a grouped view honors the
    *  same reduced AOI alphabet as a single-participant one. */
   aoiSelectionId?: AoiNarrowing
 }
+
+/** The window of the group's `index`-th participant. */
+export function participantWindow(group: GroupScope, index: number): { timeStart: number; timeEnd: number } {
+  return group.windows?.[index] ?? { timeStart: group.timeStart ?? 0, timeEnd: group.timeEnd ?? 0 }
+}
+
+/** The group's windows as a cache-key fragment. */
+export const windowsKey = (group: GroupScope): string =>
+  group.windows ? group.windows.map(w => `${w.timeStart}-${w.timeEnd}`).join(',') : `${group.timeStart ?? 0}|${group.timeEnd ?? 0}`
 
 /**
  * Row-major M×M, `M === participantIds.length`. A recipe may filter or reorder
@@ -258,6 +275,8 @@ export interface MetricMeta {
   readonly aoiAggregate?: AoiAggregateLabels
   /** See {@link MetricRecipe.sampleSummary}. */
   readonly sampleSummary: boolean
+  /** See {@link MetricRecipe.emptyWhen}. */
+  readonly emptyWhen?: string
 }
 
 export interface Metric { readonly meta: MetricMeta }
@@ -267,6 +286,13 @@ export interface MetricRecipe<P, A> {
   label: string
   unit: string
   description: string
+  /**
+   * When a value is undefined (NaN, an empty cell in a table) rather than a
+   * number, as a sentence a reader can check against the data ("The AOI was
+   * never fixated."). Omitted: the metric always has a value, and nothing
+   * observed is 0. Shown by the codebook and `catalog`.
+   */
+  emptyWhen?: string
   category: string
   rawShape: OutputShape
   /** Reads fixation x/y, so datasets without coordinates hide it like an
@@ -358,7 +384,7 @@ export interface MetricRecipe<P, A> {
   sampleSummary?: boolean
   /**
    * Author-level veto. Receives the full `Projection` — use
-   * `p.kind === 'windowed' ? p.inner : p` when the check applies to the leaf
+   * {@link leafOf}`(p)` when the check applies to the leaf
    * regardless of windowing. Return a non-null reason to reject.
    */
   rejects?: (projection: Projection) => string | null
@@ -397,4 +423,16 @@ export interface MetricRecipe<P, A> {
   /** Required for `rawShape === 'participant-pair-matrix'`, forbidden
    *  otherwise. Returns a row-major M×M matrix plus its axis ordering. */
   scanGroup?(scope: GroupScope, params: P): GroupResult
+}
+
+/**
+ * A latency (time to the first fixation, segment, or event): from the start of
+ * the scope (time 0, or the start of the time range) to the item's onset. An
+ * item already in progress when a time range starts was there from its start,
+ * so its latency is 0. Without a range, onsets before time 0 (allowed in event
+ * files) stay negative. One rule for every latency metric.
+ */
+export function latencyInScope(start: number, frame: WindowFrame): number {
+  const latency = start - frame.windowStart
+  return latency < 0 && frame.windowStart > 0 ? 0 : latency
 }

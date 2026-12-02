@@ -41,3 +41,10 @@ export const METRIC_CORRELATION_VIEWS: {
  * so the cell renders as missing ("—").
  */
 export const MIN_CORRELATION_SAMPLES = 3
+
+/** The diverging scale's endpoints, shared by the heatmap fill and the SPLOM cell tint. */
+export const CORRELATION_NEGATIVE_COLOR = '#2166ac'
+export const CORRELATION_POSITIVE_COLOR = '#ca0020'
+/** Darker variants of the endpoints, for legible coefficient text on the tinted cells. */
+export const CORRELATION_NEGATIVE_TEXT_COLOR = '#1a4a8a'
+export const CORRELATION_POSITIVE_TEXT_COLOR = '#a00015'

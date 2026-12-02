@@ -1,3 +1,4 @@
+import { migrateColorList } from '$lib/color/scale'
 /**
  * The Fixation Heatmap kit (`fixation-heatmap/core/kit.ts`): pure functions,
  * so no canvas host. Build the view's input from a test engine, add the
@@ -15,7 +16,7 @@ import { PLOT_LEGEND_GAP } from '$lib/plots/shared/const'
 import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
-import type { PlayerState, StimulusInput } from '$lib/plots/shared/stimulusSpace'
+import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
 import type { StimulusMedia } from '$lib/data/types'
 
 /** [start, end, x, y] */
@@ -47,7 +48,7 @@ function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: Stimulu
     normalization: 'share',
     radius: 30,
     view: 'heatmap',
-    colorScale: ['#ffeda0', '#fd8d3c', '#bd0026'],
+    colorScale: migrateColorList(['#ffeda0', '#fd8d3c', '#bd0026']),
     scaleMax: 0,
     opacity: 70,
     maskColor: '#000000',
@@ -118,9 +119,8 @@ describe('fixation heatmap kit', () => {
 
   it('settles the gutters: the frame its ticks carve shows exactly those ticks', () => {
     for (const [width, height] of [[500, 450], [333, 271], [900, 380]]) {
-      const { chrome, scene } = sceneOf(inputOf(), width, height)
-      expect(scene.space!.xTicks).toEqual(chrome.axes.bottom?.ticks)
-      expect(scene.space!.yTicks).toEqual(chrome.axes.left?.ticks)
+      const { chrome, frame } = sceneOf(inputOf(), width, height)
+      expect(chrome.axes).toEqual(stimulusAxes(chrome.world!, frame.width, frame.height))
     }
   })
 

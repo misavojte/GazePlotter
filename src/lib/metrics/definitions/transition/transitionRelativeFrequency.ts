@@ -12,6 +12,7 @@ defineTransitionMetric<Params>({
     'expressed as a percentage. Matrix sums to 100% per participant.',
   unit: '%',
   measurementClass: 'intensive',
+  emptyWhen: 'There is no transition at all (within the time range or window).',
   searchTags: ['transition', 'frequency', 'relative', 'percent', 'proportion', 'aoi', 'pair'],
   onTransition: (acc, cellIdx) => { acc.matrix[cellIdx]++ },
   finalize: acc => {
