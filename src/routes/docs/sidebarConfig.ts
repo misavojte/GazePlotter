@@ -361,7 +361,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Headless GazePlotter',
         href: '/docs/advanced/headless',
         seoTitle: 'Eye-Tracking Metrics from the Command Line',
-        description: 'Compute eye-tracking metrics without the app: the gazeplotter command line replays a saved Analysis (renames, merges, selections, metrics) on new recordings, for R, Python, and AI pipelines.'
+        description: 'Compute eye-tracking metrics tables from recordings on the command line, with the same code as the app: for scripts, R, Python, and AI agents.'
       },
     ],
   },
