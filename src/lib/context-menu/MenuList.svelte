@@ -1,18 +1,24 @@
 <script lang="ts">
   import Check from 'lucide-svelte/icons/check'
   import CircleAlert from 'lucide-svelte/icons/circle-alert'
+  import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import { highlightMenuItem, shouldCloseMenuOnAction } from './behavior'
   import { useContextMenu } from './contextMenuState.svelte'
   import {
     type MenuInteractiveItem,
     type MenuItem,
+    isMenuComponentItem,
     isMenuDivider,
     isMenuFlyoutItem,
   } from './types'
-  import ContextSubMenu from './ContextSubMenu.svelte'
+  import { MENU_MAX_HEIGHT } from './const'
+  import { flyoutPlacement } from './layout'
+  import MenuList from './MenuList.svelte'
+  import MenuPanel from './MenuPanel.svelte'
 
   /**
-   * One menu level's item list: dividers, flyout anchors, and action items.
+   * One menu level's item list: dividers, action items, and flyout rows, which
+   * open the next level (a nested list or a component) in its own panel.
    * Shared by the main menu and every submenu, so items render and behave
    * identically at every depth. Enter/Space need no handling here: the items
    * are native buttons, which activate on those keys by themselves.
@@ -36,18 +42,20 @@
 
   const contextMenuState = useContextMenu()
 
-  // Which flyout on this level is open.
-  let activeItemLabel = $state<string | null>(null)
+  // The open flyout on this level, placed when its row was clicked.
+  let open = $state<{ label: string; x: number; y: number; width: number } | null>(null)
 
   // Reset when a new menu session opens, so a fresh menu doesn't inherit the
   // previous session's open flyout during the fade transition.
   $effect(() => {
     if (contextMenuState.current) {
-      activeItemLabel = null
+      open = null
     }
   })
 
-  const handleItemClick = (it: MenuInteractiveItem) => {
+  const close = () => contextMenuState.reset()
+
+  const handleItemClick = (it: MenuInteractiveItem, row: HTMLElement) => {
     if (it.disabled) return
 
     if (it.value !== undefined) {
@@ -62,8 +70,13 @@
       highlightMenuItem(items, it.label)
     }
 
-    if (shouldCloseMenuOnAction(it)) {
-      contextMenuState.reset()
+    if (isMenuFlyoutItem(it)) {
+      open =
+        open?.label === it.label || it.label === undefined
+          ? null
+          : { label: it.label, ...flyoutPlacement(it, row.getBoundingClientRect()) }
+    } else if (shouldCloseMenuOnAction(it)) {
+      close()
     }
   }
 </script>
@@ -76,28 +89,23 @@
       {:else}
         <li class="divider" role="presentation"></li>
       {/if}
-    {:else if isMenuFlyoutItem(it)}
-      <ContextSubMenu
-        item={it}
-        siblings={items}
-        {parentZIndex}
-        isOpen={activeItemLabel === it.label}
-        onToggle={() =>
-          (activeItemLabel =
-            activeItemLabel === it.label ? null : (it.label ?? null))}
-      />
     {:else}
       {@const showIndicator =
         selectionMode !== undefined && it.value !== undefined}
+      {@const flyout = isMenuFlyoutItem(it) ? it : null}
+      {@const isOpen = flyout !== null && open !== null && open.label === it.label}
       <li class:has-secondary={!!it.secondaryAction}>
         <button
           role="menuitem"
+          aria-haspopup={flyout ? 'true' : undefined}
+          aria-expanded={flyout ? isOpen : undefined}
+          class:active={isOpen}
           class:selected={it.isHighlighted}
           class:has-secondary={!!it.secondaryAction}
           disabled={it.disabled}
           onclick={e => {
             e.stopPropagation()
-            handleItemClick(it)
+            handleItemClick(it, e.currentTarget.parentElement!)
           }}
         >
           {#if showIndicator}
@@ -137,7 +145,42 @@
           {#if it.shortcut}
             <span class="item-shortcut">{it.shortcut}</span>
           {/if}
+          {#if flyout}
+            <ChevronRight class="arrow" size={14} strokeWidth={2} aria-hidden="true" />
+          {/if}
         </button>
+        {#if flyout && open && isOpen}
+          <MenuPanel
+            host="gp-context-menu-portal-host"
+            x={open.x}
+            y={open.y}
+            zIndex={parentZIndex + 1}
+            width={open.width}
+            maxHeight={`${MENU_MAX_HEIGHT}px`}
+          >
+            {#if isMenuComponentItem(flyout)}
+              {@const Flyout = flyout.component}
+              <div
+                class="custom"
+                onclick={e => e.stopPropagation()}
+                onkeydown={e => e.stopPropagation()}
+                role="presentation"
+              >
+                <Flyout
+                  item={flyout}
+                  {...flyout.componentProps}
+                  onAction={(data: unknown) => {
+                    if (typeof data === 'string' || data === undefined) flyout.onAction?.(data)
+                    close()
+                  }}
+                  {close}
+                />
+              </div>
+            {:else}
+              <MenuList items={flyout.children} parentZIndex={parentZIndex + 1} />
+            {/if}
+          </MenuPanel>
+        {/if}
         {#if it.secondaryAction}
           {@const SecIcon = it.secondaryAction.icon}
           <button
@@ -148,7 +191,7 @@
             onclick={ev => {
               ev.stopPropagation()
               it.secondaryAction!.onAction()
-              contextMenuState.reset()
+              close()
             }}
           >
             <SecIcon size={13} strokeWidth={1.5} />
@@ -244,7 +287,8 @@
     outline-offset: -2px;
   }
 
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled),
+  button.active {
     background: var(--c-lightgrey);
     color: var(--c-black);
   }
@@ -259,7 +303,8 @@
     background: color-mix(in srgb, var(--c-brand) 6%, var(--c-white));
   }
 
-  button.selected:hover {
+  button.selected:hover,
+  button.selected.active {
     background: color-mix(in srgb, var(--c-brand) 10%, var(--c-white));
   }
 
@@ -326,6 +371,17 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A flyout row's chevron, at the row's end. */
+  button :global(.arrow) {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: var(--c-darkgrey);
+  }
+
+  .custom {
+    padding: 8px 12px;
   }
 
   .item-shortcut {

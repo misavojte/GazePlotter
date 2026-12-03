@@ -18,7 +18,7 @@
   const tooltipAction = useTooltipAction()
   import type { MenuComponentBridgeProps } from '$lib/context-menu'
 
-  // The flyout bridge (ContextSubMenuContent) spreads `componentProps` and
+  // The flyout bridge (MenuList) spreads `componentProps` and
   // adds `item`/`onAction`/`close`. We only use `close`; the structured
   // callbacks come through `componentProps` since the bridge's `onAction`
   // can only carry `string | undefined`.
