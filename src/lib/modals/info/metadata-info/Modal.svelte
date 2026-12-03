@@ -2,204 +2,56 @@
   import { onMount } from 'svelte'
   import ModalButtons from '$lib/modals/shared/components/ModalButtons.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { formatFileSize, sumFileSizes } from '$lib/shared/format'
-  import { formatDuration } from '$lib/shared/format'
-  import { Card } from '$lib/shared/components'
-  import MetadataExclusionsSection from './components/MetadataExclusionsSection.svelte'
-  import MetadataFileList from './components/MetadataFileList.svelte'
-  import MetadataMemorySection from './components/MetadataMemorySection.svelte'
-  import MetadataOverviewSection from './components/MetadataOverviewSection.svelte'
-  import MetadataRecentErrorsSection from './components/MetadataRecentErrorsSection.svelte'
-  import MetadataSection from './components/MetadataSection.svelte'
-  import InfoRow from './components/InfoRow.svelte'
+  import { formatDuration, formatFileSize } from '$lib/shared/format'
+  import MetadataReport from './MetadataReport.svelte'
   import {
-    buildMetadataCsvReport,
     buildMetadataExportFileName,
     buildMetadataOverview,
+    buildMetadataReport,
     formatMetadataDate,
     getMetadataMemoryInfo,
     isCurrentParsingSameAsSource,
+    metadataReportCsv,
   } from './helpers'
 
-  const { errorService, ingest, engine, exportService } =
-    getGazePlotterSession()
-  const fileMetadata = $derived(ingest.metadata ?? null)
-  const currentFileInput = $derived(ingest.input)
-  const recentErrors = $derived(errorService.recent)
+  const { errorService, ingest, engine, exportService } = getGazePlotterSession()
 
   let memoryInfo = $state(getMetadataMemoryInfo(performance))
-
-  function updateMemoryInfo(): void {
-    memoryInfo = getMetadataMemoryInfo(performance)
-  }
-
   onMount(() => {
-    updateMemoryInfo()
-    const interval = setInterval(updateMemoryInfo, 2000)
-
-    return () => {
-      clearInterval(interval)
-    }
+    const interval = setInterval(() => (memoryInfo = getMetadataMemoryInfo(performance)), 2000)
+    return () => clearInterval(interval)
   })
 
-  const totalFileSize = $derived(
-    fileMetadata === null ? 0 : sumFileSizes(fileMetadata.fileSizes)
-  )
-
-  const isSameAsSource = $derived(
-    isCurrentParsingSameAsSource(currentFileInput, fileMetadata)
-  )
-
-  const dataOverview = $derived.by(() => {
+  const report = $derived.by(() => {
     void engine.eventVersion // recompute when event occurrence buffers change
-    return buildMetadataOverview(
-      engine.metadata,
-      engine.capabilities,
-      engine.getEventReader()
+    const fileMetadata = ingest.metadata ?? null
+    return buildMetadataReport(
+      {
+        overview: buildMetadataOverview(engine.metadata, engine.capabilities, engine.getEventReader()),
+        memoryInfo,
+        currentFileInput: ingest.input,
+        isSameAsSource: isCurrentParsingSameAsSource(ingest.input, fileMetadata),
+        fileMetadata,
+        hasValidData: engine.hasValidData,
+        recentErrors: errorService.recent,
+        dataExclusions: engine.metadata?.dataExclusions ?? [],
+        merges: engine.metadata?.merges ?? [],
+      },
+      { formatDate: formatMetadataDate, formatDuration, formatFileSize }
     )
   })
-
-  const dataExclusions = $derived(engine.metadata?.dataExclusions ?? [])
 
   function exportMetadata(): void {
     const exportDate = new Date()
     void exportService.exportMetadataReport({
       fileName: buildMetadataExportFileName(exportDate),
-      buildContent: () =>
-        buildMetadataCsvReport(
-          {
-            overview: dataOverview,
-            memoryInfo,
-            currentFileInput,
-            isSameAsSource,
-            fileMetadata,
-            hasValidData: engine.hasValidData,
-            recentErrors,
-            dataExclusions,
-            merges: engine.metadata?.merges ?? [],
-            generatedAt: exportDate.toISOString(),
-          },
-          {
-            formatDate: formatMetadataDate,
-            formatDuration,
-            formatFileSize,
-          }
-        ),
+      buildContent: () => metadataReportCsv(report, exportDate.toISOString()),
     })
   }
 </script>
 
 <div class="container">
-  <MetadataOverviewSection overview={dataOverview} />
-
-  <MetadataExclusionsSection exclusions={dataExclusions} />
-
-  {#if currentFileInput !== null && !isSameAsSource}
-    <MetadataSection title="Current parsing">
-      <MetadataFileList label="Files being processed:" files={currentFileInput} />
-
-      <Card padding="sm" gap="8px">
-        <InfoRow
-          label="Total file size:"
-          value={formatFileSize(sumFileSizes(currentFileInput.fileSizes))}
-        />
-        <InfoRow
-          label="Parse date:"
-          value={formatMetadataDate(currentFileInput.parseDate)}
-        />
-      </Card>
-    </MetadataSection>
-  {/if}
-
-  <MetadataSection title="Source parsing (original eye tracking export)">
-    {#if fileMetadata === null}
-      <Card padding="sm">
-        {#if engine.hasValidData}
-          This data was parsed before GazePlotter version 1.7.0 and original
-          parsing metadata is thus not available.
-        {:else}
-          No data has been loaded.
-        {/if}
-      </Card>
-    {:else if fileMetadata.status === 'failure'}
-      <Card padding="sm" gap="8px" class="failure-details">
-        <InfoRow label="Error message:" value={fileMetadata.userMessage} variant="error" />
-        {#if fileMetadata.debugMessage !== fileMetadata.userMessage}
-          <InfoRow label="Debug message:" value={fileMetadata.debugMessage} />
-        {/if}
-        <InfoRow label="Error ID:" value={fileMetadata.errorId} />
-        {#if fileMetadata.stack}
-          <InfoRow label="Error details:" value={fileMetadata.stack} variant="stack" />
-        {/if}
-      </Card>
-
-      <MetadataFileList label="Files attempted:" files={fileMetadata} />
-
-      <Card padding="sm" gap="8px">
-        <InfoRow label="Total file size:" value={formatFileSize(totalFileSize)} />
-        {#if fileMetadata.attemptedParseDuration !== undefined}
-          <InfoRow
-            label="Attempted parse duration:"
-            value={formatDuration(fileMetadata.attemptedParseDuration)}
-          />
-        {/if}
-        <InfoRow label="Failure date:" value={formatMetadataDate(fileMetadata.parseDate)} />
-      </Card>
-
-      <Card padding="sm" gap="8px">
-        <InfoRow label="GazePlotter version:" value={fileMetadata.gazePlotterVersion} />
-        <InfoRow label="Client:" value={fileMetadata.clientUserAgent} variant="mono" />
-      </Card>
-    {:else}
-      <MetadataFileList label="Files processed:" files={fileMetadata} />
-
-      <Card padding="sm" gap="8px">
-        <InfoRow label="Total file size:" value={formatFileSize(totalFileSize)} />
-        <InfoRow label="Parse duration:" value={formatDuration(fileMetadata.parseDuration)} />
-        <InfoRow label="Parse date:" value={formatMetadataDate(fileMetadata.parseDate)} />
-      </Card>
-
-      <Card padding="sm" gap="8px">
-        <InfoRow label="GazePlotter version:" value={fileMetadata.gazePlotterVersion} />
-        <InfoRow label="Client:" value={fileMetadata.clientUserAgent} variant="mono" />
-      </Card>
-
-      <Card padding="sm" gap="8px">
-        <InfoRow label="Parse settings:" />
-        <div class="settings-container">
-          <InfoRow label="Type:" value={fileMetadata.parseSettings.type} />
-
-          <div class="delimiter-row">
-            <div class="delimiter-item">
-              <InfoRow label="Row delimiter:">
-                <code class="delimiter-value">{JSON.stringify(fileMetadata.parseSettings.rowDelimiter)}</code>
-              </InfoRow>
-            </div>
-            <div class="delimiter-item">
-              <InfoRow label="Column delimiter:">
-                <code class="delimiter-value"
-                  >{JSON.stringify(
-                    fileMetadata.parseSettings.columnDelimiter
-                  )}</code
-                >
-              </InfoRow>
-            </div>
-          </div>
-
-          {#if fileMetadata.parseSettings.userInputSetting}
-            <InfoRow label="Answer:" value={fileMetadata.parseSettings.userInputSetting} />
-          {/if}
-          {#each fileMetadata.warnings ?? [] as note, i (i)}
-            <InfoRow label="Note:" value={note} />
-          {/each}
-        </div>
-      </Card>
-    {/if}
-  </MetadataSection>
-
-  <MetadataRecentErrorsSection errors={recentErrors} />
-  <MetadataMemorySection {memoryInfo} />
-
+  <MetadataReport sections={report} />
   <ModalButtons onApply={exportMetadata} applyLabel="Export Metadata" />
 </div>
 
@@ -208,36 +60,5 @@
     display: flex;
     flex-direction: column;
     max-width: 600px;
-  }
-
-  /* .info-group styles moved to Card.svelte */
-
-  .settings-container {
-    margin-left: 16px;
-    margin-top: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .delimiter-row {
-    display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-
-  .delimiter-row .delimiter-item {
-    flex: 1;
-    min-width: 200px;
-  }
-
-  .delimiter-value {
-    font-family: 'Courier New', monospace;
-    font-size: var(--text-lg);
-  }
-
-  :global(.card.failure-details) {
-    background: color-mix(in srgb, var(--c-error) 5%, var(--c-white));
-    border: 1px solid color-mix(in srgb, var(--c-error) 35%, var(--c-white));
   }
 </style>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ErrorRecord } from '$lib/errors'
 import {
-  buildMetadataCsvReport,
+  buildMetadataReport,
+  metadataReportCsv,
   buildMetadataExportFileName,
   buildMetadataOverview,
   formatMemoryUtilization,
@@ -101,6 +102,11 @@ function createFailureMetadata(
     clientUserAgent: 'Agent/1.0',
     ...overrides,
   }
+}
+
+// The CSV is the report flattened: what the dialog shows, line for line.
+function csvOf(input: Parameters<typeof buildMetadataReport>[0]) {
+  return metadataReportCsv(buildMetadataReport(input, csvFormatters), '2026-03-14T12:00:00.000Z')
 }
 
 describe('metadata-info helpers', () => {
@@ -211,7 +217,7 @@ describe('metadata-info helpers', () => {
   })
 
   it('builds a success CSV report with overview, current parsing, source parsing, and recent errors', () => {
-    const csv = buildMetadataCsvReport(
+    const csv = csvOf(
       {
         overview: overviewWith(
           createMockMetadata({
@@ -260,41 +266,38 @@ describe('metadata-info helpers', () => {
             at: Date.parse('2026-03-14T11:00:00.000Z'),
           },
         ],
-        generatedAt: '2026-03-14T12:00:00.000Z',
-      },
-      csvFormatters
+      }
     )
 
     expect(csv).toContain('GazePlotter Metadata Export')
     expect(csv).toContain('Generated,2026-03-14T12:00:00.000Z')
-    expect(csv).toContain('Section,Current Parsing')
-    expect(csv).toContain('Total File Size,SIZE(300)')
-    expect(csv).toContain('Parse Date,DATE(2026-03-14T10:00:00.000Z)')
+    expect(csv).toContain('Section,Current parsing')
+    expect(csv).toContain('Total file size,SIZE(300)')
+    expect(csv).toContain('Parse date,DATE(2026-03-14T10:00:00.000Z)')
     expect(csv).toContain('Segmented,No')
     expect(csv).toContain('Spatial,No')
     expect(csv).toContain('Event,No')
-    expect(csv).toContain('Section,Source Parsing')
-    expect(csv).toContain('Status,SUCCESS')
-    expect(csv).toContain('Parse Duration,DURATION(3)')
-    expect(csv).toContain('Answer,"manual"')
-    expect(csv).toContain('Distinct Event Channels,1')
-    expect(csv).toContain('Total Events,2')
-    expect(csv).toContain('Section,Events per Stimulus')
-    expect(csv).toContain('"Stimulus1",1,2')
-    expect(csv).toContain('Section,Excluded Data (malformed interval markers)')
+    expect(csv).toContain('Section,Source parsing (original eye tracking export)\n')
+    expect(csv).toContain('Parse duration,DURATION(3)')
+    expect(csv).toContain('Answer,manual')
+    expect(csv).toContain('Event channels,1\n')
+    expect(csv).toContain('Events,2\n')
+    expect(csv).toContain('Stimulus,Event channels,Events')
+    expect(csv).toContain('Stimulus1,1,2')
+    expect(csv).toContain('Section,Excluded data (malformed interval markers)')
     expect(csv).toContain(
-      '"01-c","Recording 16 Y1","started but never ended","365.74"'
+      '01-c,Recording 16 Y1,started but never ended,365.74'
     )
     expect(csv).toContain('Section,Merges (reversible identity corrections)')
-    expect(csv).toContain('"stimulus","0","Stimulus A (copy)","2026-03-14T11:00:00.000Z"')
-    expect(csv).toContain('Section,Recent Errors')
-    expect(csv).toContain('"recoverable"')
+    expect(csv).toContain('stimulus,0,Stimulus A (copy),2026-03-14T11:00:00.000Z')
+    expect(csv).toContain('Section,Recent errors')
+    expect(csv).toContain('recoverable')
     expect(csv).toContain('Memory utilization,25.0% of limit')
   })
 
   it('builds a failure CSV report and omits current parsing when it matches the source input', () => {
     const fileMetadata = createFailureMetadata()
-    const csv = buildMetadataCsvReport(
+    const csv = csvOf(
       {
         overview: buildMetadataOverview(null),
         memoryInfo: {
@@ -313,18 +316,16 @@ describe('metadata-info helpers', () => {
         hasValidData: false,
         recentErrors: [],
         dataExclusions: [],
-        generatedAt: '2026-03-14T12:00:00.000Z',
-      },
-      csvFormatters
+      }
     )
 
-    expect(csv).not.toContain('Section,Current Parsing')
-    expect(csv).toContain('Section,Source Parsing - FAILED')
+    expect(csv).not.toContain('Section,Current parsing')
+    expect(csv).toContain('Section,Source parsing (original eye tracking export): failed')
     expect(csv).toContain('Error ID,99')
-    expect(csv).toContain('Attempted Parse Duration,DURATION(1.5)')
-    expect(csv).toContain('Client,"Agent/1.0"')
-    expect(csv).toContain('Section,Error Stack Trace')
-    expect(csv).toContain('"Error: Column count mismatch"')
+    expect(csv).toContain('Attempted parse duration,DURATION(1.5)')
+    expect(csv).toContain('Client,Agent/1.0')
+    expect(csv).toContain('Error details,')
+    expect(csv).toContain('Error: Column count mismatch')
   })
 
   it('builds export filenames with the ISO calendar date', () => {
