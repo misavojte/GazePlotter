@@ -33,8 +33,6 @@ const NO_AOI = { displayedName: 'Outside', color: 'gray' }
 const SCARF_SETTINGS: ScarfPlotSettings = {
   stimulusId: STIM,
   timeline: 'absolute',
-  absoluteStimuliLimits: [],
-  ordinalStimuliLimits: [],
 }
 
 /** Stimulus 1, participant 0: fixation on AOI 1, then saccade, then blink. */

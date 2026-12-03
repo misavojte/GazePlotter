@@ -162,8 +162,6 @@ describe.skipIf(!RUN)('scarf throughput (base full-extent path)', () => {
     const settings: ScarfPlotSettings = {
       stimulusId: STIM,
       timeline: 'absolute',
-      absoluteStimuliLimits: [],
-      ordinalStimuliLimits: [],
       timelineStart: 0,
       timelineEnd: 0,
     }

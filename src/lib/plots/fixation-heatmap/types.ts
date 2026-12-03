@@ -1,3 +1,4 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
 import type { StimulusBackground } from '$lib/plots/shared/stimulusBackground'
 import type { Rect } from '$lib/data/media/mediaAlignment'
@@ -11,7 +12,7 @@ export type FixationHeatmapNormalization = 'share' | 'mean'
 /** Heatmap: colour rises with the value. Opacity map: a mask that clears as it rises. */
 export type FixationHeatmapViewKind = 'heatmap' | 'opacity'
 /** Playback: during it the map covers the trail ending at the playhead (All: from the range start). */
-export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & {
+export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & TimelineRangeSettings & {
   /** What a fixation adds: its (clipped) duration, or 1 when its midpoint is in range. */
   accumulate: FixationHeatmapAccumulate
   /** Share: each participant's weights over their own total, in %, then averaged.
@@ -31,15 +32,6 @@ export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & 
   showFixations: boolean
   /** The image as is, desaturated, desaturated and faded, or not drawn (Pro Lab's White). */
   background: StimulusBackground
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
 }
 
 /** One contributing participant: W_j > 0. */

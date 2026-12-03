@@ -1,30 +1,32 @@
 import type {
   DataType,
   MergeLogEntry,
+  MergeMember,
   ParticipantsSelection,
 } from '$lib/data/types'
-import { foldParticipantMerge, unfoldParticipantMerge } from './mergeFold'
 import {
   carriedBefore,
+  displayedNameOf,
   dropMergeEntry,
   giveBackMembers,
+  restoreOrderVector,
   type SelectionsOnUnfold,
-  toNested,
-  fromNested,
-  type NestedDataset,
+  toWorking,
+  fromWorking,
+  type WorkingDataset,
 } from './shared'
 
 /**
  * DataType-level participant merge / un-merge (see PLANMERGE.md M3).
  *
- * Bridges the binary segment store to the pure nested-form fold in mergeFold:
- * binary -> nested (binarySegmentsToJsonWithSpatial) -> fold -> binary
- * (jsonSegmentsToBinary), the same battle-tested round-trip the workspace
- * save/load uses. Off the render loop. Also handles the two participant-id-keyed
- * structures the segment fold does not: the `participants` metadata (via the
- * fold's order-vector tombstone) and `participantsSelections` (member ids
- * substituted by the representative, snapshotted for exact reversal). The merge
- * log grows append-only; un-merge is the exact inverse (`unmerge(merge(x)) === x`).
+ * A merge is a lossless, DISJOINT fold: no stimulus has a recording of more
+ * than one of the merged participants, so the representative takes over each
+ * member's recordings (their cells' ranges move in the {@link CellStore}) and
+ * the members are TOMBSTONED: kept in `participants.data`, dropped from the
+ * order vector, never reindexed, so nothing keyed by participant id needs
+ * remapping. `participantsSelections` have member ids substituted by the
+ * representative, snapshotted for exact reversal. The merge log grows
+ * append-only; un-merge is the exact inverse (`unmerge(merge(x)) === x`).
  */
 
 type EventContribution = { stimulus: number; channel: number; boundary: number }
@@ -131,32 +133,43 @@ function foldParticipantSelections(
 }
 
 /**
- * Merge `memberIds` into `representativeId` on the participant axis, operating
- * on the nested working form: folded segments, tombstoned members, remapped
- * selections, and an appended merge-log entry. Throws if not disjoint. The
- * binary boundary lives in the {@link mergeParticipants} wrapper / `foldMerges`,
- * so a whole log replays without re-serializing segments per entry.
- *
- * TAKES OWNERSHIP of `data` and its segment / spatial / event buffers, folding
- * them IN PLACE. Every caller passes a freshly-converted, solely-owned
- * {@link NestedDataset} (`toNested(...)`), so the defensive per-entry clones are
- * pure waste and skipped.
+ * Merge `memberIds` into `representativeId` on the participant axis: moved
+ * recordings, tombstoned members, remapped selections, and an appended
+ * merge-log entry. Throws if not disjoint (two of them with a recording of one
+ * stimulus): a lossy overwrite would break reversibility, and the caller's
+ * overlap gate keeps it from being reached. Works IN PLACE on the working set
+ * (its cells and event buffers are its own).
  */
 export function foldParticipantMergeDataset(
-  data: NestedDataset,
+  data: WorkingDataset,
   representativeId: number,
   memberIds: number[],
   at: number,
   /** The log entry this fold remakes, when it is one that was saved or unwound. */
   recorded?: MergeLogEntry
-): NestedDataset {
-  const { dataset, entry } = foldParticipantMerge(
-    { participants: data.participants, segments: data.segments, spatialData: data.spatialData },
-    representativeId,
-    memberIds,
-    at,
-    true
-  )
+): WorkingDataset {
+  const { cells } = data
+  const members: MergeMember[] = memberIds.map(memberId => {
+    const contributedCounterparts: number[] = []
+    for (let s = 0; s < cells.stimulusCount; s++) {
+      if (cells.isEmpty(s, memberId)) continue
+      if (!cells.isEmpty(s, representativeId)) {
+        throw new Error(
+          `mergeParticipants: overlap on stimulus ${s} — participant ${representativeId} and ${memberId} both have segments; a merge must be disjoint`
+        )
+      }
+      cells.move([s, memberId], [s, representativeId])
+      contributedCounterparts.push(s)
+    }
+    return {
+      id: memberId,
+      displayedName: displayedNameOf(data.participants.data[memberId]),
+      orderIndex: data.participants.orderVector.indexOf(memberId),
+      contributedCounterparts,
+    }
+  })
+  const memberSet = new Set(memberIds)
+  const entry: MergeLogEntry = { op: 'merge', axis: 'participant', representativeId, members, at }
 
   const folded = foldParticipantSelections(
     data.participantsSelections,
@@ -166,7 +179,7 @@ export function foldParticipantMergeDataset(
   const selections = folded.selections
   const before = carriedBefore(folded.before, recorded?.participantsSelectionsBefore)
 
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
   const byMember = foldParticipantEvents(events, representativeId, memberIds)
 
   // Attach each member's event contributions to its log record.
@@ -183,29 +196,22 @@ export function foldParticipantMergeDataset(
 
   return {
     ...data,
-    participants: dataset.participants,
+    // Tombstone: the members leave the order vector and keep their rows and ids.
+    participants: { ...data.participants, orderVector: data.participants.orderVector.filter(id => !memberSet.has(id)) },
     participantsSelections: selections,
-    segments: dataset.segments,
-    spatialData: dataset.spatialData,
     eventData: { ...data.eventData, events },
     merges: [...(data.merges ?? []), fullEntry],
   }
 }
 
-/**
- * Exact inverse of {@link foldParticipantMergeDataset} (nested working form).
- * TAKES OWNERSHIP of `data` and its buffers (unfolds them in place).
- */
+/** Exact inverse of {@link foldParticipantMergeDataset}, in place as well. */
 export function unfoldParticipantMergeDataset(
-  data: NestedDataset,
+  data: WorkingDataset,
   entry: MergeLogEntry,
   selections: SelectionsOnUnfold = 'giveBack'
-): NestedDataset {
-  const restored = unfoldParticipantMerge(
-    { participants: data.participants, segments: data.segments, spatialData: data.spatialData },
-    entry,
-    true
-  )
+): WorkingDataset {
+  for (const member of entry.members)
+    for (const s of member.contributedCounterparts) data.cells.move([s, entry.representativeId], [s, member.id])
 
   let participantsSelections = data.participantsSelections
   if (entry.participantsSelectionsBefore && selections === 'giveBack') {
@@ -223,26 +229,19 @@ export function unfoldParticipantMergeDataset(
     )
   }
 
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
   unfoldParticipantEvents(events, entry)
 
   return {
     ...data,
-    participants: restored.participants,
+    participants: { ...data.participants, orderVector: restoreOrderVector(data.participants.orderVector, entry.members) },
     participantsSelections,
-    segments: restored.segments,
-    spatialData: restored.spatialData,
     eventData: { ...data.eventData, events },
     merges: dropMergeEntry(data.merges, entry),
   }
 }
 
-/**
- * DataType-level participant merge (binary boundary): the pristine
- * {@link foldParticipantMergeDataset} wrapped in a single binary→nested→binary
- * conversion, preserving the `DataType → DataType` contract every caller and
- * test relies on. Returns a NEW DataType; `unmerge(merge(x)) === x`.
- */
+/** {@link foldParticipantMergeDataset} on a `DataType`: returns a new one, the input untouched. */
 export const mergeParticipants = (
   data: DataType,
   representativeId: number,
@@ -250,10 +249,8 @@ export const mergeParticipants = (
   at: number,
   recorded?: MergeLogEntry
 ): DataType =>
-  fromNested(
-    foldParticipantMergeDataset(toNested(data), representativeId, memberIds, at, recorded)
-  )
+  fromWorking(foldParticipantMergeDataset(toWorking(data), representativeId, memberIds, at, recorded))
 
-/** Exact inverse of {@link mergeParticipants} (binary boundary). */
+/** Exact inverse of {@link mergeParticipants}. */
 export const unmergeParticipants = (data: DataType, entry: MergeLogEntry): DataType =>
-  fromNested(unfoldParticipantMergeDataset(toNested(data), entry))
+  fromWorking(unfoldParticipantMergeDataset(toWorking(data), entry))

@@ -273,12 +273,10 @@ describe('AOI Timeline kit', () => {
 describe('AOI Timeline view', () => {
   it('joins the timeline sync only with a fully auto timeline', () => {
     const s = (over: Partial<AoiStreamPlotSettings> = {}) =>
-      ({ stimulusId: 1, absoluteStimuliLimits: [], timelineEnd: 0, ...over }) as AoiStreamPlotSettings
+      ({ stimulusId: 1, timelineEnd: 0, ...over }) as AoiStreamPlotSettings
     expect(isAutoTimeline(s())).toBe(true)
     // A start alone keeps the max auto.
     expect(isAutoTimeline(s({ timelineStart: 100 }))).toBe(true)
     expect(isAutoTimeline(s({ timelineEnd: 300 }))).toBe(false)
-    expect(isAutoTimeline(s({ absoluteStimuliLimits: [[0, 0], [50, 0]] }))).toBe(false)
-    expect(isAutoTimeline(s({ absoluteStimuliLimits: [[0, 0], [0, 300]] }))).toBe(false)
   })
 })

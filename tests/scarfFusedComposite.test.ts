@@ -83,8 +83,6 @@ function buildEngine() {
 const SETTINGS: ScarfPlotSettings = {
   stimulusId: 1,
   timeline: 'absolute',
-  absoluteStimuliLimits: [],
-  ordinalStimuliLimits: [],
   timelineStart: 0,
   timelineEnd: 0,
 }

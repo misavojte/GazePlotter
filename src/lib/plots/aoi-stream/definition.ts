@@ -125,7 +125,6 @@ export const aoiStreamPlotDefinition = definePlot<
     stimulusId: params.stimulusId ?? 0,
     hideEmptyParticipants: false,
     metricInstanceIds: ['absoluteTime-aoi-windowed-500'],
-    absoluteStimuliLimits: [],
     stimuliColorValueRanges: [],
     ...OUT_OF_BOUNDS_COLORS,
     timelineStart: 0,

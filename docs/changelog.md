@@ -2,6 +2,13 @@
 
 ## 1.11.x
 
+### 1.11.1
+
+* *Released on December 6, 2026*
+* **Performance**: On large datasets, merging stimuli or participants, saving with merges, combining workspaces, and per-file CSV export are fast and use little memory.
+* **Fixes**: Scarf Plot and AOI Timeline ignore a hidden time limit from workspaces saved before 1.10.2.
+* **Other Changes**: The Source Metadata CSV matches the report on screen, which now lists merges. Metric lines take `stat` only; the old `statistic=` parameter is gone.
+
 ### 1.11.0
 
 * *Released on December 2, 2026*

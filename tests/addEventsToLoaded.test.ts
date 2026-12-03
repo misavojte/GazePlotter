@@ -1,3 +1,4 @@
+import { emptyEventBuffers, jsonEventsToBinary } from '$lib/data/binary'
 /**
  * Event files imported onto a loaded gaze dataset: the "Add events to the
  * loaded data?" question. Add joins them to the dataset as ONE undo step and
@@ -32,9 +33,9 @@ function gazeDataset(withChannel = false): DataType {
         ? {
             data: [[['Click', 'Clicks', '#123456']], []],
             orderVector: [[0], []],
-            events: [[[[1, 0], []]], []],
+            events: jsonEventsToBinary([[[[1, 0], []]], []]),
           }
-        : { data: [[], []], orderVector: [[], []], events: [[], []] },
+        : { data: [[], []], orderVector: [[], []], events: emptyEventBuffers(2) },
       ...(withChannel ? { capabilities: { segmented: true, spatial: false, event: true } } : {}),
     }
   )

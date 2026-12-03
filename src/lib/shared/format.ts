@@ -12,6 +12,12 @@ export const toFixedMinus = (value: number, decimals: number): string =>
 /** A count with its noun: `countText(1, 'row')` -> "1 row", `countText(0, 'stimulus', 'stimuli')` -> "0 stimuli". */
 export const countText = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
+/** Up to three names, then how many more. */
+export function listNames(names: string[], shown = 3): string {
+  if (names.length <= shown) return names.join(', ')
+  return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+}
+
 /** Thin space (U+2009): the SI digit-group separator. */
 const THIN_SPACE = String.fromCharCode(0x2009)
 

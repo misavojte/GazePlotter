@@ -1,3 +1,4 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
@@ -5,7 +6,7 @@ import type { ParticipantScope } from '$lib/data/types'
 
 export type ScanpathSimilarityView = 'matrix' | 'scangraph'
 
-export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings & {
+export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -17,15 +18,6 @@ export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings 
    * metric, not the plot.
    */
   metricInstanceIds: string[]
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
   view: ScanpathSimilarityView
   /** Matrix row and column order: the participant list, or similar participants
    *  side by side (see similarityOrder). Unset = participant order. */

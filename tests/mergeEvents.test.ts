@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, test } from 'vitest'
+import { binaryEventsToJson, emptyEventBuffers } from '$lib/data/binary'
 import { mergeEvents } from '$lib/data/ingest/kernel/sink'
 import type { EventContribution } from '$lib/data/ingest/kernel/sink'
 import type { DataType } from '$lib/data/types'
@@ -19,7 +20,7 @@ function makeData(stimuli: string[], participants: string[]): DataType {
     eventData: {
       data: stimuli.map(() => []),
       orderVector: [],
-      events: stimuli.map(() => []),
+      events: emptyEventBuffers(stimuli.length),
     },
   } as unknown as DataType
 }
@@ -47,8 +48,8 @@ describe('mergeEvents', () => {
     expect(data.eventData.data[0]).toEqual([['Task', 'Task', '#888888']])
     expect(data.eventData.data[1]).toEqual([])
     // [stimulus][channel][participant] → stride-2 buffer
-    expect(data.eventData.events[0][0][0]).toEqual([100, 50])
-    expect(data.eventData.events[0][0][1]).toEqual([])
+    expect(binaryEventsToJson(data.eventData.events)[0][0][0]).toEqual([100, 50])
+    expect(binaryEventsToJson(data.eventData.events)[0][0][1]).toEqual([])
     expect(data.eventData.orderVector).toEqual([[0], []])
   })
 
@@ -57,7 +58,7 @@ describe('mergeEvents', () => {
     mergeEvents(data, [ev({ duration: 0, color: '#ff0000' })])
 
     expect(data.eventData.data[0][0]).toEqual(['Click', 'Click', '#ff0000'])
-    expect(data.eventData.events[0][0][0]).toEqual([100, 0])
+    expect(binaryEventsToJson(data.eventData.events)[0][0][0]).toEqual([100, 0])
   })
 
   test("wildcard '*' applies the occurrence to every participant", () => {
@@ -68,7 +69,7 @@ describe('mergeEvents', () => {
 
     expect(warnings).toEqual([])
     for (let p = 0; p < 3; p++) {
-      expect(data.eventData.events[0][0][p]).toEqual([10, 5])
+      expect(binaryEventsToJson(data.eventData.events)[0][0][p]).toEqual([10, 5])
     }
   })
 
@@ -82,8 +83,8 @@ describe('mergeEvents', () => {
 
     expect(data.eventData.data[0]).toHaveLength(1)
     expect(data.eventData.data[1]).toHaveLength(1)
-    expect(data.eventData.events[0][0][0]).toEqual([1, 0, 2, 0])
-    expect(data.eventData.events[1][0][0]).toEqual([3, 0])
+    expect(binaryEventsToJson(data.eventData.events)[0][0][0]).toEqual([1, 0, 2, 0])
+    expect(binaryEventsToJson(data.eventData.events)[1][0][0]).toEqual([3, 0])
   })
 
   test('drops unknown names and aggregates warnings per name', () => {
@@ -100,7 +101,7 @@ describe('mergeEvents', () => {
       "1 event(s) referenced unknown participant 'Ghost'",
     ])
     // The resolvable one still landed.
-    expect(data.eventData.events[0][0][0]).toEqual([7, 0])
+    expect(binaryEventsToJson(data.eventData.events)[0][0][0]).toEqual([7, 0])
     expect(data.capabilities.event).toBe(true)
   })
 

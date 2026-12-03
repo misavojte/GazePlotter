@@ -8,6 +8,7 @@
  */
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import {
+  emptyEventBuffers,
   jsonSegmentsToBinary,
   binarySegmentsToJsonWithSpatial,
 } from '$lib/data/binary'
@@ -53,7 +54,7 @@ export function makeDataType(
     eventData: {
       data: Array.from({ length: stimulusCount }, () => []),
       orderVector: Array.from({ length: stimulusCount }, () => []),
-      events: Array.from({ length: stimulusCount }, () => []),
+      events: emptyEventBuffers(stimulusCount),
     },
     ...over,
   }

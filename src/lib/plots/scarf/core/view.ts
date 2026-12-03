@@ -48,8 +48,8 @@ export const absoluteTimeScope = (settings: ScarfPlotSettings): number | null =>
  */
 export function isAutoRange(settings: ScarfPlotSettings): boolean {
   if (settings.timeline === 'relative' || eventLocked(settings)) return false
-  const { start, end, limits } = scarfRange(settings)
-  return !(start > 0 || end > 0) && !(Array.isArray(limits) && limits[1] > 0)
+  const { start, end } = scarfRange(settings)
+  return start <= 0 && end <= 0
 }
 
 /** The data's own extent on the x axis (segment count or end time); 0 for 'relative'. */

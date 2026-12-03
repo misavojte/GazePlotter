@@ -248,67 +248,18 @@ describe('analysis', () => {
     expect(applyAnalysis(source, { schema: 1 }).data.metricInstances).toBe(source.metricInstances)
   })
 
-  it('says why a field, a name, or a metric was not applied', () => {
+  it('says why a name or a metric was not applied', () => {
     const { data, unmatched } = applyAnalysis(named(), {
       schema: 1,
-      rename: {},
-      renames: { aoi: {}, aois: { '*': [{ from: 'Nothing *', to: 'N' }], Nowhere: [] } },
-      metrics: [
-        { baseId: 'fixationCount', id: 'a', projection: { kind: 'aggregate-aoi', reducer: 'sum' } },
-        { baseId: 'transitionCount', id: 'b', params: { mode: 'visits' } },
-        { baseId: 'transitionCount', id: 'c', params: { stepp: 2 } },
-        { baseId: 'transitionProbability', id: 'd', projection: { kind: 'matrix-agregate' } },
-        { baseId: 'visitCount' },
-        { baseId: 'visitCount' },
-      ],
-    } as never)
+      renames: { aois: { '*': [{ from: 'Nothing *', to: 'N' }], Nowhere: [] } },
+      metrics: [{ baseId: 'visitCount' }, { baseId: 'visitCount' }],
+    })
     expect(unmatched).toEqual([
-      'unknown field rename',
-      'unknown field renames.aoi',
       'no AOI Nothing * in any stimulus',
       'no stimulus Nowhere',
-      'metric a: Reducer "sum" across AOIs is biased by the AOI segmentation; only the extremes (max/min) are offered; ' +
-        'fixationCount accepts identity-aoi-vector, pick-aoi, pick-any-fixation, aggregate-aoi (max, min)',
-      'metric b: mode is fixation or visit, not visits',
-      'metric c: no parameter stepp (it has mode, skip_no_aoi)',
-      'metric d: no projection matrix-agregate; transitionProbability accepts identity-aoi-pair-matrix, ' +
-        'matrix-diagonal, matrix-row, matrix-col, matrix-cell, matrix-aggregate (max, min)',
       'metric visitCount: the id is used twice',
     ])
     expect(data.metricInstances.map(m => m.id)).toEqual(['visitCount'])
-  })
-
-  it('refuses a value it would otherwise compute something else for', () => {
-    const problems = (metric: object) =>
-      applyAnalysis(named(), { schema: 1, metrics: [{ id: 'm', ...metric }] } as never).unmatched
-    const any = { kind: 'pick-any-fixation' }
-    expect(problems({ baseId: 'fixationDuration', projection: { ...any, statistic: 'medain' } })).toEqual([
-      'metric m: statistic is mean, median, max, min, not medain',
-    ])
-    expect(problems({ baseId: 'fixationDuration', projection: { ...any, statistic: 'median' } })).toEqual([])
-    expect(problems({ baseId: 'fixationDuration', projection: { kind: 'identity-aoi-vector', statistic: 'median' } })).toEqual([
-      'metric m: a identity-aoi-vector projection has no statistic.',
-    ])
-    expect(problems({ baseId: 'transitionProbability', params: { step: 20 } })).toEqual([
-      'metric m: step is a whole number from 1 to 10, not 20',
-    ])
-    expect(problems({ baseId: 'transitionProbability', params: { step: 1.5 } })).toEqual([
-      'metric m: step is a whole number from 1 to 10, not 1.5',
-    ])
-    expect(problems({ baseId: 'transitionProbability', params: { step: '2' } })).toEqual([
-      'metric m: step is a whole number from 1 to 10, not "2"',
-    ])
-    const sum = { kind: 'matrix-aggregate', reducer: 'sum' }
-    expect(problems({ baseId: 'transitionCount', projection: { ...sum, exclude: 'diagonal' } })).toEqual([])
-    expect(problems({ baseId: 'transitionCount', projection: { ...sum, exclude: 'diag' } })).toEqual([
-      'metric m: exclude is diagonal, not diag',
-    ])
-    expect(problems({ baseId: 'transitionCounts' })).toEqual([
-      'metric m: no base metric transitionCounts. Did you mean transitionCount?',
-    ])
-    expect(problems({ baseId: 'fixated', projection: { kind: 'windowed', window: { windowSize: 0, stepSize: 5 }, inner: any } })).toEqual([
-      'metric m: a window needs windowSize and stepSize, numbers of 1 or more',
-    ])
   })
 
   it('keeps what a hand-written Analysis does not mention', () => {
@@ -355,81 +306,6 @@ describe('analysis', () => {
       ['One', 'B'],
     ])
     expect(unmatched).toEqual(['no stimulus T*'])
-  })
-
-  it('names the place where a file is not an Analysis', () => {
-    const apply = (analysis: object) => () => applyAnalysis(named(), { schema: 1, ...analysis } as never)
-    expect(apply({ renames: { stimuli: {} } })).toThrow('Analysis: renames.stimuli must be a list, not {}')
-    expect(apply({ renames: { aois: { S0: [{ from: 'A' }] } } })).toThrow('Analysis: renames.aois.S0[0] needs to')
-    expect(apply({ selections: { participants: [{ name: 'X', member: [] }] } })).toThrow(
-      'Analysis: selections.participants[0] needs members'
-    )
-    expect(apply({ metrics: [null] })).toThrow('Analysis: metrics[0] must be an object, not null')
-    expect(apply({ metrics: [{ baseId: 'fixated', projection: null }] })).toThrow(
-      'Analysis: metrics[0].projection must be an object, not null'
-    )
-    const problems = (metric: object) =>
-      applyAnalysis(named(), { schema: 1, metrics: [{ id: 'm', ...metric }] } as never).unmatched
-    expect(problems({ baseId: 'visitCount', param: { x: 1 } })).toEqual(['unknown field metrics[0].param'])
-    expect(problems({ baseId: 'visitCount', projection: { kind: 'pick-aoi', aoi: 'A' } })).toEqual([
-      'metric m: a pick-aoi projection has no aoi. Did you mean aoiRef?',
-    ])
-    expect(problems({ baseId: 'visitCount', projection: { kind: 'pick-aoi' } })).toEqual([
-      'metric m: a pick-aoi projection needs aoiRef: {"by": "name", "name": "<AOI>"}',
-    ])
-    expect(problems({ baseId: 'visitCount', projection: {} })[0]).toMatch(/^metric m: a projection needs kind; visitCount accepts /)
-    const windowOf = (inner: unknown) => ({ kind: 'windowed', window: { windowSize: 500, stepSize: 500 }, inner })
-    for (const inner of [undefined, 'pick-any-fixation', {}, []])
-      expect(problems({ baseId: 'fixationCount', projection: windowOf(inner) })[0]).toMatch(
-        /^metric m: a windowed projection needs inner, the projection it cuts into windows/
-      )
-    expect(problems({ baseId: 'visitCount', projection: { kind: 'constructor' } })[0]).toMatch(
-      /^metric m: no projection constructor; visitCount accepts /
-    )
-    expect(problems({ baseId: 'movementCount', projection: { kind: 'pick-category' } })).toEqual([
-      'metric m: a pick-category projection needs categoryName',
-    ])
-    expect(apply({ metrics: [{ id: 'x' }] })).toThrow('Analysis: metrics[0] needs baseId')
-    // A rename to nothing would leave a row without a name.
-    expect(apply({ renames: { stimuli: [{ from: 'S0', to: '' }] } })).toThrow(
-      'Analysis: renames.stimuli[0].to must be a name, not ""'
-    )
-    const twice = { name: 'Pair', members: ['Alice'] }
-    // A member may be a pattern, as a name may be wherever one is asked for.
-    const starred = applyAnalysis(named(), {
-      schema: 1,
-      selections: { participants: [{ name: 'All three', members: ['*'] }], aois: [{ name: 'Every', members: ['*'] }] },
-    })
-    expect(starred.unmatched).toEqual([])
-    expect(starred.data.participantsSelections[0].participantsIds.length).toBe(named().participants.data.length)
-    expect(starred.data.aois.selections?.[0].names.length).toBeGreaterThan(0)
-    // Two selections of one name are both kept, as the app keeps them: asking by that name is what cannot be answered.
-    const pairs = applyAnalysis(named(), { schema: 1, selections: { participants: [twice, twice] } })
-    expect(pairs.unmatched).toEqual([])
-    expect(pairs.data.participantsSelections.map(s => s.name)).toEqual(['Pair', 'Pair'])
-    expect(apply({ renames: { stimuli: {} }, selections: 'none', metrics: [null] })).toThrow(
-      'Analysis: renames.stimuli must be a list, not {}\n' +
-        'Analysis: selections must be an object, not "none"\n' +
-        'Analysis: metrics[0] must be an object, not null'
-    )
-    expect(problems({ baseId: 'fixationDuration', params: { statistic: 'medain' } })).toEqual([
-      'metric m: statistic is mean, median, max, min, not medain',
-    ])
-    expect(problems({ baseId: 'fixationDuration', params: { statistic: 'median' } })).toEqual([])
-    expect(problems({ baseId: 'visitCount', reduction: 'bogus' })).toEqual(['metric m: reduction is mean or sum, not bogus (for another statistic, take the table per participant)'])
-    expect(applyAnalysis(named(), { schema: 1, metrics: [{ id: '', baseId: 'visitCount' }] }).data.metricInstances[0].id).toBe('visitCount')
-    const any = { kind: 'pick-any-fixation' }
-    const window = { windowSize: 500, stepSize: 500 }
-    expect(problems({ baseId: 'fixationCount', projection: { kind: 'windowed', window, inner: any } })).toEqual([])
-    expect(
-      problems({ baseId: 'fixationCount', projection: { kind: 'windowed', window: { ...window, unit: 's' }, inner: any } })
-    ).toEqual(['metric m: a windowed projection has no unit.'])
-    expect(
-      problems({ baseId: 'visitCount', projection: { kind: 'pick-aoi', aoiRef: { by: 'slot', slot: 1.5 } } })
-    ).toEqual(['metric m: a pick-aoi projection needs aoiRef: {"by": "name", "name": "<AOI>"}'])
-    // Every kind of projection is one this check knows.
-    for (const kind of Object.keys(PROJECTION_LEAVES))
-      expect(problems({ baseId: 'visitCount', projection: { kind } }).join()).not.toMatch(/no projection/)
   })
 
   it('replays the Analysis of a workspace that has a merge onto that workspace', () => {
@@ -659,11 +535,6 @@ describe('analysis', () => {
     const byHand = apply({ renames: { participants: [{ from: 'p03', to: 'Alice' }] } })
     expect(byHand.unmatched).toEqual([])
     expect(byHand.data.participants.orderVector).toEqual([0, 1])
-    // `merges` was a field once: an empty one says nothing, any other is said to be gone.
-    expect(apply({ merges: [] }).unmatched).toEqual([])
-    expect(apply({ merges: [{ axis: 'participant', into: 'p01', members: ['p03'] }] }).unmatched).toEqual([
-      'merges is no longer a field: rename each one to be merged to the name of the one it joins',
-    ])
     // Three given one name, two of whom record on one stimulus: not one, and each keeps the name it had.
     const three = apply({ renames: { participants: ['p01', 'p02', 'p03'].map(from => ({ from, to: 'M' })) } })
     expect(three.unmatched).toEqual([

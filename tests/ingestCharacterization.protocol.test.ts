@@ -1,3 +1,4 @@
+import { binaryEventsToJson } from '$lib/data/binary'
 /**
  * CHARACTERIZATION TESTS — worker message protocol.
  *
@@ -65,8 +66,9 @@ describe('worker protocol', () => {
     expect(done.message.result.data.participants.data).toEqual([['P1']])
 
     // Every binary buffer rides the transfer list (zero-copy contract):
-    // segment, index, AOI pool, and the ingest-built fixation index pair.
-    expect(done.options?.transfer).toHaveLength(5)
+    // segment, index, AOI pool, the ingest-built fixation index pair, and the
+    // three event tables.
+    expect(done.options?.transfer).toHaveLength(8)
     expect(done.options?.transfer).toContain(
       done.message.result.data.segments.segmentBuffer.buffer
     )
@@ -144,7 +146,7 @@ describe('worker protocol', () => {
     // The event landed as a discrete (duration 0) stride-2 entry.
     const ed = done!.message.result.data.eventData
     expect(ed.data[0].map((def: string[]) => def[0])).toEqual(['Click'])
-    expect(ed.events[0][0][0]).toEqual([2, 0])
+    expect(binaryEventsToJson(ed.events)[0][0][0]).toEqual([2, 0])
   })
 
   it("unclassifiable content surfaces as a 'fail' message with the original error", async () => {

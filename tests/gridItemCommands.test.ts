@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createGridItem } from '$lib/workspace/grid/itemFactory'
 import {
-  commitGridItemDuplication,
   commitGridItemGroupMove,
-  commitGridItemRemoval,
   commitGridItemResize,
   commitGridItemsDuplication,
+  commitGridItemsRemoval,
   getGridItemCommandSource,
   getGridItemMinimumSize,
 } from '$lib/workspace/grid/itemCommands'
@@ -20,11 +19,8 @@ const gridConfig: GridConfig = {
 
 function createWorkspacePort() {
   return {
-    // One mutation verb, so these assertions pin the COMMAND that reaches the
-    // bus, not merely which forwarding method was picked.
+    // One mutation verb, so these assertions pin the COMMAND that reaches the bus.
     apply: vi.fn(() => true),
-    duplicateGridItem: vi.fn(() => true),
-    duplicateGridItems: vi.fn(() => true),
   }
 }
 
@@ -64,19 +60,21 @@ describe('gridItemCommands', () => {
       source: 'aoiComparison.21.workspace',
     })
 
-    expect(commitGridItemRemoval(workspace, items, { id: 21 })).toBe(true)
+    // A single plot is a set of one: same command as a multi-selection.
+    expect(commitGridItemsRemoval(workspace, items, [21])).toBe(true)
     expect(workspace.apply).toHaveBeenNthCalledWith(2, {
-      type: 'removeGridItem',
-      itemId: 21,
+      type: 'removeGridItems',
+      itemIds: [21],
       source: 'aoiComparison.21.workspace',
     })
 
-    expect(commitGridItemDuplication(workspace, items, { id: 21 })).toBe(true)
-    expect(workspace.duplicateGridItem).toHaveBeenCalledWith(
-      21,
-      'aoiComparison.21.workspace',
-      { duplicateId: undefined, position: undefined }
-    )
+    expect(commitGridItemsDuplication(workspace, items, [{ id: 21, duplicateId: 101 }])).toBe(true)
+    expect(workspace.apply).toHaveBeenNthCalledWith(3, {
+      type: 'duplicateGridItems',
+      itemIds: [21],
+      duplicateIds: [101],
+      source: 'aoiComparison.21.workspace',
+    })
   })
 
   it('commits a group move as one atomic updateLayout command', () => {
@@ -132,30 +130,12 @@ describe('gridItemCommands', () => {
         { id: 999, duplicateId: 103 },
       ])
     ).toBe(true)
-    expect(workspace.duplicateGridItems).toHaveBeenCalledWith(
-      [21, 22],
-      'aoiComparison.21.workspace',
-      { duplicateIds: [101, 102] }
-    )
-    expect(workspace.duplicateGridItem).not.toHaveBeenCalled()
-  })
-
-  it('duplicates a lone survivor through the single command', () => {
-    const workspace = createWorkspacePort()
-    const a = createGridItem('aoiComparison', { type: 'aoiComparison', id: 21 })
-
-    expect(
-      commitGridItemsDuplication(workspace, [a], [
-        { id: 21, duplicateId: 101 },
-        { id: 999, duplicateId: 102 },
-      ])
-    ).toBe(true)
-    expect(workspace.duplicateGridItem).toHaveBeenCalledWith(
-      21,
-      'aoiComparison.21.workspace',
-      { duplicateId: 101 }
-    )
-    expect(workspace.duplicateGridItems).not.toHaveBeenCalled()
+    expect(workspace.apply).toHaveBeenCalledWith({
+      type: 'duplicateGridItems',
+      itemIds: [21, 22],
+      duplicateIds: [101, 102],
+      source: 'aoiComparison.21.workspace',
+    })
   })
 
   it('returns false when the target item is missing', () => {
@@ -170,10 +150,9 @@ describe('gridItemCommands', () => {
         h: 5,
       })
     ).toBe(false)
-    expect(commitGridItemRemoval(workspace, [], { id: 999 })).toBe(false)
-    expect(commitGridItemDuplication(workspace, [], { id: 999 })).toBe(false)
+    expect(commitGridItemsRemoval(workspace, [], [999])).toBe(false)
+    expect(commitGridItemsDuplication(workspace, [], [{ id: 999, duplicateId: 1 }])).toBe(false)
 
     expect(workspace.apply).not.toHaveBeenCalled()
-    expect(workspace.duplicateGridItem).not.toHaveBeenCalled()
   })
 })

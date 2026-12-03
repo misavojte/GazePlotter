@@ -167,7 +167,6 @@
   import { Section, ModalButtons } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
   import EditableEntityList from './EditableEntityList.svelte'
-  import SelectionTray from './SelectionTray.svelte'
   import { createMergeAxisEditor } from './mergeAxisEditor.svelte'
   import { createSelectionSession } from './selectionSession.svelte'
   import {
@@ -275,37 +274,28 @@
 
 <Section>
   <EditableEntityList
-    groups={editor.groups}
+    {editor}
+    {session}
+    {chips}
+    noun={config.noun}
     title={config.title}
     emptyMessage={config.emptyMessage}
     columns={cfg.rowAction ? [...cfg.columns, cfg.rowAction.column] : cfg.columns}
-    onSort={editor.sort}
-    onReorder={session.handleReorder}
-    onRename={editor.renameAll}
-    episode={session.editingId}
-    selection={session.listSelection}
-    previewIds={session.previewIds}
     groupNotice={merge.notice}
-    grouped={{
-      onNameInput: editor.handleNameInput,
-      ...(cfg.rowAction
-        ? {
-            onRowAction,
-            rowActionActive: (item: BaseInterpretedDataType) => mediaOf(item.id) !== null,
-            rowActionTooltip: (item: BaseInterpretedDataType) => {
-              const media = mediaOf(item.id)
-              return media
-                ? `${media.fileName}. Click to view, position, or remove.`
-                : 'No reference media. Click to add an image or video.'
-            },
-            rowActionIcon: (item: BaseInterpretedDataType) =>
-              mediaOf(item.id)?.kind === 'video' ? 'film' : 'image',
-          }
-        : {}),
-    }}
+    rowAction={cfg.rowAction
+      ? {
+          run: onRowAction,
+          active: item => mediaOf(item.id) !== null,
+          tooltip: item => {
+            const media = mediaOf(item.id)
+            return media
+              ? `${media.fileName}. Click to view, position, or remove.`
+              : 'No reference media. Click to add an image or video.'
+          },
+          icon: item => (mediaOf(item.id)?.kind === 'video' ? 'film' : 'image'),
+        }
+      : undefined}
   />
-
-  <SelectionTray {session} {chips} noun={config.noun} />
 </Section>
 
 <ModalButtons {onApply} applyDisabled={editor.hasInvalidGroup} />

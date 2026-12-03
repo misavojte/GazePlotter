@@ -1,8 +1,9 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
 import type { PlaybackSettings } from '$lib/plots/shared/playbackFields'
 import type { StimulusBackground } from '$lib/plots/shared/stimulusBackground'
 
-export type ScanpathPlotSettings = PlaybackSettings & {
+export type ScanpathPlotSettings = PlaybackSettings & TimelineRangeSettings & {
   participantId: number
   showFixationOrder: boolean
   showNumbers: boolean
@@ -16,15 +17,6 @@ export type ScanpathPlotSettings = PlaybackSettings & {
   /** How the stimulus image or video frame is drawn under the path. */
   background: StimulusBackground
   /** Recording-time range (ms) of the fixations drawn; 0 end = to the end. */
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
 }
 
 export interface ScanpathFixation {

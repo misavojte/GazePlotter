@@ -13,7 +13,6 @@
   } from '$lib/data/engine'
   import { getStimuliOptions } from '$lib/plots/shared'
   import EditableEntityList from '../shared/EditableEntityList.svelte'
-  import SelectionTray from '../shared/SelectionTray.svelte'
   import { createGroupedEntityEditor } from '../shared/groupedEntityEditor.svelte'
   import { createSelectionSession } from '../shared/selectionSession.svelte'
   import {
@@ -185,20 +184,13 @@
 <Section>
   {#key stimulus}
     <EditableEntityList
-      groups={editor.groups}
+      {editor}
+      {session}
+      {chips}
+      noun="channels"
       title="Event channels"
       emptyMessage="No event channels found in stimulus"
       columns={COLUMNS}
-      onSort={editor.sort}
-      onReorder={session.handleReorder}
-      onRename={editor.renameAll}
-      episode={session.editingId}
-      selection={session.listSelection}
-      previewIds={session.previewIds}
-      grouped={{
-        onNameInput: editor.handleNameInput,
-        onColorInput: editor.handleColorInput,
-      }}
     >
       {#snippet titleExtra()}
         <div
@@ -221,8 +213,6 @@
       {/snippet}
     </EditableEntityList>
   {/key}
-
-  <SelectionTray {session} {chips} noun="channels" />
 
   <ModalButtons
     buttons={[

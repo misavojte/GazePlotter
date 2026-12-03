@@ -166,7 +166,10 @@ describe('metric words: what the reviewers found', () => {
   it('takes a parameter as a value of its type, or says what it is', () => {
     expect(errorOf('metric a = transitionCount skip_no_aoi=yes')).toBe('skip_no_aoi is true or false, not yes')
     expect(errorOf('metric a = transitionCount mode=banana')).toBe('mode is one of fixation, visit, not banana')
-    expect(errorOf('metric a = transitionProbability step=abc')).toBe('step is a number, not abc')
+    expect(errorOf('metric a = transitionProbability step=abc')).toBe('step is a whole number from 1 to 10, not abc')
+    expect(errorOf('metric a = transitionProbability step=20')).toBe('step is a whole number from 1 to 10, not 20')
+    expect(errorOf('metric a = transitionProbability step=1.5')).toBe('step is a whole number from 1 to 10, not 1.5')
+    expect(errorOf('metric a = transitionCount stepp=2')).toBe('no parameter stepp (it has mode, skip_no_aoi)')
     expect(entryOf('metric a = transitionCount skip_no_aoi=true mode=visit').normal).toContain('mode=visit skip_no_aoi=true')
   })
 

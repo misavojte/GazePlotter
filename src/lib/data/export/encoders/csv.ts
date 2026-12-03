@@ -79,3 +79,48 @@ export function generateCsvString(
   const bom = decimalSeparator === ',' ? '﻿' : ''
   return bom + [headerRow, ...bodyRows].join('\n')
 }
+
+// Rows are gathered into parts of about this many characters.
+const PART_LENGTH = 1 << 20
+
+/**
+ * A CSV file built row by row, the same text as {@link generateCsvString}, held
+ * as Blob parts of bounded size: a file of millions of rows never becomes one
+ * string (which a large enough export cannot be) or one array of rows.
+ */
+export class CsvFile {
+  readonly #delimiter: string
+  readonly #parts: BlobPart[] = []
+  #rows: string[] = []
+  #length = 0
+  #written = false
+
+  constructor(header: string[], options?: CsvFormatOptions) {
+    const { delimiter, decimalSeparator } = resolveCsvFormatOptions(options)
+    this.#delimiter = delimiter
+    // With a decimal comma the file is Excel's: a BOM, or it reads UTF-8 names (Sofía) as ANSI.
+    if (decimalSeparator === ',') this.#parts.push('\uFEFF')
+    this.add(header)
+  }
+
+  add(cells: unknown[]): void {
+    const row = encodeCsvRow(cells, this.#delimiter)
+    this.#rows.push(row)
+    this.#length += row.length
+    if (this.#length >= PART_LENGTH) this.#flush()
+  }
+
+  // A full part leaves the JS heap as a Blob of its own.
+  #flush(): void {
+    if (this.#rows.length === 0) return
+    this.#parts.push(new Blob([(this.#written ? '\n' : '') + this.#rows.join('\n')]))
+    this.#written = true
+    this.#rows = []
+    this.#length = 0
+  }
+
+  blob(): Blob {
+    this.#flush()
+    return new Blob(this.#parts, { type: 'text/csv;charset=utf-8' })
+  }
+}

@@ -1,10 +1,11 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
 
-export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
+export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -16,7 +17,6 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
    */
   metricInstanceIds: string[]
   highlights?: string[]
-  absoluteStimuliLimits: [number, number][]
   alignment?: 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
   colorScale?: ColorScale
   /** Per-stimulus color value ranges [min, max] for the heatmap gradient;
@@ -24,15 +24,6 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & {
    *  outside `alignment: 'heatmap'`. */
   stimuliColorValueRanges: [number, number][]
   ridgelineScale?: number
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
   hideNoAoi?: boolean
 }
 

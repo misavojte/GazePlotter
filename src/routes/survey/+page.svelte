@@ -368,7 +368,7 @@
     ])
 
     // Check for plot duplication (works from any plot type)
-    if (command.type === 'duplicateGridItem') {
+    if (command.type === 'duplicateGridItems') {
       duplicateCondition.set(true)
     }
 

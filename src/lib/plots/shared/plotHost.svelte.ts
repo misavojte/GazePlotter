@@ -160,8 +160,8 @@ export function usePlotHost<K extends PlotType>(options: {
         return toggleHighlight(definition.highlights as HighlightTarget['spec'], String(value))
       }
       const current = (live.item.settings as Record<string, unknown>)[key] ?? []
-      workspace.updateItemSettings(
-        live.item.id,
+      workspace.updateItemsSettings(
+        [live.item.id],
         { [key]: toggleInArray(current as (string | number)[], value) },
         source()
       )
@@ -173,7 +173,7 @@ export function usePlotHost<K extends PlotType>(options: {
       const changes = patch ?? draftChanges(settings, live.item.settings)
       // One settings command per gesture: one undo step.
       if (Object.keys(changes).length > 0) {
-        workspace.updateItemSettings(live.item.id, changes, source())
+        workspace.updateItemsSettings([live.item.id], changes, source())
       }
       // Drops a draft the command did not apply (or a no-op gesture's).
       settings = live.item.settings

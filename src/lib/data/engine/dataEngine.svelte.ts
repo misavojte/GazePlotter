@@ -83,7 +83,7 @@ export class DataEngine {
     this._aoiGroupReader = new AoiGroupReader(this._reader)
     // Heavy occurrence buffers go binary + non-reactive; only the channel
     // metadata stays in runes (same split as segments vs aois.data).
-    this._eventReader.load(eventData.events)
+    this._eventReader.adopt(eventData.events)
     const meta: EngineMetadata = {
       ...rest,
       eventData: {
@@ -370,18 +370,9 @@ export class DataEngine {
   }
 
   /**
-   * Reconstruct the serializable `number[][][][]` event buffers from the
-   * binary store — the wire shape export/round-trip expects, the inverse of
-   * the strip performed in {@link loadDataset}.
-   */
-  getEventBuffersJson(): number[][][][] {
-    return this._eventReader.toJson()
-  }
-
-  /**
-   * Reconstruct the full serializable {@link DataType} from the reactive
-   * metadata + the non-reactive binary stores — the inverse of the strip in
-   * {@link loadDataset}. Used by the merge path and available to export.
+   * The full {@link DataType}: the reactive metadata with the non-reactive
+   * binary stores put back, as they are (nothing is converted) — the inverse
+   * of the strip in {@link loadDataset}.
    */
   toDataType(): DataType | null {
     const meta = this.metadata
@@ -389,10 +380,7 @@ export class DataEngine {
     return {
       ...meta,
       segments: this._binary,
-      eventData: {
-        ...meta.eventData,
-        events: this.getEventBuffersJson(),
-      },
+      eventData: { ...meta.eventData, events: this._eventReader.buffers },
     }
   }
 

@@ -3,7 +3,6 @@
   import { getGazePlotterSession } from '$lib/session'
   import { getAllCategories, getCategoriesSelections } from '$lib/data/engine'
   import EditableEntityList from '../shared/EditableEntityList.svelte'
-  import SelectionTray from '../shared/SelectionTray.svelte'
   import {
     createGroupedEntityEditor,
     type MergeCard,
@@ -121,25 +120,15 @@
 
 <Section>
   <EditableEntityList
-    groups={editor.groups}
+    {editor}
+    {session}
+    {chips}
+    noun="types"
     title="Eye-movement Types"
     emptyMessage="No eye-movement categories found"
     columns={COLUMNS}
-    onSort={editor.sort}
-    onReorder={session.handleReorder}
-    onRename={editor.renameAll}
-    episode={session.editingId}
-    selection={session.listSelection}
-    previewIds={session.previewIds}
     groupNotice={fixationNotice}
-    lockedNameIds={editor.lockedNameIds}
-    grouped={{
-      onNameInput: editor.handleNameInput,
-      onColorInput: editor.handleColorInput,
-    }}
   />
-
-  <SelectionTray {session} {chips} noun="types" />
 
   <ModalButtons onApply={handleSubmit} applyDisabled={editor.hasInvalidGroup} />
 </Section>

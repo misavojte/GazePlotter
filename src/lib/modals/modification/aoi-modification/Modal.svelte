@@ -12,7 +12,6 @@
     ExtendedInterpretedDataType,
   } from '$lib/data/types'
   import EditableEntityList from '../shared/EditableEntityList.svelte'
-  import SelectionTray from '../shared/SelectionTray.svelte'
   import { createGroupedEntityEditor } from '../shared/groupedEntityEditor.svelte'
   import { createSelectionSession } from '../shared/selectionSession.svelte'
   import {
@@ -324,22 +323,15 @@
        different id spaces (synthetic vs per-stimulus AOI ids). -->
   {#key scope}
     <EditableEntityList
-      groups={activeEditor.groups}
+      editor={activeEditor}
+      {session}
+      {chips}
+      noun="AOIs"
       title="AOIs"
       emptyMessage={scope === 'all'
         ? 'No AOIs in this dataset'
         : 'No AOIs found in stimulus'}
       columns={activeColumns}
-      onSort={activeEditor.sort}
-      onReorder={session.handleReorder}
-      onRename={activeEditor.renameAll}
-      episode={session.editingId}
-      selection={session.listSelection}
-      previewIds={session.previewIds}
-      grouped={{
-        onNameInput: activeEditor.handleNameInput,
-        onColorInput: activeEditor.handleColorInput,
-      }}
     >
       {#snippet titleExtra()}
         <div
@@ -395,8 +387,6 @@
       {/snippet}
     </EditableEntityList>
   {/key}
-
-  <SelectionTray {session} {chips} noun="AOIs" />
 </Section>
 
 <ModalButtons onApply={handleSubmit} />

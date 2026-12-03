@@ -7,7 +7,7 @@
     width: string
     align?: 'center'
     /** 'action' renders a per-row icon button (leader rows only) firing the
-        `grouped.onRowAction` callback. */
+        list's `rowAction`. */
     type: 'handle' | 'readonly' | 'text' | 'color' | 'action'
     key?: string
     /** Icon for 'action' columns. */
@@ -60,9 +60,10 @@
     createListReorder,
     reorderEasing,
     REORDER_FLIP_MS,
-    type ListReorderConfig,
   } from './listReorder.action'
   import type { MergeCard } from './groupedEntityEditor.svelte'
+  import type { SelectionSessionApi } from './selectionSession.svelte'
+  import SelectionTray, { type SelectionChip } from './SelectionTray.svelte'
   import BulkActionsFlyout, {
     type BulkActionsFlyoutProps,
   } from './BulkActionsFlyout.svelte'
@@ -72,26 +73,36 @@
     { label: 'Displayed name', column: 'displayedName' },
   ]
 
-  interface GroupedCallbacks {
-    onNameInput: (
+  /** The grouped editor the list renders and edits (one per entity modal). */
+  interface EntityListEditor {
+    readonly groups: MergeCard<EntityRow>[]
+    /** Rows whose displayed name is a reserved identity anchor: the text
+        column renders read-only for them (color/reorder stay live). */
+    readonly lockedNameIds: ReadonlySet<number>
+    sort: (column: string, direction: 'asc' | 'desc') => void
+    /** Replace `pattern` with `replacement` across every matching name. */
+    renameAll: (pattern: string, replacement: string) => void
+    handleNameInput: (
       item: BaseInterpretedDataType,
       name: string,
       isLeader: boolean,
       group: MergeCard<BaseInterpretedDataType>
     ) => void
-    /** Only for entity lists with a color column. */
-    onColorInput?: (
+    handleColorInput: (
       group: MergeCard<BaseInterpretedDataType>,
       color: string
     ) => void
-    /** Only for entity lists with an 'action' column (leader rows). */
-    onRowAction?: (item: BaseInterpretedDataType) => void
-    /** Fills the 'action' button (e.g. "this stimulus HAS media"). */
-    rowActionActive?: (item: BaseInterpretedDataType) => boolean
-    /** Hover explanation of the 'action' button per row. */
-    rowActionTooltip?: (item: BaseInterpretedDataType) => string
-    /** Icon of the 'action' button per row (a video gets the film icon). */
-    rowActionIcon?: (item: BaseInterpretedDataType) => 'image' | 'film'
+  }
+
+  /** The per-row button of an 'action' column (leader rows). */
+  interface RowAction {
+    run: (item: BaseInterpretedDataType) => void
+    /** Fills the button (e.g. "this stimulus HAS media"). */
+    active: (item: BaseInterpretedDataType) => boolean
+    /** Hover explanation per row. */
+    tooltip: (item: BaseInterpretedDataType) => string
+    /** Icon per row (a video gets the film icon). */
+    icon: (item: BaseInterpretedDataType) => 'image' | 'film'
   }
 
   interface GroupNotice {
@@ -101,48 +112,26 @@
   }
 
   interface Props {
-    groups: MergeCard<EntityRow>[]
+    editor: EntityListEditor
+    /** Row selection, chip peek, reorder and the tray below the list. Clicking
+        a card (outside its controls) toggles it, shift-click extends a range.
+        The session decides what the selection MEANS: a transient working set
+        (merge / color / save / multi-drag) or, while a SELECTION chip is
+        active, that chip's membership. */
+    session: SelectionSessionApi
+    /** One tray chip per saved selection. */
+    chips: SelectionChip[]
+    /** Plural entity noun for the tray, e.g. "AOIs". */
+    noun: string
     title: string
     emptyMessage: string
     columns: TableColumn[]
-    grouped: GroupedCallbacks
+    rowAction?: RowAction
     /** Per multi-member group: an inline notice/action row under its members
         (e.g. "these will merge" / "can't merge, undo rename"). */
     groupNotice?: (
       group: MergeCard<BaseInterpretedDataType>
     ) => GroupNotice | null
-    /** Rows whose displayed name is a reserved identity anchor: the text
-        column renders read-only for them (color/reorder stay live). */
-    lockedNameIds?: ReadonlySet<number>
-    onSort: (column: string, direction: 'asc' | 'desc') => void
-    onReorder: ListReorderConfig['onReorder']
-    /** Replace `pattern` with `replacement` across every matching name. */
-    onRename: (pattern: string, replacement: string) => void
-    /** First-class row selection: clicking a card (outside its controls)
-        toggles it, shift-click extends a range, selected cards carry a calm
-        solid ring + tint. The parent decides what the selection MEANS —
-        a transient working set (merge / color / save / multi-drag) or, while
-        a SELECTION chip is active, that chip's membership. `inert` cards
-        (empty displayed names during chip editing) neither ring nor toggle.
-        Grouped mode only. */
-    selection: {
-      selected: ReadonlySet<number>
-      /** 'transient' = unsaved working set (dashed ring);
-          'saved' = editing a SELECTION's membership (solid ring). */
-      variant: 'transient' | 'saved'
-      inert?: ReadonlySet<number>
-      onToggle: (group: MergeCard<BaseInterpretedDataType>) => void
-      onSetMany: (
-        groups: MergeCard<EntityRow>[],
-        on: boolean
-      ) => void
-    }
-    /** Group ids ringed solid while an idle chip is hovered/focused (peek). */
-    previewIds: ReadonlySet<number> | null
-    /** Selection-episode key (e.g. the active chip id). Changing it resets
-        the shift-range anchor and re-runs the scroll-into-view — a stale
-        anchor from the previous episode must never drive a range. */
-    episode: unknown
     /** Extra control rendered in the title row next to bulk/sort (e.g. the
         compact scope select). Rendered even when the list is empty. */
     titleExtra?: Snippet
@@ -151,29 +140,33 @@
   }
 
   let {
-    groups,
+    editor,
+    session,
+    chips,
+    noun,
     title,
     emptyMessage,
     columns,
-    grouped,
+    rowAction,
     groupNotice,
-    lockedNameIds,
-    onSort,
-    onReorder,
-    onRename,
-    selection,
-    previewIds,
-    episode,
     titleExtra,
     footer,
   }: Props = $props()
+
+  const groups = $derived(editor.groups)
+  const selection = $derived(session.listSelection)
+  const lockedNameIds = $derived(editor.lockedNameIds)
+  // Selection-episode key (the active chip id). Changing it resets the
+  // shift-range anchor and re-runs the scroll-into-view: a stale anchor from
+  // the previous episode must never drive a range.
+  const episode = $derived(session.editingId)
 
   const gridTemplate = $derived(columns.map(c => c.width).join(' '))
 
   // ── Row selection (solid ring + tint on selected cards) ───────────────────
   const isSelected = (id: number) => selection.selected.has(id)
   const isInert = (id: number) => !!selection.inert?.has(id)
-  const isPeeked = (id: number) => !!previewIds?.has(id)
+  const isPeeked = (id: number) => !!session.previewIds?.has(id)
 
   // Pointer guard: toggle only when both the press and the release landed on
   // card surface (not a control), the pointer barely moved, and it is a
@@ -347,13 +340,12 @@
   const bulkItems = $derived.by((): MenuItem[] => [
     createMenuComponentItem<BulkActionsFlyoutProps>({
       label: 'Rename items…',
-      value: 'rename',
       icon: Replace,
       component: BulkActionsFlyout,
       // Locked rows are excluded from the flyout's match count — renameAll
       // skips them, so counting them would overstate what Replace does.
       componentProps: {
-        items: lockedNameIds?.size
+        items: lockedNameIds.size
           ? groups
               .map(g => ({
                 ...g,
@@ -361,7 +353,7 @@
               }))
               .filter(g => g.members.length > 0)
           : groups,
-        onRename,
+        onRename: editor.renameAll,
       },
       componentWidth: 300,
       componentHeight: 240,
@@ -370,8 +362,8 @@
 
   const sortMenuItems = $derived.by((): MenuItem[] =>
     SORT_COLUMNS.flatMap(col => [
-      { label: `${col.label} A–Z`, onAction: () => onSort(col.column, 'asc') },
-      { label: `${col.label} Z–A`, onAction: () => onSort(col.column, 'desc') },
+      { label: `${col.label} A–Z`, onAction: () => editor.sort(col.column, 'asc') },
+      { label: `${col.label} Z–A`, onAction: () => editor.sort(col.column, 'desc') },
     ])
   )
 
@@ -384,7 +376,7 @@
     onDragEnd: () => {
       dragItemKey = null
     },
-    onReorder: (from, to) => onReorder(from, to),
+    onReorder: (from, to) => session.handleReorder(from, to),
   })
 </script>
 
@@ -514,7 +506,7 @@
                   </div>
                 {:else if col.type === 'text'}
                   <div>
-                    {#if lockedNameIds?.has(member.id)}
+                    {#if lockedNameIds.has(member.id)}
                       <div
                         class="col-readonly"
                         use:tooltipAction={{ content: 'Reserved name' }}
@@ -535,7 +527,7 @@
                           ariaLabel={`Displayed name for ${member.originalName}`}
                           placeholder={member.mixedNames ? 'Mixed' : undefined}
                           value={member.displayedName}
-                          oninput={e => grouped.onNameInput(member, e.detail, isLeader, group)}
+                          oninput={e => editor.handleNameInput(member, e.detail, isLeader, group)}
                         />
                       </div>
                     {/if}
@@ -550,31 +542,28 @@
                       value={member.color ?? '#000000'}
                       mixed={!!member.mixedColors}
                       mixedColors={member.mixedColors}
-                      oninput={event => grouped.onColorInput?.(group, event.detail)}
+                      oninput={event => editor.handleColorInput(group, event.detail)}
                     />
                   </div>
                 {:else if col.type === 'color' && !isLeader}
                   <div></div>
-                {:else if col.type === 'action' && isLeader}
+                {:else if col.type === 'action' && isLeader && rowAction}
                   <div class="col-action">
                     <button
                       class="row-action"
-                      class:set={grouped.rowActionActive?.(member) ?? false}
+                      class:set={rowAction.active(member)}
                       aria-label={`${col.label} for ${member.displayedName || member.originalName}`}
-                      use:tooltipAction={{
-                        content: grouped.rowActionTooltip?.(member) ?? '',
-                        disabled: !grouped.rowActionTooltip,
-                      }}
-                      onclick={() => grouped.onRowAction?.(member)}
+                      use:tooltipAction={{ content: rowAction.tooltip(member) }}
+                      onclick={() => rowAction.run(member)}
                     >
-                      {#if grouped.rowActionIcon?.(member) === 'film'}
+                      {#if rowAction.icon(member) === 'film'}
                         <FilmIcon size={'1em'} />
                       {:else}
                         <ImageIcon size={'1em'} />
                       {/if}
                     </button>
                   </div>
-                {:else if col.type === 'action' && !isLeader}
+                {:else if col.type === 'action'}
                   <div></div>
                 {/if}
               {/each}
@@ -603,6 +592,8 @@
     {@render footer?.()}
   </div>
 {/if}
+
+<SelectionTray {session} {chips} {noun} />
 
 <style>
   .section-title-row {

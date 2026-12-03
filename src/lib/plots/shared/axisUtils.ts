@@ -80,16 +80,6 @@ export function rowLabelColumn(
   return { labels: truncated, width: labels.length ? Math.ceil(max) + PLOT_TICK_LABEL_GAP : 0 }
 }
 
-/**
- * Worst-case reserved height for a wrapped axis title (the full
- * {@link MAX_AXIS_TITLE_LINES}). Use when the plot extent the title would wrap to
- * isn't knowable without a layout cycle (plots whose gutters feed back into the
- * plot size); reserving the max is safe and never under-reserves.
- */
-export function maxAxisTitleHeight(fontSize: number = FONT_PRIMARY.SIZE): number {
-  return MAX_AXIS_TITLE_LINES * axisTitleLineHeight(fontSize)
-}
-
 interface AxisConfig {
   tickLength: number
   fontSize: number

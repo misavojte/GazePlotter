@@ -10,6 +10,8 @@ import type { ErrorRecord } from '$lib/errors'
 import type { FileInputType, FileMetadataType } from '$lib/data/ingest/types'
 import { sumFileSizes } from '$lib/shared/format'
 import { describePairingError } from '$lib/data/intervalPairing'
+import { escapeCsvField } from '$lib/data/export/encoders/csv'
+import { naturalCompare } from '$lib/shared/naturalCompare'
 
 type MetadataSource = Pick<DataType, 'aois' | 'participants' | 'stimuli'> & {
   eventData: EventChannelMeta
@@ -58,13 +60,13 @@ export interface MetadataOverview {
   }
 }
 
-export interface MetadataCsvFormatters {
+export interface MetadataFormatters {
   formatDate: (value: string) => string
   formatDuration: (value: number) => string
   formatFileSize: (value: number) => string
 }
 
-export interface MetadataCsvReportInput {
+export interface MetadataReportInput {
   overview: MetadataOverview
   memoryInfo: MetadataMemoryInfo
   currentFileInput: FileInputType | null
@@ -76,7 +78,25 @@ export interface MetadataCsvReportInput {
   /** Active entity merges (PLANMERGE.md) — the reproducibility record of which
       stimuli/participants were combined. Absent/empty when nothing was merged. */
   merges?: MergeLogEntry[]
-  generatedAt: string
+}
+
+/** One line of the report: a label and its value. */
+export interface MetadataRow {
+  label: string
+  value: string | number
+  /** error: a failure's message; mono: verbatim text; pre: a block (stack, context). */
+  tone?: 'error' | 'mono' | 'pre'
+}
+
+/** One card on screen, one run of lines in the CSV. */
+export type MetadataBlock =
+  | { rows: MetadataRow[]; failure?: boolean }
+  | { columns: string[]; cells: (string | number)[][] }
+  | { note: string; warning?: boolean }
+
+export interface MetadataSection {
+  title: string
+  blocks: MetadataBlock[]
 }
 
 function createEmptyMetadataOverview(): MetadataOverview {
@@ -127,10 +147,6 @@ function isBrowserPerformanceMemory(
     'jsHeapSizeLimit' in value &&
     typeof value.jsHeapSizeLimit === 'number'
   )
-}
-
-function csvCell(value: string): string {
-  return JSON.stringify(value)
 }
 
 export function formatMetadataDate(isoString: string): string {
@@ -239,226 +255,209 @@ export function formatMemoryUtilization(
   return `${((memoryInfo.used / memoryInfo.limit) * 100).toFixed(1)}% of limit`
 }
 
-export function buildMetadataCsvReport(
-  input: MetadataCsvReportInput,
-  formatters: MetadataCsvFormatters
-): string {
-  const lines: string[] = []
-  const pushFileTable = (
-    title: string,
-    files: { fileNames: readonly string[]; fileSizes: readonly number[] }
-  ) => {
-    lines.push(`Section,${title}`, 'File Name,File Size (bytes)')
-    files.fileNames.forEach((name, i) => lines.push(`${name},${files.fileSizes[i]}`))
-    lines.push('')
-  }
-  lines.push('GazePlotter Metadata Export')
-  lines.push(`Generated,${input.generatedAt}`)
-  lines.push('')
+const yesNo = (value: boolean) => (value ? 'Yes' : 'No')
 
-  lines.push('Section,Data Overview')
-  lines.push('Metric,Value')
-  lines.push(`Number of Stimuli,${input.overview.numberOfStimuli}`)
-  lines.push(`Number of Participants,${input.overview.numberOfParticipants}`)
-  lines.push(`Segmented,${input.overview.segmented ? 'Yes' : 'No'}`)
-  lines.push(`Spatial,${input.overview.spatial ? 'Yes' : 'No'}`)
-  lines.push(`Event,${input.overview.event ? 'Yes' : 'No'}`)
-  lines.push(`Total Number of AOIs,${input.overview.aoiCounts.total}`)
-  lines.push(
-    `Distinct Event Channels,${input.overview.eventCounts.distinctChannels}`
+const fileTable = (files: { fileNames: readonly string[]; fileSizes: readonly number[] }, size: (bytes: number) => string): MetadataBlock => ({
+  columns: ['File', 'Size'],
+  cells: files.fileNames.map((name, i) => [name, size(files.fileSizes[i] ?? 0)]),
+})
+
+/**
+ * The whole report, once: the dialog draws these sections and the CSV export
+ * writes the same ones, so the two cannot drift apart.
+ */
+export function buildMetadataReport(
+  input: MetadataReportInput,
+  format: MetadataFormatters
+): MetadataSection[] {
+  const { overview, fileMetadata, currentFileInput, memoryInfo } = input
+  const sections: MetadataSection[] = []
+  const section = (title: string, ...blocks: (MetadataBlock | false | undefined)[]) =>
+    sections.push({ title, blocks: blocks.filter((block): block is MetadataBlock => !!block) })
+
+  section(
+    'Data overview',
+    {
+      rows: [
+        { label: 'Stimuli', value: String(overview.numberOfStimuli) },
+        { label: 'Participants', value: String(overview.numberOfParticipants) },
+        { label: 'AOIs', value: String(overview.aoiCounts.total) },
+        { label: 'Event channels', value: String(overview.eventCounts.distinctChannels) },
+        { label: 'Events', value: String(overview.eventCounts.totalEvents) },
+        { label: 'Segmented', value: yesNo(overview.segmented) },
+        { label: 'Spatial', value: yesNo(overview.spatial) },
+        { label: 'Event', value: yesNo(overview.event) },
+      ],
+    },
+    overview.aoiCounts.perStimulus.length > 0 && {
+      columns: ['Stimulus', 'AOIs'],
+      cells: overview.aoiCounts.perStimulus.map(s => [s.stimulusName, s.count]),
+    },
+    overview.eventCounts.distinctChannels > 0 && {
+      columns: ['Stimulus', 'Event channels', 'Events'],
+      cells: overview.eventCounts.perStimulus.map(s => [s.stimulusName, s.channels, s.events]),
+    }
   )
-  lines.push(`Total Events,${input.overview.eventCounts.totalEvents}`)
-  lines.push('')
-
-  if (input.memoryInfo.available) {
-    lines.push('Section,RAM Usage')
-    lines.push('Metric,Value')
-    lines.push(
-      `Current JS Heap Size (used),${formatters.formatFileSize(input.memoryInfo.used)}`
-    )
-    lines.push(
-      `Total JS Heap Size (allocated),${formatters.formatFileSize(input.memoryInfo.total)}`
-    )
-    lines.push(
-      `JS Heap Size Limit (max available),${formatters.formatFileSize(input.memoryInfo.limit)}`
-    )
-    lines.push(
-      `Memory utilization,${formatMemoryUtilization(input.memoryInfo)}`
-    )
-    lines.push('')
-  }
-
-  if (input.overview.aoiCounts.perStimulus.length > 0) {
-    lines.push('Section,AOIs per Stimulus')
-    lines.push('Stimulus Name,AOI Count')
-    for (const stimulus of input.overview.aoiCounts.perStimulus) {
-      lines.push(`${stimulus.stimulusName},${stimulus.count}`)
-    }
-    lines.push('')
-  }
-
-  if (input.overview.eventCounts.distinctChannels > 0) {
-    lines.push('Section,Events per Stimulus')
-    lines.push('Stimulus Name,Channels,Events')
-    for (const stimulus of input.overview.eventCounts.perStimulus) {
-      lines.push(
-        `${csvCell(stimulus.stimulusName)},${stimulus.channels},${stimulus.events}`
-      )
-    }
-    lines.push('')
-  }
-
-  if (input.currentFileInput !== null && !input.isSameAsSource) {
-    lines.push('Section,Current Parsing')
-    lines.push('Metric,Value')
-    lines.push(
-      `Files Being Processed,${input.currentFileInput.fileNames.length}`
-    )
-    lines.push(
-      `Total File Size,${formatters.formatFileSize(sumFileSizes(input.currentFileInput.fileSizes))}`
-    )
-    lines.push(
-      `Parse Date,${formatters.formatDate(input.currentFileInput.parseDate)}`
-    )
-    lines.push('')
-
-    pushFileTable('Current Parsing Files', input.currentFileInput)
-  }
-
-  const sourceTotalFileSize =
-    input.fileMetadata === null ? 0 : sumFileSizes(input.fileMetadata.fileSizes)
-
-  if (input.fileMetadata === null) {
-    lines.push('Section,Source Parsing')
-    if (input.hasValidData) {
-      lines.push(
-        'Note,This data was parsed before GazePlotter version 1.7.0 and original parsing metadata is not available.'
-      )
-    } else {
-      lines.push('Note,No data has been loaded.')
-    }
-    lines.push('')
-  } else if (input.fileMetadata.status === 'failure') {
-    lines.push('Section,Source Parsing - FAILED')
-    lines.push('Metric,Value')
-    lines.push('Status,FAILURE')
-    lines.push(`Error ID,${input.fileMetadata.errorId}`)
-    lines.push(
-      `Error Timestamp,${formatters.formatDate(input.fileMetadata.errorCreatedAt)}`
-    )
-    lines.push(`User Message,${csvCell(input.fileMetadata.userMessage)}`)
-    if (input.fileMetadata.debugMessage !== input.fileMetadata.userMessage) {
-      lines.push(`Debug Message,${csvCell(input.fileMetadata.debugMessage)}`)
-    }
-    lines.push(`Files Attempted,${input.fileMetadata.fileNames.length}`)
-    lines.push(
-      `Total File Size,${formatters.formatFileSize(sourceTotalFileSize)}`
-    )
-    if (input.fileMetadata.attemptedParseDuration !== undefined) {
-      lines.push(
-        `Attempted Parse Duration,${formatters.formatDuration(input.fileMetadata.attemptedParseDuration)}`
-      )
-    }
-    lines.push(
-      `Failure Date,${formatters.formatDate(input.fileMetadata.parseDate)}`
-    )
-    lines.push(`GazePlotter Version,${input.fileMetadata.gazePlotterVersion}`)
-    lines.push(`Client,${csvCell(input.fileMetadata.clientUserAgent)}`)
-    lines.push('')
-
-    pushFileTable('Attempted Files', input.fileMetadata)
-
-    if (input.fileMetadata.stack) {
-      lines.push('Section,Error Stack Trace')
-      lines.push(csvCell(input.fileMetadata.stack))
-      lines.push('')
-    }
-  } else {
-    lines.push('Section,Source Parsing')
-    lines.push('Metric,Value')
-    lines.push('Status,SUCCESS')
-    lines.push(`Files Processed,${input.fileMetadata.fileNames.length}`)
-    lines.push(
-      `Total File Size,${formatters.formatFileSize(sourceTotalFileSize)}`
-    )
-    lines.push(
-      `Parse Duration,${formatters.formatDuration(input.fileMetadata.parseDuration)}`
-    )
-    lines.push(
-      `Parse Date,${formatters.formatDate(input.fileMetadata.parseDate)}`
-    )
-    lines.push(`GazePlotter Version,${input.fileMetadata.gazePlotterVersion}`)
-    lines.push(`Client,${csvCell(input.fileMetadata.clientUserAgent)}`)
-    lines.push('')
-
-    pushFileTable('Source Parsing Files', input.fileMetadata)
-
-    lines.push('Section,Parse Settings')
-    lines.push('Setting,Value')
-    lines.push(`Type,${input.fileMetadata.parseSettings.type}`)
-    lines.push(
-      `Row Delimiter,"${JSON.stringify(input.fileMetadata.parseSettings.rowDelimiter)}"`
-    )
-    lines.push(
-      `Column Delimiter,"${JSON.stringify(input.fileMetadata.parseSettings.columnDelimiter)}"`
-    )
-    if (input.fileMetadata.parseSettings.userInputSetting) {
-      lines.push(`Answer,${csvCell(input.fileMetadata.parseSettings.userInputSetting)}`)
-    }
-    for (const note of input.fileMetadata.warnings ?? []) lines.push(`Note,${csvCell(note)}`)
-  }
 
   if (input.dataExclusions.length > 0) {
-    lines.push('Section,Excluded Data (malformed interval markers)')
-    lines.push('Stimulus,Participant,Issue,Time (s)')
-    for (const notice of input.dataExclusions) {
-      for (const issue of notice.issues) {
-        lines.push(
-          [
-            csvCell(notice.stimulus),
-            csvCell(notice.participant),
-            csvCell(describePairingError(issue.kind)),
-            csvCell(issue.timeSeconds.toFixed(2)),
-          ].join(',')
-        )
+    const groups = input.dataExclusions.length
+    section(
+      'Excluded data (malformed interval markers)',
+      {
+        note: `${groups} participant-stimulus group${groups > 1 ? 's were' : ' was'} excluded because their interval markers did not pair. Their gaze data is not part of the dataset.`,
+        warning: true,
+      },
+      {
+        columns: ['Stimulus', 'Participant', 'Issue', 'Time / s'],
+        cells: [...input.dataExclusions]
+          .sort((a, b) => naturalCompare(a.stimulus, b.stimulus))
+          .flatMap(notice =>
+            notice.issues.map(issue => [
+              notice.stimulus,
+              notice.participant,
+              describePairingError(issue.kind),
+              issue.timeSeconds.toFixed(2),
+            ])
+          ),
       }
-    }
-    lines.push('')
+    )
   }
 
-  if ((input.merges?.length ?? 0) > 0) {
-    lines.push('Section,Merges (reversible identity corrections)')
-    lines.push('Axis,Representative Id,Merged-in (displayed names),When')
-    for (const merge of input.merges!) {
-      lines.push(
-        [
-          csvCell(merge.axis),
-          csvCell(String(merge.representativeId)),
-          csvCell(merge.members.map(m => m.displayedName).join(' + ')),
-          csvCell(new Date(merge.at).toISOString()),
-        ].join(',')
+  if (input.merges && input.merges.length > 0) {
+    section('Merges (reversible identity corrections)', {
+      columns: ['Axis', 'Kept id', 'Merged in', 'When'],
+      cells: input.merges.map(merge => [
+        merge.axis,
+        merge.representativeId,
+        merge.members.map(member => member.displayedName).join(' + '),
+        new Date(merge.at).toISOString(),
+      ]),
+    })
+  }
+
+  if (currentFileInput !== null && !input.isSameAsSource) {
+    section(
+      'Current parsing',
+      fileTable(currentFileInput, format.formatFileSize),
+      {
+        rows: [
+          { label: 'Total file size', value: format.formatFileSize(sumFileSizes(currentFileInput.fileSizes)) },
+          { label: 'Parse date', value: format.formatDate(currentFileInput.parseDate) },
+        ],
+      }
+    )
+  }
+
+  const source = 'Source parsing (original eye tracking export)'
+  if (fileMetadata === null) {
+    section(source, {
+      note: input.hasValidData
+        ? 'This data was parsed before GazePlotter version 1.7.0, so the original parsing metadata is not available.'
+        : 'No data has been loaded.',
+    })
+  } else {
+    const totalSize = format.formatFileSize(sumFileSizes(fileMetadata.fileSizes))
+    const build = [
+      { label: 'GazePlotter version', value: fileMetadata.gazePlotterVersion },
+      { label: 'Client', value: fileMetadata.clientUserAgent, tone: 'mono' as const },
+    ]
+    if (fileMetadata.status === 'failure') {
+      section(
+        `${source}: failed`,
+        {
+          failure: true,
+          rows: [
+            { label: 'Error message', value: fileMetadata.userMessage, tone: 'error' },
+            ...(fileMetadata.debugMessage !== fileMetadata.userMessage
+              ? [{ label: 'Debug message', value: fileMetadata.debugMessage }]
+              : []),
+            { label: 'Error ID', value: fileMetadata.errorId },
+            { label: 'Error time', value: format.formatDate(fileMetadata.errorCreatedAt) },
+            ...(fileMetadata.stack
+              ? [{ label: 'Error details', value: fileMetadata.stack, tone: 'pre' as const }]
+              : []),
+          ],
+        },
+        fileTable(fileMetadata, format.formatFileSize),
+        {
+          rows: [
+            { label: 'Total file size', value: totalSize },
+            ...(fileMetadata.attemptedParseDuration !== undefined
+              ? [{ label: 'Attempted parse duration', value: format.formatDuration(fileMetadata.attemptedParseDuration) }]
+              : []),
+            { label: 'Failure date', value: format.formatDate(fileMetadata.parseDate) },
+            ...build,
+          ],
+        }
+      )
+    } else {
+      const settings = fileMetadata.parseSettings
+      section(
+        source,
+        fileTable(fileMetadata, format.formatFileSize),
+        {
+          rows: [
+            { label: 'Total file size', value: totalSize },
+            { label: 'Parse duration', value: format.formatDuration(fileMetadata.parseDuration) },
+            { label: 'Parse date', value: format.formatDate(fileMetadata.parseDate) },
+            ...build,
+          ],
+        },
+        {
+          rows: [
+            { label: 'Format', value: settings.type },
+            { label: 'Row delimiter', value: JSON.stringify(settings.rowDelimiter), tone: 'mono' },
+            { label: 'Column delimiter', value: JSON.stringify(settings.columnDelimiter), tone: 'mono' },
+            ...(settings.userInputSetting ? [{ label: 'Answer', value: settings.userInputSetting }] : []),
+            ...(fileMetadata.warnings ?? []).map(note => ({ label: 'Note', value: note })),
+          ],
+        }
       )
     }
-    lines.push('')
   }
 
   if (input.recentErrors.length > 0) {
-    lines.push('Section,Recent Errors')
-    lines.push('Timestamp,Origin,Severity,User Message,Debug Message,Context')
-    for (const error of input.recentErrors) {
-      lines.push(
-        [
-          csvCell(error.createdAt),
-          csvCell(error.origin),
-          csvCell(error.severity),
-          csvCell(error.userMessage),
-          csvCell(error.debugMessage),
-          csvCell(JSON.stringify(error.context ?? null)),
-        ].join(',')
-      )
+    section(
+      'Recent errors',
+      ...[...input.recentErrors].reverse().map(error => ({
+        rows: [
+          { label: `[${error.origin}] ${error.severity}`, value: format.formatDate(error.createdAt) },
+          { label: 'User message', value: error.userMessage, tone: 'error' as const },
+          { label: 'Debug message', value: error.debugMessage },
+          ...(error.context
+            ? [{ label: 'Context', value: JSON.stringify(error.context, null, 2), tone: 'pre' as const }]
+            : []),
+        ],
+      }))
+    )
+  }
+
+  if (memoryInfo.available) {
+    section('RAM usage', {
+      rows: [
+        { label: 'JS heap used', value: format.formatFileSize(memoryInfo.used) },
+        { label: 'JS heap allocated', value: format.formatFileSize(memoryInfo.total) },
+        { label: 'JS heap limit', value: format.formatFileSize(memoryInfo.limit) },
+        { label: 'Memory utilization', value: formatMemoryUtilization(memoryInfo) },
+      ],
+    })
+  }
+
+  return sections
+}
+
+/** The report as CSV: a heading line per section, then its blocks' lines. */
+export function metadataReportCsv(sections: MetadataSection[], generatedAt: string): string {
+  const line = (...cells: (string | number)[]) => cells.map(cell => escapeCsvField(cell)).join(',')
+  const lines = ['GazePlotter Metadata Export', line('Generated', generatedAt), '']
+  for (const { title, blocks } of sections) {
+    lines.push(line('Section', title))
+    for (const block of blocks) {
+      if ('rows' in block) lines.push(...block.rows.map(row => line(row.label, row.value)))
+      else if ('columns' in block) lines.push(line(...block.columns), ...block.cells.map(cells => line(...cells)))
+      else lines.push(line('Note', block.note))
     }
     lines.push('')
   }
-
   return `${lines.join('\n')}\n`
 }

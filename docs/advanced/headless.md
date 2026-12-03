@@ -264,9 +264,9 @@ eye-movement selections are plot settings; a table covers every AOI, with
 Pin the version you cite:
 
 ```bash
-npx gazeplotter@1.11.0 set study.gazeplotter recordings/*.tsv
-npx gazeplotter@1.11.0 inspect study.gazeplotter
-npx gazeplotter@1.11.0 run study.gazeplotter --metrics scalar --out metrics.csv
+npx gazeplotter@1.11.1 set study.gazeplotter recordings/*.tsv
+npx gazeplotter@1.11.1 inspect study.gazeplotter
+npx gazeplotter@1.11.1 run study.gazeplotter --metrics scalar --out metrics.csv
 ```
 
 | Command | Output |
@@ -471,14 +471,14 @@ a next step. Everything wrong with a request is listed at once.
 On Windows the executable is `npx.cmd`.
 
 ```r
-status <- system2("npx", c("gazeplotter@1.11.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"))
+status <- system2("npx", c("gazeplotter@1.11.1", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"))
 stopifnot(status == 0)
 metrics <- read.csv("metrics.csv")
 ```
 
 ```python
 import subprocess, pandas as pd
-subprocess.run(["npx", "gazeplotter@1.11.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"], check=True)
+subprocess.run(["npx", "gazeplotter@1.11.1", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"], check=True)
 metrics = pd.read_csv("metrics.csv")
 ```
 

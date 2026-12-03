@@ -12,6 +12,7 @@ import { mediaKindOf } from '../media/stimulusMedia'
 import { foldMerges } from '../merge/applyMerges'
 import {
   buildDataTypeFromCsvEvents,
+  describeUnmatchedEvents,
   mergeIntoStimulusMap,
   parseCsvEventText,
   resolveContributionsForEngine,
@@ -113,16 +114,14 @@ export function eventOnlyDataset(
  *  none of whose rows matched. */
 export function resolveCsvEvents(
   engine: DataEngine,
-  byFile: { name: string; contributions: EventContribution[] }[],
-  into: StimulusMap = new Map()
+  byFile: { name: string; contributions: EventContribution[] }[]
 ): {
   stimulusMap: StimulusMap
-  warnings: string[]
   unmatched: UnmatchedEventRows
   unmatchedFiles: string[]
 } {
   const meta = engine.metadata!
-  const warnings: string[] = []
+  const stimulusMap: StimulusMap = new Map()
   const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
   const unmatchedFiles: string[] = []
   const addUnique = (target: string[], names: string[]) => {
@@ -136,14 +135,13 @@ export function resolveCsvEvents(
       meta.participants.data.length,
       meta.aois.data
     )
-    warnings.push(...resolved.warnings.map(w => `${name}: ${w}`))
     unmatched.rows += resolved.unmatched.rows
     addUnique(unmatched.stimuli, resolved.unmatched.stimuli)
     addUnique(unmatched.participants, resolved.unmatched.participants)
     if (resolved.stimulusMap.size === 0) unmatchedFiles.push(name)
-    mergeIntoStimulusMap(into, resolved.stimulusMap)
+    mergeIntoStimulusMap(stimulusMap, resolved.stimulusMap)
   }
-  return { stimulusMap: into, warnings, unmatched, unmatchedFiles }
+  return { stimulusMap, unmatched, unmatchedFiles }
 }
 
 /**
@@ -307,7 +305,8 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
   engine.loadDataset(result.kind === 'workspace' ? foldMerges(result.data) : result.data)
   if (events.byFile.length > 0) {
     const resolved = resolveCsvEvents(engine, events.byFile)
-    warnings.push(...resolved.warnings)
+    const skipped = describeUnmatchedEvents(resolved.unmatched)
+    if (skipped) warnings.push(skipped)
     // Merged, not replaced: the gaze files may bring channels of their own.
     engine.updateEventDataBatch(eventUpdatesMergedWithLoaded(engine, resolved.stimulusMap).updates)
   }

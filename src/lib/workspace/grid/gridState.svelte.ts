@@ -9,7 +9,7 @@ import type {
 import { DEFAULT_GRID_CONFIG } from './const'
 import type { GridConfig, GridItemPosition } from './types'
 import * as GridEngine from './engine'
-import { createGridItem, duplicateGridItem } from './itemFactory'
+import { createGridItem } from './itemFactory'
 import { calculateViewportGridColumns } from './sizing'
 
 type GridStateOptions = {
@@ -98,8 +98,7 @@ export class GridState {
   private resolvePlacement(
     item: Pick<AllGridTypes, 'w' | 'h'>,
     positions: GridItemPosition[],
-    requested?: Partial<Pick<GridItemPosition, 'x' | 'y'>>,
-    referenceItem?: GridItemPosition
+    requested?: Partial<Pick<GridItemPosition, 'x' | 'y'>>
   ): { x: number; y: number } {
     if (
       requested?.x !== undefined &&
@@ -122,8 +121,7 @@ export class GridState {
       item.w,
       item.h,
       positions,
-      this.getAvailableColumns(),
-      referenceItem
+      this.getAvailableColumns()
     )
   }
 
@@ -292,26 +290,6 @@ export class GridState {
         item.redrawTimestamp++
       }
     })
-  }
-
-  duplicateItem(
-    item: AllGridTypes,
-    duplicateId?: number,
-    position?: { x: number; y: number }
-  ) {
-    const duplicate = duplicateGridItem(item, duplicateId)
-    // A requested cell that is taken falls back to a found one, so a caller
-    // placing a whole group never has to re-check what it already reserved.
-    const placement = this.resolvePlacement(
-      duplicate,
-      this.createPositionsSnapshot(),
-      position,
-      item
-    )
-    duplicate.x = placement.x
-    duplicate.y = placement.y
-    this.items.push(duplicate)
-    return duplicate.id
   }
 
   /**
