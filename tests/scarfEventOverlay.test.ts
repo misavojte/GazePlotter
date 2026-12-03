@@ -30,8 +30,6 @@ function buildEngine(events: number[][][][], channels: string[]) {
 const SETTINGS: ScarfPlotSettings = {
   stimulusId: STIM,
   timeline: 'absolute',
-  absoluteStimuliLimits: [],
-  ordinalStimuliLimits: [],
   timelineStart: 0,
   timelineEnd: 0,
 }

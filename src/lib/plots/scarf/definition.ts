@@ -100,8 +100,6 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
     stimulusId: params.stimulusId ?? 0,
     hideEmptyParticipants: false,
     timeline: 'absolute',
-    absoluteStimuliLimits: [],
-    ordinalStimuliLimits: [],
     hideNoAoi: false,
   }),
   size: { min: { w: 14, h: 10 }, w: 20 },

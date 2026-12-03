@@ -1,11 +1,12 @@
-import type { EventPoint, LeftOut } from '$lib/data/engine/timeWindow'
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { ParticipantScope } from '$lib/data/types'
 
 export type MetricCorrelationView = 'heatmap' | 'splom'
 
 export type CorrelationMethod = 'pearson' | 'spearman'
 
-export type MetricCorrelationSettings = ParticipantScope & {
+export type MetricCorrelationSettings = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -21,11 +22,6 @@ export type MetricCorrelationSettings = ParticipantScope & {
    * pseudo-replication) and are deliberately not shipped.
    */
   metricInstanceIds: string[]
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
 }
 
 export interface MetricDescriptor {
@@ -54,7 +50,7 @@ export interface CorrelationCell {
   points?: CorrelationPoint[]
 }
 
-export interface MetricCorrelationResult {
+export interface MetricCorrelationResult extends TimelineRangeSettings {
   metrics: MetricDescriptor[]
   /** Parallel to metrics[]; all vectors are aligned on the participant axis. */
   vectors: MetricVector[]
@@ -66,14 +62,6 @@ export interface MetricCorrelationResult {
   /** Participant ids parallel to vectors' rows — the PLOT CURSOR's key. */
   participantIds: readonly number[]
   /** Sub-stimulus analysis window, disclosed on the colorbar (0 = unbounded). */
-  timelineStart?: number
-  timelineEnd?: number
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: EventPoint
-  timelineEndPoint?: EventPoint
   /** Participants with no time window here (an event their trial lacks), left out. */
   leftOut?: LeftOut
   /** True when fewer than 2 enabled metric instances exist / resolve. */

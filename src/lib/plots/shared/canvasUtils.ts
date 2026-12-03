@@ -296,32 +296,6 @@ export function markCrosshairStrip(
 }
 
 /**
- * Dashed 1px crosshair rectangle — the closed-outline form, for a region that is
- * not a strip.
- */
-export function strokeCrosshairRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number
-): void {
-  const left = alignToPixelCenter(x)
-  const top = alignToPixelCenter(y)
-  const right = alignToPixelCenter(x + width)
-  const bottom = alignToPixelCenter(y + height)
-  // Co-directional, NOT a perimeter walk: canvas restarts the dash phase per
-  // subpath, so reversed opposing edges would render a shared edge between two
-  // adjacent outlines solid.
-  strokeCrosshairGuides(ctx, [
-    left, top, right, top,
-    left, bottom, right, bottom,
-    left, top, left, bottom,
-    right, top, right, bottom,
-  ])
-}
-
-/**
  * THE point mark: "this node / dot is designated". The strip mark's sibling for a
  * round thing — a translucent halo plus its dashed ring — so a 1px ring alone is
  * never all there is to find. Like the strip mark it says nothing about WHO

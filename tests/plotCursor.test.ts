@@ -22,7 +22,6 @@ import {
   CROSSHAIR_DASH,
   markCrosshairNode,
   markCrosshairStrip,
-  strokeCrosshairRect,
   strokeCrosshairRing,
 } from '$lib/plots/shared/canvasUtils'
 import {
@@ -399,21 +398,6 @@ describe('mark parity', () => {
     // The row strip is the cursor's strip exactly; no outline on either.
     expect(local.rects.slice(4)).toEqual(cursor.rects)
     expect(local.strokes).toHaveLength(0)
-  })
-
-  it('closes the outline only where the region is not a strip', () => {
-    const { points, dashes, ctx } = recorder()
-    strokeCrosshairRect(ctx, 100, 50, 400, 20)
-    // Co-directional edges, not a perimeter walk: canvas restarts the dash phase
-    // per subpath, so two abutting outlines must not oppose each other.
-    expect(points).toEqual([
-      100.5, 50.5, 500.5, 50.5,
-      100.5, 70.5, 500.5, 70.5,
-      100.5, 50.5, 100.5, 70.5,
-      500.5, 50.5, 500.5, 70.5,
-    ])
-    expect(dashes).toEqual([CROSSHAIR_DASH])
-    expect(ctx.strokeStyle).toBe(CROSSHAIR_COLOR)
   })
 
   it('drops only the halo for the weaker "adjacent" tier', () => {

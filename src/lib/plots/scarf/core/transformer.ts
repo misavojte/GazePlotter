@@ -109,21 +109,19 @@ class Float32GrowBuffer {
 
 /**
  * The range settings of the active mode (ordinal, else absolute; callers handle
- * 'relative' first): its start/end keys, the guarded bounds, the stimulus limits.
+ * 'relative' first): its start/end keys and the guarded bounds.
  */
-export function scarfRange(settings: ScarfPlotSettings, stimulusId = settings.stimulusId) {
+export function scarfRange(settings: ScarfPlotSettings) {
   const ordinal = settings.timeline === 'ordinal'
   const startKey = ordinal ? 'ordinalStart' : 'timelineStart'
   const endKey = ordinal ? 'ordinalEnd' : 'timelineEnd'
   const guard = (v: number | undefined) => (typeof v === 'number' && !isNaN(v) ? v : 0)
-  const limits = ordinal ? settings.ordinalStimuliLimits : settings.absoluteStimuliLimits
   return {
     ordinal,
     startKey,
     endKey,
     start: guard(settings[startKey]),
     end: guard(settings[endKey]),
-    limits: limits?.[stimulusId],
   } as const
 }
 
@@ -178,14 +176,14 @@ function calculateTimelineRange(
   }
   if (locked) {
     // Time from each row's anchor: from the start (an offset from the event, or
-    // ms) to the furthest row end. Stimulus limits are recording time: not here.
+    // ms) to the furthest row end.
     const minValue = settings.timelineStart ?? 0
     const ends = lockedRowEnds(engine, stimulusId, locked)
     let maxValue = minValue + 1
     for (let i = 0; i < ends.length; i++) maxValue = Math.max(maxValue, ends[i] - locked.anchors[i])
     return { minValue, maxValue }
   }
-  const { ordinal, start, end, limits } = scarfRange(settings, stimulusId)
+  const { ordinal, start, end } = scarfRange(settings)
   const dataMax = () => scarfDataMax(engine, stimulusId, participantIds, ordinal)
 
   // 1. Global start/end settings first; a set end is trusted even if it clips data.
@@ -193,12 +191,7 @@ function calculateTimelineRange(
     return { minValue: start, maxValue: Math.max(start + 1, end > 0 ? end : dataMax()) }
   }
 
-  // 2. Stimulus-specific limits; a 0 max means 'auto' (data-driven, e.g. after reset).
-  if (Array.isArray(limits) && limits.length === 2 && limits[1] > 0) {
-    return { minValue: Math.max(0, limits[0]), maxValue: limits[1] }
-  }
-
-  // 3. Fallback to data-driven range
+  // 2. Otherwise the data's own range.
   const maxValue = dataMax()
   return {
     minValue: 0,

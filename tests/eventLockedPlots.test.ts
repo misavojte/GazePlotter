@@ -98,8 +98,6 @@ const engine = () =>
 const scarfSettings = (over: Partial<ScarfPlotSettings> = {}): ScarfPlotSettings => ({
   stimulusId: STIM,
   timeline: 'absolute',
-  absoluteStimuliLimits: [],
-  ordinalStimuliLimits: [],
   ...GO,
   ...over,
 })
@@ -164,7 +162,6 @@ const streamSettings = (over: Partial<AoiStreamPlotSettings> = {}) =>
   ({
     stimulusId: STIM,
     metricInstanceIds: [vectorInstance.id],
-    absoluteStimuliLimits: [],
     ...GO,
     ...over,
   }) as AoiStreamPlotSettings

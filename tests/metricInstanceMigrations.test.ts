@@ -398,7 +398,7 @@ describe('V4 → V5 aoi-stream binSize → metricInstanceIds migration', () => {
       y: idx * 10,
       w: 12,
       h: 10,
-      settings: { stimulusId: 0, groupId: -1, binSize, absoluteStimuliLimits: [] },
+      settings: { stimulusId: 0, groupId: -1, binSize },
     }))
   }
 
@@ -446,7 +446,7 @@ describe('V4 → V5 aoi-stream binSize → metricInstanceIds migration', () => {
         y: 0,
         w: 12,
         h: 10,
-        settings: { stimulusId: 0, groupId: -1, absoluteStimuliLimits: [] },
+        settings: { stimulusId: 0, groupId: -1 },
       },
     ]
     const m = runMigrations(buildV4File(items))
@@ -468,7 +468,6 @@ describe('V4 → V5 aoi-stream binSize → metricInstanceIds migration', () => {
           stimulusId: 0,
           groupId: -1,
           metricInstanceId: 'pre-existing-slug',
-          absoluteStimuliLimits: [],
         },
       },
     ]
@@ -528,7 +527,7 @@ describe('V4 → V5 metric-reference normalization to metricInstanceIds: string[
       },
       {
         id: 'a', type: 'aoiStreamPlot', x: 0, y: 6, w: 12, h: 10,
-        settings: { stimulusId: 0, groupId: -1, binSize: 500, absoluteStimuliLimits: [] },
+        settings: { stimulusId: 0, groupId: -1, binSize: 500 },
       },
     ]))
     const bar = m.gridItems.find((g: any) => g.type === 'aoiComparison').settings

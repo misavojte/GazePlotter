@@ -1,3 +1,4 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 export type RecurrenceMethod = 'fixedDistance' | 'fixedGrid' | 'aoi'
 
 export type RecurrenceHighlight =
@@ -8,7 +9,7 @@ export type RecurrenceHighlight =
 
 export type RecurrenceMasking = 'none' | 'diagonal' | 'diagonalLower'
 
-export type RecurrencePlotSettings = {
+export type RecurrencePlotSettings = TimelineRangeSettings & {
   stimulusId: number
   participantId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
@@ -18,15 +19,6 @@ export type RecurrencePlotSettings = {
   gridSize: number
   showDuration: boolean
   minLineLength: number
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
   highlight: RecurrenceHighlight
   masking: RecurrenceMasking
 }
