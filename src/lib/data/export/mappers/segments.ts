@@ -4,29 +4,18 @@ import { getAoiRaw, getCategoryRaw } from '$lib/data/engine/utils/interpreters'
 import type { ExportNaming } from '../types'
 import {
   type CsvFormatOptions,
-  type DecimalSeparator,
   resolveCsvFormatOptions,
   formatNumberForCsv,
 } from '../encoders/csv'
-import { batchCsvs, unifiedCsv } from './utils'
+import { batchCsvs, unifiedCsv, type RowSource } from './utils'
 
 const BATCH_HEADER = ['timestamp', 'duration', 'eyemovementtype', 'AOI']
 
 const BATCH_HEADER_WITH_SPATIAL = [...BATCH_HEADER, 'x', 'y']
 
-type SegmentCsvRow = {
-  stimulus: string
-  participant: string
-  timestamp: string
-  duration: string
-  eyemovementtype: string
-  AOI: string[] | null
-  x?: string
-  y?: string
-}
-
 /**
- * Converts the complex hierarchical eye-tracking data structure to a flat array format.
+ * The segments as CSV rows, written straight from the binary store one
+ * recording at a time (stimulus, then participant): no row is kept.
  *
  * `naming` selects how categories and AOIs are named:
  * - 'displayed' (default): the eye movement type and AOIs use their displayed
@@ -40,16 +29,18 @@ type SegmentCsvRow = {
  * both modes, as an AOI selection does: every segment stays, and one left with
  * no kept AOI reads as no AOI.
  */
-function convertDataStructure(
+const segmentRows = (
   data: DataType,
-  stimulusIds?: Set<string>,
-  participantIds?: Set<string>,
-  filterCategoryIds?: Set<number> | boolean,
-  keepAoiNames?: ReadonlySet<string>,
-  naming: ExportNaming = 'displayed'
-): SegmentCsvRow[] {
-  const result: SegmentCsvRow[] = []
+  stimulusIds: Set<string> | undefined,
+  participantIds: Set<string> | undefined,
+  filterCategoryIds: Set<number> | boolean | undefined,
+  keepAoiNames: ReadonlySet<string> | undefined,
+  options: CsvFormatOptions | undefined,
+  naming: ExportNaming
+): RowSource => sink => {
   const displayed = naming !== 'raw'
+  const { decimalSeparator } = resolveCsvFormatOptions(options)
+  const number = (value: number) => formatNumberForCsv(value, decimalSeparator)
 
   let activeCategoryIds: Set<number> | null = null
   if (typeof filterCategoryIds === 'boolean') {
@@ -60,6 +51,7 @@ function convertDataStructure(
     activeCategoryIds = filterCategoryIds
   }
 
+  const includeSpatial = data.capabilities.spatial
   const reader = new BinaryBufferReader(data.segments)
   // Grouping (merge AOIs by displayed name, drop hidden) is a displayed-mode
   // concern only — raw mode reads the segment's stored AOI ids directly.
@@ -93,6 +85,12 @@ function convertDataStructure(
       // id is index, mirroring the stimulus filter above
       if (participantIds && !participantIds.has(participantIndex.toString()))
         continue
+      sink.recording(
+        stimulusName,
+        displayed
+          ? (data.participants.data[participantIndex][1] ?? data.participants.data[participantIndex][0])
+          : data.participants.data[participantIndex][0]
+      )
       reader.forEachSegment(stimulusIndex, participantIndex, segmentIndex => {
         const start = reader.getSegmentStart(segmentIndex)
         const end = reader.getSegmentEnd(segmentIndex)
@@ -124,57 +122,18 @@ function convertDataStructure(
 
         const spatial = reader.getSegmentSpatial(segmentIndex)
 
-        result.push({
-          stimulus: stimulusName,
-          participant: displayed
-            ? (data.participants.data[participantIndex][1] ?? data.participants.data[participantIndex][0])
-            : data.participants.data[participantIndex][0],
-          timestamp: String(start),
-          duration: String(end - start),
-          eyemovementtype: categoryName(category),
-          AOI: aoiNames,
-          ...(spatial
-            ? {
-                x: String(spatial.x),
-                y: String(spatial.y),
-              }
-            : {}),
-        })
+        // '|' is the import's multi-AOI separator (custom CSV), so the file re-imports.
+        const cells = [number(start), number(end - start), categoryName(category), aoiNames ? aoiNames.join('|') : '']
+        if (includeSpatial) cells.push(spatial ? number(spatial.x) : '', spatial ? number(spatial.y) : '')
+        sink.row(cells)
       })
     }
   }
-
-  return result
 }
 
-/**
- * The BATCH_HEADER-aligned cells of one segment row (plus x/y when spatial
- * columns are exported). The unified export prepends [stimulus, participant].
- */
-function segmentCells(
-  item: SegmentCsvRow,
-  decimalSeparator: DecimalSeparator,
-  includeSpatial: boolean
-): string[] {
-  const cells = [
-    formatNumberForCsv(item.timestamp, decimalSeparator),
-    formatNumberForCsv(item.duration, decimalSeparator),
-    item.eyemovementtype,
-    // '|' is the import's multi-AOI separator (custom CSV), so the file re-imports.
-    item.AOI ? item.AOI.join('|') : '',
-  ]
-  if (includeSpatial) {
-    cells.push(
-      formatNumberForCsv(item.x, decimalSeparator),
-      formatNumberForCsv(item.y, decimalSeparator)
-    )
-  }
-  return cells
-}
+const header = (data: DataType) => (data.capabilities.spatial ? BATCH_HEADER_WITH_SPATIAL : BATCH_HEADER)
 
-/**
- * Generates a unified CSV string for all gaze segments in the dataset.
- */
+/** One CSV of every exported segment. */
 export function generateUnifiedCsv(
   data: DataType,
   stimulusIds?: Set<string>,
@@ -183,30 +142,12 @@ export function generateUnifiedCsv(
   keepAoiNames?: ReadonlySet<string>,
   options?: CsvFormatOptions,
   naming: ExportNaming = 'displayed'
-): string {
-  const { decimalSeparator } = resolveCsvFormatOptions(options)
-  const csvPreData = convertDataStructure(
-    data,
-    stimulusIds,
-    participantIds,
-    filterCategoryIds,
-    keepAoiNames,
-    naming
-  )
-  const includeSpatialColumns = data.capabilities.spatial
-
-  return unifiedCsv(
-    csvPreData,
-    includeSpatialColumns ? BATCH_HEADER_WITH_SPATIAL : BATCH_HEADER,
-    item => segmentCells(item, decimalSeparator, includeSpatialColumns),
-    options
-  )
+): Blob {
+  const rows = segmentRows(data, stimulusIds, participantIds, filterCategoryIds, keepAoiNames, options, naming)
+  return unifiedCsv(header(data), rows, options)
 }
 
-/**
- * Generates individual CSV strings for each participant/stimulus combination.
- * Useful for batch exporting results and mapping them to ZIP files.
- */
+/** One CSV per participant/stimulus recording, for the ZIP export. */
 export function generateMetadataForBatchCsv(
   data: DataType,
   stimulusIds?: Set<string>,
@@ -215,22 +156,7 @@ export function generateMetadataForBatchCsv(
   keepAoiNames?: ReadonlySet<string>,
   options?: CsvFormatOptions,
   naming: ExportNaming = 'displayed'
-): Array<{ fileName: string; content: string }> {
-  const { decimalSeparator } = resolveCsvFormatOptions(options)
-  const csvPreData = convertDataStructure(
-    data,
-    stimulusIds,
-    participantIds,
-    filterCategoryIds,
-    keepAoiNames,
-    naming
-  )
-  const includeSpatialColumns = data.capabilities.spatial
-
-  return batchCsvs(
-    csvPreData,
-    includeSpatialColumns ? BATCH_HEADER_WITH_SPATIAL : BATCH_HEADER,
-    item => segmentCells(item, decimalSeparator, includeSpatialColumns),
-    options
-  )
+): { fileName: string; content: Blob }[] {
+  const rows = segmentRows(data, stimulusIds, participantIds, filterCategoryIds, keepAoiNames, options, naming)
+  return batchCsvs(header(data), rows, options)
 }

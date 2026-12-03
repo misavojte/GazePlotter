@@ -9,24 +9,15 @@ import { INTERVAL_CHANNEL_MARKER } from '$lib/data/engine/eventIntervals'
 import type { ExportNaming } from '../types'
 import {
   type CsvFormatOptions,
-  type DecimalSeparator,
   resolveCsvFormatOptions,
   formatNumberForCsv,
 } from '../encoders/csv'
 import { naturalCompare } from '$lib/shared/naturalCompare'
-import { batchCsvs, unifiedCsv } from './utils'
+import { batchCsvs, unifiedCsv, type RowSource } from './utils'
 
 // `eventName` (not `event`) is the channel column the CSV event-enrichment
 // importer requires, so a unified export re-imports as an event file.
 const EVENT_BATCH_HEADER = ['eventName', 'start', 'duration']
-
-type EventCsvRow = {
-  stimulus: string
-  participant: string
-  event: string
-  start: number
-  duration: number
-}
 
 /**
  * One exported event channel: a display label and the underlying channel ids
@@ -89,19 +80,20 @@ function resolveEventChannels(
 }
 
 /**
- * Flattens the binary event occurrence store into one row per occurrence,
- * ordered stimulus -> participant -> start time (mirroring the segment export's
- * per-participant timeline ordering).
+ * One row per event occurrence, ordered stimulus -> participant -> start time
+ * (mirroring the segment export's per-participant timeline ordering), written
+ * one recording at a time: only that recording's occurrences are held, to sort.
  */
-function convertEventData(
+const eventRows = (
   data: DataType,
-  stimulusIds?: Set<string>,
-  participantIds?: Set<string>,
-  channelNames?: ReadonlySet<string>,
-  naming: ExportNaming = 'displayed'
-): EventCsvRow[] {
-  const result: EventCsvRow[] = []
+  stimulusIds: Set<string> | undefined,
+  participantIds: Set<string> | undefined,
+  channelNames: ReadonlySet<string> | undefined,
+  options: CsvFormatOptions | undefined,
+  naming: ExportNaming
+): RowSource => sink => {
   const displayed = naming !== 'raw'
+  const { decimalSeparator } = resolveCsvFormatOptions(options)
 
   const reader = new EventBufferReader()
   reader.load(data.eventData.events)
@@ -157,40 +149,19 @@ function convertEventData(
         (a, b) => a.start - b.start || naturalCompare(a.event, b.event)
       )
 
-      const participantName = displayed
-        ? (data.participants.data[participantIndex][1] ?? data.participants.data[participantIndex][0])
-        : data.participants.data[participantIndex][0]
-      for (const occurrence of occurrences) {
-        result.push({
-          stimulus: stimulusName,
-          participant: participantName,
-          event: occurrence.event,
-          start: occurrence.start,
-          duration: occurrence.duration,
-        })
-      }
+      sink.recording(
+        stimulusName,
+        displayed
+          ? (data.participants.data[participantIndex][1] ?? data.participants.data[participantIndex][0])
+          : data.participants.data[participantIndex][0]
+      )
+      for (const { event, start, duration } of occurrences)
+        sink.row([event, formatNumberForCsv(start, decimalSeparator), formatNumberForCsv(duration, decimalSeparator)])
     }
   }
-
-  return result
 }
 
-/** The EVENT_BATCH_HEADER-aligned cells of one occurrence row; the unified
- *  export prepends [stimulus, participant]. */
-function eventCells(
-  item: EventCsvRow,
-  decimalSeparator: DecimalSeparator
-): string[] {
-  return [
-    item.event,
-    formatNumberForCsv(item.start, decimalSeparator),
-    formatNumberForCsv(item.duration, decimalSeparator),
-  ]
-}
-
-/**
- * Generates a single unified CSV string for all event occurrences in the dataset.
- */
+/** One CSV of every exported event occurrence. */
 export function generateEventUnifiedCsv(
   data: DataType,
   stimulusIds?: Set<string>,
@@ -198,17 +169,11 @@ export function generateEventUnifiedCsv(
   channelNames?: ReadonlySet<string>,
   options?: CsvFormatOptions,
   naming: ExportNaming = 'displayed'
-): string {
-  const { decimalSeparator } = resolveCsvFormatOptions(options)
-  const csvPreData = convertEventData(data, stimulusIds, participantIds, channelNames, naming)
-  const cells = (item: EventCsvRow) => eventCells(item, decimalSeparator)
-  return unifiedCsv(csvPreData, EVENT_BATCH_HEADER, cells, options)
+): Blob {
+  return unifiedCsv(EVENT_BATCH_HEADER, eventRows(data, stimulusIds, participantIds, channelNames, options, naming), options)
 }
 
-/**
- * Generates individual CSV strings for each participant/stimulus combination,
- * for batch (ZIP) export.
- */
+/** One CSV per participant/stimulus recording, for the ZIP export. */
 export function generateEventBatchCsv(
   data: DataType,
   stimulusIds?: Set<string>,
@@ -216,9 +181,6 @@ export function generateEventBatchCsv(
   channelNames?: ReadonlySet<string>,
   options?: CsvFormatOptions,
   naming: ExportNaming = 'displayed'
-): Array<{ fileName: string; content: string }> {
-  const { decimalSeparator } = resolveCsvFormatOptions(options)
-  const csvPreData = convertEventData(data, stimulusIds, participantIds, channelNames, naming)
-  const cells = (item: EventCsvRow) => eventCells(item, decimalSeparator)
-  return batchCsvs(csvPreData, EVENT_BATCH_HEADER, cells, options)
+): { fileName: string; content: Blob }[] {
+  return batchCsvs(EVENT_BATCH_HEADER, eventRows(data, stimulusIds, participantIds, channelNames, options, naming), options)
 }

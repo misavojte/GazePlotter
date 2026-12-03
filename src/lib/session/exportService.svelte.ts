@@ -181,11 +181,8 @@ export class ExportService {
     >,
     context: Record<string, unknown>,
     kind: '' | 'event ',
-    unified: (data: DataType, naming: ExportNaming) => string,
-    batch: (
-      data: DataType,
-      naming: ExportNaming
-    ) => Array<{ fileName: string; content: string }>
+    unified: (data: DataType, naming: ExportNaming) => Blob,
+    batch: (data: DataType, naming: ExportNaming) => Array<{ fileName: string; content: Blob }>
   ): Promise<boolean> {
     // The toast names what was delivered: the user picks it up in Downloads.
     let delivered = ''

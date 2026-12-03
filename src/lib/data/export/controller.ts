@@ -34,7 +34,7 @@ export type ExportPayload = { content: string | Blob; extension: string }
  * Helper to package a batch of generated CSVs into a zip file with progress yielding.
  */
 async function archiveBatch(
-  batch: Array<{ fileName: string; content: string }>,
+  batch: Array<{ fileName: string; content: string | Blob }>,
   zipFileName: string,
   onProgress?: ExportProgress
 ): Promise<Blob> {
@@ -69,8 +69,8 @@ export async function buildTabularExport(
   exportType: 'csv' | 'individual-csv',
   fileName: string,
   kind: '' | 'event ',
-  unified: () => string,
-  batch: () => Array<{ fileName: string; content: string }>,
+  unified: () => string | Blob,
+  batch: () => Array<{ fileName: string; content: string | Blob }>,
   onProgress?: ExportProgress
 ): Promise<ExportPayload> {
   if (exportType === 'csv') {
