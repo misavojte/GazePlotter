@@ -59,6 +59,7 @@
   .container {
     display: flex;
     flex-direction: column;
-    max-width: 600px;
+    width: 600px;
+    max-width: 100%;
   }
 </style>
