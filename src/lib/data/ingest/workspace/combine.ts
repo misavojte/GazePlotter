@@ -1,11 +1,17 @@
 import type { AttributeDataType, DataType, EntitySelection, NameSelection } from '$lib/data/types'
-import { binarySegmentsToJsonWithSpatial, jsonSegmentsToBinary } from '$lib/data/binary'
+import { FIXATION_CATEGORY_ID, SEGMENT_STRIDE, SegmentField, type BinarySegmentBuffers } from '$lib/data/binary/schema'
 import { displayedNameOf } from '$lib/data/merge/shared'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { IngestResult } from '../kernel/result'
 
 type Workspace = Extract<IngestResult, { kind: 'workspace' }>
-type Spatial = (number[] | null)[][][]
+
+/**
+ * Where a combined recording comes from: a cell of one file's segment store,
+ * with that file's category and AOI ids mapped into the combined ones (none:
+ * the base file's own ids).
+ */
+type CellSource = { from: BinarySegmentBuffers; s: number; p: number; category?: number[]; aoi?: number[] }
 
 /**
  * Several saved workspaces as one: separate data collections of one study.
@@ -32,8 +38,12 @@ export function combineWorkspaces(
   const [first, ...rest] = chosen === 'first' ? checked : checked.sort((a, b) => compareParseDates(a.workspace, b.workspace))
   const base = first.workspace
   const data = base.data
-  const { segments, spatialData } = binarySegmentsToJsonWithSpatial(data.segments)
-  let spatial: Spatial | undefined = spatialData
+  // Each combined cell's source; the store is written once, after every file.
+  const cells: (CellSource | undefined)[][] = data.stimuli.data.map((_, s) =>
+    data.participants.data.map((_, p) => ({ from: data.segments, s, p }))
+  )
+  // Coordinates are kept if any file has them; a recording without reads as none.
+  let spatial = data.segments.hasSpatialData
   const warnings: string[] = []
   const mediaBlobs = { ...base.mediaBlobs }
   let fileMetadata = base.fileMetadata
@@ -42,7 +52,6 @@ export function combineWorkspaces(
     const inc = workspace.data
     if (inc.isOrdinalOnly !== data.isOrdinalOnly)
       throw new Error(`${first.name} and ${name} cannot combine: only one of them has timing`)
-    const incSegs = binarySegmentsToJsonWithSpatial(inc.segments)
 
     const stimulusCountBefore = data.stimuli.data.length
     const participantCountBefore = data.participants.data.length
@@ -59,39 +68,31 @@ export function combineWorkspaces(
     const channel = combinePerStimulus(data.eventData, inc.eventData, stim, stimulusCountBefore, stimuli)
 
     for (let s = 0; s < stimuli; s++) {
-      segments[s] ??= []
-      for (let p = segments[s].length; p < participants; p++) segments[s][p] = []
-      if (spatial) {
-        spatial[s] ??= []
-        for (let p = spatial[s].length; p < participants; p++) spatial[s][p] = []
-      }
       const events = (data.eventData.events[s] ??= [])
       for (let c = 0; c < data.eventData.data[s].length; c++) {
-        const cells = (events[c] ??= [])
-        for (let p = cells.length; p < participants; p++) cells[p] = []
+        const byParticipant = (events[c] ??= [])
+        for (let p = byParticipant.length; p < participants; p++) byParticipant[p] = []
       }
     }
-    if (!spatial && incSegs.spatialData) spatial = segments.map(row => row.map(() => []))
-
     for (let s = 0; s < inc.stimuli.data.length; s++) {
       const S = stim[s]
       for (let p = 0; p < inc.participants.data.length; p++) {
         const P = part[p]
-        const cellSegments = incSegs.segments[s]?.[p] ?? []
         const cellEvents = (inc.eventData.events[s] ?? []).map(byParticipant => byParticipant?.[p] ?? [])
-        if (cellSegments.length === 0 && cellEvents.every(e => e.length === 0)) continue
-        if (holdsCell(data, segments, S, P)) {
+        const recorded = cellLength({ from: inc.segments, s, p }) > 0
+        if (!recorded && cellEvents.every(e => e.length === 0)) continue
+        if (holdsCell(data, cells, S, P)) {
           throw new Error(
             `${name} and ${first.name} both hold ${displayedNameOf(data.participants.data[P])} on ${displayedNameOf(data.stimuli.data[S])}: a participant's recording of a stimulus is joined to a study once, never twice.`
           )
         }
-        segments[S][P] = cellSegments.map(seg => [seg[0], seg[1], cat[seg[2]], ...seg.slice(3).map(a => aoi[s][a])])
-        if (spatial) spatial[S][P] = incSegs.spatialData?.[s]?.[p] ?? cellSegments.map(() => null)
+        if (recorded) (cells[S] ??= [])[P] = { from: inc.segments, s, p, category: cat, aoi: aoi[s] }
         cellEvents.forEach((occurrences, c) => {
           if (occurrences.length > 0) data.eventData.events[S][channel[s][c]][P] = occurrences
         })
       }
     }
+    spatial ||= inc.segments.hasSpatialData
 
     data.participantsSelections = appendSelections(
       data.participantsSelections,
@@ -143,7 +144,7 @@ export function combineWorkspaces(
       }
   }
 
-  data.segments = jsonSegmentsToBinary(segments, spatial)
+  data.segments = joinCells(cells, data.stimuli.data.length, data.participants.data.length, spatial)
   data.capabilities = {
     segmented: data.segments.segmentBuffer.length > 0,
     spatial: data.segments.hasSpatialData,
@@ -229,8 +230,116 @@ function combinePerStimulus(
   return remaps
 }
 
-function holdsCell(data: DataType, segments: number[][][][], s: number, p: number): boolean {
-  return segments[s][p].length > 0 || data.eventData.events[s].some(cells => (cells[p]?.length ?? 0) > 0)
+function holdsCell(data: DataType, cells: (CellSource | undefined)[][], s: number, p: number): boolean {
+  const source = cells[s]?.[p]
+  return (!!source && cellLength(source) > 0) || data.eventData.events[s].some(byParticipant => (byParticipant[p]?.length ?? 0) > 0)
+}
+
+/** A source cell's [start, end) in its store; a cell outside the store's tables is empty. */
+function cellRange({ from, s, p }: CellSource): [number, number] {
+  if (s >= from.stimuliCount || p >= from.maxParticipants) return [0, 0]
+  const i = (s * from.maxParticipants + p) * 2
+  return [from.indexTable[i], from.indexTable[i + 1]]
+}
+
+const cellLength = (source: CellSource) => {
+  const [start, end] = cellRange(source)
+  return end - start
+}
+
+/**
+ * One segment store of the combined recordings, cell by cell in stimulus then
+ * participant order: counted in one pass, copied straight from each file's
+ * typed arrays in the next, category and AOI ids mapped on the way.
+ */
+function joinCells(
+  cells: (CellSource | undefined)[][],
+  stimuli: number,
+  participants: number,
+  hasSpatialData: boolean
+): BinarySegmentBuffers {
+  const each = (visit: (source: CellSource, segment: number) => void, onCell?: (s: number, p: number) => void) => {
+    for (let s = 0; s < stimuli; s++)
+      for (let p = 0; p < participants; p++) {
+        onCell?.(s, p)
+        const source = cells[s]?.[p]
+        if (!source) continue
+        const [start, end] = cellRange(source)
+        for (let i = start; i < end; i++) visit(source, i)
+      }
+  }
+  const field = (source: CellSource, i: number, f: SegmentField) => source.from.segmentBuffer[i * SEGMENT_STRIDE + f]
+  const categoryOf = (source: CellSource, i: number) => {
+    const raw = field(source, i, SegmentField.CATEGORY_ID)
+    return source.category?.[raw] ?? raw
+  }
+
+  let segmentCount = 0
+  let aoiCount = 0
+  let fixationCount = 0
+  each((source, i) => {
+    segmentCount++
+    aoiCount += field(source, i, SegmentField.AOI_COUNT)
+    if (categoryOf(source, i) === FIXATION_CATEGORY_ID) fixationCount++
+  })
+
+  const segmentBuffer = new Float32Array(segmentCount * SEGMENT_STRIDE)
+  const aoiPool = new Uint16Array(aoiCount)
+  const fixationIndex = new Uint32Array(fixationCount)
+  const indexTable = new Uint32Array(stimuli * participants * 2)
+  const fixationIndexTable = new Uint32Array(stimuli * participants * 2)
+  const spatialBuffer = hasSpatialData ? new Float32Array(segmentCount * 2).fill(Number.NaN) : undefined
+  let segment = 0
+  let pool = 0
+  let fixation = 0
+  // Each cell's range closes where the next one opens; the last closes after the loop.
+  const close = (cell: number) => {
+    if (cell < 0) return
+    indexTable[cell * 2 + 1] = segment
+    fixationIndexTable[cell * 2 + 1] = fixation
+  }
+  let cell = -1
+  each(
+    (source, i) => {
+      const at = segment * SEGMENT_STRIDE
+      const category = categoryOf(source, i)
+      const count = field(source, i, SegmentField.AOI_COUNT)
+      const pointer = field(source, i, SegmentField.AOI_POINTER)
+      segmentBuffer[at + SegmentField.START_TIME] = field(source, i, SegmentField.START_TIME)
+      segmentBuffer[at + SegmentField.END_TIME] = field(source, i, SegmentField.END_TIME)
+      segmentBuffer[at + SegmentField.CATEGORY_ID] = category
+      segmentBuffer[at + SegmentField.AOI_COUNT] = count
+      segmentBuffer[at + SegmentField.AOI_POINTER] = pool
+      for (let k = 0; k < count; k++) {
+        const raw = source.from.aoiPool[pointer + k]
+        aoiPool[pool++] = source.aoi?.[raw] ?? raw
+      }
+      if (spatialBuffer && source.from.spatialBuffer) {
+        spatialBuffer[segment * 2] = source.from.spatialBuffer[i * 2]
+        spatialBuffer[segment * 2 + 1] = source.from.spatialBuffer[i * 2 + 1]
+      }
+      if (category === FIXATION_CATEGORY_ID) fixationIndex[fixation++] = segment
+      segment++
+    },
+    (s, p) => {
+      close(cell)
+      cell = s * participants + p
+      indexTable[cell * 2] = segment
+      fixationIndexTable[cell * 2] = fixation
+    }
+  )
+  close(cell)
+  return {
+    segmentBuffer,
+    indexTable,
+    fixationIndex,
+    fixationIndexTable,
+    aoiPool,
+    hasSpatialData,
+    spatialBuffer,
+    maxParticipants: participants,
+    stimuliCount: stimuli,
+  }
 }
 
 /** Rows from `before` on that show a name an earlier row shows get the next free "name (n)"; returns "old -> new". */

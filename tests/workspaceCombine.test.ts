@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { generateWorkspaceJson } from '../src/lib/data/export/mappers/workspace'
-import { jsonSegmentsToBinary } from '../src/lib/data/binary'
+import { binarySegmentsToJsonWithSpatial, jsonSegmentsToBinary } from '../src/lib/data/binary'
 import type { FileMetadataType } from '../src/lib/data/ingest/types'
 import { makeDataType, nestedSegments } from './helpers/dataTypeFixtures'
 
@@ -55,6 +55,19 @@ describe('combining workspaces', () => {
     expect(data.participantsSelections.filter(s => s.name.startsWith('Group'))).toEqual([
       { id: 1, name: 'Group', participantsIds: [0] },
       expect.objectContaining({ name: 'Group (2)', participantsIds: [1] }),
+    ])
+  })
+
+  it('keeps coordinates when one file has them: recordings of the other read as none', async () => {
+    const withCoordinates = second()
+    const segments = [[[[0, 100, 0, 1], [100, 200, 1, 0]]], [[[0, 50, 0]]]]
+    withCoordinates.segments = jsonSegmentsToBinary(segments, [[[[10, 20], null]], [[[30, 40]]]])
+    const { engine } = await ingest([workspace('a.json', first()), workspace('b.json', withCoordinates)])
+    const { segments: store, capabilities } = engine.toDataType()!
+    expect(capabilities.spatial).toBe(true)
+    expect(binarySegmentsToJsonWithSpatial(store).spatialData).toEqual([
+      [[null], [[10, 20], null]],
+      [[], [[30, 40]]],
     ])
   })
 
