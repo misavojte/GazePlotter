@@ -53,9 +53,8 @@ export interface MenuSubMenuItem extends MenuActionItem {
   componentWidth?: never
 }
 
+/** What a flyout component gets besides its own `componentProps`. */
 export interface MenuComponentBridgeProps {
-  item: MenuItem
-  onAction: (data?: unknown) => void
   close: () => void
 }
 
@@ -165,9 +164,8 @@ export function isMenuFlyoutItem(
 
 type MenuComponentItemDefinition<
   TComponentProps extends Record<string, unknown>,
-> = Omit<MenuComponentItem, 'component' | 'componentProps' | 'label' | 'value'> & {
+> = Omit<MenuComponentItem, 'component' | 'componentProps' | 'label'> & {
   label: string
-  value: string
   component: Component<TComponentProps & MenuComponentBridgeProps>
   componentProps?: TComponentProps
 }

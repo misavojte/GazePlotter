@@ -340,7 +340,6 @@
   const bulkItems = $derived.by((): MenuItem[] => [
     createMenuComponentItem<BulkActionsFlyoutProps>({
       label: 'Rename items…',
-      value: 'rename',
       icon: Replace,
       component: BulkActionsFlyout,
       // Locked rows are excluded from the flyout's match count — renameAll

@@ -166,15 +166,7 @@
                 onkeydown={e => e.stopPropagation()}
                 role="presentation"
               >
-                <Flyout
-                  item={flyout}
-                  {...flyout.componentProps}
-                  onAction={(data: unknown) => {
-                    if (typeof data === 'string' || data === undefined) flyout.onAction?.(data)
-                    close()
-                  }}
-                  {close}
-                />
+                <Flyout {...flyout.componentProps} {close} />
               </div>
             {:else}
               <MenuList items={flyout.children} parentZIndex={parentZIndex + 1} />
