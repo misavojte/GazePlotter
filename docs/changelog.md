@@ -5,11 +5,10 @@
 ### 1.11.1
 
 * *Unreleased*
-* **Large Data**: Merging and un-merging stimuli or participants, and saving or opening a workspace with merges, take no extra memory and are instant on large datasets. Combining workspaces no longer holds a copy of every file's data.
-* **Segmented and Event Data Export**: Exporting one CSV per participant and stimulus no longer stalls on large datasets, and very large exports no longer fail. The files are unchanged; in the ZIP they are ordered by stimulus.
-* **Source Metadata**: The exported CSV is the report as shown, section by section, and the view now lists merges. See [Source Metadata](/docs/advanced/source-metadata).
-* **Command Line**: A metric's parameters are checked as the line is read. The old `statistic=` parameter is gone; use `stat`.
-* **Fixes**: Scarf Plot and AOI Timeline ignore a per-stimulus time limit left in workspaces saved before 1.10.2, which the Time range could not show or change.
+* **Performance**: On large datasets, merging stimuli or participants, saving with merges, combining workspaces, and per-file CSV export are fast and use little memory.
+* **Source Metadata**: The exported CSV matches the report on screen, which now lists merges.
+* **Other Changes**: Metric lines take `stat` only; the old `statistic=` parameter is gone.
+* **Fixes**: Scarf Plot and AOI Timeline ignore a hidden time limit from workspaces saved before 1.10.2.
 
 ### 1.11.0
 
