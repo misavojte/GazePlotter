@@ -6,9 +6,9 @@ import {
   giveBackMembers,
   restoreOrderVector,
   type SelectionsOnUnfold,
-  toNested,
-  fromNested,
-  type NestedDataset,
+  toWorking,
+  fromWorking,
+  type WorkingDataset,
 } from './shared'
 
 /**
@@ -71,25 +71,6 @@ function reconcileDict(
     return newId
   })
   return { merged, remap, repCountBefore }
-}
-
-/**
- * Remap a segment's nested-AOI id fields (from offset 3 onward) through
- * `lookup`; ids the lookup returns `undefined` for are left as-is. Shared by
- * BOTH directions — the fold (member-local → merged, array lookup) and the
- * un-fold (merged → member-local, Map lookup) — so the nested-segment field
- * offset lives in exactly one place and the two remaps can never drift.
- */
-const remapSegAois = (
-  seg: number[],
-  lookup: (id: number) => number | undefined
-): number[] => {
-  const out = seg.slice()
-  for (let k = 3; k < out.length; k++) {
-    const mapped = lookup(out[k])
-    if (mapped !== undefined) out[k] = mapped
-  }
-  return out
 }
 
 const invertRemap = (remap: number[]): Map<number, number> => {
@@ -155,7 +136,7 @@ const recordedOrder = (order: number[] | undefined, size: number): boolean =>
  * {@link recordedDict} needs to remake this merge after it is unfolded. To be
  * taken just before the unfold, when every later merge is already undone.
  */
-export function withRowsAfter(data: NestedDataset, entry: MergeLogEntry): MergeLogEntry {
+export function withRowsAfter(data: Pick<DataType, 'aois' | 'eventData'>, entry: MergeLogEntry): MergeLogEntry {
   if (entry.axis !== 'stimulus') return entry
   const rows = (table: string[][][], dict: 'aoiDictRemap' | 'channelDictRemap', i: number) => {
     const from = entry.members[i][dict]?.repCountBefore
@@ -184,26 +165,19 @@ export function withRowsAfter(data: NestedDataset, entry: MergeLogEntry): MergeL
 }
 
 /**
- * Merge `memberIds` into `representativeId` on the stimulus axis, operating on
- * the nested working form (segments already deserialized). The binary boundary
- * lives in the {@link mergeStimuli} wrapper / `foldMerges`.
- *
- * TAKES OWNERSHIP of `data`'s segment / spatial / event buffers, folding them
- * IN PLACE — every caller passes a freshly-converted, solely-owned
- * {@link NestedDataset}. The small per-stimulus dictionaries are still copied
- * (cheap, and the reconciliation appends to them).
+ * Merge `memberIds` into `representativeId` on the stimulus axis. Works IN
+ * PLACE on the working set's cells and event buffers (its own); the small
+ * per-stimulus dictionaries are copied, as the reconciliation appends to them.
  */
 export function foldStimulusMergeDataset(
-  data: NestedDataset,
+  data: WorkingDataset,
   representativeId: number,
   memberIds: number[],
   at: number,
   /** The log entry this fold remakes, when it is one that was saved or unwound. */
   recorded?: MergeLogEntry
-): NestedDataset {
-  const segs = data.segments
-  const spat = data.spatialData
-
+): WorkingDataset {
+  const { cells } = data
   const aoisData = cloneRows2(data.aois.data)
   const aoiOrder = data.aois.orderVector.map(o => o.slice())
   const chanData = cloneRows2(data.eventData.data)
@@ -232,36 +206,19 @@ export function foldStimulusMergeDataset(
         ;(chanOrder[representativeId] ??= []).push(id)
       }
 
-    // --- Segments: move member's participant cells into the rep, remap AOI ids ---
+    // --- Recordings: move the member's cells into the rep, its AOI ids into the rep's ---
     const contributedCounterparts: number[] = []
-    const repStim = segs[representativeId] ?? []
-    const memStim = segs[memberId] ?? []
-    const participantCount = Math.max(repStim.length, memStim.length)
-    for (let p = 0; p < participantCount; p++) {
-      const memberCell = memStim[p] ?? []
-      if (memberCell.length === 0) continue
-      const repCell = repStim[p] ?? []
-      if (repCell.length > 0) {
+    for (let p = 0; p < cells.participantCount; p++) {
+      if (cells.isEmpty(memberId, p)) continue
+      if (!cells.isEmpty(representativeId, p)) {
         throw new Error(
           `mergeStimuli: overlap on participant ${p} — stimulus ${representativeId} and ${memberId} both have segments; a merge must be disjoint`
         )
       }
-      while (repStim.length <= p) repStim.push([])
-      repStim[p] = memberCell.map(s => remapSegAois(s, id => aoi.remap[id]))
-      memStim[p] = []
-      if (spat) {
-        const repSp = spat[representativeId] ?? []
-        const memSp = spat[memberId] ?? []
-        while (repSp.length <= p) repSp.push([])
-        repSp[p] = memSp[p] ?? []
-        if (memSp[p]) memSp[p] = []
-        spat[representativeId] = repSp
-        spat[memberId] = memSp
-      }
+      cells.move([memberId, p], [representativeId, p])
+      cells.remapAois(representativeId, p, id => aoi.remap[id])
       contributedCounterparts.push(p)
     }
-    segs[representativeId] = repStim
-    segs[memberId] = memStim
 
     // --- Events: move member's (channel, participant) buffers into the rep ---
     const stimulusEventContributions: {
@@ -324,20 +281,16 @@ export function foldStimulusMergeDataset(
       orderVector: chanOrder,
       events,
     },
-    // `segments` / `spatialData` were folded in place — `...data` carries them.
     merges: [...(data.merges ?? []), entry],
   }
 }
 
-/** Exact inverse of {@link foldStimulusMergeDataset} (nested working form). */
+/** Exact inverse of {@link foldStimulusMergeDataset}, in place as well. */
 export function unfoldStimulusMergeDataset(
-  data: NestedDataset,
+  data: WorkingDataset,
   entry: MergeLogEntry,
   selections: SelectionsOnUnfold = 'giveBack'
-): NestedDataset {
-  // Takes ownership of the segment / spatial / event buffers (unfolds in place).
-  const segs = data.segments
-  const spat = data.spatialData
+): WorkingDataset {
   const aoisData = cloneRows2(data.aois.data)
   const aoiOrder = data.aois.orderVector.map(o => o.slice())
   const chanData = cloneRows2(data.eventData.data)
@@ -368,24 +321,13 @@ export function unfoldStimulusMergeDataset(
       repChan[participant] = repBuf.slice(0, boundary)
     }
 
-    // --- Segments back to the member, un-remapping AOI ids ---
+    // --- Recordings back to the member, AOI ids back to its own ---
     // Inverse of the member-local -> merged remap (merged-id -> member-local id;
     // lowest member-local wins on a many-to-one, per invertRemap's contract).
     const inv = invertRemap(member.aoiDictRemap?.remap ?? [])
-    const repStim = segs[rep] ?? []
-    const memStim = (segs[memberId] ??= [])
     for (const p of member.contributedCounterparts) {
-      const repCell = repStim[p] ?? []
-      while (memStim.length <= p) memStim.push([])
-      memStim[p] = repCell.map(seg => remapSegAois(seg, id => inv.get(id)))
-      repStim[p] = []
-      if (spat) {
-        const repSp = spat[rep] ?? []
-        const memSp = (spat[memberId] ??= [])
-        while (memSp.length <= p) memSp.push([])
-        memSp[p] = repSp[p] ?? []
-        if (repSp[p]) repSp[p] = []
-      }
+      data.cells.remapAois(rep, p, id => inv.get(id))
+      data.cells.move([rep, p], [memberId, p])
     }
 
     // --- Shrink the rep dictionaries back + restore the member into orderVector ---
@@ -423,16 +365,11 @@ export function unfoldStimulusMergeDataset(
       orderVector: chanOrder,
       events,
     },
-    // `segments` / `spatialData` were folded in place — `...data` carries them.
     merges: dropMergeEntry(data.merges, entry),
   }
 }
 
-/**
- * DataType-level stimulus merge (binary boundary): {@link foldStimulusMergeDataset}
- * wrapped in a single binary→nested→binary conversion, preserving the
- * `DataType → DataType` contract every caller and test relies on.
- */
+/** {@link foldStimulusMergeDataset} on a `DataType`: returns a new one, the input untouched. */
 export const mergeStimuli = (
   data: DataType,
   representativeId: number,
@@ -440,10 +377,8 @@ export const mergeStimuli = (
   at: number,
   recorded?: MergeLogEntry
 ): DataType =>
-  fromNested(
-    foldStimulusMergeDataset(toNested(data), representativeId, memberIds, at, recorded)
-  )
+  fromWorking(foldStimulusMergeDataset(toWorking(data), representativeId, memberIds, at, recorded))
 
-/** Exact inverse of {@link mergeStimuli} (binary boundary). */
+/** Exact inverse of {@link mergeStimuli}. */
 export const unmergeStimuli = (data: DataType, entry: MergeLogEntry): DataType =>
-  fromNested(unfoldStimulusMergeDataset(toNested(data), entry))
+  fromWorking(unfoldStimulusMergeDataset(toWorking(data), entry))

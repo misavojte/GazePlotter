@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { planDisplayedNameMerges } from '$lib/data/merge/planMerges'
 import { detectMergeOverlap } from '$lib/data/merge/detectOverlap'
-import {
-  foldParticipantMerge,
-  unfoldParticipantMerge,
-  type ParticipantFoldable,
-} from '$lib/data/merge/mergeFold'
 import { mergeStimuli, unmergeStimuli } from '$lib/data/merge/mergeStimuli'
 import {
   mergeParticipants,
@@ -25,6 +20,12 @@ import {
   nestedSegments,
   normalizeSegments as norm,
 } from './helpers/dataTypeFixtures'
+import { binarySegmentsToJsonWithSpatial } from '$lib/data/binary'
+import { readSegmentEntries, segmentEntries } from '$lib/data/binary/storedSegments'
+import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
+import type { RawIngestPayload } from '$lib/data/types'
+
+const binarySegmentsToSpatial = (d: DataType) => binarySegmentsToJsonWithSpatial(d.segments).spatialData!
 
 // ============================================================================
 // 1. planDisplayedNameMerges Tests
@@ -118,60 +119,46 @@ describe('detectMergeOverlap', () => {
 })
 
 // ============================================================================
-// 3. participant-axis fold Tests (mergeFold)
+// 3. participant-axis fold Tests
 // ============================================================================
-const createFoldableDataset = (): ParticipantFoldable => ({
-  participants: {
-    data: [
-      ['P0', 'P0'],
-      ['P1', 'P1 (copy)'],
-      ['P2', 'P2'],
-    ],
-    orderVector: [0, 1, 2],
-  },
-  segments: [
-    // stimulus 0
-    [
-      [], // p0 — empty
-      [[0, 100, 0, 5]], // p1 — one fixation hitting AOI 5
-      [[0, 50, 0]], // p2
-    ],
-    // stimulus 1
-    [
-      [[200, 300, 0, 7]], // p0
-      [], // p1 — empty
-      [[10, 20, 0]], // p2
-    ],
-  ],
-})
-
-const createFoldableDatasetWithSpatial = (): ParticipantFoldable => ({
-  ...createFoldableDataset(),
-  spatialData: [
-    [[], [[11, 22]], [[1, 2]]],
-    [[[33, 44]], [], [null]],
-  ],
-})
+const FOLDABLE = [
+  // stimulus 0: p0 empty, p1 one fixation hitting AOI 5, p2
+  [[], [[0, 100, 0, 5]], [[0, 50, 0]]],
+  // stimulus 1: p0, p1 empty, p2
+  [[[200, 300, 0, 7]], [], [[10, 20, 0]]],
+]
+const SPATIAL = [
+  [[], [[11, 22]], [[1, 2]]],
+  [[[33, 44]], [], [null]],
+]
+const createFoldable = (spatial = false): DataType =>
+  makeDataType(FOLDABLE, {
+    participants: {
+      data: [
+        ['P0', 'P0'],
+        ['P1', 'P1 (copy)'],
+        ['P2', 'P2'],
+      ],
+      orderVector: [0, 1, 2],
+    },
+    ...(spatial ? { segments: jsonSegmentsToBinary(FOLDABLE, SPATIAL) } : {}),
+  })
 
 describe('participant-axis fold', () => {
   it('folds a disjoint member into the representative and tombstones it', () => {
-    const src = createFoldableDataset()
-    const { dataset, entry } = foldParticipantMerge(src, 0, [1], 1000)
+    const merged = mergeParticipants(createFoldable(), 0, [1], 1000)
+    const segments = nestedSegments(merged)
 
-    expect(dataset.segments[0][0]).toEqual([[0, 100, 0, 5]])
-    expect(dataset.segments[0][1]).toEqual([])
-    expect(dataset.segments[1][0]).toEqual([[200, 300, 0, 7]])
-    expect(dataset.segments[0][2]).toEqual([[0, 50, 0]])
+    expect(segments[0][0]).toEqual([[0, 100, 0, 5]])
+    expect(segments[0][1]).toEqual([])
+    expect(segments[1][0]).toEqual([[200, 300, 0, 7]])
+    expect(segments[0][2]).toEqual([[0, 50, 0]])
 
-    expect(dataset.participants.orderVector).toEqual([0, 2])
-    expect(dataset.participants.data[1]).toEqual(['P1', 'P1 (copy)'])
+    expect(merged.participants.orderVector).toEqual([0, 2])
+    expect(merged.participants.data[1]).toEqual(['P1', 'P1 (copy)'])
 
-    expect(entry).toMatchObject({
-      op: 'merge',
-      axis: 'participant',
-      representativeId: 0,
-      at: 1000,
-    })
+    const entry = merged.merges![0]
+    expect(entry).toMatchObject({ op: 'merge', axis: 'participant', representativeId: 0, at: 1000 })
     expect(entry.members).toHaveLength(1)
     expect(entry.members[0]).toMatchObject({
       id: 1,
@@ -181,83 +168,88 @@ describe('participant-axis fold', () => {
     })
   })
 
-  it('does not mutate the input dataset', () => {
-    const src = createFoldableDataset()
-    const snapshot = structuredClone(src)
-    foldParticipantMerge(src, 0, [1], 1000)
-    expect(src).toEqual(snapshot)
+  it('moves recordings without copying them, and leaves the input as it was', () => {
+    const src = createFoldable(true)
+    const before = norm(structuredClone(src))
+    const merged = mergeParticipants(src, 0, [1], 1000)
+    expect(norm(src)).toEqual(before)
+    // The segment, spatial and fixation buffers are shared; only the tables are new.
+    expect(merged.segments.segmentBuffer).toBe(src.segments.segmentBuffer)
+    expect(merged.segments.spatialBuffer).toBe(src.segments.spatialBuffer)
+    expect(merged.segments.fixationIndex).toBe(src.segments.fixationIndex)
+    expect(merged.segments.indexTable).not.toBe(src.segments.indexTable)
+    // The moved fixation is the representative's now, coordinates included.
+    const reader = new BinaryBufferReader(merged.segments)
+    const fixations = (s: number, p: number) => {
+      const { startIndex, endIndex } = reader.getFixationRange(s, p)
+      return endIndex - startIndex
+    }
+    expect([fixations(0, 0), fixations(0, 1)]).toEqual([1, 0])
+    expect(binarySegmentsToSpatial(merged)[0][0]).toEqual([[11, 22]])
   })
 
   it('throws on overlap (both participants have data on the same stimulus)', () => {
-    const src = createFoldableDataset()
-    src.segments[1][1] = [[210, 260, 0]]
-    expect(() => foldParticipantMerge(src, 0, [1], 1000)).toThrow(/disjoint/)
+    const src = makeDataType([FOLDABLE[0], [[[200, 300, 0, 7]], [[210, 260, 0]], []]])
+    expect(() => mergeParticipants(src, 0, [1], 1000)).toThrow(/disjoint/)
+  })
+
+  it('takes a representative beyond the stored table: one with no recording at all', () => {
+    // Four participants, the last without a segment anywhere: the table is three wide.
+    const src = makeDataType(FOLDABLE, {
+      participants: { data: [0, 1, 2, 3].map(i => [`P${i}`, `P${i}`]), orderVector: [0, 1, 2, 3] },
+    })
+    expect(src.segments.maxParticipants).toBe(3)
+    const merged = mergeParticipants(src, 3, [1], 1)
+    expect(nestedSegments(merged)[0][3]).toEqual([[0, 100, 0, 5]])
+    expect(nestedSegments(merged)[0][1]).toEqual([])
+    const back = unmergeParticipants(merged, merged.merges![0])
+    expect(nestedSegments(back)[0][1]).toEqual([[0, 100, 0, 5]])
+    expect(nestedSegments(back)[0][3]).toEqual([])
   })
 })
 
 describe('participant-axis fold/unfold round-trip (lossless reversibility)', () => {
+  const roundTrip = (src: DataType, rep: number, members: number[]) => {
+    const merged = mergeParticipants(src, rep, members, 5)
+    return { merged, back: unmergeParticipants(merged, merged.merges![0]) }
+  }
+
   it('unfold(fold(x)) === x — segments only', () => {
-    const src = createFoldableDataset()
-    const { dataset, entry } = foldParticipantMerge(src, 0, [1], 1000)
-    const restored = unfoldParticipantMerge(dataset, entry)
-    expect(restored).toEqual(createFoldableDataset())
+    const { back } = roundTrip(createFoldable(), 0, [1])
+    expect(norm(back)).toEqual(norm(createFoldable()))
   })
 
   it('unfold(fold(x)) === x — with spatial data', () => {
-    const src = createFoldableDatasetWithSpatial()
-    const { dataset, entry } = foldParticipantMerge(src, 0, [1], 1000)
-    const restored = unfoldParticipantMerge(dataset, entry)
-    expect(restored).toEqual(createFoldableDatasetWithSpatial())
+    const { back } = roundTrip(createFoldable(true), 0, [1])
+    expect(norm(back)).toEqual(norm(createFoldable(true)))
   })
 
   it('handles an n-way merge (two members into one representative)', () => {
-    const src: ParticipantFoldable = {
-      participants: {
-        data: [
-          ['P0', 'A'],
-          ['P1', 'A (1)'],
-          ['P2', 'A (2)'],
-        ],
-        orderVector: [0, 1, 2],
-      },
-      segments: [
-        [[[0, 1, 0]], [], []],
-        [[], [[2, 3, 0]], []],
-        [[], [], [[4, 5, 0]]],
-      ],
-    }
-    const before = structuredClone(src)
-    const { dataset, entry } = foldParticipantMerge(src, 0, [1, 2], 5)
-
-    expect(dataset.segments[0][0]).toEqual([[0, 1, 0]])
-    expect(dataset.segments[1][0]).toEqual([[2, 3, 0]])
-    expect(dataset.segments[2][0]).toEqual([[4, 5, 0]])
-    expect(dataset.participants.orderVector).toEqual([0])
-    expect(entry.members.map(m => m.id)).toEqual([1, 2])
-
-    expect(unfoldParticipantMerge(dataset, entry)).toEqual(before)
+    const src = makeDataType([
+      [[[0, 1, 0]], [], []],
+      [[], [[2, 3, 0]], []],
+      [[], [], [[4, 5, 0]]],
+    ])
+    const { merged, back } = roundTrip(src, 0, [1, 2])
+    const segments = nestedSegments(merged)
+    expect(segments[0][0]).toEqual([[0, 1, 0]])
+    expect(segments[1][0]).toEqual([[2, 3, 0]])
+    expect(segments[2][0]).toEqual([[4, 5, 0]])
+    expect(merged.participants.orderVector).toEqual([0])
+    expect(merged.merges![0].members.map(m => m.id)).toEqual([1, 2])
+    expect(norm(back)).toEqual(norm(src))
   })
 
   it('restores order-vector positions for members that were not last', () => {
-    const src: ParticipantFoldable = {
-      participants: {
-        data: [['0', '0'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']],
-        orderVector: [0, 1, 2, 3, 4],
-      },
-      segments: [
-        [[], [[0, 1, 0]], [], [], []],
-        [[], [], [], [[2, 3, 0]], []],
-        [[], [], [[4, 5, 0]], [], []],
-      ],
-      spatialData: undefined,
-    }
-    const before = structuredClone(src)
-    const { dataset, entry } = foldParticipantMerge(src, 2, [1, 3], 7)
-    expect(dataset.participants.orderVector).toEqual([0, 2, 4])
-    expect(unfoldParticipantMerge(dataset, entry).participants.orderVector).toEqual([
-      0, 1, 2, 3, 4,
+    const src = makeDataType([
+      [[], [[0, 1, 0]], [], [], []],
+      [[], [], [], [[2, 3, 0]], []],
+      [[], [], [[4, 5, 0]], [], []],
     ])
-    expect(unfoldParticipantMerge(dataset, entry)).toEqual(before)
+    const { merged, back } = roundTrip(src, 2, [1, 3])
+    expect(merged.participants.orderVector).toEqual([0, 2, 4])
+    expect(back.participants.orderVector).toEqual([0, 1, 2, 3, 4])
+    expect(norm(back)).toEqual(norm(src))
   })
 })
 
@@ -694,5 +686,35 @@ describe('merge log persistence (workspace JSON round-trip)', () => {
     delete data.merges
     const result = processJsonFileWithGrid(generateWorkspaceJson(data, [], null))
     expect(result.data.merges).toBeUndefined()
+  })
+})
+
+describe('merged datasets in the .gazeplotter file', () => {
+  it('survive the save and load: unfolded, stored as segment entries, validated, folded again', async () => {
+    // Three stimuli, three participants, each on a stimulus of their own; S2's AOI is new to S1.
+    const study = makeDataType(
+      [0, 1, 2].map(s => [0, 1, 2].map(p => (p === s ? [[0, 100, 0, 0], [100, 200, 0, 0]] : []))),
+      { segments: jsonSegmentsToBinary(
+        [0, 1, 2].map(s => [0, 1, 2].map(p => (p === s ? [[0, 100, 0, 0], [100, 200, 0, 0]] : []))),
+        [0, 1, 2].map(s => [0, 1, 2].map(p => (p === s ? [[s, p], null] : [])))
+      ) }
+    )
+    study.aois.data = [[['A', 'A', '#f00']], [['A', 'A', '#f00']], [['C', 'C', '#00f']]]
+    const merged = mergeParticipants(mergeStimuli(study, 1, [2], 1), 0, [2], 2)
+
+    const file = unfoldMerges(merged)
+    const bytes = new Map<string, ArrayBuffer>()
+    for (const entry of segmentEntries(file.segments)) bytes.set(entry.name, await (entry.content as Blob).arrayBuffer())
+    const { maxParticipants, stimuliCount, hasSpatialData } = file.segments
+    const segments = await readSegmentEntries(
+      { stored: 'entries', maxParticipants, stimuliCount, hasSpatialData },
+      async name => bytes.get(name) ?? null
+    )
+    const loaded = foldMerges(processAndValidateData({ ...file, segments } as unknown as RawIngestPayload))
+
+    expect(binarySegmentsToJsonWithSpatial(loaded.segments)).toEqual(binarySegmentsToJsonWithSpatial(merged.segments))
+    // P2's recording, now on S1 under P0, points at S1's copy of AOI C.
+    expect(nestedSegments(loaded)[1][0]).toEqual([[0, 100, 0, 1], [100, 200, 0, 1]])
+    expect(nestedSegments(file)).toEqual(nestedSegments(study))
   })
 })

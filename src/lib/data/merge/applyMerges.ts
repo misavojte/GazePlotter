@@ -8,7 +8,7 @@ import {
   unfoldStimulusMergeDataset,
   withRowsAfter,
 } from './mergeStimuli'
-import { toNested, fromNested, type NestedDataset, type SelectionsOnUnfold } from './shared'
+import { toWorking, fromWorking, type WorkingDataset, type SelectionsOnUnfold } from './shared'
 
 /**
  * Apply / reverse the whole active merge log (see PLANMERGE.md M5 persistence).
@@ -20,17 +20,17 @@ import { toNested, fromNested, type NestedDataset, type SelectionsOnUnfold } fro
  * exact inverses, so the pre-merge original is always literally in the file and
  * always reconstructable.
  *
- * Both convert the binary segment store to nested form ONCE and back ONCE,
- * replaying every log entry on the shared nested working set (`NestedDataset`)
- * rather than round-tripping binary ↔ JSON per entry.
+ * Both replay every log entry on one working set (`WorkingDataset`): the
+ * entries move index ranges in the binary segment store, which is never
+ * copied or converted.
  */
 
-const foldEntry = (d: NestedDataset, e: MergeLogEntry): NestedDataset =>
+const foldEntry = (d: WorkingDataset, e: MergeLogEntry): WorkingDataset =>
   e.axis === 'participant'
     ? foldParticipantMergeDataset(d, e.representativeId, e.members.map(m => m.id), e.at, e)
     : foldStimulusMergeDataset(d, e.representativeId, e.members.map(m => m.id), e.at, e)
 
-const unfoldEntry = (d: NestedDataset, e: MergeLogEntry, selections: SelectionsOnUnfold): NestedDataset =>
+const unfoldEntry = (d: WorkingDataset, e: MergeLogEntry, selections: SelectionsOnUnfold): WorkingDataset =>
   e.axis === 'participant'
     ? unfoldParticipantMergeDataset(d, e, selections)
     : unfoldStimulusMergeDataset(d, e, selections)
@@ -42,7 +42,7 @@ const unfoldEntry = (d: NestedDataset, e: MergeLogEntry, selections: SelectionsO
  */
 export function recordedEntry(data: DataType, entry: MergeLogEntry): MergeLogEntry | undefined {
   const live = (data.merges ?? []).find(e => sameEntry(e, entry))
-  return live && live.op === 'merge' ? withRowsAfter(toNested(data), live) : undefined
+  return live && live.op === 'merge' ? withRowsAfter(data, live) : undefined
 }
 
 const sameEntry = (a: MergeLogEntry, b: MergeLogEntry) =>
@@ -62,7 +62,7 @@ export function unmergeEntry(data: DataType, entry: MergeLogEntry): DataType {
   const index = log.findIndex(e => sameEntry(e, entry))
   if (index === -1 || log[index].op !== 'merge') return data
   const later = log.slice(index + 1).filter(e => e.op === 'merge')
-  let d = toNested(data)
+  let d = toWorking(data)
   // Each later merge is remade as it was: with the rows it had, renamed ones included.
   const remade: MergeLogEntry[] = []
   for (const e of [...later].reverse()) {
@@ -71,7 +71,7 @@ export function unmergeEntry(data: DataType, entry: MergeLogEntry): DataType {
   }
   d = unfoldEntry(d, log[index], 'giveBack')
   for (const e of remade) d = foldEntry(d, e)
-  return fromNested(d)
+  return fromWorking(d)
 }
 
 /**
@@ -82,12 +82,12 @@ export function unmergeEntry(data: DataType, entry: MergeLogEntry): DataType {
 export function foldMerges(original: DataType): DataType {
   const log = original.merges ?? []
   if (log.length === 0) return original
-  let d = toNested({ ...original, merges: [] })
+  let d = toWorking({ ...original, merges: [] })
   for (const entry of log) {
     if (entry.op !== 'merge') continue
     d = foldEntry(d, entry)
   }
-  return fromNested(d)
+  return fromWorking(d)
 }
 
 /**
@@ -98,7 +98,7 @@ export function foldMerges(original: DataType): DataType {
 export function unfoldMerges(merged: DataType): DataType {
   const log = merged.merges ?? []
   if (log.length === 0) return merged
-  let d = toNested(merged)
+  let d = toWorking(merged)
   // The log goes to the file with what each merge's appended rows are now, so
   // that the load re-folds to this dataset and not to the names from before.
   const saved = log.slice()
@@ -110,5 +110,5 @@ export function unfoldMerges(merged: DataType): DataType {
     // no-op by then), and a snapshot put back here would undo later edits.
     d = unfoldEntry(d, entry, 'keep')
   }
-  return { ...fromNested(d), merges: saved }
+  return { ...fromWorking(d), merges: saved }
 }

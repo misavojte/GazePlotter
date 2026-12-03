@@ -1,51 +1,31 @@
 import type { DataType, MergeLogEntry, MergeMember } from '$lib/data/types'
-import {
-  binarySegmentsToJsonWithSpatial,
-  jsonSegmentsToBinary,
-} from '$lib/data/binary'
+import { CellStore } from './cells'
 
 /**
- * Internal helpers shared by the participant-axis (mergeFold,
- * mergeParticipants) and stimulus-axis (mergeStimuli) merge implementations.
+ * Internal helpers shared by the participant-axis (mergeParticipants) and
+ * stimulus-axis (mergeStimuli) merge implementations.
  */
 
 /**
- * A working dataset with segments in NESTED (JSON) form — the shape every merge
- * fold operates on. The binary segment store is deserialized ONCE at the
- * boundary (`toNested`) and re-serialized ONCE (`fromNested`); the pure folds
- * loop over this form, so replaying a whole merge log no longer round-trips
- * binary ↔ JSON per entry (see `foldMerges`).
+ * The dataset a merge works on: its segments as a {@link CellStore}, so that a
+ * merge moves recordings by their index ranges and never copies them; and its
+ * event occurrences cloned once, so the folds can move them in place. A whole
+ * log replays on one working set (see `foldMerges`).
  */
-export type NestedDataset = Omit<DataType, 'segments'> & {
-  segments: number[][][][]
-  spatialData?: (number[] | null)[][][]
-}
+export type WorkingDataset = Omit<DataType, 'segments'> & { cells: CellStore }
 
-/**
- * Binary `DataType` → nested working form. Produces a FULLY-OWNED working set:
- * `segments` / `spatialData` are freshly deserialized, and the event-occurrence
- * buffers are cloned ONCE here (they are otherwise shared by reference with the
- * input). That lets every fold mutate these buffers in place (see the
- * takes-ownership cores) without a defensive per-entry clone. The small
- * per-stimulus dictionaries are copied inside the folds, so they need no clone.
- */
-export const toNested = (data: DataType): NestedDataset => {
-  const { segments, spatialData } = binarySegmentsToJsonWithSpatial(data.segments)
+export const toWorking = (data: DataType): WorkingDataset => {
+  const { segments, ...rest } = data
   return {
-    ...data,
-    segments,
-    spatialData,
-    eventData: {
-      ...data.eventData,
-      events: cloneSegments(data.eventData.events ?? []),
-    },
+    ...rest,
+    cells: new CellStore(segments),
+    eventData: { ...data.eventData, events: cloneSegments(data.eventData.events ?? []) },
   }
 }
 
-/** Nested working form → binary `DataType` (segments serialized once). */
-export const fromNested = (nested: NestedDataset): DataType => {
-  const { segments, spatialData, ...rest } = nested
-  return { ...rest, segments: jsonSegmentsToBinary(segments, spatialData) }
+export const fromWorking = (working: WorkingDataset): DataType => {
+  const { cells, ...rest } = working
+  return { ...rest, segments: cells.buffers() }
 }
 
 /**
@@ -56,15 +36,9 @@ export const fromNested = (nested: NestedDataset): DataType => {
 export const displayedNameOf = (row: string[] | undefined): string =>
   (row?.[1] ?? row?.[0] ?? '').trim()
 
-/** Deep clone of `segments[stimulus][participant][segment][field]`; also fits `events[stimulus][channel][participant][i]`. */
+/** Deep clone of `events[stimulus][channel][participant][i]`. */
 export const cloneSegments = (g: number[][][][]): number[][][][] =>
   g.map(stim => stim.map(cell => cell.map(seg => seg.slice())))
-
-/** Deep clone of the parallel `spatialData[stimulus][participant][segment] -> [x,y] | null`. */
-export const cloneSpatial = (
-  g: (number[] | null)[][][]
-): (number[] | null)[][][] =>
-  g.map(stim => stim.map(cell => cell.map(pt => (pt ? pt.slice() : null))))
 
 /**
  * Drop the merge entry being inverted by its natural key, not reference
