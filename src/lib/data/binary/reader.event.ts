@@ -84,6 +84,8 @@ export class EventBufferReader {
   private maxParticipants = 0
   private stimuliCount = 0
 
+  #buffers: BinaryEventBuffers | null = null
+
   constructor(buffers?: BinaryEventBuffers) {
     if (buffers) this.adopt(buffers)
   }
@@ -93,7 +95,13 @@ export class EventBufferReader {
     this.adopt(jsonEventsToBinary(events))
   }
 
-  private adopt(buffers: BinaryEventBuffers): void {
+  /** The buffers read; empty ones before any were given. */
+  get buffers(): BinaryEventBuffers {
+    return (this.#buffers ??= jsonEventsToBinary([]))
+  }
+
+  adopt(buffers: BinaryEventBuffers): void {
+    this.#buffers = buffers
     this.occurrenceBuffer = buffers.occurrenceBuffer
     this.channelOffsets = buffers.channelOffsets
     this.indexTable = buffers.indexTable
@@ -215,3 +223,11 @@ export class EventBufferReader {
     return out
   }
 }
+
+/** The nested `[stimulus][channel][participant] → [start, duration, ...]` form a file stores. */
+export const binaryEventsToJson = (buffers: BinaryEventBuffers): number[][][][] =>
+  new EventBufferReader(buffers).toJson()
+
+/** No occurrences, for `stimuli` stimuli without channels. */
+export const emptyEventBuffers = (stimuli = 0): BinaryEventBuffers =>
+  jsonEventsToBinary(Array.from({ length: stimuli }, () => []))

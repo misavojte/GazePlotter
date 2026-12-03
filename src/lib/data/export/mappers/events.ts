@@ -95,8 +95,7 @@ const eventRows = (
   const displayed = naming !== 'raw'
   const { decimalSeparator } = resolveCsvFormatOptions(options)
 
-  const reader = new EventBufferReader()
-  reader.load(data.eventData.events)
+  const reader = new EventBufferReader(data.eventData.events)
 
   const participantCount = data.participants.data.length
 

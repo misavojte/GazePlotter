@@ -1,3 +1,4 @@
+import { jsonEventsToBinary } from '$lib/data/binary'
 import { describe, expect, it } from 'vitest'
 import type { DataType } from '../src/lib/data/types'
 import { makeDataType } from './helpers/dataTypeFixtures'
@@ -44,14 +45,14 @@ function createEventData(): DataType {
         ],
       ],
       orderVector: [[0, 1, 2, 3]],
-      events: [
+      events: jsonEventsToBinary([
         [
           [[10, 0, 50, 0], [30, 0]], // ch0 Click: Alice, Bob
           [[20, 0], []], // ch1 Tap: Alice, Bob
           [[5, 0], []], // ch2 Blink: Alice, Bob
           [[0, 100], [200, 50]], // ch3 Task interval: Alice, Bob
         ],
-      ],
+      ]),
     },
   })
 }
@@ -118,7 +119,7 @@ describe('event export — tie-break', () => {
       eventData: {
         data: [[['E10', 'E10', '#111'], ['E2', 'E2', '#222']]],
         orderVector: [[0, 1]],
-        events: [[[[5, 0]], [[5, 0]]]],
+        events: jsonEventsToBinary([[[[5, 0]], [[5, 0]]]]),
       },
     })
     expect((await generateEventUnifiedCsv(data).text()).split('\n').slice(1)).toEqual([

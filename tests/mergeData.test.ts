@@ -1,3 +1,4 @@
+import { jsonEventsToBinary, binaryEventsToJson } from '$lib/data/binary'
 import { describe, it, expect } from 'vitest'
 import { planDisplayedNameMerges } from '$lib/data/merge/planMerges'
 import { detectMergeOverlap } from '$lib/data/merge/detectOverlap'
@@ -23,7 +24,6 @@ import {
 import { binarySegmentsToJsonWithSpatial } from '$lib/data/binary'
 import { readSegmentEntries, segmentEntries } from '$lib/data/binary/storedSegments'
 import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
-import type { RawIngestPayload } from '$lib/data/types'
 
 const binarySegmentsToSpatial = (d: DataType) => binarySegmentsToJsonWithSpatial(d.segments).spatialData!
 
@@ -337,17 +337,17 @@ describe('mergeStimuli / unmergeStimuli', () => {
         eventData: {
           data: [[['C', 'C', '#111']], [['C', 'C', '#222']]],
           orderVector: [[0], [0]],
-          events: [
+          events: jsonEventsToBinary([
             [[[], []]],
             [[[], [70, 4]]],
-          ],
+          ]),
         },
       }
     )
 
     const merged = mergeStimuli(src, 0, [1], 9)
-    expect(merged.eventData.events[0][0][1]).toEqual([70, 4])
-    expect(merged.eventData.events[1][0][1]).toEqual([])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][1]).toEqual([70, 4])
+    expect(binaryEventsToJson(merged.eventData.events)[1][0][1]).toEqual([])
     expect(merged.merges![0].members[0].stimulusEventContributions).toEqual([
       { memberChannel: 0, participant: 1, boundary: 0 },
     ])
@@ -373,17 +373,17 @@ describe('mergeStimuli / unmergeStimuli', () => {
             [['C', 'C', '#a1'], ['C', 'C', '#b2']],
           ],
           orderVector: [[0], [0, 1]],
-          events: [
+          events: jsonEventsToBinary([
             [[[], []]],
             [[[70, 4], []], [[80, 6], []]],
-          ],
+          ]),
         },
       }
     )
 
     const merged = mergeStimuli(src, 0, [1], 9)
     // Both member channels' occurrences stacked onto the one rep channel/cell.
-    expect(merged.eventData.events[0][0][0]).toEqual([70, 4, 80, 6])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][0]).toEqual([70, 4, 80, 6])
     expect(merged.merges![0].members[0].stimulusEventContributions).toEqual([
       { memberChannel: 0, participant: 0, boundary: 0 },
       { memberChannel: 1, participant: 0, boundary: 2 },
@@ -470,18 +470,18 @@ describe('mergeParticipants / unmergeParticipants', () => {
       eventData: {
         data: [[['C', 'C', '#111']], [['C', 'C', '#111']]],
         orderVector: [[0], [0]],
-        events: [
+        events: jsonEventsToBinary([
           [[[], [10, 5], [20, 3]]],
           [[[100, 8], [], [200, 2]]],
-        ],
+        ]),
       },
     }
 
     const merged = mergeParticipants(src, 0, [1], 42)
-    expect(merged.eventData.events[0][0][0]).toEqual([10, 5])
-    expect(merged.eventData.events[0][0][1]).toEqual([])
-    expect(merged.eventData.events[1][0][0]).toEqual([100, 8])
-    expect(merged.eventData.events[0][0][2]).toEqual([20, 3])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][0]).toEqual([10, 5])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][1]).toEqual([])
+    expect(binaryEventsToJson(merged.eventData.events)[1][0][0]).toEqual([100, 8])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][2]).toEqual([20, 3])
     expect(merged.merges![0].members[0].eventContributions).toEqual([
       { stimulus: 0, channel: 0, boundary: 0 },
     ])
@@ -503,18 +503,18 @@ describe('mergeParticipants / unmergeParticipants', () => {
       eventData: {
         data: [[['C', 'C', '#111']], [['C', 'C', '#111']]],
         orderVector: [[0], [0]],
-        events: [
+        events: jsonEventsToBinary([
           [[[10, 5], [20, 3], [30, 7]]],
           [[[], [], []]],
-        ],
+        ]),
       },
     }
 
     const merged = mergeParticipants(src, 0, [1, 2], 42)
     // Representative absorbed all three participants' buffers, in member order.
-    expect(merged.eventData.events[0][0][0]).toEqual([10, 5, 20, 3, 30, 7])
-    expect(merged.eventData.events[0][0][1]).toEqual([])
-    expect(merged.eventData.events[0][0][2]).toEqual([])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][0]).toEqual([10, 5, 20, 3, 30, 7])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][1]).toEqual([])
+    expect(binaryEventsToJson(merged.eventData.events)[0][0][2]).toEqual([])
 
     const restored = unmergeParticipants(merged, merged.merges![0])
     expect(restored.eventData.events).toEqual(src.eventData.events)
@@ -591,7 +591,7 @@ describe('foldMerges / unfoldMerges (original-on-disk persistence)', () => {
         eventData: {
           data: [[], [['blink', 'blink', '#000000']]],
           orderVector: [[], [0]],
-          events: [[], [[[], [100, 5]]]],
+          events: jsonEventsToBinary([[], [[[], [100, 5]]]]),
         },
       }
     )
@@ -612,8 +612,8 @@ describe('foldMerges / unfoldMerges (original-on-disk persistence)', () => {
     expect(withLog.eventData.events).toEqual(logEventsBefore)
     expect(nestedSegments(withLog)).toEqual(logSegsBefore)
 
-    expect(merged.eventData.events[1][0][0]).toEqual([100, 5])
-    expect(merged.eventData.events[1][0][1]).toEqual([])
+    expect(binaryEventsToJson(merged.eventData.events)[1][0][0]).toEqual([100, 5])
+    expect(binaryEventsToJson(merged.eventData.events)[1][0][1]).toEqual([])
   })
 
   it('end-to-end: merge -> save (original-on-disk) -> reload -> re-derive merged', () => {
@@ -710,7 +710,7 @@ describe('merged datasets in the .gazeplotter file', () => {
       { stored: 'entries', maxParticipants, stimuliCount, hasSpatialData },
       async name => bytes.get(name) ?? null
     )
-    const loaded = foldMerges(processAndValidateData({ ...file, segments } as unknown as RawIngestPayload))
+    const loaded = foldMerges(processAndValidateData({ ...file, segments }))
 
     expect(binarySegmentsToJsonWithSpatial(loaded.segments)).toEqual(binarySegmentsToJsonWithSpatial(merged.segments))
     // P2's recording, now on S1 under P0, points at S1's copy of AOI C.

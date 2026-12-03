@@ -136,7 +136,10 @@ const recordedOrder = (order: number[] | undefined, size: number): boolean =>
  * {@link recordedDict} needs to remake this merge after it is unfolded. To be
  * taken just before the unfold, when every later merge is already undone.
  */
-export function withRowsAfter(data: Pick<DataType, 'aois' | 'eventData'>, entry: MergeLogEntry): MergeLogEntry {
+export function withRowsAfter(
+  data: { aois: DataType['aois']; eventData: { data: string[][][]; orderVector: number[][] } },
+  entry: MergeLogEntry
+): MergeLogEntry {
   if (entry.axis !== 'stimulus') return entry
   const rows = (table: string[][][], dict: 'aoiDictRemap' | 'channelDictRemap', i: number) => {
     const from = entry.members[i][dict]?.repCountBefore
@@ -182,7 +185,7 @@ export function foldStimulusMergeDataset(
   const aoiOrder = data.aois.orderVector.map(o => o.slice())
   const chanData = cloneRows2(data.eventData.data)
   const chanOrder = data.eventData.orderVector.map(o => o.slice())
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
 
   const members: MergeMember[] = memberIds.map(memberId => {
     // --- AOI dictionary reconciliation ---
@@ -295,7 +298,7 @@ export function unfoldStimulusMergeDataset(
   const aoiOrder = data.aois.orderVector.map(o => o.slice())
   const chanData = cloneRows2(data.eventData.data)
   const chanOrder = data.eventData.orderVector.map(o => o.slice())
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
   const rep = entry.representativeId
 
   // Reverse member order so nested dictionary appends unwind correctly (LIFO).

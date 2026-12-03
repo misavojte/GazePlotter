@@ -1,5 +1,6 @@
 import type { AttributeDataType, DataType, EntitySelection, NameSelection } from '$lib/data/types'
 import { FIXATION_CATEGORY_ID, SEGMENT_STRIDE, SegmentField, type BinarySegmentBuffers } from '$lib/data/binary/schema'
+import { binaryEventsToJson, jsonEventsToBinary } from '$lib/data/binary/reader.event'
 import { displayedNameOf } from '$lib/data/merge/shared'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { IngestResult } from '../kernel/result'
@@ -44,6 +45,8 @@ export function combineWorkspaces(
   )
   // Coordinates are kept if any file has them; a recording without reads as none.
   let spatial = data.segments.hasSpatialData
+  // Occurrences are joined nested (a file's channels are remapped into the combined ones), stored binary after.
+  const events = binaryEventsToJson(data.eventData.events)
   const warnings: string[] = []
   const mediaBlobs = { ...base.mediaBlobs }
   let fileMetadata = base.fileMetadata
@@ -67,10 +70,11 @@ export function combineWorkspaces(
     const aoi = combinePerStimulus(data.aois, inc.aois, stim, stimulusCountBefore, stimuli)
     const channel = combinePerStimulus(data.eventData, inc.eventData, stim, stimulusCountBefore, stimuli)
 
+    const incEvents = binaryEventsToJson(inc.eventData.events)
     for (let s = 0; s < stimuli; s++) {
-      const events = (data.eventData.events[s] ??= [])
+      const channels = (events[s] ??= [])
       for (let c = 0; c < data.eventData.data[s].length; c++) {
-        const byParticipant = (events[c] ??= [])
+        const byParticipant = (channels[c] ??= [])
         for (let p = byParticipant.length; p < participants; p++) byParticipant[p] = []
       }
     }
@@ -78,17 +82,17 @@ export function combineWorkspaces(
       const S = stim[s]
       for (let p = 0; p < inc.participants.data.length; p++) {
         const P = part[p]
-        const cellEvents = (inc.eventData.events[s] ?? []).map(byParticipant => byParticipant?.[p] ?? [])
+        const cellEvents = (incEvents[s] ?? []).map(byParticipant => byParticipant?.[p] ?? [])
         const recorded = cellLength({ from: inc.segments, s, p }) > 0
         if (!recorded && cellEvents.every(e => e.length === 0)) continue
-        if (holdsCell(data, cells, S, P)) {
+        if (holdsCell(events, cells, S, P)) {
           throw new Error(
             `${name} and ${first.name} both hold ${displayedNameOf(data.participants.data[P])} on ${displayedNameOf(data.stimuli.data[S])}: a participant's recording of a stimulus is joined to a study once, never twice.`
           )
         }
         if (recorded) (cells[S] ??= [])[P] = { from: inc.segments, s, p, category: cat, aoi: aoi[s] }
         cellEvents.forEach((occurrences, c) => {
-          if (occurrences.length > 0) data.eventData.events[S][channel[s][c]][P] = occurrences
+          if (occurrences.length > 0) events[S][channel[s][c]][P] = occurrences
         })
       }
     }
@@ -145,10 +149,11 @@ export function combineWorkspaces(
   }
 
   data.segments = joinCells(cells, data.stimuli.data.length, data.participants.data.length, spatial)
+  data.eventData = { ...data.eventData, events: jsonEventsToBinary(events) }
   data.capabilities = {
     segmented: data.segments.segmentBuffer.length > 0,
     spatial: data.segments.hasSpatialData,
-    event: data.eventData.events.some(channels => channels.some(cells => cells.some(e => e?.length > 0))),
+    event: events.some(channels => channels.some(cells => cells.some(e => e?.length > 0))),
   }
   return {
     ...base,
@@ -230,9 +235,9 @@ function combinePerStimulus(
   return remaps
 }
 
-function holdsCell(data: DataType, cells: (CellSource | undefined)[][], s: number, p: number): boolean {
+function holdsCell(events: number[][][][], cells: (CellSource | undefined)[][], s: number, p: number): boolean {
   const source = cells[s]?.[p]
-  return (!!source && cellLength(source) > 0) || data.eventData.events[s].some(byParticipant => (byParticipant[p]?.length ?? 0) > 0)
+  return (!!source && cellLength(source) > 0) || events[s].some(byParticipant => (byParticipant[p]?.length ?? 0) > 0)
 }
 
 /** A source cell's [start, end) in its store; a cell outside the store's tables is empty. */

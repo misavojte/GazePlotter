@@ -6,6 +6,11 @@ import {
   DEFAULT_NO_AOI_TREATMENT,
 } from '$lib/data/types'
 import { SEGMENT_STRIDE } from '$lib/data/binary/schema'
+import { EventBufferReader, jsonEventsToBinary } from '$lib/data/binary/reader.event'
+
+/** Event occurrences already binary: a dataset handed over in memory. */
+const isEventTable = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && 'occurrenceBuffer' in value && value.occurrenceBuffer instanceof Float32Array
 
 function refuse(what: string): never {
   throw new Error(`Invalid workspace file: ${what}`)
@@ -35,8 +40,8 @@ const SHAPES: [string, string, (value: unknown) => boolean, string][] = [
   [
     'eventData',
     'events',
-    v => v == null || listOf(listOf(listOf(isList)))(v),
-    'a list of event buffers per stimulus, channel and participant',
+    v => v == null || isEventTable(v) || listOf(listOf(listOf(isList)))(v),
+    'a list of event buffers per stimulus, channel and participant, or a binary table',
   ],
 ]
 
@@ -103,9 +108,7 @@ export function processAndValidateData(
   })
   ed.data ??= []
   ed.orderVector ??= []
-  ed.events ??= []
   for (let s = ed.data.length; s < stimuliCount; s++) ed.data.push([])
-  for (let s = ed.events.length; s < stimuliCount; s++) ed.events.push([])
   // Channel/category visibility is retired — drop the legacy hidden sets old
   // workspace files carry so they don't ride back out through export.
   delete (ed as { hiddenChannels?: unknown }).hiddenChannels
@@ -148,12 +151,13 @@ export function processAndValidateData(
     }
   }
 
-  const events = ed.events ?? []
-  const hasEventData = events.some((channels: number[][][]) =>
-    channels.some((participants: number[][]) =>
-      participants.some((buffer: number[]) => (buffer?.length ?? 0) > 0)
-    )
-  )
+  // A file holds the occurrences nested, one list per stimulus; a dataset handed over in memory, binary.
+  const given = ed.events ?? []
+  if (Array.isArray(given)) while (given.length < stimuliCount) given.push([])
+  const events = Array.isArray(given) ? jsonEventsToBinary(given) : given
+  if (!(events.occurrenceBuffer instanceof Float32Array)) refuse('the event occurrences are not a list or a binary table')
+  ed.events = events
+  const hasEventData = new EventBufferReader(events).hasAnyEvents()
 
   // 2. Validate and sort segments
   if (!data.segments) {

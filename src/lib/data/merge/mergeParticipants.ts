@@ -179,7 +179,7 @@ export function foldParticipantMergeDataset(
   const selections = folded.selections
   const before = carriedBefore(folded.before, recorded?.participantsSelectionsBefore)
 
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
   const byMember = foldParticipantEvents(events, representativeId, memberIds)
 
   // Attach each member's event contributions to its log record.
@@ -229,7 +229,7 @@ export function unfoldParticipantMergeDataset(
     )
   }
 
-  const events = data.eventData.events ?? []
+  const events = data.eventData.events
   unfoldParticipantEvents(events, entry)
 
   return {

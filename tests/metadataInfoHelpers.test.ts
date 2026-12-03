@@ -15,7 +15,7 @@ import type {
   FileMetadataFailureType,
   FileMetadataSuccessType,
 } from '$lib/data/ingest'
-import { EventBufferReader } from '$lib/data/binary'
+import { EventBufferReader, jsonEventsToBinary } from '$lib/data/binary'
 import type { DataCapabilities } from '$lib/data/types'
 import { createMockMetadata } from './helpers/workspaceCommandFixtures'
 
@@ -27,12 +27,7 @@ function overviewWith(
   metadata: ReturnType<typeof createMockMetadata>,
   capabilities?: DataCapabilities
 ) {
-  const reader = new EventBufferReader()
-  reader.load(
-    (metadata as { eventData?: { events?: number[][][][] } }).eventData
-      ?.events ?? []
-  )
-  return buildMetadataOverview(metadata, capabilities, reader)
+  return buildMetadataOverview(metadata, capabilities, new EventBufferReader(metadata.eventData.events))
 }
 
 const csvFormatters = {
@@ -144,10 +139,10 @@ describe('metadata-info helpers', () => {
         // Stimulus2: channels 'Click' (shared name) + 'Key', 1 occurrence each.
         data: [[['Click', 'Click', '#888']], [['Click', 'Click', '#888'], ['Key', 'Key', '#999']]],
         orderVector: [],
-        events: [
+        events: jsonEventsToBinary([
           [[[0, 0, 100, 0]]], // Stimulus1 / Click / P0 → 2 events (stride 2)
           [[[0, 0]], [[50, 0]]], // Stimulus2: Click 1 event, Key 1 event
-        ],
+        ]),
       },
     })
 
@@ -224,7 +219,7 @@ describe('metadata-info helpers', () => {
             eventData: {
               data: [[['Click', 'Click', '#888']], []],
               orderVector: [],
-              events: [[[[10, 0, 20, 0]]], []],
+              events: jsonEventsToBinary([[[[10, 0, 20, 0]]], []]),
             },
           })
         ),

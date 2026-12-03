@@ -19,6 +19,7 @@ import type { DataType } from '$lib/data/types'
 import { seededEventsSelection } from '$lib/data/types'
 import { csvDelimiterOfHeader } from './lib/rows/csvDelimiter'
 import { countText, listNames } from '$lib/shared/format'
+import { emptyEventBuffers } from '$lib/data/binary/reader.event'
 
 const REQUIRED_COLUMNS = [
   'stimulus',
@@ -341,7 +342,7 @@ export function buildDataTypeFromCsvEvents(contributions: EventContribution[]): 
     eventData: {
       data: Array.from({ length: stimuliCount }, () => []),
       orderVector: [],
-      events: Array.from({ length: stimuliCount }, () => []),
+      events: emptyEventBuffers(stimuliCount),
     },
   }
 

@@ -1,3 +1,4 @@
+import { jsonEventsToBinary } from '$lib/data/binary'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { ErrorService } from '../src/lib/errors'
 import { createWorkspaceCommandRegistry } from '../src/lib/workspace/commands/registry'
@@ -320,7 +321,7 @@ describe('Workspace Command Reversal', () => {
                 ['Y', 'Y', '#222222'],
               ],
             ],
-            events: [[[[10, 0]], [[20, 0]]]],
+            events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]]]),
             orderVector: [[1, 0]],
           },
         })
@@ -540,7 +541,7 @@ describe('Undo round-trip through the command bus', () => {
             [],
           ],
           orderVector: [[0, 1], []],
-          events: [[[[10, 0]], [[20, 0]]], []],
+          events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]], []]),
         },
       }
     )

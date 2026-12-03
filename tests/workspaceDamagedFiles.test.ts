@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
 import { processJsonFileWithGrid } from '$lib/data/ingest/workspace/parser'
 import { readSegmentEntries } from '$lib/data/binary/storedSegments'
+import { binaryEventsToJson } from '$lib/data/binary'
 import { workspaceZipFormat } from '$lib/data/ingest/formats/workspaceZip'
 import { writeBlobZip } from '$lib/data/zip/blobZip'
 import {
@@ -20,8 +21,10 @@ const invalid = /^Invalid workspace file: /
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Raw = Record<string, any>
 
+// As a file holds it: the event occurrences nested.
 function payload(tamper: (data: Raw) => void): RawIngestPayload {
-  const data = makeDataType([[[[0, 100, 0, 0]]], [[[0, 80, 0, 0]]]]) as unknown as Raw
+  const dataset = makeDataType([[[[0, 100, 0, 0]]], [[[0, 80, 0, 0]]]])
+  const data: Raw = { ...dataset, eventData: { ...dataset.eventData, events: binaryEventsToJson(dataset.eventData.events) } }
   tamper(data)
   return data as RawIngestPayload
 }

@@ -1,3 +1,4 @@
+import { binaryEventsToJson } from '$lib/data/binary'
 /**
  * Interval-stimulus marker validation. When `-0`/`-1` (or any suffix pair)
  * markers form stimuli, a participant's data for an interval is only valid if
@@ -89,7 +90,7 @@ function run(rows: string[]) {
     const p = pIdx.get(participant)
     if (s === undefined || p === undefined) return 0
     let n = 0
-    for (const channel of data.eventData.events[s] ?? [])
+    for (const channel of binaryEventsToJson(data.eventData.events)[s] ?? [])
       n += (channel[p]?.length ?? 0) / 2
     return n
   }

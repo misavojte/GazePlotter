@@ -1,5 +1,5 @@
 import type { FileInputType, FileMetadataType } from './ingest/types'
-import type { BinarySegmentBuffers } from './binary'
+import type { BinaryEventBuffers, BinarySegmentBuffers } from './binary'
 import { FIXATION_CATEGORY_ID, FIXATION_SEED_NAME } from './binary'
 import type { MetricInstance } from '$lib/metrics/instances'
 import type { Palette } from '../color/palettes'
@@ -196,12 +196,12 @@ export interface EventDataType {
   orderVector: number[][]
 
   /**
-   * Per-stimulus per-channel per-participant event buffers.
-   * [stimulusId][channelId][participantId] → stride-2 number[]
-   * Layout: [start₀, duration₀, start₁, duration₁, ...] in ms.
-   * Duration = 0 for discrete/instant events.
+   * The event occurrences, per stimulus, channel and participant: stride-2
+   * `[start, duration, ...]` in ms, duration 0 for an instant event. Binary,
+   * as the segments are; a file stores them as nested `number[][][][]`
+   * (`binaryEventsToJson` / `jsonEventsToBinary` at the file's edge).
    */
-  events: number[][][][]
+  events: BinaryEventBuffers
 }
 
 export interface AoiDataType {
@@ -471,9 +471,11 @@ export type EngineMetadata = Omit<DataType, 'segments' | 'eventData'> & {
 /**
  * Type for legacy JSON import/export format with nested array segments.
  */
-export type JsonImportOldFormat = Omit<DataType, 'segments'> & {
+/** A workspace as a JSON file holds it: segments and event occurrences nested. */
+export type JsonImportOldFormat = Omit<DataType, 'segments' | 'eventData'> & {
   segments: number[][][][]
   spatialData?: (number[] | null)[][][]
+  eventData: EventChannelMeta & { events: number[][][][] }
 }
 
 /**
@@ -519,7 +521,8 @@ export interface JsonImportNewFormat {
 interface RawEventDataType {
   data?: string[][][]
   orderVector?: number[][]
-  events?: number[][][][]
+  /** Nested as a file stores them; binary when a dataset is handed over in memory. */
+  events?: number[][][][] | BinaryEventBuffers
 }
 
 export interface RawIngestPayload {

@@ -1,4 +1,5 @@
-import type { DataType, MergeLogEntry, MergeMember } from '$lib/data/types'
+import type { DataType, EventDataType, MergeLogEntry, MergeMember } from '$lib/data/types'
+import { binaryEventsToJson, jsonEventsToBinary } from '$lib/data/binary'
 import { CellStore } from './cells'
 
 /**
@@ -9,23 +10,30 @@ import { CellStore } from './cells'
 /**
  * The dataset a merge works on: its segments as a {@link CellStore}, so that a
  * merge moves recordings by their index ranges and never copies them; and its
- * event occurrences cloned once, so the folds can move them in place. A whole
- * log replays on one working set (see `foldMerges`).
+ * event occurrences as a nested copy of its own, which the folds cut and
+ * stack in place. A whole log replays on one working set (see `foldMerges`).
  */
-export type WorkingDataset = Omit<DataType, 'segments'> & { cells: CellStore }
+export type WorkingDataset = Omit<DataType, 'segments' | 'eventData'> & {
+  cells: CellStore
+  eventData: Omit<EventDataType, 'events'> & { events: number[][][][] }
+}
 
 export const toWorking = (data: DataType): WorkingDataset => {
   const { segments, ...rest } = data
   return {
     ...rest,
     cells: new CellStore(segments),
-    eventData: { ...data.eventData, events: cloneSegments(data.eventData.events ?? []) },
+    eventData: { ...data.eventData, events: binaryEventsToJson(data.eventData.events) },
   }
 }
 
 export const fromWorking = (working: WorkingDataset): DataType => {
-  const { cells, ...rest } = working
-  return { ...rest, segments: cells.buffers() }
+  const { cells, eventData, ...rest } = working
+  return {
+    ...rest,
+    segments: cells.buffers(),
+    eventData: { ...eventData, events: jsonEventsToBinary(eventData.events) },
+  }
 }
 
 /**
@@ -35,10 +43,6 @@ export const fromWorking = (working: WorkingDataset): DataType => {
  */
 export const displayedNameOf = (row: string[] | undefined): string =>
   (row?.[1] ?? row?.[0] ?? '').trim()
-
-/** Deep clone of `events[stimulus][channel][participant][i]`. */
-export const cloneSegments = (g: number[][][][]): number[][][][] =>
-  g.map(stim => stim.map(cell => cell.map(seg => seg.slice())))
 
 /**
  * Drop the merge entry being inverted by its natural key, not reference

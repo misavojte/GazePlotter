@@ -87,21 +87,9 @@ export class ExportService {
   constructor(private readonly deps: ExportServiceDeps) {}
 
   private getExportData(): DataType {
-    const meta = this.deps.engine.metadata
-    const segments = this.deps.engine.segments
-    if (!meta || !segments) {
-      throw new Error('Data engine metadata or segments not available')
-    }
-    // Re-stitch the binary stores the engine holds outside `metadata` back
-    // into the serializable shape: segments and the event occurrence buffers.
-    return {
-      ...meta,
-      segments,
-      eventData: {
-        ...meta.eventData,
-        events: this.deps.engine.getEventBuffersJson(),
-      },
-    }
+    const data = this.deps.engine.toDataType()
+    if (!data) throw new Error('Data engine metadata or segments not available')
+    return data
   }
 
   /** Single delivery point; owns the extension-join policy. */
