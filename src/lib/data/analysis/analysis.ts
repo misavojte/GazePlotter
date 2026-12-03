@@ -8,22 +8,10 @@
 import { mergeParticipants } from '../merge/mergeParticipants'
 import { mergeStimuli } from '../merge/mergeStimuli'
 import type { DataType, EntitySelection, NameSelection, StudyDesign } from '../types'
-import { getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
-import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
-import {
-  MATRIX_REDUCERS,
-  PROJECTION_LEAVES,
-  isSummaryLeafKind,
-  leafOf,
-  type LeafProjection,
-  type Projection,
-} from '$lib/metrics/core/projection'
+import { getRecipe } from '$lib/metrics/core/defineMetric'
+import { MATRIX_REDUCERS, type LeafProjection } from '$lib/metrics/core/projection'
 import { recipeSupports } from '$lib/metrics/core/validation'
-import {
-  carrySummaryStatistic,
-  createMetricInstance,
-  type MetricInstance,
-} from '$lib/metrics/instances'
+import { createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { plainClone } from '$lib/data/plainClone'
 
@@ -81,89 +69,6 @@ export interface AnalysisInput {
   selections?: Partial<Analysis['selections']>
   noAoi?: Partial<Analysis['noAoi']>
   metrics?: (Partial<MetricInstance> & { baseId: string })[]
-}
-
-const RENAME = { from: 'name', to: 'name' }
-const MEMBERS = { name: 'name', members: ['string'] }
-const METRIC = {
-  id: 'string',
-  baseId: 'name',
-  label: 'string',
-  params: 'object',
-  projection: 'object',
-  reduction: 'string',
-}
-/** The fields an entry cannot do without. */
-const NEEDS = new Map<object, string[]>([
-  [RENAME, ['from', 'to']],
-  [MEMBERS, ['name', 'members']],
-  [METRIC, ['baseId']],
-])
-
-type Shape = string | Shape[] | { [key: string]: Shape }
-/** The fields of an Analysis and their types: a type name, `name` for a
- *  string that is not empty, or the values a string may take as `a|b`. `*` is
- *  any key. */
-const SHAPE: Shape = {
-  gazeplotter: 'string',
-  schema: 'number',
-  design: { stimulus: 'name' },
-  renames: {
-    stimuli: [RENAME],
-    participants: [RENAME],
-    categories: [RENAME],
-    aois: { '*': [RENAME] },
-    events: { '*': [RENAME] },
-  },
-  selections: {
-    participants: [MEMBERS],
-    stimuli: [MEMBERS],
-    categories: [MEMBERS],
-    aois: [MEMBERS],
-    events: [MEMBERS],
-  },
-  noAoi: { displayedName: 'string', color: 'string' },
-  metrics: [METRIC],
-}
-
-/**
- * Holds `value` against `shape`. A value of the wrong type is collected in
- * `wrong` with its path (the file is not an Analysis there) and not looked
- * into further; a field the schema does not have is collected in `strays`,
- * as `unknown field <path>`.
- */
-function checkShape(
-  value: unknown,
-  shape: Shape,
-  path: string,
-  report: { strays: string[]; wrong: string[] }
-): void {
-  const fail = (what: string) => report.wrong.push(`${path} must be ${what}, not ${JSON.stringify(value)}`)
-  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value)
-  if (typeof shape === 'string') {
-    if (shape.includes('|')) {
-      if (!shape.split('|').includes(value as string)) fail(shape.replaceAll('|', ' or '))
-    } else if (shape === 'name') {
-      if (typeof value !== 'string' || value === '') fail('a name')
-    } else if (shape === 'object' ? !isObject : typeof value !== shape) {
-      fail(`a${shape === 'object' ? 'n' : ''} ${shape}`)
-    }
-  } else if (Array.isArray(shape)) {
-    if (!Array.isArray(value)) fail('a list')
-    else value.forEach((item, i) => checkShape(item, shape[0], `${path}[${i}]`, report))
-  } else if (!isObject) {
-    fail('an object')
-  } else {
-    const fields = value as Record<string, unknown>
-    for (const key of NEEDS.get(shape) ?? [])
-      if (!(key in fields)) report.wrong.push(`${path} needs ${key}`)
-    for (const [key, item] of Object.entries(fields)) {
-      const at = path ? `${path}.${key}` : key
-      const inner = Object.hasOwn(shape, key) ? shape[key] : shape['*']
-      if (inner === undefined) report.strays.push(`unknown field ${at}`)
-      else checkShape(item, inner, at, report)
-    }
-  }
 }
 
 /** A name, or a pattern where `*` stands for any run of characters. */
@@ -229,141 +134,6 @@ const LEAVES: LeafProjection[] = [
 export function acceptedProjections(baseId: string): LeafProjection[] {
   const recipe = getRecipe(baseId)
   return recipe ? LEAVES.filter(leaf => recipeSupports(recipe, leaf) === true) : []
-}
-
-/** "pick-aoi, aggregate-aoi (max, min)": the accepted projections in a sentence. */
-function acceptedInWords(baseId: string): string {
-  const reducers = new Map<string, string[]>()
-  for (const leaf of acceptedProjections(baseId)) {
-    const list = reducers.get(leaf.kind) ?? []
-    if ('reducer' in leaf) list.push(leaf.reducer)
-    reducers.set(leaf.kind, list)
-  }
-  return [...reducers].map(([kind, list]) => (list.length > 0 ? `${kind} (${list.join(', ')})` : kind)).join(', ')
-}
-
-/** What a leaf of each kind must carry beyond `kind`, and what it may. */
-const LEAF_FIELDS: Record<string, { needs: string[]; may: string[] }> = Object.fromEntries(
-  LEAVES.map(leaf => [
-    leaf.kind,
-    {
-      needs: Object.keys(leaf).filter(key => key !== 'kind'),
-      may: [
-        ...(isSummaryLeafKind(leaf.kind) ? ['statistic'] : []),
-        ...(leaf.kind === 'matrix-aggregate' ? ['exclude'] : []),
-      ],
-    },
-  ])
-)
-
-/** An AOI is named, or taken by its position in the stimulus's AOI order. */
-const isAoiRef = (ref: unknown): boolean => {
-  if (typeof ref !== 'object' || ref === null || Object.keys(ref).length !== 2) return false
-  const r = ref as { by?: unknown; name?: unknown; slot?: unknown }
-  return (
-    (r.by === 'name' && typeof r.name === 'string') ||
-    (r.by === 'slot' && Number.isInteger(r.slot) && (r.slot as number) >= 0)
-  )
-}
-
-/** The first key of `value` that is not one of `known`. */
-const strayKey = (value: object, known: string[]) => Object.keys(value).find(key => !known.includes(key))
-
-const STATISTICS: readonly string[] = SUMMARY_STATISTIC_OPTIONS.map(o => o.value)
-
-/** Why a projection cannot be used as written, or `null`. */
-function projectionProblem(baseId: string, projection: Projection): string | null {
-  const recipe = getRecipe(baseId)!
-  const accepts = `${baseId} accepts ${acceptedInWords(baseId)}`
-  const leaf = leafOf(projection) as
-    | (LeafProjection & Record<string, unknown>)
-    | undefined
-  const inner = typeof leaf === 'object' && leaf !== null && !Array.isArray(leaf) && leaf.kind !== undefined
-  if (projection.kind === 'windowed' && !inner)
-    return `a windowed projection needs inner, the projection it cuts into windows, as {"kind": ...}; ${accepts}`
-  if (!inner) return `a projection needs kind; ${accepts}`
-  if (!Object.hasOwn(PROJECTION_LEAVES, leaf.kind)) return `no projection ${String(leaf.kind)}; ${accepts}`
-  if (projection.kind === 'windowed') {
-    const window = (projection.window ?? {}) as { windowSize?: unknown; stepSize?: unknown }
-    // Below one unit a step is a slip, and makes more windows than memory holds.
-    const sized = (n: unknown) => typeof n === 'number' && n >= 1
-    if (!sized(window.windowSize) || !sized(window.stepSize))
-      return 'a window needs windowSize and stepSize, numbers of 1 or more'
-    const stray = strayKey(projection, ['kind', 'window', 'inner']) ?? strayKey(window, ['windowSize', 'stepSize'])
-    if (stray) return `a windowed projection has no ${stray}.${didYouMean(stray, ['window', 'inner', 'windowSize', 'stepSize'])}`
-  }
-  const { needs, may } = LEAF_FIELDS[leaf.kind]
-  for (const key of Object.keys(leaf))
-    if (key !== 'kind' && !needs.includes(key) && !may.includes(key))
-      return `a ${leaf.kind} projection has no ${key}.${didYouMean(key, [...needs, ...may])}`
-  for (const key of needs) {
-    const value = leaf[key]
-    const isString = key === 'categoryName' || key === 'eventName' || key === 'reducer'
-    if (isString ? typeof value !== 'string' : !isAoiRef(value))
-      return `a ${leaf.kind} projection needs ${key}${isString ? '' : ': {"by": "name", "name": "<AOI>"}'}`
-  }
-  if (leaf.statistic !== undefined && !STATISTICS.includes(leaf.statistic as string))
-    return `statistic is ${STATISTICS.join(', ')}, not ${String(leaf.statistic)}`
-  if (leaf.exclude !== undefined && leaf.exclude !== 'diagonal')
-    return `exclude is diagonal, not ${String(leaf.exclude)}`
-  const supported = recipeSupports(recipe, projection)
-  return supported === true ? null : `${supported.replace(/\.$/, '')}; ${accepts}`
-}
-
-/**
- * Why this build cannot compute a metric as written: every reason, or none.
- * An unknown parameter, field, or value is a reason, never a silent default:
- * the table would carry a metric other than the one asked for.
- */
-function metricProblems(inst: {
-  baseId: string
-  params?: Record<string, unknown>
-  projection?: Projection
-  reduction?: string
-}): string[] {
-  const recipe = getRecipe(inst.baseId)
-  if (!recipe) {
-    const hint = didYouMean(inst.baseId, listMetrics().map(m => m.meta.id))
-    return [`no base metric ${inst.baseId}${hint && `.${hint}`}`]
-  }
-  const problems: string[] = []
-  for (const [key, value] of Object.entries(inst.params ?? {})) {
-    const def = recipe.params?.find(d => d.id === key)
-    const options = def?.options?.map(o => o.value)
-    // Older files keep the summary statistic here; it moves to the projection.
-    if (key === 'statistic' && recipe.sampleSummary) {
-      if (!STATISTICS.includes(value as string))
-        problems.push(`statistic is ${STATISTICS.join(', ')}, not ${String(value)}`)
-    } else if (!def) {
-      const known = recipe.params?.map(d => d.id).join(', ')
-      problems.push(`no parameter ${key} (${known ? `it has ${known}` : 'it has none'})`)
-    } else if (options) {
-      if (!options.includes(value as string))
-        problems.push(`${key} is ${options.join(' or ')}, not ${String(value)}`)
-    } else if (def.type === 'integer' || def.type === 'number') {
-      const whole = def.type === 'integer' ? 'a whole number' : 'a number'
-      const range =
-        def.min !== undefined && def.max !== undefined
-          ? `${whole} from ${def.min} to ${def.max}`
-          : def.min !== undefined
-            ? `${whole} from ${def.min}`
-            : whole
-      const ok =
-        typeof value === 'number' &&
-        Number.isFinite(value) &&
-        (def.type !== 'integer' || Number.isInteger(value)) &&
-        (def.min === undefined || value >= def.min) &&
-        (def.max === undefined || value <= def.max)
-      if (!ok) problems.push(`${key} is ${range}, not ${JSON.stringify(value)}`)
-    } else if (def.type === 'boolean' && typeof value !== 'boolean') {
-      problems.push(`${key} is true or false, not ${JSON.stringify(value)}`)
-    }
-  }
-  const projection = inst.projection && projectionProblem(inst.baseId, inst.projection)
-  if (projection) problems.push(projection)
-  if (inst.reduction !== undefined && inst.reduction !== 'mean' && inst.reduction !== 'sum')
-    problems.push(`reduction is mean or sum, not ${inst.reduction} (for another statistic, take the table per participant)`)
-  return problems
 }
 
 type Rows = (string[] | null)[]
@@ -549,8 +319,7 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
  * per-stimulus tables: `*` is every stimulus, `Map *` those so named, and the
  * list of a stimulus named in full is applied after them.
  *
- * A field left out leaves the dataset as it is. A value of the wrong type
- * throws: the file is not an Analysis there.
+ * A field left out leaves the dataset as it is.
  */
 export function applyAnalysis(
   data: DataType,
@@ -559,14 +328,6 @@ export function applyAnalysis(
   reserved?: Partial<Record<'participants' | 'stimuli' | 'categories' | 'aois' | 'events', number[]>>
 ): { data: DataType; unmatched: string[] } {
   const unmatched: string[] = []
-  const wrong: string[] = []
-  // `merges` was a field once. An empty one (older exports wrote it always) says nothing.
-  const { merges: oldMerges, ...current } = analysis as AnalysisInput & { merges?: unknown }
-  if (oldMerges !== undefined && !(Array.isArray(oldMerges) && oldMerges.length === 0))
-    unmatched.push('merges is no longer a field: rename each one to be merged to the name of the one it joins')
-  analysis = current
-  checkShape(analysis, SHAPE, '', { strays: unmatched, wrong })
-  if (wrong.length > 0) throw new Error(wrong.map(line => `Analysis: ${line}`).join('\n'))
 
   /** Renames `rows` in place and returns the `from`s that named no row. */
   const rename = (rows: Rows, renames: Rename[]): Set<string> => {
@@ -604,8 +365,7 @@ export function applyAnalysis(
     for (const from of twice) unmatched.push(`${what} ${from} is renamed twice`)
     const reserved = (to: string) => aois && (to === 'No_AOI' || to === 'Any_Fixation')
     for (const { to } of renames) if (reserved(to)) unmatched.push(`an AOI cannot be named ${to}: the table uses that name`)
-    // An entry with a field this schema lacks (reported above) is not the rename that was meant.
-    return renames.filter(r => !twice.has(r.from) && !reserved(r.to) && !strayKey(r, ['from', 'to']))
+    return renames.filter(r => !twice.has(r.from) && !reserved(r.to))
   }
   const renamedTable = (table: Table, renames: Rename[] = [], where: string) => {
     const rows = copy(table.data)
@@ -845,21 +605,21 @@ export function applyAnalysis(
     })
   }
 
-  // Through the one constructor, so a hand-written or older file gets resolved
-  // params and a default projection. A metric is kept only as written: an
-  // unknown base, parameter, or projection is reported with the reason.
+  // Through the one constructor, so an entry gets resolved params and a
+  // default projection. The words that wrote it (parseMetric) already checked it.
   const ids = new Set<string>()
   const metrics =
     analysis.metrics?.flatMap(raw => {
       const id = raw.id || raw.baseId
-      // Judged as written, before a legacy `params.statistic` moves to the projection.
-      const problems = ids.has(id) ? ['the id is used twice'] : metricProblems(raw)
-      for (const problem of problems) unmatched.push(`metric ${id}: ${problem}`)
-      // An entry with a field this schema lacks (reported above) is not the metric that was meant.
-      if (problems.length > 0 || strayKey(raw, Object.keys(METRIC))) return []
+      if (ids.has(id)) {
+        unmatched.push(`metric ${id}: the id is used twice`)
+        return []
+      }
       ids.add(id)
-      const inst = carrySummaryStatistic(plainClone(raw)) as typeof raw
-      return [createMetricInstance({ ...inst, id, label: inst.label ?? id })!]
+      const inst = plainClone(raw)
+      const made = createMetricInstance({ ...inst, id, label: inst.label ?? id })
+      if (!made) unmatched.push(`metric ${id}: no base metric ${raw.baseId}`)
+      return made ? [made] : []
     }) ?? data.metricInstances
 
   return {

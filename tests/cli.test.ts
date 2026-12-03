@@ -515,7 +515,7 @@ describe('cli', () => {
     const refused = await run(['run', rec, '--metrics', 'all', ...flawed, '--out', out])
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean selection?')
-    expect(refused.err).toContain(': metric sum: no parameter mode (it has none)\n')
+    expect(refused.err).toContain('metric sum = visitCount mode=1 of highest aoi across mean: no parameter mode (it has none) (help operations metric)\n')
     expect(refused.err).toContain('--lenient goes on without these; it does not correct them.\n')
     await expect(readFile(out, 'utf8')).rejects.toThrow()
 

@@ -225,7 +225,7 @@ function done(data: DataType, input: AnalysisInput, said: (after: DataType) => s
     if (applied.unmatched.length > 0) return { data, unmatched: applied.unmatched, said: '', normal: '' }
     return { data: applied.data, unmatched: [], said: said(applied.data), normal }
   } catch (error) {
-    // A value that is not one (a metric of the wrong type): the line cannot be done.
+    // Anything it cannot do whole: the line is not done.
     return fail(data, error instanceof Error ? error.message.replace(/^Analysis: /gm, '') : String(error))
   }
 }

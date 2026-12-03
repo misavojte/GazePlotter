@@ -277,11 +277,17 @@ export function parseMetric(input: Tok[]): ParsedMetric {
     const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(toks[i].text)
     if (!m) return { error: `${toks[i].text}: expected name=value (a parameter of ${baseId}), or one of ${CLAUSES.filter(c => c !== 'step').join(', ')}` }
     const def = meta.params.find(p => p.id === m[1])
-    if (def?.type === 'boolean' && m[2] !== 'true' && m[2] !== 'false') return { error: `${m[1]} is true or false, not ${m[2]}` }
-    if ((def?.type === 'integer' || def?.type === 'number') && (m[2].trim() === '' || Number.isNaN(Number(m[2]))))
-      return { error: `${m[1]} is a number, not ${m[2]}` }
-    if (def?.options && !def.options.some(o => o.value === m[2])) return { error: `${m[1]} is one of ${def.options.map(o => o.value).join(', ')}, not ${m[2]}` }
-    params[m[1]] = !def ? m[2] : def.type === 'boolean' ? m[2] === 'true' : def.type === 'integer' || def.type === 'number' ? Number(m[2]) : m[2]
+    if (!def) return { error: `no parameter ${m[1]} (it has ${meta.params.map(p => p.id).join(', ') || 'none'})` }
+    if (def.type === 'boolean' && m[2] !== 'true' && m[2] !== 'false') return { error: `${m[1]} is true or false, not ${m[2]}` }
+    if (def.type === 'integer' || def.type === 'number') {
+      const n = m[2].trim() === '' ? NaN : Number(m[2])
+      const whole = def.type === 'integer' ? 'a whole number' : 'a number'
+      const range = def.min === undefined ? whole : `${whole} from ${def.min}${def.max === undefined ? '' : ` to ${def.max}`}`
+      if (!Number.isFinite(n) || (def.type === 'integer' && !Number.isInteger(n)) || n < (def.min ?? -Infinity) || n > (def.max ?? Infinity))
+        return { error: `${m[1]} is ${range}, not ${m[2]}` }
+    }
+    if (def.options && !def.options.some(o => o.value === m[2])) return { error: `${m[1]} is one of ${def.options.map(o => o.value).join(', ')}, not ${m[2]}` }
+    params[m[1]] = def.type === 'boolean' ? m[2] === 'true' : def.type === 'integer' || def.type === 'number' ? Number(m[2]) : m[2]
   }
 
   let scope: LeafProjection | undefined
