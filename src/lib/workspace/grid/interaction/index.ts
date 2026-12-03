@@ -1,7 +1,4 @@
 export { GridInteractionController } from './controller.svelte'
-export { moveHandleAction } from './moveHandle.action'
-export { resizeHandleAction } from './resizeHandle.action'
-export { panSurfaceAction } from './panSurface.action'
-export { marqueeSelectAction } from './marqueeSelect.action'
+export { gridGestureAction, type GridGestureParams } from './gesture.action'
 export { default as GridInteractionOverlay } from './Overlay.svelte'
 export * from './model'

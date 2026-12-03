@@ -3,9 +3,10 @@
   import type { Snippet } from 'svelte'
   import { GRID_ITEM_BODY_PADDING } from './const'
   import {
-    moveHandleAction,
-    resizeHandleAction,
+    gridGestureAction,
+    type GridGestureParams,
     type GridInteractionController,
+    type ResizeDirection,
   } from './interaction'
   import ActionChip from './ActionChip.svelte'
   import { getGazePlotterSession } from '$lib/session'
@@ -70,13 +71,9 @@
 
   const item = $derived({ id, x, y, w, h })
   const minimumSize = $derived({ w: minW, h: minH })
-  const isDragging = $derived(
-    interaction.mode === 'moving' && interaction.activeItemIds.includes(id)
-  )
-  const isResizing = $derived(
-    interaction.activeItemId === id && interaction.mode === 'resizing'
-  )
-  const isGhosted = $derived(interaction.isGhostedItem(id))
+  const isPreviewed = $derived(interaction.previewRects.some(rect => rect.id === id))
+  const isDragging = $derived(isPreviewed && interaction.mode === 'moving')
+  const isResizing = $derived(isPreviewed && interaction.mode === 'resizing')
   // Visual selection: every selected item shows the outline.
   const isSelected = $derived(grid.selectedItemIds.includes(id))
   // Sole selection: this is the only selected item. The resize handles are
@@ -174,36 +171,40 @@
   // dedicated Move button anymore. `shouldStart` carves out regions
   // that have their own click semantics (buttons, inputs, plot canvas)
   // via the same BLOCK_SELECTOR the frame click handler uses.
-  // `moveHandleAction` waits for a 3px drag threshold before starting
-  // the interaction, so a plain click on the frame still toggles
-  // selection cleanly rather than spawning a no-op move session.
-  const frameMoveActionParams = $derived({
+  // The move arms instead of starting: under the 3px drag threshold the
+  // press is a click that toggles selection, and no move session opens. The
+  // frame keeps its own `cursor: move` while dragged.
+  const moveGesture = $derived<GridGestureParams>({
     enabled: isSelected,
-    items: moveItems,
     interaction,
-    onCommit: (rects: GridRect[]) => onmove(rects),
-    shouldStart: (event: PointerEvent) => {
+    gesture: { kind: 'moving', items: moveItems },
+    cursor: 'move',
+    deferStart: () => true,
+    preventDefaultOnMove: true,
+    shouldStart: event => {
       const target = event.target as HTMLElement | null
-      if (!target) return false
-      if (target.closest(BLOCK_SELECTOR)) return false
-      return true
+      return !!target && !target.closest(BLOCK_SELECTOR)
     },
+    onCommit: rects => onmove(rects),
   })
 
-  const resizeParams = $derived.by(() => {
-    const base = {
-      enabled: true,
-      item,
-      min: minimumSize,
-      interaction,
-      onCommit: (rect: GridRect) => onresize(rect),
-    }
-    return {
-      tl: { ...base, direction: 'tl' as const },
-      tr: { ...base, direction: 'tr' as const },
-      bl: { ...base, direction: 'bl' as const },
-      br: { ...base, direction: 'br' as const },
-    }
+  const CORNERS = [
+    ['top-left', 'tl'],
+    ['top-right', 'tr'],
+    ['bottom-left', 'bl'],
+    ['bottom-right', 'br'],
+  ] as const
+
+  const resizeGesture = (direction: ResizeDirection): GridGestureParams => ({
+    enabled: true,
+    interaction,
+    gesture: { kind: 'resizing', item, min: minimumSize, direction },
+    // Diagonal cursors: tl/br share one axis, tr/bl the other.
+    cursor: direction === 'tl' || direction === 'br' ? 'nwse-resize' : 'nesw-resize',
+    preventDefaultOnStart: true,
+    preventDefaultOnMove: true,
+    stopPropagationOnStart: true,
+    onCommit: ([rect]) => onresize(rect),
   })
 </script>
 
@@ -211,7 +212,7 @@
   class="grid-item"
   class:is-being-dragged={isDragging}
   class:resizing={isResizing}
-  class:is-ghosted={isGhosted}
+  class:is-ghosted={isPreviewed}
   class:selected={isSelected}
   style={itemStyle}
   transition:fade={{ duration: 120 }}
@@ -243,7 +244,7 @@
     class:group-member={isGroupMember}
     class:menu-target={isMenuTarget}
     onclick={onFrameClick}
-    use:moveHandleAction={frameMoveActionParams}
+    use:gridGestureAction={moveGesture}
   >
     <div class="grid-item-header">
       <h3 class="grid-item-title">{title}</h3>
@@ -273,19 +274,14 @@
          positioning isn't clipped. All four corners are wired to the
          resize action, each with its own direction (tl/tr/bl/br). Each
          carries data-block-select so its clicks don't toggle selection. -->
-    {#snippet cornerHandle(direction: string, params: any)}
+    {#each CORNERS as [corner, direction] (direction)}
       <div
-        class="corner-handle {direction}"
+        class="corner-handle {corner}"
         data-block-select
-        use:resizeHandleAction={params}
+        use:gridGestureAction={resizeGesture(direction)}
         aria-hidden="true"
       ></div>
-    {/snippet}
-
-    {@render cornerHandle('top-left', resizeParams.tl)}
-    {@render cornerHandle('top-right', resizeParams.tr)}
-    {@render cornerHandle('bottom-left', resizeParams.bl)}
-    {@render cornerHandle('bottom-right', resizeParams.br)}
+    {/each}
 
     <!-- Sibling of the frame so overflow:hidden never clips the chip. No Move
          verb: the selected frame is already the drag target (`cursor: move`). -->

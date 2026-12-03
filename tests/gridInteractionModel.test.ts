@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { GridConfig } from '$lib/workspace/grid'
 import {
+  followPointer,
   itemIdsTouchedByMarquee,
   marqueeBoundsOf,
-  mergePreviewPosition,
-  startMarqueeSession,
-  startMoveSession,
-  startResizeSession,
-  updateMarqueeSession,
-  updateMoveSession,
-  updateResizeSession,
+  startSession,
+  withPreviews,
+  type Gesture,
+  type GridInteractionSession,
+  type InteractionPoint,
 } from '$lib/workspace/grid/interaction/model'
 
 const gridConfig: GridConfig = {
@@ -19,121 +18,68 @@ const gridConfig: GridConfig = {
   minHeight: 3,
 }
 
+const origin = { x: 0, y: 0 }
+
+// Press at `from`, drag to `to` (both grid px); the session's previews.
+function drag(gesture: Gesture, from: InteractionPoint, to: InteractionPoint) {
+  const session: GridInteractionSession = followPointer(
+    startSession(gesture, from, origin, origin),
+    to,
+    gridConfig
+  )
+  if (session.kind === 'moving') return session.members.map(m => m.preview)
+  if (session.kind === 'resizing') return [session.preview]
+  throw new Error(`no previews for ${session.kind}`)
+}
+
 describe('gridInteractionModel', () => {
-  it('applies pointer and scroll deltas when moving an item preview', () => {
-    const session = startMoveSession(
-      [{ id: 7, x: 2, y: 3, w: 4, h: 5 }],
-      { x: 100, y: 120 },
-      { x: 20, y: 40 }
-    )
-
-    const updated = updateMoveSession(
-      session,
-      { x: 175, y: 60 },
-      { x: 70, y: 90 },
-      gridConfig
-    )
-
-    expect(updated.members[0].preview).toEqual({
-      id: 7,
-      x: 5,
-      y: 3,
-      w: 4,
-      h: 5,
-    })
+  it('moves by whole cells of grid px travelled, rounded to the nearest', () => {
+    // Cell pitch 50: 160 px across is 3.2 cells, -45 px down is -0.9.
+    expect(
+      drag({ kind: 'moving', items: [{ id: 7, x: 2, y: 3, w: 4, h: 5 }] }, { x: 100, y: 120 }, { x: 260, y: 75 })
+    ).toEqual([{ id: 7, x: 5, y: 2, w: 4, h: 5 }])
   })
 
   it('moves every member of a group by one shared delta, past the origin too', () => {
-    const session = startMoveSession(
-      [
-        { id: 1, x: 2, y: 1, w: 3, h: 3 },
-        { id: 2, x: 6, y: 4, w: 3, h: 3 },
-      ],
-      { x: 100, y: 100 },
-      { x: 0, y: 0 }
-    )
-
     // Drag 100px up-left (2 cells): id 1 goes above the origin. No clamp
     // there; the commit shifts the layout back (translateLayout).
-    const updated = updateMoveSession(
-      session,
-      { x: 0, y: 0 },
-      { x: 0, y: 0 },
-      gridConfig
-    )
-
-    expect(updated.members.map(m => m.preview)).toEqual([
+    const items = [
+      { id: 1, x: 2, y: 1, w: 3, h: 3 },
+      { id: 2, x: 6, y: 4, w: 3, h: 3 },
+    ]
+    expect(drag({ kind: 'moving', items }, { x: 100, y: 100 }, origin)).toEqual([
       { id: 1, x: 0, y: -1, w: 3, h: 3 },
       { id: 2, x: 4, y: 2, w: 3, h: 3 },
     ])
   })
 
   it('clamps resize previews to the configured minimum size', () => {
-    const session = startResizeSession(
-      { id: 9, x: 1, y: 1, w: 6, h: 4 },
-      { w: 4, h: 3 },
-      { x: 200, y: 200 },
-      { x: 0, y: 0 }
-    )
-
-    const updated = updateResizeSession(
-      session,
-      { x: 50, y: 30 },
-      { x: 0, y: 0 },
-      gridConfig
-    )
-
-    expect(updated.preview).toEqual({
-      id: 9,
-      x: 1,
-      y: 1,
-      w: 4,
-      h: 3,
-    })
+    const item = { id: 9, x: 1, y: 1, w: 6, h: 4 }
+    expect(
+      drag({ kind: 'resizing', item, min: { w: 4, h: 3 }, direction: 'br' }, { x: 200, y: 200 }, { x: 50, y: 30 })
+    ).toEqual([{ id: 9, x: 1, y: 1, w: 4, h: 3 }])
   })
 
-  it('replaces matching items with their preview rects when merging preview positions', () => {
-    const merged = mergePreviewPosition(
-      [
-        { id: 1, x: 0, y: 0, w: 3, h: 3 },
-        { id: 2, x: 4, y: 0, w: 3, h: 3 },
-      ],
-      [{ id: 2, x: 6, y: 2, w: 5, h: 4 }]
-    )
+  it('keeps the opposite edge put when resizing from the top-left corner', () => {
+    // Two cells right and one down from tl: w and h shrink, x and y follow.
+    const item = { id: 9, x: 1, y: 1, w: 6, h: 4 }
+    expect(
+      drag({ kind: 'resizing', item, min: { w: 3, h: 3 }, direction: 'tl' }, origin, { x: 100, y: 50 })
+    ).toEqual([{ id: 9, x: 3, y: 2, w: 4, h: 3 }])
+  })
 
-    expect(merged).toEqual([
+  it('puts previewed items at their previews and leaves the rest', () => {
+    expect(
+      withPreviews(
+        [
+          { id: 1, x: 0, y: 0, w: 3, h: 3 },
+          { id: 2, x: 4, y: 0, w: 3, h: 3 },
+        ],
+        [{ id: 2, x: 6, y: 2, w: 5, h: 4 }]
+      )
+    ).toEqual([
       { id: 1, x: 0, y: 0, w: 3, h: 3 },
       { id: 2, x: 6, y: 2, w: 5, h: 4 },
-    ])
-  })
-
-  it('merges multiple preview rects at once (group move)', () => {
-    const merged = mergePreviewPosition(
-      [
-        { id: 1, x: 0, y: 0, w: 3, h: 3 },
-        { id: 2, x: 4, y: 0, w: 3, h: 3 },
-      ],
-      [
-        { id: 1, x: 1, y: 1, w: 3, h: 3 },
-        { id: 2, x: 5, y: 1, w: 3, h: 3 },
-      ]
-    )
-
-    expect(merged).toEqual([
-      { id: 1, x: 1, y: 1, w: 3, h: 3 },
-      { id: 2, x: 5, y: 1, w: 3, h: 3 },
-    ])
-  })
-
-  it('adds preview rects that do not already exist in the position list', () => {
-    const merged = mergePreviewPosition(
-      [{ id: 1, x: 0, y: 0, w: 3, h: 3 }],
-      [{ id: 2, x: 8, y: 1, w: 2, h: 2 }]
-    )
-
-    expect(merged).toEqual([
-      { id: 1, x: 0, y: 0, w: 3, h: 3 },
-      { id: 2, x: 8, y: 1, w: 2, h: 2 },
     ])
   })
 })
@@ -150,9 +96,13 @@ describe('marquee selection', () => {
     origin: { x: number; y: number },
     current: { x: number; y: number }
   ) {
-    return marqueeBoundsOf(
-      updateMarqueeSession(startMarqueeSession(origin), current)
+    const session = followPointer(
+      startSession({ kind: 'selecting' }, origin, origin, origin),
+      current,
+      gridConfig
     )
+    if (session.kind !== 'selecting') throw new Error('not a marquee')
+    return marqueeBoundsOf(session)
   }
 
   it('spans the same rectangle whichever way it was dragged', () => {
