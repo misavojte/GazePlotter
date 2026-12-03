@@ -100,7 +100,9 @@ export function generateSelectionPath(
       let at = start
       do {
         loop.push({ x: xs[at % width], y: ys[Math.floor(at / width)] })
-        at = next.get(at)!.pop()!
+        const to = next.get(at)?.pop()
+        if (to === undefined) break
+        at = to
       } while (at !== start)
       loops.push(roundedLoop(loop, radius))
     }

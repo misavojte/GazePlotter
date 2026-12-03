@@ -27,7 +27,7 @@ export function batchCsvs(
   options?: CsvFormatOptions
 ): { fileName: string; content: Blob }[] {
   const files: { fileName: string; file: CsvFile }[] = []
-  let next: string | null = null
+  let next = ''
   let file: CsvFile | null = null
   source({
     recording: (stimulus, participant) => {
@@ -35,7 +35,7 @@ export function batchCsvs(
       file = null
     },
     row: cells => {
-      if (!file) files.push({ fileName: next!, file: (file = new CsvFile(header, options)) })
+      if (!file) files.push({ fileName: next, file: (file = new CsvFile(header, options)) })
       file.add(cells)
     },
   })

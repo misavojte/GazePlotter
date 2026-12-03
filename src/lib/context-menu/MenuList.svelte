@@ -74,7 +74,7 @@
       open =
         open?.label === it.label || it.label === undefined
           ? null
-          : { label: it.label, ...flyoutPlacement(it, row.getBoundingClientRect()) }
+          : { label: it.label, ...flyoutPlacement(it, (row.closest('li') ?? row).getBoundingClientRect()) }
     } else if (shouldCloseMenuOnAction(it)) {
       close()
     }
@@ -105,7 +105,7 @@
           disabled={it.disabled}
           onclick={e => {
             e.stopPropagation()
-            handleItemClick(it, e.currentTarget.parentElement!)
+            handleItemClick(it, e.currentTarget)
           }}
         >
           {#if showIndicator}
