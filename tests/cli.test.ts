@@ -150,8 +150,8 @@ describe('cli', () => {
       'stimulus,participant,eventName,start,duration\nS,P9,Task start,1,0\nS,P9,Task start,2,0\nS,P9,Task start,3,0\n'
     )
     const stray = await run(['run', rec, strays, '--metrics', 'timeToFirstFixation'])
-    expect(stray.err.match(/Participant "P9"/g)).toHaveLength(1)
-    expect(stray.err).toContain('Participant "P9" not found, 3 event rows skipped')
+    expect(stray.err.match(/participant "P9"/g)).toHaveLength(1)
+    expect(stray.err).toContain('Skipped 3 event rows with no loaded participant "P9".')
     const ttff = (...range: string[]) => run(['run', rec, events, '--metrics', 'timeToFirstFixation', ...range])
     const fromEvent = await ttff('--start', 'Task start', '--out', join(dir, 'ev.csv'))
     expect(fromEvent.code).toBe(0)
@@ -515,7 +515,7 @@ describe('cli', () => {
     const refused = await run(['run', rec, '--metrics', 'all', ...flawed, '--out', out])
     expect(refused.code).toBe(2)
     expect(refused.err).toContain('gazeplotter: could not apply, so nothing was written:\n  selct participants X P1: no operation selct. Did you mean selection?')
-    expect(refused.err).toContain(': metric sum: no parameter mode (it has none)\n')
+    expect(refused.err).toContain('metric sum = visitCount mode=1 of highest aoi across mean: no parameter mode (it has none) (help operations metric)\n')
     expect(refused.err).toContain('--lenient goes on without these; it does not correct them.\n')
     await expect(readFile(out, 'utf8')).rejects.toThrow()
 

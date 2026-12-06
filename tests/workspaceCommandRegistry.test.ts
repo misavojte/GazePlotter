@@ -490,9 +490,9 @@ describe('workspaceCommandRegistry', () => {
       createScarfGridItem({ id: 12 }),
     ]
     const gridStore = createMockGridStore(items)
-    gridStore.duplicateItem = vi.fn((item, duplicateId) => {
-      items.push(createScarfGridItem({ id: duplicateId ?? 0 }))
-      return duplicateId ?? 0
+    gridStore.addItem = vi.fn((_type, options) => {
+      items.push(createScarfGridItem({ id: options.id }))
+      return options.id
     })
     gridStore.removeItem = vi.fn(id => {
       const idx = items.findIndex(i => i.id === id)
@@ -526,13 +526,13 @@ describe('workspaceCommandRegistry', () => {
       createScarfGridItem({ id: 12, x: 8, y: 3, w: 6, h: 8 }),
     ]
     const gridStore = createMockGridStore(items)
-    gridStore.duplicateItem = vi.fn((item, duplicateId, position) => {
+    gridStore.addItem = vi.fn((_type, options) => {
       const copy = createScarfGridItem({
-        id: duplicateId ?? 0,
-        x: position?.x ?? 0,
-        y: position?.y ?? 0,
-        w: item.w,
-        h: item.h,
+        id: options.id,
+        x: options.x,
+        y: options.y,
+        w: options.w,
+        h: options.h,
       })
       items.push(copy)
       return copy.id

@@ -1,9 +1,10 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 import type { ExtendedInterpretedDataType, ParticipantScope } from '$lib/data/types'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 
-export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSettings & {
+export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSettings & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -15,15 +16,6 @@ export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSetting
    * metric — the plot just renders whatever matrix the metric produces.
    */
   metricInstanceIds: string[]
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
   stimuliColorValueRanges: [number, number][]
   colorScale: ColorScale
   hideNoAoi?: boolean

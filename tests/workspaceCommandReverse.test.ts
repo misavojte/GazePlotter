@@ -1,3 +1,4 @@
+import { jsonEventsToBinary } from '$lib/data/binary'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { ErrorService } from '../src/lib/errors'
 import { createWorkspaceCommandRegistry } from '../src/lib/workspace/commands/registry'
@@ -150,47 +151,6 @@ describe('Workspace Command Reversal', () => {
           })
         )
       ).toBeNull()
-    })
-
-    it.each([
-      {
-        label: 'when the original item still exists',
-        items: [createScarfGridItem({ id: 1 }), createScarfGridItem({ id: 2 })],
-        command: createChainedCommand({
-          type: 'duplicateGridItem',
-          itemId: 1,
-          duplicateId: 2,
-        }),
-        expected: createChainedCommand({
-          type: 'removeGridItem',
-          itemId: 2,
-        }),
-      },
-      {
-        label: 'when only the duplicate id matters',
-        items: [createScarfGridItem({ id: 1 }), createScarfGridItem({ id: 2 })],
-        command: createChainedCommand({
-          type: 'duplicateGridItem',
-          itemId: 999,
-          duplicateId: 998,
-        }),
-        expected: createChainedCommand({
-          type: 'removeGridItem',
-          itemId: 998,
-        }),
-      },
-    ])('reverses duplicateGridItem $label', ({ items, command, expected }) => {
-      mockGridStore.items = items
-      expect(reverseCommand(command)).toEqual(expected)
-    })
-
-    it('returns null when duplicateGridItem is missing duplicateId', () => {
-      const invalidCommand = createChainedCommand({
-        type: 'duplicateGridItem',
-        itemId: 1,
-      } as unknown as WorkspaceCommandChain)
-
-      expect(reverseCommand(invalidCommand)).toBeNull()
     })
 
     it.each([
@@ -361,7 +321,7 @@ describe('Workspace Command Reversal', () => {
                 ['Y', 'Y', '#222222'],
               ],
             ],
-            events: [[[[10, 0]], [[20, 0]]]],
+            events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]]]),
             orderVector: [[1, 0]],
           },
         })
@@ -581,7 +541,7 @@ describe('Undo round-trip through the command bus', () => {
             [],
           ],
           orderVector: [[0, 1], []],
-          events: [[[[10, 0]], [[20, 0]]], []],
+          events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]], []]),
         },
       }
     )
@@ -810,11 +770,11 @@ describe('Undo round-trip through the command bus', () => {
       command: () => ({ type: 'removeGridItem', itemId: 2, source }),
     },
     {
-      label: 'duplicateGridItem',
+      label: 'duplicateGridItems',
       command: () => ({
-        type: 'duplicateGridItem',
-        itemId: 1,
-        duplicateId: 55,
+        type: 'duplicateGridItems',
+        itemIds: [1],
+        duplicateIds: [55],
         source,
       }),
     },
@@ -1008,16 +968,16 @@ describe('removal toast Undo', () => {
       toastState: { addSuccess },
     })
 
-    ws.apply({ type: 'removeGridItem', itemId: 1, source: 'workspace' })
+    ws.apply({ type: 'removeGridItems', itemIds: [1], source: 'workspace' })
     const action = addSuccess.mock.calls.at(-1)?.[1]
     expect(action?.label).toBe('Undo')
     expect(action?.isAvailable()).toBe(true)
     action?.onAction()
     expect(grid.items.map(item => item.id).sort()).toEqual([1, 2])
 
-    ws.apply({ type: 'removeGridItem', itemId: 2, source: 'workspace' })
+    ws.apply({ type: 'removeGridItems', itemIds: [2], source: 'workspace' })
     const stale = addSuccess.mock.calls.at(-1)?.[1]
-    ws.apply({ type: 'removeGridItem', itemId: 1, source: 'workspace' })
+    ws.apply({ type: 'removeGridItems', itemIds: [1], source: 'workspace' })
     expect(stale?.isAvailable()).toBe(false)
     stale?.onAction()
     // The stale button did nothing: item 2 stays removed with item 1.

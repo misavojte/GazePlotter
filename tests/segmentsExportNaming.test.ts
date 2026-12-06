@@ -29,13 +29,13 @@ function createData(): DataType {
 }
 
 describe('segment export naming', () => {
-  it('displayed (default): renamed category, grouped+deduped AOIs, displayed stimulus/participant', () => {
-    const lines = generateUnifiedCsv(createData()).split('\n')
+  it('displayed (default): renamed category, grouped+deduped AOIs, displayed stimulus/participant', async () => {
+    const lines = (await generateUnifiedCsv(createData()).text()).split('\n')
     expect(lines[1]).toBe('StimulusOne,ParticipantOne,0,100,Gaze,Region|Top Area')
   })
 
-  it('raw: original category name, every AOI listed, no grouping, raw stimulus/participant', () => {
-    const lines = generateUnifiedCsv(
+  it('raw: original category name, every AOI listed, no grouping, raw stimulus/participant', async () => {
+    const lines = (await generateUnifiedCsv(
       createData(),
       undefined,
       undefined,
@@ -43,20 +43,20 @@ describe('segment export naming', () => {
       undefined,
       undefined,
       'raw'
-    ).split('\n')
+    ).text()).split('\n')
     expect(lines[1]).toBe('S1,P1,0,100,Fixation,Left|Right|Top')
   })
 })
 
 describe('segment export AOI narrowing', () => {
-  it('keeps the row and lists only the kept AOIs, by displayed name', () => {
-    const lines = generateUnifiedCsv(createData(), undefined, undefined, false, new Set(['Top Area']))
+  it('keeps the row and lists only the kept AOIs, by displayed name', async () => {
+    const lines = (await generateUnifiedCsv(createData(), undefined, undefined, false, new Set(['Top Area'])).text())
       .split('\n')
     expect(lines[1]).toBe('StimulusOne,ParticipantOne,0,100,Gaze,Top Area')
   })
 
-  it('raw naming keeps every original AOI behind a kept displayed name', () => {
-    const lines = generateUnifiedCsv(
+  it('raw naming keeps every original AOI behind a kept displayed name', async () => {
+    const lines = (await generateUnifiedCsv(
       createData(),
       undefined,
       undefined,
@@ -64,12 +64,12 @@ describe('segment export AOI narrowing', () => {
       new Set(['Region']),
       undefined,
       'raw'
-    ).split('\n')
+    ).text()).split('\n')
     expect(lines[1]).toBe('S1,P1,0,100,Fixation,Left|Right')
   })
 
-  it('a segment with no kept AOI stays, with an empty AOI cell', () => {
-    const lines = generateUnifiedCsv(createData(), undefined, undefined, false, new Set(['Elsewhere']))
+  it('a segment with no kept AOI stays, with an empty AOI cell', async () => {
+    const lines = (await generateUnifiedCsv(createData(), undefined, undefined, false, new Set(['Elsewhere'])).text())
       .split('\n')
     expect(lines[1]).toBe('StimulusOne,ParticipantOne,0,100,Gaze,')
   })
@@ -159,7 +159,7 @@ describe('segment export round trip', () => {
   it('re-imports a multi-AOI segment as separate AOIs', async () => {
     const { ingest } = await import('../src/lib/data/ingest/ingest')
     const { getAois } = await import('../src/lib/data/engine')
-    const csv = generateUnifiedCsv(createData(), undefined, undefined, false, undefined, undefined, 'raw')
+    const csv = (await generateUnifiedCsv(createData(), undefined, undefined, false, undefined, undefined, 'raw').text())
     const { engine } = await ingest([new File([csv], 'segments.csv')])
     const names = getAois(engine, 0).map(a => a.displayedName).sort()
     expect(names).toEqual(['Left', 'Right', 'Top'])

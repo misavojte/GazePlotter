@@ -5,7 +5,7 @@
  * merged stimulus to the one it was merged into.
  */
 import { describe, it, expect } from 'vitest'
-import { makeDataType } from './helpers/dataTypeFixtures'
+import { makeDataType, nestedSegments } from './helpers/dataTypeFixtures'
 import { foldMerges, recordedEntry, unfoldMerges, unmergeEntry } from '../src/lib/data/merge/applyMerges'
 import { mergeParticipants } from '../src/lib/data/merge/mergeParticipants'
 import { mergeStimuli } from '../src/lib/data/merge/mergeStimuli'
@@ -19,8 +19,9 @@ const study = (): DataType => {
   data.aois.orderVector = [[0], [0, 1], [0]]
   return data
 }
+// Segments by their content: a merge moves index ranges, so where a cell lies in the buffer is no part of it.
 const parts = (d: DataType) => ({
-  segments: d.segments,
+  segments: nestedSegments(d),
   aois: d.aois.data,
   aoiOrder: d.aois.orderVector,
   stimuli: [d.stimuli.data, d.stimuli.orderVector],
@@ -58,7 +59,7 @@ describe('merge log', () => {
     const reloaded = foldMerges(file)
     expect(reloaded.aois.data[0]).toEqual(merged.aois.data[0])
     expect(reloaded.aois.orderVector[0]).toEqual([1, 0])
-    expect(reloaded.segments).toEqual(merged.segments)
+    expect(nestedSegments(reloaded)).toEqual(nestedSegments(merged))
     expect(parts(foldMerges(unfoldMerges(reloaded)))).toEqual(parts(reloaded))
     // The file holds the member as it was recorded; the log holds what its row is called now.
     expect(file.aois.data[1]).toEqual(study().aois.data[1])
@@ -66,7 +67,7 @@ describe('merge log', () => {
     // Un-merged, each stimulus has its own AOIs again, none made one with another.
     const apart = unmergeEntry(merged, merged.merges![0])
     expect(apart.aois.data[1]).toEqual(study().aois.data[1])
-    expect(apart.segments).toEqual(study().segments)
+    expect(nestedSegments(apart)).toEqual(nestedSegments(study()))
     // Nothing renamed: the file holds the recordings as they were.
     expect(parts(unfoldMerges(mergeStimuli(study(), 0, [1], 1)))).toEqual(parts(study()))
     // A log from before the rows were written, or one that does not fit, is re-folded by name as it always was.
@@ -93,7 +94,7 @@ describe('merge log', () => {
     const again = mergeStimuli(apart, 0, [1], 2, record)
     expect(again.aois.data[0]).toEqual(merged.aois.data[0])
     expect(again.aois.orderVector[0]).toEqual([1, 0])
-    expect(again.segments).toEqual(merged.segments)
+    expect(nestedSegments(again)).toEqual(nestedSegments(merged))
     // A record that does not fit the dictionaries any more is not used.
     const changed = { ...apart, aois: { ...apart.aois, data: apart.aois.data.map((rows, i) => (i === 0 ? [...rows, ['N', 'N', '#000']] : rows)) } }
     expect(mergeStimuli(changed, 0, [1], 2, record).aois.data[0].map(row => row[1])).toEqual(['Face', 'N', 'A', 'B'])

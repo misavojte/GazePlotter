@@ -6,9 +6,10 @@ import {
   HEADING_HEIGHT,
   THUMBNAIL_ITEM_HEIGHT,
   SEARCH_HEIGHT,
+  DEFAULT_COMPONENT_HEIGHT,
 } from './const'
-import type { MenuItem } from './types'
-import type { Dimensions } from '$lib/shared/placement'
+import { type MenuFlyoutItem, type MenuItem, isMenuComponentItem } from './types'
+import { adjustForViewport, type Dimensions } from '$lib/shared/placement'
 
 const estimateMenuHeight = (
   items: MenuItem[] | undefined,
@@ -35,4 +36,30 @@ export const getMenuSize = (
     width: MENU_WIDTH,
     height: Math.min(estimatedHeight, options.maxHeight ?? MENU_MAX_HEIGHT),
   }
+}
+
+/** Where a flyout opens beside its row: overlapping it by 4px, mirrored to
+ *  the left when the right side has no room. */
+export const flyoutPlacement = (
+  item: MenuFlyoutItem,
+  row: DOMRect
+): { x: number; y: number; width: number } => {
+  const size = isMenuComponentItem(item)
+    ? {
+        width: item.componentWidth ?? MENU_WIDTH,
+        height: item.componentHeight ?? DEFAULT_COMPONENT_HEIGHT,
+      }
+    : {
+        width: item.childrenWidth ?? MENU_WIDTH,
+        height: getMenuSize(item.children, false).height,
+      }
+  const placed = adjustForViewport(
+    { x: row.right - 4, y: row.top - 2 },
+    size,
+    { width: window.innerWidth, height: window.innerHeight },
+    row,
+    true
+  )
+  const x = placed.isFlippedX ? row.left - size.width + 4 : placed.left
+  return { x, y: placed.top, width: size.width }
 }

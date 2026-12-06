@@ -26,10 +26,8 @@
   } from './grid'
   import {
     GridInteractionController,
+    gridGestureAction,
     itemIdsTouchedByMarquee,
-    marqueeSelectAction,
-    panSurfaceAction,
-    type MarqueeBounds,
   } from './grid/interaction'
   import type { WorkspaceCamera, GridBounds } from './camera.svelte'
   import { cameraTouchAction, cameraWheelAction } from './cameraGestures'
@@ -105,7 +103,13 @@
   // Drag-to-pan starts from empty space and from unselected plots, whose drag
   // is otherwise unused (a selected plot's drag moves it). Controls and
   // canvases that declare their own drag keep their pointer semantics.
+  // The middle button pans from anywhere, plots included, like a design
+  // canvas. Touch never drag-pans here: one finger scrolls the page, and
+  // two-finger pan and pinch are the frame's own (cameraTouchAction).
+  const MIDDLE_BUTTON = 1
   function shouldStartPan(event: PointerEvent): boolean {
+    if (event.pointerType === 'touch') return false
+    if (event.button === MIDDLE_BUTTON) return true
     const target = event.target as HTMLElement | null
     if (!target) return false
     if (isMarqueeStart(event)) return false
@@ -115,7 +119,9 @@
   // What the rectangle adds to: the selection as it stood when the drag began.
   let marqueeBase: number[] = []
 
-  function applyMarquee(bounds: MarqueeBounds): void {
+  function applyMarquee(): void {
+    const bounds = interaction.marqueeBounds
+    if (!bounds) return
     grid.setSelection([
       ...marqueeBase,
       ...itemIdsTouchedByMarquee(grid.positions, bounds, gridConfig),
@@ -133,6 +139,7 @@
 
   // On a plot the pan waits for a drag, so a click still selects it.
   function deferPan(event: PointerEvent): boolean {
+    if (event.button === MIDDLE_BUTTON) return false
     return (event.target as HTMLElement | null)?.closest('.grid-item') != null
   }
 
@@ -200,10 +207,8 @@
   const fileDrop = new FileDropTarget()
   // A running parse refuses a drop, so the hint promises nothing it would break.
   const dropOffered = $derived(fileDrop.isActive && !ingest.reading)
-  const interaction = new GridInteractionController()
-  const positionsWithPreview = $derived.by(() =>
-    interaction.getPositionsWithPreview(grid.positions)
-  )
+  const interaction = new GridInteractionController(() => camera, gridConfig)
+  const positionsWithPreview = $derived(interaction.withPreviews(grid.positions))
   const gridHeight = $derived(
     calculateGridHeight(positionsWithPreview, grid.isEmpty, isLoading, gridConfig)
   )
@@ -245,27 +250,7 @@
   })
 
   $effect(() => {
-    interaction.setGridConfig(gridConfig)
-  })
-
-  $effect(() => {
-    interaction.setZoom(camera.zoom)
-  })
-
-  $effect(() => {
     camera.setFrame(workspaceContainer)
-    interaction.setCamera(camera)
-    return () => {
-      interaction.setCamera(null)
-    }
-  })
-
-  $effect(() => {
-    interaction.setViewportElement(workspaceContainer)
-
-    return () => {
-      interaction.setViewportElement(null)
-    }
   })
 
   // A layout shift (a plot dropped past the origin, or its undo) moves every
@@ -314,7 +299,7 @@
   })
 
   onDestroy(() => {
-    interaction.destroy()
+    interaction.cancel()
     clearTimeout(wheelHintTimer)
   })
 
@@ -436,19 +421,34 @@
         disabled: isLoading || !engine.hasValidData || responsive.isMobile,
       }}
       use:cameraTouchAction={{ camera, panTarget: touchPanTarget }}
-      use:panSurfaceAction={{
+      onmousedown={event => {
+        // The browser's middle-click autoscroll would fight the pan.
+        if (hasGrid && event.button === MIDDLE_BUTTON) event.preventDefault()
+      }}
+      use:gridGestureAction={{
         enabled: hasGrid,
         interaction,
-        workspaceContainer,
+        gesture: { kind: 'panning' },
+        cursor: 'grabbing',
         shouldStart: shouldStartPan,
         deferStart: deferPan,
+        mouseButtons: [0, MIDDLE_BUTTON],
+        preventDefaultOnStart: true,
+        // Cooperative: one finger still scrolls the page.
+        touchAction: 'pan-x pan-y',
       }}
-      use:marqueeSelectAction={{
+      use:gridGestureAction={{
         enabled: hasGrid,
         interaction,
+        gesture: { kind: 'selecting' },
+        cursor: 'crosshair',
         shouldStart: isMarqueeStart,
+        // Arm: a modifier-click on the desk keeps its own meaning until the
+        // press travels past the drag threshold.
+        deferStart: () => true,
+        touchAction: 'pan-x pan-y',
         onStart: () => (marqueeBase = [...grid.selectedItemIds]),
-        onChange: applyMarquee,
+        onUpdate: applyMarquee,
       }}
     >
       {#if dropOffered && (grid.isEmpty || isLoading)}

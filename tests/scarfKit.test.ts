@@ -23,8 +23,6 @@ import type { ScarfData, ScarfPlotSettings } from '$lib/plots/scarf/types'
 const SETTINGS: ScarfPlotSettings = {
   stimulusId: 1,
   timeline: 'absolute',
-  absoluteStimuliLimits: [],
-  ordinalStimuliLimits: [],
   timelineStart: 0,
   timelineEnd: 0,
 }
@@ -340,7 +338,6 @@ describe('scarf kit', () => {
   it('joins the timeline sync only with a fully auto range', () => {
     expect(isAutoRange(SETTINGS)).toBe(true)
     expect(isAutoRange({ ...SETTINGS, timelineEnd: 300 })).toBe(false)
-    expect(isAutoRange({ ...SETTINGS, absoluteStimuliLimits: [[0, 0], [0, 300]] })).toBe(false)
     // An ordinal range is its own keys.
     expect(isAutoRange({ ...SETTINGS, timeline: 'ordinal', timelineEnd: 300 })).toBe(true)
     expect(isAutoRange({ ...SETTINGS, timeline: 'relative' })).toBe(false)

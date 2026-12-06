@@ -1,3 +1,4 @@
+import { binaryEventsToJson, jsonEventsToBinary } from '$lib/data/binary'
 /**
  * Engine-level contract for the binary event store: loadDataset strips the
  * heavy occurrence buffers out of reactive `metadata` into a non-reactive
@@ -33,7 +34,7 @@ function datasetWithEvents(): DataType {
     eventData: {
       data: [[['Click', 'Click', '#888']], []],
       orderVector: [[0], []],
-      events: [
+      events: jsonEventsToBinary([
         [
           [
             [10, 0, 20, 0],
@@ -41,7 +42,7 @@ function datasetWithEvents(): DataType {
           ],
         ],
         [],
-      ],
+      ]),
     },
   }
 }
@@ -77,7 +78,7 @@ describe('DataEngine event ownership', () => {
   test('export reconstructs the serializable number[][][][] shape', () => {
     const engine = new DataEngine()
     engine.loadDataset(datasetWithEvents())
-    expect(engine.getEventBuffersJson()).toEqual([
+    expect(binaryEventsToJson(engine.getEventReader().buffers)).toEqual([
       [
         [
           [10, 0, 20, 0],

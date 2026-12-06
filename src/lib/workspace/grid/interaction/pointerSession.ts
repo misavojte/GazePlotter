@@ -1,12 +1,12 @@
 import type { InteractionPoint } from './model'
 
-type PointerSessionOptions = {
+export type PointerSessionOptions = {
   enabled: boolean
   shouldStart?: (event: PointerEvent) => boolean
   onStart: (point: InteractionPoint, event: PointerEvent) => void
   onMove: (point: InteractionPoint, event: PointerEvent) => void
+  /** The release point, or null when the browser cancelled the gesture. */
   onEnd: (point: InteractionPoint | null, event?: PointerEvent) => void
-  onCancel?: () => void
   preventDefaultOnStart?: boolean
   preventDefaultOnMove?: boolean
   stopPropagationOnStart?: boolean
@@ -179,7 +179,6 @@ export function createPointerSession(
     node.releasePointerCapture?.(event.pointerId)
     activePointerId = null
     downPoint = null
-    options.onCancel?.()
     options.onEnd(null, event)
     endTracking()
   }

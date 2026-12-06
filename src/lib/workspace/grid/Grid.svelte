@@ -14,9 +14,7 @@
   import type { AllGridTypes } from '..'
   import type { GridConfig } from './types'
   import {
-    commitGridItemDuplication,
     commitGridItemGroupMove,
-    commitGridItemRemoval,
     commitGridItemsDuplication,
     commitGridItemsRemoval,
     commitGridItemResize,
@@ -143,8 +141,7 @@
         if (!fromPageOrGrid) return
         event.preventDefault()
         if (duplicate) {
-          if (selectedIds.length === 1) handleDuplicate({ id: selectedIds[0] })
-          else handleGroupDuplicate()
+          duplicatePlots([...selectedIds])
           return
         }
         // Snapshot first: removeItem mutates the selection set as it goes.
@@ -263,40 +260,16 @@
     )
   }
 
-  // The whole selection duplicates in one step, and the copies become the
-  // selection, exactly as a single duplication hands over to its copy.
-  function handleGroupDuplicate(): void {
-    const commits = grid.selectedItems.map(item => ({
-      id: item.id,
-      duplicateId: generateUniqueId(),
-    }))
-    if (commitGridItemsDuplication(workspace, gridItems, commits)) {
-      grid.setSelection(commits.map(commit => commit.duplicateId))
-    }
+  // A set (one plot or the selection) duplicates in one step and the copies
+  // become the selection. The copies land next to the originals, in one free
+  // area keeping their arrangement; a lone copy also opens its pane.
+  function duplicatePlots(ids: number[]): void {
+    const commits = ids.map(id => ({ id, duplicateId: generateUniqueId() }))
+    if (!commitGridItemsDuplication(workspace, gridItems, commits)) return
+    grid.setSelection(commits.map(commit => commit.duplicateId))
+    if (commits.length === 1 && !responsive.isMobile) grid.openPane(commits[0].duplicateId)
   }
 
-  function handleGroupRemove(): void {
-    commitGridItemsRemoval(workspace, gridItems, [...grid.selectedItemIds])
-  }
-
-  // Duplicate commits immediately. The store's findOptimalPosition
-  // places the copy adjacent-right of the source (falling back to
-  // below, then any free cell), so the user sees the new item land
-  // near the one they acted on.
-  function handleDuplicate(event: { id: number }): void {
-    const newId = generateUniqueId()
-    if (
-      commitGridItemDuplication(workspace, gridItems, {
-        id: event.id,
-        duplicateId: newId,
-      })
-    ) {
-      grid.selectOnly(newId)
-      if (!responsive.isMobile) {
-        grid.openPane(newId)
-      }
-    }
-  }
 
   // Copy as image: the figure export's off-screen render at twice screen
   // resolution, onto the clipboard.
@@ -384,7 +357,7 @@
         label: `Duplicate ${noun}`,
         shortcut: hint(shortcutLabel('duplicate')),
         icon: Copy,
-        onAction: () => (group ? handleGroupDuplicate() : handleDuplicate({ id })),
+        onAction: () => duplicatePlots(ids),
       },
       ...(steps
         ? [
@@ -488,8 +461,8 @@
           onmove={event => commitGridItemGroupMove(workspace, gridItems, event)}
           onresize={event =>
             commitGridItemResize(workspace, gridItems, gridConfig, event)}
-          onremove={event => commitGridItemRemoval(workspace, gridItems, event)}
-          onduplicate={handleDuplicate}
+          onremove={event => commitGridItemsRemoval(workspace, gridItems, [event.id])}
+          onduplicate={event => duplicatePlots([event.id])}
           menuItems={plotMenuItems(item.id)}
         >
           {#snippet body()}
@@ -542,8 +515,8 @@
     >
       <ActionChip
         scope="{grid.selectedCount} plots"
-        onDuplicate={handleGroupDuplicate}
-        onRemove={handleGroupRemove}
+        onDuplicate={() => duplicatePlots([...grid.selectedItemIds])}
+        onRemove={() => commitGridItemsRemoval(workspace, gridItems, [...grid.selectedItemIds])}
       />
     </div>
   {/if}

@@ -17,26 +17,18 @@ function resolveTimeline(
   engine: DataEngine,
   settings: AoiStreamPlotSettings
 ): { min: number; max: number } {
-  const limits = settings.absoluteStimuliLimits[settings.stimulusId]
-  const min = (settings.timelineStart ?? 0) > 0 ? settings.timelineStart! : (limits?.[0] ?? 0)
-
+  const min = Math.max(0, settings.timelineStart ?? 0)
   if ((settings.timelineEnd ?? 0) > 0) return { min, max: settings.timelineEnd! }
-  const absMax = limits?.[1] ?? 0
-  if (absMax !== 0) return { min, max: absMax }
   return { min, max: getParticipantsMaxEndTime(engine, settings, settings.stimulusId) }
 }
 
 /**
- * True while the timeline is fully auto (no global end, no per-stimulus
- * limits): only then does it join the timeline sync. An event range is never
- * auto: its axis is the time from the event.
+ * True while the timeline is fully auto (no set end): only then does it join
+ * the timeline sync. An event range is never auto: its axis is the time from
+ * the event.
  */
 export function isAutoTimeline(settings: AoiStreamPlotSettings): boolean {
-  if (hasEventBound(settings)) return false
-  const limits = settings.absoluteStimuliLimits?.[settings.stimulusId]
-  return (
-    (settings.timelineEnd ?? 0) === 0 && (limits?.[0] ?? 0) === 0 && (limits?.[1] ?? 0) === 0
-  )
+  return !hasEventBound(settings) && (settings.timelineEnd ?? 0) === 0
 }
 
 /** What an AOI Timeline draws, screen and export; `ctx.itemWidth` drives the display budget. */

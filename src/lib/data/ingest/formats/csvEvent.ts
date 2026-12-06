@@ -18,7 +18,8 @@ import { blankDataset, mergeEvents, type EventContribution } from '../kernel/sin
 import type { DataType } from '$lib/data/types'
 import { seededEventsSelection } from '$lib/data/types'
 import { csvDelimiterOfHeader } from './lib/rows/csvDelimiter'
-import { countText } from '$lib/shared/format'
+import { countText, listNames } from '$lib/shared/format'
+import { emptyEventBuffers } from '$lib/data/binary/reader.event'
 
 const REQUIRED_COLUMNS = [
   'stimulus',
@@ -132,15 +133,11 @@ export function resolveContributionsForEngine(
   participantsData: string[][],
   participantCount: number,
   aoiData?: string[][][]
-): { stimulusMap: StimulusMap; warnings: string[]; unmatched: UnmatchedEventRows } {
-  const warnings: string[] = []
+): { stimulusMap: StimulusMap; unmatched: UnmatchedEventRows } {
   const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
-  // Rows skipped per unknown name: one warning per name, not one per row.
-  const skipped = { stimulus: new Map<string, number>(), participant: new Map<string, number>() }
-  const noteUnmatched = (names: string[], name: string, kind: 'stimulus' | 'participant') => {
+  const noteUnmatched = (names: string[], name: string) => {
     unmatched.rows++
     if (!names.includes(name)) names.push(name)
-    skipped[kind].set(name, (skipped[kind].get(name) ?? 0) + 1)
   }
 
   // Build name→id lookup maps (check both original [0] and displayed [1] names)
@@ -161,7 +158,7 @@ export function resolveContributionsForEngine(
   for (const contribution of contributions) {
     const stimulusId = stimulusLookup.get(contribution.stimulus)
     if (stimulusId === undefined) {
-      noteUnmatched(unmatched.stimuli, contribution.stimulus, 'stimulus')
+      noteUnmatched(unmatched.stimuli, contribution.stimulus)
       continue
     }
 
@@ -170,7 +167,7 @@ export function resolveContributionsForEngine(
     if (contribution.participant !== '*') {
       const pid = participantLookup.get(contribution.participant)
       if (pid === undefined) {
-        noteUnmatched(unmatched.participants, contribution.participant, 'participant')
+        noteUnmatched(unmatched.participants, contribution.participant)
         continue
       }
       participantId = pid
@@ -218,11 +215,7 @@ export function resolveContributionsForEngine(
     }
   }
 
-  for (const kind of ['stimulus', 'participant'] as const)
-    for (const [name, count] of skipped[kind])
-      warnings.push(`${kind === 'stimulus' ? 'Stimulus' : 'Participant'} "${name}" not found, ${countText(count, 'event row')} skipped`)
-
-  return { stimulusMap, warnings, unmatched }
+  return { stimulusMap, unmatched }
 }
 
 /** Rows that matched no loaded stimulus or participant: counted and named,
@@ -233,6 +226,18 @@ export type UnmatchedEventRows = {
   stimuli: string[]
   /** Unknown participant names, unique, in file order. */
   participants: string[]
+}
+
+/** The one report of unmatched rows, null when every row matched:
+ *  'Skipped 3 event rows with no loaded stimulus "A" or participant "P9".' */
+export function describeUnmatchedEvents({ rows, stimuli, participants }: UnmatchedEventRows): string | null {
+  if (rows === 0) return null
+  const quoted = (names: string[]) => listNames(names.map(name => `"${name}"`))
+  const named = [
+    stimuli.length > 0 && `stimulus ${quoted(stimuli)}`,
+    participants.length > 0 && `participant ${quoted(participants)}`,
+  ].filter(Boolean)
+  return `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
 }
 
 /**
@@ -337,7 +342,7 @@ export function buildDataTypeFromCsvEvents(contributions: EventContribution[]): 
     eventData: {
       data: Array.from({ length: stimuliCount }, () => []),
       orderVector: [],
-      events: Array.from({ length: stimuliCount }, () => []),
+      events: emptyEventBuffers(stimuliCount),
     },
   }
 

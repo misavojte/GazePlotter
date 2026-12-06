@@ -101,6 +101,11 @@ export class WorkspaceCamera {
     this.#apply(this.#zoomedAround(this.#state(), next, this.#frameCentre()))
   }
 
+  /** The workspace frame the grid is drawn in. */
+  get frame(): HTMLElement | null {
+    return this.#frame
+  }
+
   setFrame(element: HTMLElement | null): void {
     this.#frame = element
   }

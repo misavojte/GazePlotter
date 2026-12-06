@@ -413,22 +413,6 @@ export function createWorkspaceCommandRegistry(
       }
     },
 
-    duplicateGridItem: (command, context) => {
-      const currentItem = requireItem(
-        command.itemId,
-        `Grid item ${command.itemId} not found`
-      )
-
-      const createdId = gridStore.duplicateItem(
-        currentItem,
-        command.duplicateId,
-        command.position
-      )
-      if (command.isRootCommand && !context.isUndoRedoOperation) {
-        emitCollisionResolutionChildren(createdId, command.chainId, context)
-      }
-    },
-
     duplicateGridItems: (command, context) => {
       if (context.isUndoRedoOperation) return
       const items = command.itemIds.map(itemId =>
@@ -452,13 +436,17 @@ export function createWorkspaceCommandRegistry(
       })
 
       items.forEach((item, index) => {
+        // Each copy is a plain add of the original's snapshot at its cell
+        // inside the reserved area; undo removes it, redo re-adds the same id.
         context.dispatch(
           createChildCommand(
             {
-              type: 'duplicateGridItem',
-              itemId: item.id,
-              duplicateId: command.duplicateIds[index],
-              position: {
+              type: 'addGridItem',
+              vizType: item.type,
+              itemId: command.duplicateIds[index],
+              options: {
+                ...toSnapshot(item),
+                id: command.duplicateIds[index],
                 x: origin.x + (item.x - left),
                 y: origin.y + (item.y - top),
               },
@@ -700,15 +688,6 @@ export function createWorkspaceCommandRegistry(
         itemId: removedItem.id,
         options: toSnapshot(removedItem),
       }
-    },
-
-    duplicateGridItem: cmd => {
-      if (!cmd.duplicateId) {
-        throw new Error(
-          `Cannot reverse duplicateGridItem: duplicateId not found in command`
-        )
-      }
-      return { type: 'removeGridItem', itemId: cmd.duplicateId }
     },
 
     duplicateGridItems: () => ({ type: 'noop' }),

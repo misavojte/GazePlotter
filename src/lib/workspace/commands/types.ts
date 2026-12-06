@@ -253,32 +253,23 @@ export interface AddGridItemCommand extends BaseCommandInterface {
   itemId: number // Required itemId for command reversal
 }
 
+// A leaf: the reverse of addGridItem and the child of removeGridItems.
 export interface RemoveGridItemCommand extends BaseCommandInterface {
   type: 'removeGridItem'
   itemId: number
 }
 
-// Removes a multi-selection as ONE undo step: the root dispatches one
-// removeGridItem child per item, whose reverses restore them (like reconcileMerges).
+// Removes a set of items (one or many) as ONE undo step: the root dispatches
+// one removeGridItem child per item, whose reverses restore them.
 export interface RemoveGridItemsCommand extends BaseCommandInterface {
   type: 'removeGridItems'
   itemIds: number[]
 }
 
-export interface DuplicateGridItemCommand extends BaseCommandInterface {
-  type: 'duplicateGridItem'
-  itemId: number
-  duplicateId: number
-  /** Where the copy lands, when the caller has already found it a place (a
-   *  group duplication places the whole group). Left out: the grid finds one
-   *  next to the original, as a lone duplication does. */
-  position?: { x: number; y: number }
-}
-
-// Duplicates a multi-selection as ONE undo step, like removeGridItems: the
-// root dispatches one duplicateGridItem child per item, each carrying the id
-// its copy gets and the cell it lands in, so a redo recreates the same copies
-// in the same arrangement.
+// Duplicates a set of items (one or many) as ONE undo step: the root reserves
+// one free area the size of the set's bounding box and dispatches an
+// addGridItem child per copy, carrying the id the copy gets and its cell, so
+// a redo recreates the same copies in the same arrangement.
 export interface DuplicateGridItemsCommand extends BaseCommandInterface {
   type: 'duplicateGridItems'
   itemIds: number[]
@@ -313,7 +304,6 @@ export type WorkspaceCommand =
   | AddGridItemCommand
   | RemoveGridItemCommand
   | RemoveGridItemsCommand
-  | DuplicateGridItemCommand
   | DuplicateGridItemsCommand
   | SetLayoutStateCommand
 

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   parseCsvEventText,
   resolveContributionsForEngine,
+  describeUnmatchedEvents,
   mergeIntoStimulusMap,
 } from '$lib/data/ingest/formats/csvEvent'
 import { csvDelimiterOfHeader } from '$lib/data/ingest/formats/lib/rows/csvDelimiter'
@@ -174,10 +175,10 @@ describe('resolveContributionsForEngine', () => {
       { stimulus: 'Image1', participant: 'P02', channel: 'AOI_Face', start: 100, duration: 200 },
     ]
 
-    const { stimulusMap, warnings } = resolveContributionsForEngine(
+    const { stimulusMap, unmatched } = resolveContributionsForEngine(
       rows, stimuliData, participantsData, participantCount, aoiData
     )
-    expect(warnings).toHaveLength(0)
+    expect(unmatched.rows).toBe(0)
     expect(stimulusMap.has(0)).toBe(true)
 
     const channel = stimulusMap.get(0)!.get('AOI_Face')!
@@ -194,10 +195,10 @@ describe('resolveContributionsForEngine', () => {
       { stimulus: 'Image1', participant: '*', channel: 'Marker', start: 2000, duration: 0 },
     ]
 
-    const { stimulusMap, warnings } = resolveContributionsForEngine(
+    const { stimulusMap, unmatched } = resolveContributionsForEngine(
       rows, stimuliData, participantsData, participantCount
     )
-    expect(warnings).toHaveLength(0)
+    expect(unmatched.rows).toBe(0)
 
     const channel = stimulusMap.get(0)!.get('Marker')!
     for (let p = 0; p < participantCount; p++) {
@@ -205,30 +206,40 @@ describe('resolveContributionsForEngine', () => {
     }
   })
 
-  it('warns on unmatched stimulus name', () => {
+  it('counts and names rows with an unmatched stimulus', () => {
     const rows = [
       { stimulus: 'Unknown', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
     ]
 
-    const { stimulusMap, warnings } = resolveContributionsForEngine(
+    const { stimulusMap, unmatched } = resolveContributionsForEngine(
       rows, stimuliData, participantsData, participantCount
     )
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toContain('Unknown')
+    expect(unmatched).toEqual({ rows: 1, stimuli: ['Unknown'], participants: [] })
     expect(stimulusMap.size).toBe(0)
   })
 
-  it('warns on unmatched participant name', () => {
+  it('counts and names rows with an unmatched participant', () => {
     const rows = [
       { stimulus: 'Image1', participant: 'P99', channel: 'AOI_Face', start: 0, duration: 500 },
     ]
 
-    const { stimulusMap, warnings } = resolveContributionsForEngine(
+    const { stimulusMap, unmatched } = resolveContributionsForEngine(
       rows, stimuliData, participantsData, participantCount
     )
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toContain('P99')
+    expect(unmatched).toEqual({ rows: 1, stimuli: [], participants: ['P99'] })
     expect(stimulusMap.size).toBe(0)
+  })
+
+  it.each([
+    [{ rows: 0, stimuli: [], participants: [] }, null],
+    [{ rows: 1, stimuli: ['A'], participants: [] }, 'Skipped 1 event row with no loaded stimulus "A".'],
+    [{ rows: 2, stimuli: [], participants: ['P9'] }, 'Skipped 2 event rows with no loaded participant "P9".'],
+    [
+      { rows: 7, stimuli: ['A', 'B', 'C', 'D'], participants: ['P9'] },
+      'Skipped 7 event rows with no loaded stimulus "A", "B", "C" and 1 more or participant "P9".',
+    ],
+  ])('describes unmatched rows %#', (unmatched, expected) => {
+    expect(describeUnmatchedEvents(unmatched)).toBe(expected)
   })
 
   it('inherits AOI color when channel name matches', () => {

@@ -88,6 +88,7 @@ const postDoneMessage = (result: IngestResult): void => {
   // Transfer ALL large binary buffers — anything left off this list is
   // structured-cloned (spatialBuffer alone is 2 floats per segment).
   const { segments } = result.data
+  const { events } = result.data.eventData
   const transferBuffers: Transferable[] = []
   for (const view of [
     segments.segmentBuffer,
@@ -96,6 +97,9 @@ const postDoneMessage = (result: IngestResult): void => {
     segments.spatialBuffer,
     segments.fixationIndex,
     segments.fixationIndexTable,
+    events.occurrenceBuffer,
+    events.channelOffsets,
+    events.indexTable,
   ]) {
     if (view && !transferBuffers.includes(view.buffer)) {
       transferBuffers.push(view.buffer)

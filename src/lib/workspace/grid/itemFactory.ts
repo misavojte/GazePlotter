@@ -34,14 +34,3 @@ export function createGridItem<K extends keyof GridItemMap>(
     },
   } as unknown as AllGridTypes
 }
-
-export function duplicateGridItem(
-  item: AllGridTypes,
-  duplicateId?: number
-): AllGridTypes {
-  return {
-    ...item,
-    id: duplicateId ?? generateUniqueId(),
-    settings: { ...item.settings },
-  } as AllGridTypes
-}

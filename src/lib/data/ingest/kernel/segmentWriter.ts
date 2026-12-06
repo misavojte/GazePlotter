@@ -17,6 +17,7 @@ import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
 import { getDefaultColor } from '$lib/data/engine/utils/interpreters'
+import { emptyEventBuffers } from '$lib/data/binary/reader.event'
 
 /** Bucket lifecycle states. See `SegmentBucket.state`. */
 const BUCKET_AUTO = 0
@@ -725,7 +726,7 @@ export class SegmentWriter {
       eventData: {
         data: Array.from({ length: maxStimuli }, () => []),
         orderVector: [],
-        events: Array.from({ length: maxStimuli }, () => [] as number[][][]),
+        events: emptyEventBuffers(maxStimuli),
       },
     }
   }

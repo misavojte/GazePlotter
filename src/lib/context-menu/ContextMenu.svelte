@@ -2,9 +2,8 @@
   import { useContextMenu } from './contextMenuState.svelte'
   import { MENU_MAX_HEIGHT, MENU_WIDTH, SEARCH_HEIGHT } from './const'
   import { portal } from '$lib/shared/placement'
-  import { scale } from 'svelte/transition'
-  import { cubicOut } from 'svelte/easing'
   import MenuList from './MenuList.svelte'
+  import MenuPanel from './MenuPanel.svelte'
   import { filterMenuItems } from './search'
   import { createTypeAhead, typeAheadMatch } from '$lib/shared/components/select'
   import Search from 'lucide-svelte/icons/search'
@@ -118,48 +117,45 @@
     {@const menu = contextMenuState.current}
     <!-- Transition Unit: Contains main menu AND submenus, fades as one unit -->
     <div class="context-menu-transition-unit">
-      <div
-        class="menu"
-        role="menu"
-        bind:this={menuElement}
-        style={`left:${menu.x}px; top:${menu.y}px; z-index:${menu.zIndex}; --menu-width: ${menu.width ?? MENU_WIDTH}px;`}
-        in:scale={{ duration: 150, start: 0.96, easing: cubicOut }}
+      <MenuPanel
+        x={menu.x}
+        y={menu.y}
+        zIndex={menu.zIndex}
+        width={menu.width ?? MENU_WIDTH}
+        maxHeight={`min(${menu.maxHeight ?? MENU_MAX_HEIGHT}px, calc(100dvh - ${menu.y + (menu.search ? SEARCH_HEIGHT : 0) + 16}px))`}
+        bind:element={menuElement}
       >
-        {#if menu.search}
-          <div class="search">
-            <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-            <input
-              type="text"
-              bind:value={query}
-              bind:this={searchInput}
-              placeholder={menu.search}
-              aria-label={menu.search}
-              autocomplete="off"
-              spellcheck="false"
-              use:focusSearch
-              onkeydown={onSearchKeydown}
-            />
-          </div>
-        {/if}
-        <div
-          class="menu-content scroll-slim"
-          onscroll={e => e.stopPropagation()}
-          style={`max-height:min(${menu.maxHeight ?? MENU_MAX_HEIGHT}px, calc(100dvh - ${menu.y + (menu.search ? SEARCH_HEIGHT : 0) + 16}px));`}
-        >
-          {#if shownItems.length}
-            <MenuList
-              items={shownItems}
-              parentZIndex={menu.zIndex}
-              selectionMode={menu.selectionMode}
-              bind:list={container}
-            />
-          {:else if menu.search && query}
-            <p class="no-match">Nothing matches "{query}"</p>
-          {:else if menu.content}
-            <div class="custom">{menu.content}</div>
+        {#snippet header()}
+          {#if menu.search}
+            <div class="search">
+              <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+              <input
+                type="text"
+                bind:value={query}
+                bind:this={searchInput}
+                placeholder={menu.search}
+                aria-label={menu.search}
+                autocomplete="off"
+                spellcheck="false"
+                use:focusSearch
+                onkeydown={onSearchKeydown}
+              />
+            </div>
           {/if}
-        </div>
-      </div>
+        {/snippet}
+        {#if shownItems.length}
+          <MenuList
+            items={shownItems}
+            parentZIndex={menu.zIndex}
+            selectionMode={menu.selectionMode}
+            bind:list={container}
+          />
+        {:else if menu.search && query}
+          <p class="no-match">Nothing matches "{query}"</p>
+        {:else if menu.content}
+          <div class="custom">{menu.content}</div>
+        {/if}
+      </MenuPanel>
 
       <!-- Submenus portal into this container, sharing the parent's fade -->
       <div id="gp-context-menu-portal-host"></div>
@@ -180,23 +176,6 @@
 
   .context-menu-transition-unit {
     pointer-events: none;
-  }
-
-  .menu {
-    position: fixed;
-    pointer-events: auto;
-    background: var(--c-white);
-    border: 1px solid var(--c-border-overlay);
-    border-radius: 12px;
-    --menu-width: 220px;
-    width: var(--menu-width);
-    overflow: hidden;
-  }
-
-  .menu-content {
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 4px 0;
   }
 
   .custom {

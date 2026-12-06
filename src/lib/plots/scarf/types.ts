@@ -1,3 +1,4 @@
+import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 /**
  * Consolidated Scarf Plot Type Definitions
  *
@@ -9,7 +10,7 @@ import type { TimelineDomain } from '$lib/plots/shared'
 import type { ParticipantScope } from '$lib/data/types'
 import type { LeftOut } from '$lib/data/engine/timeWindow'
 
-export type ScarfPlotSettings = ParticipantScope & {
+export type ScarfPlotSettings = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -21,18 +22,7 @@ export type ScarfPlotSettings = ParticipantScope & {
       names turns the overlay off. */
   eventSelectionId?: number
   timeline: 'absolute' | 'relative' | 'ordinal'
-  absoluteStimuliLimits: [number, number][]
-  ordinalStimuliLimits: [number, number][]
   highlights?: string[]
-  timelineStart?: number
-  timelineEnd?: number
-  /** Event anchoring the bounds (see `TimelineRangeSettings`). */
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
   ordinalStart?: number
   ordinalEnd?: number
   /** Exclude fixations with no AOI coverage from timeline rendering. */

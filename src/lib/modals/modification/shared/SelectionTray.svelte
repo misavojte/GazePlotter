@@ -1,3 +1,19 @@
+<script module lang="ts">
+  /** One chip per saved SELECTION in the tray's chips row. */
+  export interface SelectionChip {
+    id: number
+    name: string
+    count: number
+    /** Muted note in the bubble while this chip is active (e.g. "3 elsewhere"). */
+    hint?: string
+    /** Tooltip on chips (e.g. "6 AOIs across all stimuli"). */
+    title: string
+    /** Chip-menu verb availability against the transient selection. */
+    addable: boolean
+    removable: boolean
+  }
+</script>
+
 <script lang="ts">
   /**
    * The sticky bottom dock of the entity modals — two rows, constant height,
@@ -22,24 +38,11 @@
   const tooltipAction = useTooltipAction()
   import type { SelectionSessionApi } from './selectionSession.svelte'
 
-  interface Chip {
-    id: number
-    name: string
-    count: number
-    /** Muted note in the bubble while this chip is active (e.g. "3 elsewhere"). */
-    hint?: string
-    /** Tooltip on chips (e.g. "6 AOIs across all stimuli"). */
-    title: string
-    /** Chip-menu verb availability against the transient selection. */
-    addable: boolean
-    removable: boolean
-  }
-
   interface Props {
     /** The shared selection mechanics — owns state, verbs, and unwinding. */
     session: SelectionSessionApi
     /** One chip per saved selection for this entity. */
-    chips: Chip[]
+    chips: SelectionChip[]
     /** Plural entity noun for tooltips and labels, e.g. "AOIs". */
     noun: string
   }
@@ -65,7 +68,7 @@
   // that SELECTION. "Edit selection" leads (it is what a plain click means),
   // and the mutating verbs sit below the divider, disabled when they would
   // be no-ops.
-  const chipMenu = (chip: Chip): MenuItem[] => [
+  const chipMenu = (chip: SelectionChip): MenuItem[] => [
     { label: 'Edit selection', onAction: () => session.openSelection(chip.id) },
     { isDivider: true },
     {

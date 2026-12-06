@@ -1,10 +1,4 @@
-import { countText } from '$lib/shared/format'
-
-/** Up to three names, then how many more. */
-export function listNames(names: string[], shown = 3): string {
-  if (names.length <= shown) return names.join(', ')
-  return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
-}
+import { countText, listNames } from '$lib/shared/format'
 
 /**
  * The line the Add events dialog opens with: how many files, how many match

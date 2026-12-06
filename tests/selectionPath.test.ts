@@ -29,11 +29,10 @@ describe('generateSelectionPath', () => {
     // Starting corner 0: B=(-6, -6), A=(-6, 106), C=(106, -6)
     // r = Math.min(10, 112/2, 112/2) = 10
     // p1 = (-6, 4), p2 = (4, -6)
-    expect(path).toContain('M 4.0,-6.0');
-    expect(path).toContain('L 96.0,-6.0 Q 106.0,-6.0 106.0,4.0');
-    expect(path).toContain('L 106.0,96.0 Q 106.0,106.0 96.0,106.0');
-    expect(path).toContain('L 4.0,106.0 Q -6.0,106.0 -6.0,96.0');
-    expect(path).toContain('L -6.0,4.0 Q -6.0,-6.0 4.0,-6.0 Z');
+    expect(path).toBe(
+      'M -6.0,4.0 Q -6.0,-6.0 4.0,-6.0 L 96.0,-6.0 Q 106.0,-6.0 106.0,4.0 ' +
+        'L 106.0,96.0 Q 106.0,106.0 96.0,106.0 L 4.0,106.0 Q -6.0,106.0 -6.0,96.0 Z'
+    );
   });
 
   it('should merge two adjacent items horizontally', () => {
@@ -50,7 +49,7 @@ describe('generateSelectionPath', () => {
     // Union should span from x=-6 to x=216 (since 1 * 110 + 100 + 6 = 216)
     // y should be from -6 to 106
     // Corners of union: (-6, -6), (216, -6), (216, 106), (-6, 106)
-    expect(path).toContain('M 4.0,-6.0');
+    expect(path).toContain('M -6.0,4.0 Q -6.0,-6.0 4.0,-6.0');
     expect(path).toContain('L 206.0,-6.0 Q 216.0,-6.0 216.0,4.0');
     expect(path).toContain('L 216.0,96.0 Q 216.0,106.0 206.0,106.0');
   });
@@ -82,9 +81,10 @@ describe('generateSelectionPath', () => {
     const matches = path.match(/M/g);
     expect(matches).toHaveLength(1);
 
-    // Check that it contains concave/interior corner outline transitions correctly
-    // The concave corner is around (104, 104) where they join.
-    expect(path).toBeTruthy();
+    // Six corners: five convex, and the concave one where the arms meet
+    // (right edge of the upright arm, x 106; top of the foot, y 104), rounded too.
+    expect(path.match(/Q/g)).toHaveLength(6);
+    expect(path).toContain('Q 106.0,104.0');
   });
 });
 

@@ -1,46 +1,61 @@
-import type { GridConfig } from '../types'
+import type { GridConfig, GridItemPosition } from '../types'
 import {
-  createIdleSession,
-  isTransformSession,
+  followPointer,
   marqueeBoundsOf,
-  mergePreviewPosition,
-  startMarqueeSession,
-  startMoveSession,
-  startPanSession,
-  startResizeSession,
-  updateMarqueeSession,
-  updateMoveSession,
-  updatePanSession,
-  updateResizeSession,
+  startSession,
+  withPreviews,
+  type Gesture,
   type GridInteractionMode,
   type GridInteractionRect,
   type GridInteractionSession,
   type InteractionPoint,
   type MarqueeBounds,
-  type ResizeDirection,
 } from './model'
-import { GridViewportController, type InteractionCamera } from './viewport'
 
+/** The camera as the gestures see it: where the grid sits in its frame. */
+export type InteractionCamera = {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+  readonly frame: HTMLElement | null
+  panTo(x: number, y: number): void
+}
+
+type Direction = -1 | 0 | 1
+
+// Edge auto-pan: within EDGE px of the frame's visible edge a dragged plot
+// pulls the camera that way, easing up to MAX_SPEED px per frame.
+const EDGE = 25
+const MAX_SPEED = 8
+const ACCELERATION = 0.08
+const DECELERATION = 0.15
+const REST = 0.05
+
+const towards = (direction: Direction, speed: number): number =>
+  direction !== 0
+    ? speed + (direction * MAX_SPEED - speed) * ACCELERATION
+    : Math.abs(speed) > REST
+      ? speed * (1 - DECELERATION)
+      : 0
+
+const edgeDirection = (at: number, low: number, high: number): Direction =>
+  at >= high - EDGE ? 1 : at <= low + EDGE ? -1 : 0
+
+/** The one gesture under way on the workspace grid, and what it previews. */
 export class GridInteractionController {
-  #session = $state<GridInteractionSession>(createIdleSession())
-  #viewport = new GridViewportController()
-  #config = $state<GridConfig | null>(null)
-  #zoom = $state(1)
+  #session = $state<GridInteractionSession>({ kind: 'idle' })
+  #camera: () => InteractionCamera
+  #config: GridConfig
+  // The last pointer position (client px), replayed while auto-pan moves the
+  // grid under a still pointer.
+  #pointer: InteractionPoint = { x: 0, y: 0 }
+  #direction: { x: Direction; y: Direction } = { x: 0, y: 0 }
+  #speed = { x: 0, y: 0 }
+  #frame: number | null = null
 
-  setGridConfig(config: GridConfig): void {
+  constructor(camera: () => InteractionCamera, config: GridConfig) {
+    this.#camera = camera
     this.#config = config
-  }
-
-  setZoom(zoom: number): void {
-    this.#zoom = zoom
-  }
-
-  setViewportElement(element: HTMLElement | null): void {
-    this.#viewport.setElement(element)
-  }
-
-  setCamera(camera: InteractionCamera | null): void {
-    this.#viewport.setCamera(camera)
   }
 
   get mode(): GridInteractionMode {
@@ -52,7 +67,7 @@ export class GridInteractionController {
   }
 
   get isTransforming(): boolean {
-    return isTransformSession(this.#session)
+    return this.#session.kind === 'moving' || this.#session.kind === 'resizing'
   }
 
   get isPanning(): boolean {
@@ -61,189 +76,100 @@ export class GridInteractionController {
 
   /** The selection rectangle being dragged, in grid px, or null. */
   get marqueeBounds(): MarqueeBounds | null {
-    return this.#session.kind === 'selecting'
-      ? marqueeBoundsOf(this.#session)
-      : null
+    return this.#session.kind === 'selecting' ? marqueeBoundsOf(this.#session) : null
   }
 
-  get activeItemIds(): number[] {
-    if (this.#session.kind === 'moving')
-      return this.#session.members.map(m => m.id)
-    if (this.#session.kind === 'resizing') return [this.#session.itemId]
-    return []
-  }
-
-  get activeItemId(): number | null {
-    if (this.#session.kind === 'resizing') return this.#session.itemId
-    if (this.#session.kind === 'moving')
-      return this.#session.members[0]?.id ?? null
-    return null
-  }
-
+  /** Where the moved or resized items would land (their ids included). */
   get previewRects(): GridInteractionRect[] {
-    if (this.#session.kind === 'moving')
-      return this.#session.members.map(m => m.preview)
+    if (this.#session.kind === 'moving') return this.#session.members.map(m => m.preview)
     if (this.#session.kind === 'resizing') return [this.#session.preview]
     return []
   }
 
-  isGhostedItem(itemId: number): boolean {
-    return this.isTransforming && this.activeItemIds.includes(itemId)
+  withPreviews<T extends GridItemPosition>(positions: T[]): T[] {
+    return withPreviews(positions, this.previewRects)
   }
 
-  beginMove(items: GridInteractionRect[], point: InteractionPoint): void {
-    if (!this.#config || items.length === 0) return
-    this.#viewport.stopAutoScroll()
-    this.#session = startMoveSession(
-      items,
-      point,
-      this.#viewport.getScrollOffset()
-    )
+  begin(gesture: Gesture, point: InteractionPoint): void {
+    this.cancel()
+    if (gesture.kind === 'moving' && gesture.items.length === 0) return
+    const camera = this.#camera()
+    this.#pointer = point
+    this.#session = startSession(gesture, this.#toGrid(point), point, { x: camera.x, y: camera.y })
   }
 
-  updateMove(point: InteractionPoint): void {
-    if (this.#session.kind !== 'moving' || !this.#config) return
-    this.#session = updateMoveSession(
-      this.#session,
-      point,
-      this.#viewport.getScrollOffset(),
-      this.#config,
-      this.#zoom
-    )
-    this.#viewport.updateAutoScroll(point, () => this.#refreshTransformSession())
+  update(point: InteractionPoint): void {
+    const session = this.#session
+    this.#pointer = point
+    if (session.kind === 'panning') {
+      // Measured from where the drag began, not summed per move, so the
+      // grabbed point stays under the cursor (screen px at any zoom).
+      this.#camera().panTo(
+        session.cameraStart.x + point.x - session.pointerStart.x,
+        session.cameraStart.y + point.y - session.pointerStart.y
+      )
+      return
+    }
+    this.#follow()
+    if (this.isTransforming) this.#autoPan(point)
   }
 
-  finishMove(): GridInteractionRect[] | null {
-    if (this.#session.kind !== 'moving') return null
-    const previews = this.#session.members.map(m => m.preview)
+  /** Ends the gesture; returns what a move or resize lands on. */
+  finish(): GridInteractionRect[] {
+    const previews = this.previewRects
     this.cancel()
     return previews
   }
 
-  beginResize(
-    item: GridInteractionRect,
-    min: { w: number; h: number },
-    point: InteractionPoint,
-    direction: ResizeDirection = 'br'
-  ): void {
-    if (!this.#config) return
-    this.#viewport.stopAutoScroll()
-    this.#session = startResizeSession(
-      item,
-      min,
-      point,
-      this.#viewport.getScrollOffset(),
-      direction
-    )
-  }
-
-  updateResize(point: InteractionPoint): void {
-    if (this.#session.kind !== 'resizing' || !this.#config) return
-    this.#session = updateResizeSession(
-      this.#session,
-      point,
-      this.#viewport.getScrollOffset(),
-      this.#config,
-      this.#zoom
-    )
-    this.#viewport.updateAutoScroll(point, () => this.#refreshTransformSession())
-  }
-
-  finishResize(): GridInteractionRect | null {
-    if (this.#session.kind !== 'resizing') return null
-    const preview = this.#session.preview
-    this.cancel()
-    return preview
-  }
-
-  beginMarquee(point: InteractionPoint): void {
-    this.#viewport.stopAutoScroll()
-    this.#session = startMarqueeSession(this.#toGridPoint(point))
-  }
-
-  updateMarquee(point: InteractionPoint): void {
-    if (this.#session.kind !== 'selecting') return
-    this.#session = updateMarqueeSession(
-      this.#session,
-      this.#toGridPoint(point)
-    )
-  }
-
-  finishMarquee(): void {
-    if (this.#session.kind !== 'selecting') return
-    this.cancel()
-  }
-
-  beginPan(point: InteractionPoint): void {
-    this.#viewport.stopAutoScroll()
-    this.#session = startPanSession(point, this.#viewport.getScrollOffset())
-  }
-
-  updatePan(point: InteractionPoint): void {
-    if (this.#session.kind !== 'panning') return
-
-    // Measured from where the drag began, not summed per move, so the grabbed
-    // point stays under the cursor (the offset is in screen px at any zoom).
-    const { pointerStart, scrollStart } = this.#session
-    this.#viewport.scrollTo({
-      x: scrollStart.x - (point.x - pointerStart.x),
-      y: scrollStart.y - (point.y - pointerStart.y),
-    })
-    this.#session = updatePanSession(this.#session, point)
-  }
-
-  endPan(): void {
-    if (this.#session.kind !== 'panning') return
-    this.#session = createIdleSession()
-  }
-
   cancel(): void {
-    this.#viewport.stopAutoScroll()
-    this.#session = createIdleSession()
+    if (this.#frame !== null) cancelAnimationFrame(this.#frame)
+    this.#frame = null
+    this.#direction = { x: 0, y: 0 }
+    this.#speed = { x: 0, y: 0 }
+    this.#session = { kind: 'idle' }
   }
 
-  destroy(): void {
-    this.cancel()
-    this.#viewport.destroy()
+  #follow(): void {
+    this.#session = followPointer(this.#session, this.#toGrid(this.#pointer), this.#config)
   }
 
-  getPositionsWithPreview<T extends GridInteractionRect>(
-    positions: T[]
-  ): T[] {
-    return mergePreviewPosition(positions, this.previewRects) as T[]
-  }
-
-  /** Client px to grid px: the frame's own origin, the camera, the zoom. */
-  #toGridPoint(point: InteractionPoint): InteractionPoint {
-    const origin = this.#viewport.getContentOrigin()
+  /** Client px to grid px: the frame's padding box, the camera, the zoom. */
+  #toGrid(point: InteractionPoint): InteractionPoint {
+    const camera = this.#camera()
+    const frame = camera.frame
+    const rect = frame?.getBoundingClientRect()
     return {
-      x: (point.x - origin.x) / this.#zoom,
-      y: (point.y - origin.y) / this.#zoom,
+      x: (point.x - (rect?.left ?? 0) - (frame?.clientLeft ?? 0) - camera.x) / camera.zoom,
+      y: (point.y - (rect?.top ?? 0) - (frame?.clientTop ?? 0) - camera.y) / camera.zoom,
     }
   }
 
-  #refreshTransformSession(): void {
-    if (!this.#config) return
+  // Against the part of the frame the window shows.
+  #autoPan(pointer: InteractionPoint): void {
+    const rect = this.#camera().frame?.getBoundingClientRect()
+    if (!rect) return
+    const x = edgeDirection(pointer.x, Math.max(0, rect.left), Math.min(window.innerWidth, rect.right))
+    const y = edgeDirection(pointer.y, Math.max(0, rect.top), Math.min(window.innerHeight, rect.bottom))
+    this.#direction = { x, y }
+    if ((x !== 0 || y !== 0) && this.#frame === null) {
+      this.#speed = { x: x * 0.5, y: y * 0.5 }
+      this.#frame = requestAnimationFrame(this.#step)
+    }
+  }
 
-    if (this.#session.kind === 'moving') {
-      this.#session = updateMoveSession(
-        this.#session,
-        this.#session.pointerCurrent,
-        this.#viewport.getScrollOffset(),
-        this.#config,
-        this.#zoom
-      )
+  #step = (): void => {
+    const { x, y } = this.#direction
+    this.#speed = { x: towards(x, this.#speed.x), y: towards(y, this.#speed.y) }
+    const moving = Math.abs(this.#speed.x) > REST || Math.abs(this.#speed.y) > REST
+    if (moving) {
+      const camera = this.#camera()
+      camera.panTo(camera.x - this.#speed.x, camera.y - this.#speed.y)
+    }
+    this.#follow()
+    if (!moving && x === 0 && y === 0) {
+      this.#frame = null
       return
     }
-
-    if (this.#session.kind === 'resizing') {
-      this.#session = updateResizeSession(
-        this.#session,
-        this.#session.pointerCurrent,
-        this.#viewport.getScrollOffset(),
-        this.#config,
-        this.#zoom
-      )
-    }
+    this.#frame = requestAnimationFrame(this.#step)
   }
 }

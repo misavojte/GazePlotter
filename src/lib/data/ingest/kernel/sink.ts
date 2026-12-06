@@ -2,6 +2,7 @@ import type { DataType, DatasetExclusionIssue, DatasetExclusionNotice } from '$l
 import { DEFAULT_NO_AOI_TREATMENT } from '$lib/data/types'
 import type { ParseSettings, SegmentRow } from '../types'
 import { SegmentWriter } from './segmentWriter'
+import { binaryEventsToJson, emptyEventBuffers, jsonEventsToBinary } from '$lib/data/binary/reader.event'
 
 /**
  * One event-channel occurrence contributed by a format — the ingest seam
@@ -215,6 +216,9 @@ export function mergeEvents(
   )
 
   const ed = data.eventData
+  // Built nested, stored binary: occurrences arrive in any order.
+  const nested = binaryEventsToJson(ed.events)
+  while (nested.length < stimuliCount) nested.push([])
   let anyEvent = false
   const droppedByStimulus = new Map<string, number>()
   const droppedByParticipant = new Map<string, number>()
@@ -252,15 +256,15 @@ export function mergeEvents(
         event.channel,
         event.color ?? '#888888',
       ])
-      ed.events[sId].push(
-        Array.from({ length: participantCount }, () => [] as number[])
-      )
+      nested[sId].push(Array.from({ length: participantCount }, () => [] as number[]))
     }
     for (const pId of pIds) {
-      ed.events[sId][chId][pId].push(event.start, event.duration)
+      nested[sId][chId][pId].push(event.start, event.duration)
     }
     anyEvent = true
   }
+
+  ed.events = jsonEventsToBinary(nested)
 
   // Per-stimulus channel order, mirroring the engine's updateEventDataBatch
   // bookkeeping.
@@ -303,6 +307,6 @@ export function blankDataset(): DataType {
       maxParticipants: 0,
       stimuliCount: 0,
     },
-    eventData: { data: [], orderVector: [], events: [] },
+    eventData: { data: [], orderVector: [], events: emptyEventBuffers() },
   }
 }

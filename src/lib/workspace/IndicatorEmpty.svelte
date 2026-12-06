@@ -17,12 +17,9 @@
   // A layout saved with no plots has nothing to return to.
   const hasLayoutToRestore = $derived((ingest.loadedLayout?.length ?? 0) > 0)
   // Emptied by removing the last plots: the likely wish is to have them back.
-  const undoRemoval = $derived.by(() => {
-    const type = workspace.history.lastUndoCommand?.type
-    return type === 'removeGridItem' || type === 'removeGridItems'
-      ? workspace.lastUndoLabel
-      : null
-  })
+  const undoRemoval = $derived(
+    workspace.history.lastUndoCommand?.type === 'removeGridItems' ? workspace.lastUndoLabel : null
+  )
   const fatalLoadError = $derived(errorService.fatalLoad)
   // The host's loader failed (a dropped download): running it again may work.
   const canRetry = $derived(fatalLoadError?.origin === 'bootstrap')
