@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIBRARY_LABELS } from '../panelState.svelte'
   import PaneFactRow from '$lib/workspace/pane/PaneFactRow.svelte'
   import ItemPage from '../kit/ItemPage.svelte'
   import MadeFromTree, { type MadeFromNode } from './MadeFromTree.svelte'
@@ -56,7 +57,7 @@
 </script>
 
 <ItemPage
-  back={here ? `AOIs on ${here.name}` : 'AOIs on all stimuli'}
+  back={LIBRARY_LABELS.aois}
   onback={() => ui.closePage()}
   name={bucket === 'no-aoi' ? ui.noAoi.name : BUCKET_TITLES[bucket]}
   rename={noAoi ? { oncommit: name => (change(name, ui.noAoi.color, 'name') ? 'done' : 'keep'), stamp: ui.confirmFor('field:name') } : null}

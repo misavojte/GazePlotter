@@ -280,11 +280,11 @@
     position: relative;
     margin: 0 8px;
     border-radius: var(--rounded-field);
-    background: var(--c-white);
+    background: var(--c-panel);
   }
   /* The row shown beside the list. */
   .row-wrap.on {
-    background: color-mix(in srgb, var(--c-black) 6%, var(--c-white));
+    background: color-mix(in srgb, var(--c-black) 6%, var(--c-panel));
   }
   /* A list row: 32 px on the list's surface (x8 to width minus 8), the content from --edge, the
      dialog title's edge; the chevron ends it 6 px short of the surface's edge. */
@@ -361,9 +361,9 @@
   .movable .row:hover {
     cursor: grab;
   }
-  /* A movable row leaves the grip its gutter, so the grip never touches the text. */
+  /* A movable row leaves the grip its gutter, so the grip never touches the text; the name then starts at 56 px, where the panel's titles do. */
   .movable .row {
-    padding-left: 20px;
+    padding-left: 24px;
   }
   /* Lifted: above the rest, a shadow, no transition, so it stays under the pointer. */
   .lifted {

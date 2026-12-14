@@ -9,7 +9,7 @@ import { remedyOf } from '$lib/data/ingest/formats/registry'
 import { responsive } from '../responsive.svelte'
 import type { ControlVisualization } from './config'
 
-/** Every plot for the Add Visualization menus; one no trial can feed is unavailable, with what it needs and how to get it. */
+/** Every plot for the Add plot menus; one no trial can feed is unavailable, with what it needs and how to get it. */
 export function addablePlots(engine: DataEngine): ControlVisualization[] {
   const study = engine.studyBits
   return (Object.keys(plotRegistry) as PlotType[]).map(id => {

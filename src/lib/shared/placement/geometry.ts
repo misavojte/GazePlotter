@@ -7,7 +7,7 @@ import type {
 } from './types'
 
 /** Default padding from viewport edges during collision adjustment (px). */
-const VIEWPORT_PADDING = 8
+export const VIEWPORT_PADDING = 8
 
 /**
  * Compute an aligned coordinate along a single axis.

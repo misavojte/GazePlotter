@@ -1,12 +1,14 @@
 import { posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// Plots are plain modules; the shared platform owns every rune (see the
-// `src/lib/plots/shared/kit.ts` header for why). Enforced here: a module that
-// defines a kit, and every plot module it reaches, imports no `svelte` runtime
-// and no runes or component module (type-only imports are erased and allowed;
-// modules outside the plots are leaves, not followed); no plot folder holds a
-// `.svelte` or `.svelte.ts` file; only `PlotCanvas` runs the engine.
+// Plots are plain modules; the shared platform owns every rune. A kit runs in
+// the engine's frame loop, in Node and in a worker, where no rune can run, and
+// a derived read in a draw once froze a 130-AOI matrix for 18 s. Enforced here:
+// a module that defines a scene kit, and every plot module it reaches, imports
+// no `svelte` runtime and no runes or component module (type-only imports are
+// erased and allowed; modules outside the plots are leaves, not followed); no
+// plot folder holds a `.svelte` or `.svelte.ts` file; only the one plot host
+// (`host/Plot.svelte`) drives a plot on a surface.
 
 const sources = import.meta.glob('/src/lib/plots/**/*.ts', {
   eager: true,
@@ -68,7 +70,7 @@ function violationsFrom(kit: string): string[] {
   return out
 }
 
-// Every component and runes module under src: where the canvas engine is used.
+// Every component and runes module under src: where a plot is driven.
 const svelteSources = import.meta.glob(['/src/**/*.svelte', '/src/**/*.svelte.ts'], {
   eager: true,
   query: '?raw',
@@ -76,13 +78,13 @@ const svelteSources = import.meta.glob(['/src/**/*.svelte', '/src/**/*.svelte.ts
 }) as Record<string, string>
 
 const kits = Object.entries(sources)
-  .filter(([file, content]) => file !== '/src/lib/plots/shared/kit.ts' && /\bdefineKit</.test(content))
+  .filter(([, content]) => /\bdefineSceneKit\s*[<(]/.test(content))
   .map(([file]) => file)
 
 describe('plot kit boundary', () => {
   it('finds the kits', () => {
-    expect(kits).toContain('/src/lib/plots/shared/matrixKit.ts')
-    expect(kits).toContain('/src/lib/plots/evolving-metrics/core/kit.ts')
+    expect(kits).toContain('/src/lib/plots/shared/matrix/sceneKit.ts')
+    expect(kits).toContain('/src/lib/plots/evolving-metrics/core/sceneKit.ts')
   })
 
   it('a kit reaches no Svelte runtime, runes module or component', () => {
@@ -91,20 +93,20 @@ describe('plot kit boundary', () => {
 
   it('catches a runes import', () => {
     const file = '/src/lib/plots/shared/__probe.ts'
-    sources[file] = "import { usePlot } from './usePlot.svelte'\nimport type { X } from './plotCursor.svelte'"
+    sources[file] = "import { usePlotData } from './plotData.svelte'\nimport type { X } from './plotCursor.svelte'"
     try {
-      expect(violationsFrom(file)).toEqual([`${file} → ${file}: './usePlot.svelte'`])
+      expect(violationsFrom(file)).toEqual([`${file} → ${file}: './plotData.svelte'`])
     } finally {
       delete sources[file]
     }
   })
 
-  it('only the one host runs the canvas engine: no per-plot figure', () => {
+  it('only the one host drives a plot: no per-plot figure', () => {
     const callers = Object.entries(svelteSources)
-      .filter(([file]) => file !== '/src/lib/plots/shared/usePlot.svelte.ts')
-      .filter(([, content]) => /\busePlot\s*[<(]/.test(content))
+      .filter(([file]) => file !== '/src/lib/plots/shared/host/plotDriver.svelte.ts')
+      .filter(([, content]) => /\busePlotDriver\s*[<(]/.test(content))
       .map(([file]) => file)
-    expect(callers).toEqual(['/src/lib/plots/shared/components/PlotCanvas.svelte'])
+    expect(callers).toEqual(['/src/lib/plots/shared/host/Plot.svelte'])
   })
 
   it('a plot folder is plain TS: every rune lives in the shared platform', () => {

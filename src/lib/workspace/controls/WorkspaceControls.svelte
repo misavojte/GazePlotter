@@ -12,15 +12,20 @@
   import type { ControlAction } from './config'
 
   /**
-   * The workspace bar: one white island floating at the field's top left
-   * (a strip along the bottom on phones): adding a plot, history, zoom.
-   * Zoom to fit lives in the field's menu and on its shortcut.
+   * The workspace's own controls: adding a plot, history, zoom. One set in
+   * three places: the panel's foot, the same foot stacked when the panel is
+   * a rail, and a phone's strip along the bottom. Always there, so a plot
+   * is added from any state of the panel.
    */
   interface Props {
     camera: Camera
+    /** Stacked, with menus opening to the right: the rail. */
+    vertical?: boolean
+    /** Undo and Redo alone: over a library, where there is no board to add to or zoom. */
+    historyOnly?: boolean
   }
 
-  const { camera }: Props = $props()
+  const { camera, vertical = false, historyOnly = false }: Props = $props()
   const session = getGazePlotterSession()
   const { ingest, engine, workspace, grid } = session
 
@@ -78,105 +83,115 @@
   ])
 
   const isMobile = $derived(responsive.isMobile)
-  // Tooltips and menus open away from the bar, into the field.
-  const side = $derived(isMobile ? 'top' : 'bottom')
+  // Tooltips and menus open away from the controls, into the room there is.
+  const side = $derived(vertical ? 'right' : 'top')
 </script>
 
-<div
-  class="rail"
-  class:horizontal={isMobile}
-  aria-label="Workspace controls"
-  role="toolbar"
-  aria-orientation="horizontal"
->
-  {#if showPlotControls}
-    <!-- Mobile, a plot selected with its sheet closed: the strip swaps to
-         the two actions that matter then. -->
-    <div class="group">
-      <ControlButton
-        label={editControl.label}
-        icon={editControl.icon}
-        actions={editControl.actions}
-        side={side}
-        showLabel
-      />
-      <ControlButton
-        label="Deselect"
-        icon={X}
-        actions={[{ label: 'Deselect', run: () => grid.clearSelection() }]}
-        side={side}
-        showLabel
-      />
-    </div>
-  {:else}
-    <div class="group">
-      <ControlButton
-        label={tools.add.label}
-        icon={tools.add.icon}
-        actions={tools.add.actions}
-        disabled={tools.add.disabled}
-        search={tools.add.search}
-        menuWidth={tools.add.menuWidth}
-        menuMaxHeight={tools.add.menuMaxHeight}
-        caption={isMobile ? undefined : 'Add plot'}
-        {side}
-      />
-      <span class="divider" aria-hidden="true"></span>
-      {#each tools.history as control (control.id)}
+  <div
+    class="controls"
+    class:strip={isMobile && !historyOnly}
+    class:vertical
+    aria-label="Workspace controls"
+    role="toolbar"
+    aria-orientation={vertical ? 'vertical' : 'horizontal'}
+  >
+    {#if showPlotControls && !historyOnly}
+      <!-- Mobile, a plot selected with its sheet closed: the strip swaps to
+           the two actions that matter then. -->
+      <div class="group">
         <ControlButton
-          label={control.label}
-          icon={control.icon}
-          actions={control.actions}
-          disabled={control.disabled}
+          label={editControl.label}
+          icon={editControl.icon}
+          actions={editControl.actions}
+          {side}
+          showLabel
+        />
+        <ControlButton
+          label="Deselect"
+          icon={X}
+          actions={[{ label: 'Deselect', run: () => grid.clearSelection() }]}
+          {side}
+          showLabel
+        />
+      </div>
+    {:else}
+      <div class="group">
+        {#if !historyOnly}
+          <ControlButton
+            label={tools.add.label}
+            icon={tools.add.icon}
+            actions={tools.add.actions}
+            disabled={tools.add.disabled}
+            search={tools.add.search}
+            menuWidth={tools.add.menuWidth}
+            menuMaxHeight={tools.add.menuMaxHeight}
+            caption={vertical || isMobile ? undefined : 'Add plot'}
+            filled={!vertical && !isMobile}
+            {side}
+          />
+          <span class="divider" aria-hidden="true"></span>
+        {/if}
+        {#each tools.history as control (control.id)}
+          <ControlButton
+            label={control.label}
+            icon={control.icon}
+            actions={control.actions}
+            disabled={control.disabled}
+            {side}
+          />
+        {/each}
+      </div>
+
+      {#if !historyOnly}
+        <span class="spacer"></span>
+        <!-- Zoom is the gestures' (wheel, pinch): this only says how far, and
+             its menu holds the steps and their keys, as in Figma. -->
+        <ControlButton
+          label="Zoom"
+          text={zoomPercent}
+          actions={zoomActions}
+          disabled={inactive}
+          menuWidth={240}
           {side}
         />
-      {/each}
-    </div>
+      {/if}
+    {/if}
+  </div>
 
-    <span class="divider" aria-hidden="true"></span>
-    <!-- Zoom is the gestures' (wheel, pinch): the bar only says how far,
-         and its menu holds the steps and their keys, as in Figma. -->
-    <ControlButton
-      label="Zoom"
-      text={zoomPercent}
-      actions={zoomActions}
-      disabled={inactive}
-      menuWidth={240}
-      {side}
-    />
-  {/if}
-</div>
 
 <style>
-  /* One white island floating over the field, the study menu's sibling. */
-  .rail {
+  .controls {
     box-sizing: border-box;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     align-items: center;
     gap: 2px;
-    height: 44px;
-    padding: 0 4px;
-    background-color: var(--c-white);
-    border-radius: 12px;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--c-black) 6%, transparent),
-      0 2px 8px color-mix(in srgb, var(--c-black) 8%, transparent);
-    pointer-events: auto;
+  }
+
+  .controls.vertical,
+  .vertical .group {
+    flex-direction: column;
   }
 
   /* Phones: a full-width strip under the field. */
-  .rail.horizontal {
+  .controls.strip {
     flex: 0 0 auto;
-    justify-content: space-between;
     width: 100%;
     height: calc(44px + env(safe-area-inset-bottom, 0px));
     padding: 0 12px env(safe-area-inset-bottom, 0px);
-    border-radius: 0;
-    box-shadow: none;
+    background-color: var(--c-white);
     border-top: 1px solid var(--c-border);
   }
 
-  .rail.horizontal > .divider {
+  .spacer {
+    flex: 1 1 auto;
+  }
+
+  /* Stacked, the foot is as tall as its buttons: no room to push apart, and
+     the spacer's own gap would break their even step. */
+  .vertical .spacer {
     display: none;
   }
 
@@ -192,5 +207,11 @@
     height: 20px;
     margin: 0 4px;
     background-color: var(--c-border);
+  }
+
+  .vertical .divider {
+    width: 20px;
+    height: 1px;
+    margin: 4px 0;
   }
 </style>

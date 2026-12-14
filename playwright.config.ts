@@ -13,6 +13,8 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.ts',
+  // The motion and zoom checks have their own configs (npm run motion, npm run zoom).
+  testIgnore: ['motion.e2e.ts', 'zoom.e2e.ts'],
   outputDir: 'node_modules/.playwright.noindex',
   reporter: 'list',
   workers: 1,

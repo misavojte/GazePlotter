@@ -1,0 +1,13 @@
+{
+  "name": "gazeplotter-font-tables",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "canvaskit-wasm": "0.42.0",
+    "fontkit": "^2.0.4",
+    "wawoff2": "^2.0.1"
+  }
+}

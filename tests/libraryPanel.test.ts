@@ -1,4 +1,3 @@
-import { FRAME_INSET } from '$lib/shared/camera/camera.svelte'
 import { describe, expect, it, vi } from 'vitest'
 import { createGazePlotterSession } from '$lib/session'
 import { createWorkspaceActions } from '$lib/workspace/actions.svelte'
@@ -7,16 +6,17 @@ import type { ParsedData } from '$lib/data/types'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { madeInsideEffect } from './helpers/insideEffect.svelte'
 import { exportFiguresModal } from '$lib/modals/definitions'
+import { LIBRARY_LABELS } from '$lib/prepare/panelState.svelte'
 import { JoinTask } from '$lib/prepare/kit/tasks.svelte'
 import { StepFlow, StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 import type { Step } from '$lib/shared/components/steps/step'
 
-// The frame (1.12.0): the workspace is the page; Import, Export and each
-// data library are dialogs (a library's nearly full screen).
+// The frame: the workspace is the page; Import and Export are dialogs, and each
+// data library a page of its own over the workspace.
 
 function setup(options: Parameters<typeof createGazePlotterSession>[0] = {}) {
   const session = createGazePlotterSession(options)
-  const actions = createWorkspaceActions(session, createWorkspaceCamera(() => FRAME_INSET))
+  const actions = createWorkspaceActions(session, createWorkspaceCamera())
   return { session, actions }
 }
 
@@ -35,7 +35,10 @@ function loaded(options: Parameters<typeof createGazePlotterSession>[0] = {}) {
 const titles = (session: ReturnType<typeof setup>['session']) =>
   session.modalState.stack.map(entry => entry.definition.title)
 
-describe('library dialog', () => {
+const libraries = (session: ReturnType<typeof setup>['session']) =>
+  session.prepare.stack.map(open => LIBRARY_LABELS[open.library])
+
+describe('library page', () => {
   it('opens one library at a time, the last replacing the one open', () => {
     const { session, actions } = loaded()
     actions.openLibrary('stimuli')
@@ -78,11 +81,12 @@ describe('library dialog', () => {
   it('closes the frontmost layer first: a dialog it opened, then the library', () => {
     const { session, actions } = loaded()
     actions.openLibrary('aois')
-    expect(titles(session)).toEqual(['Areas of Interest'])
+    expect(libraries(session)).toEqual(['Areas of Interest'])
     void session.modalState.push(exportFiguresModal, {})
     expect(actions.openLayers).toBe(2)
     actions.closeLayer()
-    expect(titles(session)).toEqual(['Areas of Interest'])
+    expect(titles(session)).toEqual([])
+    expect(libraries(session)).toEqual(['Areas of Interest'])
     expect(actions.library).toBe('aois')
     actions.closeLayer()
     expect(actions.library).toBe(null)
@@ -94,23 +98,35 @@ describe('library dialog', () => {
     const { prepare } = session
     prepare.open('aois', 0)
     prepare.push('stimuli', 1)
-    expect(titles(session)).toEqual(['Areas of Interest', 'Stimuli'])
-    expect(session.modalState.activeModal?.props).toEqual({ library: 'stimuli', stimulus: 1 })
+    expect(libraries(session)).toEqual(['Areas of Interest', 'Stimuli'])
+    expect(prepare.front).toMatchObject({ library: 'stimuli', stimulus: 1 })
     expect(prepare.current).toBe('stimuli')
     prepare.close()
-    expect(titles(session)).toEqual(['Areas of Interest'])
+    expect(libraries(session)).toEqual(['Areas of Interest'])
     expect(prepare.current).toBe('aois')
-    expect(session.modalState.activeModal?.props).toEqual({ library: 'aois', stimulus: 0 })
+    expect(prepare.front).toMatchObject({ library: 'aois', stimulus: 0 })
   })
 
-  it('a load closes every library and what sits over them', () => {
+  it('a load closes every library', () => {
     const { session } = loaded()
     const { prepare } = session
     prepare.open('aois', 0)
     prepare.push('stimuli', 1)
-    void session.modalState.push(exportFiguresModal, {})
     prepare.close({ force: true })
-    expect(session.modalState.stack).toEqual([])
+    expect(prepare.stack).toEqual([])
+  })
+
+  it('the history router tells the front layer: a dialog over a library, else the library', () => {
+    const { session } = loaded()
+    const { prepare } = session
+    prepare.open('aois', 0)
+    const place = session.workspace.router.place(prepare.front?.id ?? -1, prepare.uis.aois.history)
+    expect(session.workspace.router.front).toBe(prepare.uis.aois.history)
+    void session.modalState.push(exportFiguresModal, {})
+    expect(session.workspace.router.front).toBe(null)
+    session.modalState.close()
+    expect(session.workspace.router.front).toBe(prepare.uis.aois.history)
+    place()
   })
 
   it('Check files sits over the library, and Cancel attaches nothing', async () => {
@@ -118,10 +134,11 @@ describe('library dialog', () => {
     session.prepare.open('stimuli', 0)
     // S0.png matches a stimulus by name; other.png is asked about.
     const updates = session.ingest.screenChangesFor([new File(['x'], 'S0.png', { type: 'image/png' }), new File(['x'], 'other.png', { type: 'image/png' })])
-    await vi.waitFor(() => expect(titles(session)).toEqual(['Stimuli', 'Check files']))
+    await vi.waitFor(() => expect(titles(session)).toEqual(['Check files']))
     session.modalState.close()
     expect(await updates).toEqual([])
-    expect(titles(session)).toEqual(['Stimuli'])
+    expect(titles(session)).toEqual([])
+    expect(libraries(session)).toEqual(['Stimuli'])
   })
 
   it('cannot open without data', () => {

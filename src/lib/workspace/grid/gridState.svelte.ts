@@ -35,6 +35,12 @@ export class GridState {
   // Orchestration happens at the click site, not here.
   paneOpenId = $state<number | null>(null)
 
+  // Ephemeral: the desktop panel is expanded (collapsed, it is a rail and
+  // the field has the width).
+  inspectorShown = $state(true)
+  // Ephemeral: the plot the panel's list points at, ringed on the field.
+  pointedItemId = $state<number | null>(null)
+
   // --- Derived Calculations (Runes) ---
   positions = $derived(this.createPositionsSnapshot())
 
@@ -79,7 +85,8 @@ export class GridState {
       options.getAvailableColumns ?? calculateViewportGridColumns
   }
 
-  private getAvailableColumns(): number {
+  /** How many columns the window shows: the room a displaced plot is found a place in. */
+  getAvailableColumns(): number {
     return this.getAvailableColumnsFn(this.config)
   }
 

@@ -67,7 +67,7 @@
     flex: none;
     padding: 0 0 8px;
     border-top: 1px solid var(--c-border);
-    background: var(--c-white);
+    background: var(--c-panel);
   }
   .dock + :global(.foot) {
     border-top: 0;

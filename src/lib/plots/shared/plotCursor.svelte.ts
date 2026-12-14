@@ -24,10 +24,10 @@
  * pointer feedback) vs guide/outline (the marks). Never "sync" — that is
  * `useSyncedMax`, a monotone max, and `0` is a real cursor position.
  *
- * No effects: a kit publishes from `onHover` and repaints through its
- * `overlayKey`; the host reads the two channels into a plain `CursorRead`
- * (`cursorMarks.ts`) for it. The port retracts itself on destroy, so no recipe
- * can forget to.
+ * No effects: the plot host publishes what a kit's hit names under the
+ * pointer and reads the two channels into a plain `CursorRead`
+ * (`render/chrome/hover.ts`) for the kit's state. The port retracts itself on
+ * destroy, so no recipe can forget to.
  *
  * The input carries the PORT, never the cursor's value — a per-move `input()`
  * would hand every plot a new input and rebuild its scene per pointer frame.
@@ -40,15 +40,22 @@
  *
  * MARK PARITY: nothing in a mark encodes WHO designated the thing, so a plot's own
  * CROSSHAIR and this cursor draw the IDENTICAL mark and only their EXTENT differs.
- * One per shape: `markCrosshairStrip` (row/column), `markCrosshairNode` (a graph
- * node, a SPLOM dot), `drawTimeGuides` (the time channel). A plot that IS one
+ * One per shape, in render/chrome/hover.ts: `overlayStrip` (row/column),
+ * `overlayPoint` (a graph node, a SPLOM dot), `overlayTimeCursor` (the time channel). A plot that IS one
  * participant (scanpath) has no smaller part to mark, so it only publishes: a
  * whole-panel outline lit from elsewhere read as a stray focus border.
  */
 import { onDestroy } from 'svelte'
 import { sessionScoped } from '$lib/session/context'
-import type { CursorPosition } from './cursorMarks'
 import { usePlaybackClocks, type PlaybackClocks } from './playbackClock.svelte'
+
+/** What a plot's pointer is over, as live reads. Omit a channel the plot lacks. */
+export type CursorPosition = {
+  /** The instants under the pointer; a recurrence cell designates two. */
+  times?: () => readonly number[]
+  /** The ids under the pointer; may read back empty if the rows are gone. */
+  participants?: () => readonly number[]
+}
 
 type PlotCursor = {
   plotId: number

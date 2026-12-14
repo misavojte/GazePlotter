@@ -1,17 +1,14 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte'
   import ArrowLeft from 'lucide-svelte/icons/arrow-left'
   import X from 'lucide-svelte/icons/x'
   import Button from '$lib/shared/components/Button.svelte'
   import type { ModalStackEntry } from '$lib/modals/modalState.svelte'
-  import { setModalEntry } from '$lib/modals/modalEntry'
   import { getDebugMessage } from '$lib/errors'
   import { useTooltipAction } from '$lib/tooltip'
 
   /**
-   * One dialog of the stack: a header (back when stacked, the title, the
-   * content's own controls, close) over the content. The content reaches
-   * its frame through `getModalEntry()`.
+   * One dialog of the stack: a header (back when stacked, the title, close)
+   * over the content.
    */
   interface Props {
     entry: ModalStackEntry
@@ -25,9 +22,6 @@
   let { entry, stacked, isActive, onclose, onerror }: Props = $props()
 
   const tooltipAction = useTooltipAction()
-
-  let header = $state.raw<Snippet | null>(null)
-  const fill = $derived(entry.definition.size === 'fill')
 
   /* More content below the fold: a hairline over the bottom inset says so. */
   let more = $state(false)
@@ -63,26 +57,41 @@
     if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })
   }
 
-  setModalEntry({
-    id: untrack(() => entry.id),
-    get isActive() {
-      return isActive
-    },
-    setHeader: snippet => (header = snippet),
-    setEscape: handler => (untrack(() => entry).escape = handler),
-  })
+  const TABBABLE =
+    'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+
+  // Tab goes round inside the dialog: the page behind is out of reach while
+  // it is open, as aria-modal tells assistive technology.
+  function keepTab(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    if (event.key !== 'Tab' || !isActive) return
+    const dialog = event.currentTarget
+    const stops = Array.from(dialog.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+      node => node.getClientRects().length > 0 && !node.closest('[inert]')
+    )
+    const first = stops[0]
+    const last = stops[stops.length - 1]
+    if (!first || !last) return
+    const at = document.activeElement
+    if (event.shiftKey && (at === first || at === dialog)) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && at === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 </script>
 
 <div class:is-active={isActive} class="modal-stack-entry">
   <div
     class="modal"
-    class:fill
     role="dialog"
     tabindex="-1"
     aria-modal={isActive}
     aria-hidden={!isActive}
     aria-labelledby={`modal-title-${entry.id}`}
     {@attach isActive && takeFocus}
+    onkeydown={keepTab}
   >
     <header class="modal-header">
       {#if stacked}
@@ -97,11 +106,7 @@
         </button>
       {/if}
       <h2 id={`modal-title-${entry.id}`}>{entry.definition.title}</h2>
-      {#if header}
-        <div class="header-controls">{@render header()}</div>
-      {:else}
-        <span class="spacer"></span>
-      {/if}
+      <span class="spacer"></span>
       <button
         type="button"
         class="icon-btn"
@@ -112,7 +117,7 @@
         <X size={18} />
       </button>
     </header>
-    <div class="body" class:more={more && !fill} use:watchOverflow>
+    <div class="body" class:more use:watchOverflow>
       <svelte:boundary {onerror}>
         <entry.definition.component {...entry.props} />
 
@@ -143,11 +148,14 @@
     outline: none;
   }
 
+  /* Centred by layout, not by a half-size translate: a fractional width
+     would leave the text off the pixel grid, soft. */
   .modal {
     position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
     z-index: 1001;
     display: flex;
     flex-direction: column;
@@ -156,8 +164,12 @@
     max-height: calc(100vh - 32px);
     overflow: hidden;
     background-color: var(--c-white);
-    border: 1px solid var(--c-border-overlay);
     border-radius: var(--rounded-lg);
+    /* The menus' sheet, lifted further: it is the one thing to look at. */
+    box-shadow:
+      0 0 0 1px var(--c-border-overlay),
+      0 2px 4px color-mix(in srgb, var(--c-black) 6%, transparent),
+      0 24px 64px -16px color-mix(in srgb, var(--c-black) 32%, transparent);
     font-size: var(--text-lg);
     /* The scroll area stops above the rounded corners, so they never clip
        its scrollbar; the inset is the bottom margin of the content. */
@@ -178,34 +190,21 @@
     }
   }
 
-  /* Nearly the whole screen: the content lays itself out. */
-  .modal.fill {
-    inset: 24px;
-    transform: none;
-    min-width: 0;
-    max-width: none;
-    max-height: none;
-    /* What lays out inside follows the dialog's width, not the window's. */
-    container-type: inline-size;
-  }
-
   /* Phones: the 420px floor overflows and the card wastes the little room. */
   @media (max-width: 599px) {
-    .modal,
-    .modal.fill {
+    .modal {
       inset: 0;
-      transform: none;
       width: 100%;
       height: 100dvh;
+      margin: 0;
       min-width: 0;
       max-width: none;
       max-height: none;
-      border: none;
       border-radius: 0;
+      box-shadow: none;
     }
 
-    .modal,
-    .modal.fill {
+    .modal {
       padding-bottom: 0;
     }
 
@@ -246,15 +245,6 @@
     flex: 1;
   }
 
-  /* The content's own controls, after the title; they decide their layout. */
-  .header-controls {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    min-width: 0;
-    gap: 8px;
-  }
-
   .icon-btn {
     display: grid;
     place-items: center;
@@ -273,7 +263,7 @@
   }
 
   .icon-btn:hover {
-    background: var(--c-lightgrey);
+    background: color-mix(in srgb, var(--c-black) calc(var(--state-hover) * 100%), transparent);
     color: var(--c-black);
   }
 
@@ -304,17 +294,6 @@
   }
 
   .modal .body.more {
-    border-bottom-color: var(--c-border);
-  }
-
-  .modal.fill .body {
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
-    scrollbar-gutter: auto;
-    /* Panes inside scroll on their own: the inset under them is a frame,
-       ruled like the header. */
     border-bottom-color: var(--c-border);
   }
 

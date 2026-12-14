@@ -100,7 +100,7 @@ describe('select and context-menu primitives', () => {
       items,
       x: 10,
       y: 20,
-      slideFrom: 'top',
+      rises: false,
       ownerId,
       zIndex: 101,
     }

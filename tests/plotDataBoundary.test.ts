@@ -5,7 +5,7 @@
  * contract lives in the snapshot gate and is tested here directly:
  *  - transforms receive a PLAIN, deeply-frozen clone, never the live object
  *  - deep-equal noise keeps a STABLE reference (no downstream re-derivation)
- *  - `viewOnly` keys are stripped and never invalidate
+ *  - ignored keys (a plot's highlights) are stripped and never invalidate
  *  - a real content change produces a fresh frozen snapshot
  */
 import { describe, expect, it } from 'vitest'
@@ -86,7 +86,7 @@ describe('createSettingsGate', () => {
     expect(gate(arrChanged)).not.toBe(gate(changed))
   })
 
-  it('strips viewOnly keys and never invalidates on their changes', () => {
+  it('strips ignored keys and never invalidates on their changes', () => {
     const gate = createSettingsGate<Settings>(['highlights'])
     const first = gate(base())
     expect('highlights' in first).toBe(false)

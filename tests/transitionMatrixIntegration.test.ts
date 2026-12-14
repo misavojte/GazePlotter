@@ -29,7 +29,6 @@ describe('Transition Matrix Plot Transformer (Integration)', () => {
     const result = getTransitionMatrixData(twoAoi(), stimulusId, {}, TRANSITION_COUNT_INSTANCE_ID)
     expect(result.labels).toEqual(['AOI A', 'AOI B', 'Outside'])
     expect(result.labelIds).toEqual([aoi(0), aoi(1), aoi(-1)])
-    expect(result.compactMarks).toEqual([null, null, 'Ø'])
     expect(Array.from(result.matrix)).toEqual([0, 1, 0, 0, 0, 1, 0, 0, 0])
     expect(result.hidEntries).toBe(false)
   })
@@ -49,7 +48,6 @@ describe('Transition Matrix Plot Transformer (Integration)', () => {
     const result = getTransitionMatrixData(engine, 0, {}, inst.id)
     expect(result.labels).toEqual(['Box', noAoiName, OUTSIDE_TREATMENT.displayedName])
     expect(result.labelIds.slice(1)).toEqual([aoi(-1), aoi(-2)])
-    expect(result.compactMarks).toEqual([null, 'Ø', '+'])
     // Box, No AOI, Outside, (Missing), Box, Box.
     expect(Array.from(result.matrix)).toEqual([1, 1, 0, 0, 0, 1, 1, 0, 0])
 

@@ -11,6 +11,7 @@
     MenuItem,
   } from '$lib/context-menu'
   import InputScaffold from './InputScaffold.svelte'
+  import { inPaneRow } from './paneRow'
   import {
     createSelectChangeEvent,
     createSelectMenuItems,
@@ -73,6 +74,9 @@
 
   // The app's tooltip: the whole value when the trigger cuts it off, and what the pencil edits.
   const tooltipAction = useTooltipAction()
+  // In a panel's row the whole value is said beside the panel, as every
+  // tooltip there; elsewhere above the field.
+  const valueTip = inPaneRow() ? ({ position: 'right', beside: '[data-pane]' } as const) : ({ position: 'top' } as const)
 
   let isOpen = $state(false)
   let wrapperEl = $state<HTMLDivElement | null>(null)
@@ -114,8 +118,10 @@
       : getSelectLabel(currentSelection, options, placeholder)
   )
 
+  // "Mixed" is a state of the selection, said in ink as a value is; only
+  // an empty field's prompt recedes.
   const showPlaceholder = $derived(
-    mixed || (Boolean(placeholder) && isSelectionEmpty(currentSelection, options))
+    !mixed && Boolean(placeholder) && isSelectionEmpty(currentSelection, options)
   )
 
   function handleSelectionChange(nextValue: string) {
@@ -230,7 +236,7 @@
     >
       <span class="trigger-content">
         {#if swatch}<span class="swatch" style:background={swatch} aria-hidden="true"></span>{/if}
-        <span class="label" class:placeholder={showPlaceholder} use:tooltipAction={{ content: triggerLabel, whenClipped: true }}>{triggerLabel}</span>
+        <span class="label" class:placeholder={showPlaceholder} use:tooltipAction={{ content: triggerLabel, whenClipped: true, ...valueTip }}>{triggerLabel}</span>
         <div class="svg-wrap" class:open={isOpen}>
           {#if compact}
             <!-- The pane's one caret: a 12px chevron, the same stroke as every pane arrow. -->
@@ -255,10 +261,10 @@
         type="button"
         class="edit"
         aria-label="{editAction.label}…"
-        use:tooltipAction={{ content: `${editAction.label}…`, position: 'bottom', horizontalAlign: 'end' }}
+        use:tooltipAction={{ content: `${editAction.label}…`, position: 'right', beside: '[data-pane]' }}
         onclick={editAction.onclick}
       >
-        <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+        <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
   {:else}
@@ -301,6 +307,7 @@
     height: 34px;
     padding: 0.25em 0.5em;
     padding-right: 22px;
+    font-family: inherit;
     font-size: var(--text-md);
     color: var(--c-black);
     cursor: pointer;
@@ -349,9 +356,10 @@
     text-overflow: ellipsis;
   }
 
-  /* A colour scale's swatch before its name. */
+  /* A colour scale's swatch before its name: long enough to read the ramp,
+     short enough to leave the name whole. */
   .swatch {
-    flex: 0 0 48px;
+    flex: 0 0 32px;
     height: 12px;
     margin-right: 8px;
     border-radius: 3px;
@@ -370,25 +378,41 @@
      SegmentedControl: one height, radius, fill, edge and text inset. */
   .compact .trigger,
   .trigger.compact {
-    height: 28px;
+    height: var(--field-height);
     border: 0;
     border-radius: var(--rounded-field);
     background: var(--c-well);
-    box-shadow: inset 0 0 0 1px var(--c-well-edge);
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
+    font-weight: 500;
     line-height: 16px;
     letter-spacing: 0;
-    padding-left: 8px;
-    padding-right: 24px;
+    padding-left: 10px;
+    padding-right: 28px;
     transition: box-shadow var(--transition-fast) var(--ease-standard);
   }
 
-  .select-wrapper.compact:not(:has(.trigger:disabled)):hover .trigger,
+  /* A prompt is lighter than a value: what is set stands out down the column. */
+  .compact .label.placeholder {
+    font-weight: 400;
+  }
+
+  /* Hover is the wells' one hover, a hairline (InputNumber, InputColor);
+     open keeps a firmer one while its menu is out. */
+  .select-wrapper.compact:not(:has(.trigger:disabled)):hover .trigger {
+    background: var(--c-well);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+  }
+
   .compact .trigger.open {
     background: var(--c-well);
-    border-color: transparent;
-    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-strong);
+  }
+
+  /* Disabled is the wells' one dimming, as InputNumber's. */
+  .compact .trigger:disabled {
+    background: var(--c-well);
+    color: var(--c-black);
+    opacity: 0.6;
   }
 
   .caret {
@@ -402,44 +426,45 @@
   }
 
   .compact .svg-wrap {
-    right: 8px;
+    right: 10px;
     width: 12px;
+    color: var(--c-darkgrey);
+    transition: transform var(--transition-fast) var(--ease-standard);
   }
 
-  /* The pencil sits inside the field's right end, as Figma puts a field's
-     own action: every control in the column then ends on one edge. The
-     caret steps left to make room. */
+  .compact .svg-wrap.open {
+    transform: rotate(180deg);
+  }
+
+  /* The pencil stands beside the field, its own button with a gap between:
+     picking a value and editing the list are two targets that never
+     overlap, so neither is hit for the other. */
+  /* Level with the field, not with the field and the line under it. */
   .with-edit {
-    position: relative;
     display: flex;
+    align-items: flex-start;
+    gap: 4px;
     min-width: 0;
   }
 
-  .with-edit > :global(.select-wrapper) {
+  .with-edit > .select-wrapper {
     flex: 1 1 auto;
     min-width: 0;
   }
 
-  .with-edit .trigger {
-    padding-right: 52px;
-  }
-
-  .with-edit .svg-wrap {
-    right: 34px;
-  }
-
+  /* In the workspace panel its glyph, not its box, ends on the content's
+     edge (--icon-trail, set by the panel). */
   .edit {
-    position: absolute;
-    top: 2px;
-    right: 2px;
+    flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: var(--field-height);
+    height: var(--field-height);
+    margin-right: calc(-1 * var(--icon-trail, 0px));
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--rounded-field);
     background: none;
     color: var(--c-darkgrey);
     cursor: pointer;
@@ -448,24 +473,14 @@
       color var(--transition-fast) var(--ease-standard);
   }
 
-  .edit::before {
-    content: '';
-    position: absolute;
-    left: -5px;
-    top: 5px;
-    bottom: 5px;
-    width: 1px;
-    background: var(--c-border);
-  }
-
   .edit:hover {
     color: var(--c-black);
-    background: color-mix(in srgb, var(--c-black) 7%, transparent);
+    background: var(--c-well);
   }
 
   .edit:focus-visible {
     outline: 2px solid var(--c-info);
-    outline-offset: 0;
+    outline-offset: -2px;
   }
 
   .svg-wrap {
@@ -506,8 +521,22 @@
     box-sizing: border-box;
   }
 
+  /* Under a well, the line starts where the value does. */
+  .compact .sub-label {
+    margin-top: 4px;
+    padding-left: 10px;
+  }
+
   * {
     box-sizing: border-box;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .trigger,
+    .svg-wrap,
+    .edit {
+      transition: none;
+    }
   }
 
   :focus {

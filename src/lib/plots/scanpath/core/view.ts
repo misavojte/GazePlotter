@@ -1,11 +1,11 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { mediumOfCell, participantItemOf } from '$lib/data/engine/selectors/entitySelectors'
 import { plotView } from '$lib/plots/definePlot'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
 import { lockEventOf, noRangePlaceholder, takesEvery } from '$lib/plots/shared/timeRange'
 import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
-import { scanpathKit } from './kit'
+import { scanpathSceneKit } from './sceneKit'
 import { getScanpathData } from './transformer'
 import type { ScanpathPlotSettings, ScanpathUnavailableReason } from '../types'
 
@@ -58,5 +58,8 @@ export function scanpathInput(engine: DataEngine, settings: ScanpathPlotSettings
 
 export type ScanpathInput = ReturnType<typeof scanpathInput>
 
-export const deriveScanpathView = (engine: DataEngine, settings: ScanpathPlotSettings) =>
-  plotView(scanpathKit, scanpathInput(engine, settings))
+/** The scene kit over the input; the input is also the stimulus the host's player reads. */
+export function deriveScanpathView(engine: DataEngine, settings: ScanpathPlotSettings) {
+  const input = scanpathInput(engine, settings)
+  return plotView(scanpathSceneKit, input, { stimulus: input })
+}

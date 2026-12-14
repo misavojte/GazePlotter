@@ -5,7 +5,7 @@ import { LIBRARIES, type Library } from '$lib/prepare/panelState.svelte'
 import type { SaveIndicator } from '$lib/session/workspaceFile.svelte'
 import type { Camera } from '$lib/shared/camera/camera.svelte'
 import { maskOf } from '$lib/data/capabilities'
-import { classificationSources, classifiedBy } from '$lib/data/eyeMovements/provenance'
+import { librarySummary } from '$lib/prepare/librarySummary'
 
 /**
  * What a host page can trigger on a GazePlotter workspace, with whether each
@@ -35,9 +35,9 @@ export interface WorkspaceActions {
   /** What a library holds, in a few words for its menu row: "12 stimuli",
    *  "34 AOIs", and for eye movements who classified them ("From files"). */
   librarySummary(library: Library): string
-  /** The library open in its dialog, or null. */
+  /** The library open in its page, or null. */
   readonly library: Library | null
-  /** How many dialogs (a library's included) are open over the
+  /** How many layers (library pages and dialogs) are open over the
    *  workspace, for a host that maps them to browser history. */
   readonly openLayers: number
 
@@ -56,9 +56,9 @@ export interface WorkspaceActions {
   /** Opens a library in its dialog, replacing the one open. Focus returns
    *  to what had it when the dialog closes. */
   openLibrary(library: Library): void
-  /** Closes the library's dialog, saving its edits first. */
+  /** Closes the front library page; its edits are kept already. */
   closeLibrary(): void
-  /** Closes the front dialog as Close or Esc would (a library saves first). */
+  /** Closes the front layer as Close or Esc would: a dialog, else the library page. */
   closeLayer(): void
   /** Writes the workspace file (the first time, asks where). Where the
    *  browser can only download, opens the export dialog instead. */
@@ -117,26 +117,12 @@ export function createWorkspaceActions(
     get libraries() {
       return LIBRARIES.filter(l => l !== 'events' || engine.capable(maskOf(['events'])))
     },
-    librarySummary(library) {
-      const meta = engine.metadata
-      if (!meta) return ''
-      const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-      if (library === 'stimuli') return count(meta.stimuli.order.length, 'stimulus', 'stimuli')
-      if (library === 'aois') return count(meta.aois.parts.order.length, 'AOI', 'AOIs')
-      if (library === 'participants') return count(meta.participants.order.length, 'participant', 'participants')
-      if (library === 'events') return count(meta.channels.order.length, 'event', 'events')
-      void engine.mediaVersion
-      void engine.capabilityVersion
-      const evidence = engine.evidence
-      if (!evidence) return ''
-      const sources = classificationSources(evidence, meta.classification, engine.recordingCapabilities)
-      return classifiedBy(sources, engine.classifyProgress !== null)
-    },
+    librarySummary: library => librarySummary(engine, library),
     get library() {
       return prepare.current
     },
     get openLayers() {
-      return modalState.stack.length
+      return prepare.stack.length + modalState.stack.length
     },
 
     openImport() {
@@ -147,8 +133,8 @@ export function createWorkspaceActions(
     },
     loadFiles(files) {
       const front = modalState.activeModal
-      if (front && !front.definition.takesFiles) {
-        toastState.addInfo('Close this dialog to load files.')
+      if (front ? !front.definition.takesFiles : prepare.isOpen) {
+        toastState.addInfo(front ? 'Close this dialog to load files.' : 'Close Prepare to load files.')
         return
       }
       if (front) modalState.close()
@@ -165,7 +151,9 @@ export function createWorkspaceActions(
       prepare.close()
     },
     closeLayer() {
-      modalState.close()
+      // The front layer: a dialog over the library page, else the page.
+      if (modalState.activeModal) modalState.close()
+      else prepare.close()
     },
     save() {
       if (!canExport()) return

@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison/definition'
 import { seededCategoriesSelection } from '../src/lib/data/types'
 

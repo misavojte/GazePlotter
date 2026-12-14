@@ -195,7 +195,7 @@
 
   /* Compact: the dense-panel well's height, radius and hairline; the swatch is the fill. */
   .color-preview.compact {
-    height: 28px;
+    height: var(--field-height);
     font-size: var(--text-2xs);
     font-family: var(--font-small);
     padding: 0 4px;

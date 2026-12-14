@@ -126,7 +126,6 @@ export function defineDistributionPlot<TType extends string, S extends Distribut
     view: {
       deriveView: (engine, settings) =>
         deriveDistributionFigure(engine, collect(engine, settings), settings, spec.disclosures(settings)),
-      viewOnly: { settings: ['highlights'], input: s => ({ highlights: s.highlights ?? [] }) },
     },
     highlights: spec.highlights,
     ...(spec.onCommand ? { onCommand: spec.onCommand } : {}),

@@ -246,13 +246,3 @@ export type ScarfData = {
   leftOut?: LeftOut
 }
 
-export interface ScarfRectStyle {
-  normal: { fill: string }
-  dimmed: { fill: string; opacity: number }
-}
-
-export interface ScarfEventStyle {
-  normal: { fill: string; stroke: string; strokeWidth: number }
-  dimmed: { fill: string; stroke: string; strokeWidth: number; opacity: number }
-}
-

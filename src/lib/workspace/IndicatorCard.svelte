@@ -18,14 +18,11 @@
   in:fade={{ duration: prefersReducedMotion.current ? 0 : 300, easing: cubicIn }}
   out:fade={{ duration: prefersReducedMotion.current ? 0 : 150, easing: cubicOut }}
 >
+  <!-- One sheet on the desk, as a plot is: the title is its first line. -->
   <div class="indicator-card">
     <!-- Polite: a new phase ("Reading data") is announced, not just shown. -->
-    <div class="indicator-header" aria-live="polite">
-      <h3 class="indicator-title">{title}</h3>
-    </div>
-    <div class="indicator-body">
-      {@render children()}
-    </div>
+    <h3 class="indicator-title" aria-live="polite">{title}</h3>
+    {@render children()}
   </div>
 </div>
 
@@ -42,30 +39,23 @@
     z-index: 10;
   }
 
+  /* The plot sheet's corner and layered shadow (GridItem). */
   .indicator-card {
-    max-width: 500px;
+    max-width: 460px;
     width: 100%;
     box-sizing: border-box;
-    background-color: var(--c-lightgrey);
-    border-radius: var(--rounded-lg);
-    border: 1px solid var(--c-border);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-
-  /* Header and body as a plot's frame draws them (GridItem). */
-  .indicator-header {
-    display: flex;
-    align-items: center;
-    padding: 10px 25px;
-    min-height: 47px;
-    box-sizing: border-box;
-    background: var(--c-lightgrey);
+    padding: 28px 32px 32px;
+    background-color: var(--c-white);
+    border-radius: 14px;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--c-black) 5%, transparent),
+      0 1px 2px color-mix(in srgb, var(--c-black) 5%, transparent),
+      0 8px 24px -8px color-mix(in srgb, var(--c-black) 10%, transparent);
   }
 
   .indicator-title {
-    margin: 0;
+    margin: 0 0 12px;
+    font-family: var(--font-display);
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
     font-weight: 600;
@@ -74,16 +64,10 @@
     text-wrap: balance;
   }
 
-  .indicator-body {
-    padding: 25px;
-    /* Concentric with the card: its radius minus the 1px border. */
-    border-radius: calc(var(--rounded-lg) - 1px);
-    background-color: var(--c-white);
-  }
-
   @media (max-width: 600px) {
     .indicator-card {
       margin: 0 16px;
+      padding: 24px;
     }
   }
 </style>

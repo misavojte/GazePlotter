@@ -1,13 +1,15 @@
 /**
- * The AOI Timeline kit (`aoi-stream/core/kit.ts`). Pure functions, so no canvas
- * host: resolve the chrome into a frame the way the harness does, build a scene,
- * then hit-test, key and draw it into a recording context.
+ * The AOI Timeline's scene kit (`aoi-stream/core/sceneKit.ts`) as the host meets it: the bin
+ * under the pointer with its tooltip, the time it publishes and the legend toggle; then the view
+ * and its value-scale sync on the demo study, read through the prepared geometry and the decision.
  */
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { aoiStreamKit } from '$lib/plots/aoi-stream/core/kit'
 import { computeMTop } from '$lib/plots/aoi-stream/core/ridgeline'
+import { aoiStreamSceneKit as kit, type AoiStreamDecision } from '$lib/plots/aoi-stream/core/sceneKit'
+import { prepare } from '$lib/plots/aoi-stream/core/scenePrepare'
 import { deriveAoiStreamView, isAutoTimeline, type AoiStreamInput, type AoiStreamView } from '$lib/plots/aoi-stream/core/view'
 import { aoiStreamPlotDefinition } from '$lib/plots/aoi-stream/definition'
 import { syncChannel, syncKey, type SyncKind, type SyncValues } from '$lib/plots/shared/plotSync.svelte'
@@ -15,18 +17,19 @@ import type { PlotSyncContext, PlotSyncSpecOf } from '$lib/plots/definePlot'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { ingest } from '$lib/data/ingest/ingest'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '$lib/plots/aoi-stream/types'
-import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
-import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
-import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { timelineDomain } from '$lib/plots/shared/timelineUtils'
-import { recordingContext } from './helpers/canvasRecorder'
 import { highlightRef } from '$lib/data/highlightRef'
+import { isRefusal } from '$lib/render/chrome/placeholder'
+import { BOX, boxValue } from '$lib/render/chrome/frame'
+import { plotStill } from '$lib/render/kit/still'
+import { createTypesetter, openFont } from '$lib/render/text/font'
 
 const aoi = (id: number) => highlightRef('aoi', id)
 
-const kit = aoiStreamKit
+const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
+const text = createTypesetter(openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength)))
 
-/** Four bins of 100 ms over 0–400 ms; one row per AOI. */
+/** Four bins of 100 ms over 0 to 400 ms; one row per AOI. */
 function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): AoiStreamPlotResult {
   let maxValue = 0
   let maxTotal = 0
@@ -71,10 +74,7 @@ const VALUES = [
   [5, 5, 5, 5],
 ]
 
-function input(
-  settings: Partial<AoiStreamPlotSettings> = {},
-  over: Partial<AoiStreamInput> = {}
-): AoiStreamInput {
+function input(settings: Partial<AoiStreamPlotSettings> = {}, over: Partial<AoiStreamInput> = {}): AoiStreamInput {
   return {
     data: result(VALUES),
     settings: { belowMinColor: '#111111', aboveMaxColor: '#eeeeee', ...settings } as AoiStreamPlotSettings,
@@ -83,125 +83,26 @@ function input(
   }
 }
 
-/** The harness's frame for this chrome, minus the gradient band (not under test). */
-function sceneOf(i: AoiStreamInput, width = 600, height = 400) {
-  const size = { width, height, margin: 0 }
-  const chrome = kit.chrome!(i, size)
-  const resolved = resolveFrameLayout(
-    chrome.gutters,
-    { left: 0, top: 0, right: width, bottom: height },
-    chrome.axes ?? {}
-  )
-  const frame: PlotFrame = {
-    ...resolved.rect,
-    leftTitleOffset: resolved.leftTitleOffset,
-    bottomTitleOffset: resolved.bottomTitleOffset,
-  }
-  const ctx: SceneContext<typeof chrome> = {
-    frame,
-    size,
-    chrome,
-    pixelRatio: 1,
-    gradientLegend: null,
-  }
-  return { scene: kit.scene(i, ctx), ctx, chrome, frame }
+function decided(i: AoiStreamInput, width = 600, height = 400): AoiStreamDecision {
+  const d = kit.decide(i, { width, height, text })
+  if (isRefusal(d)) throw new Error('the input was refused')
+  return d
 }
 
-type Scene = ReturnType<typeof sceneOf>['scene']
-
-/** The platform's actions over one scene, recording what the kit asks for. */
-function actsOf({ scene, frame }: { scene: Scene; frame: PlotFrame }, i: AoiStreamInput) {
-  return {
-    scene: () => scene,
-    input: () => i,
-    frame: () => frame,
-    settings: () => ({}) as AoiStreamPlotSettings,
-    publish: vi.fn(),
-    toggleHighlight: vi.fn(),
-    draft: vi.fn(),
-    commit: vi.fn(),
-  } satisfies PlotActions<AoiStreamInput, Scene, AoiStreamPlotSettings>
+/** The kit's hit at unit (ux, uy) of the data box, as the host asks it. */
+function hitAt(i: AoiStreamInput, ux: number, uy: number) {
+  const s = plotStill(kit, i, text, 600, 400, 1)
+  const at = (k: 0 | 1 | 2 | 3) => boxValue(s.placement.boxes, BOX.DATA, k)
+  const probe = { scene: s.scene, placement: s.placement, text, x: at(0) + ux * at(2), y: at(1) + uy * at(3) }
+  return kit.hit?.(i, decided(i), probe) ?? null
 }
 
-describe('AOI Timeline kit', () => {
-  it('paints the missing-metric placeholder from the chrome', () => {
-    const chrome = kit.chrome!(input({}, { data: result([], { refusal: 'Select a metric in Plot Settings > Metric' }) }), { width: 400, height: 300, margin: 0 })
-    expect(chrome.placeholder).toBeTruthy()
-    expect(kit.chrome!(input(), { width: 400, height: 300, margin: 0 }).placeholder).toBeNull()
-  })
-
-  it('draws no axes and builds no coordinates without bins', () => {
-    const empty = input({}, { data: result([]) })
-    expect(kit.chrome!(empty, { width: 400, height: 300, margin: 0 }).axes).toBeNull()
-    const { scene } = sceneOf(empty)
-    expect(scene.coords).toBeNull()
-    expect(kit.hit!(scene, 100, 100, scene.frame, empty)).toBeNull()
-  })
-
-  it('opens the stream to its two value axes, reserves AOI labels and a colorbar for the heatmap', () => {
-    const stream = kit.chrome!(input(), { width: 600, height: 400, margin: 0 })
-    expect(stream.axes?.right).toBeUndefined()
-    expect(stream.axes?.top).toBeUndefined()
-    expect(stream.axes?.outline).toBe('axes')
-    expect(stream.gradientLegend).toBeNull()
-    expect(stream.legendHeight).toBeGreaterThan(0)
-
-    const heat = kit.chrome!(input({ alignment: 'heatmap' }), { width: 600, height: 400, margin: 0 })
-    expect(heat.axes?.left?.reserve).toEqual(['AOI 1', 'AOI 2', 'AOI 3'])
-    expect(heat.axes?.right).toBeUndefined()
-    expect(heat.legendHeight).toBe(0)
-    // Auto max: the colorbar ends at the data max, like the cells.
-    expect(heat.gradientLegend?.effectiveMaxValue).toBe(40)
-    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms (100 ms bins)')
-  })
-
-  it('spans the stream across the frame and reuses its buffers across sizes', () => {
-    const i = input()
-    const a = sceneOf(i)
-    const { xPositions } = a.scene.coords!.buckets
-    expect(xPositions[0]).toBe(a.frame.x)
-    expect(xPositions[VALUES[0].length + 1]).toBe(a.frame.x + a.frame.width)
-    const buffers = a.scene.coords!.buckets
-    const b = sceneOf(i, 800, 500)
-    expect(b.scene.coords!.buckets).toBe(buffers)
-    // A different result gets its own buffers.
-    expect(sceneOf(input({}, { data: result(VALUES) })).scene.coords!.buckets).not.toBe(buffers)
-  })
-
-  it('dims every series but the highlighted ones', () => {
-    const { scene } = sceneOf(input({}, { highlights: [aoi(2)] }))
-    expect(scene.coords!.seriesPaint.map(p => p.isDimmed)).toEqual([true, false, true])
-    expect(sceneOf(input()).scene.coords!.seriesPaint.every(p => !p.isDimmed)).toBe(true)
-  })
-
-  it('colors heatmap bins, leaving empty bins transparent', () => {
-    const { scene } = sceneOf(input({ alignment: 'heatmap' }))
-    const colors = scene.coords!.seriesPaint[0].heatmapBinColors!
-    // Render index i is bin i − 1; bin 1 of AOI 1 is 0.
-    expect(colors[2]).toBe('transparent')
-    expect(colors[1]).not.toBe('transparent')
-    expect(kit.legend!.geometry(scene)).toBeNull()
-  })
-
-  it('guards a height too small for the rows or the stream', () => {
-    const tall = sceneOf(input({ alignment: 'ridgeline' }))
-    expect(kit.fit!(tall.scene, tall.ctx)).toBeNull()
-    const many = Array.from({ length: 40 }, () => [1, 2, 3, 4])
-    const short = sceneOf(input({ alignment: 'ridgeline' }, { data: result(many) }), 600, 200)
-    const steps = kit.fit!(short.scene, short.ctx)
-    expect(typeof steps === 'object' && steps?.steps).toContain(
-      'Join some AOIs in Prepare'
-    )
-    const flat = sceneOf(input(), 600, 90)
-    expect(kit.fit!(flat.scene, flat.ctx)).not.toBeNull()
-  })
-
-  it('hit-tests a bin into its span, number and AOI values', () => {
+describe('AOI Timeline scene kit', () => {
+  it('answers a bin with its span, its number and the four largest AOI values, the rest summed', () => {
     const many = input({}, { data: result([[1], [2], [3], [4], [5], [6.5]]) })
-    const { scene, frame } = sceneOf(many)
-    const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, many)
-    expect(hit?.data).toEqual({ kind: 'bin', binIndex: 0, x: frame.x + 5 })
-    expect(hit?.content).toEqual([
+    const hit = hitAt(many, 0.02, 0.02)
+    expect(hit?.target).toEqual({ kind: 'bin', binIndex: 0, time: 50 })
+    expect(hit?.rows).toEqual([
       { key: 'Bin', value: '0 to 100 ms (1 of 1)' },
       { key: 'AOI 6', value: '6.5 ms' },
       { key: 'AOI 5', value: '5 ms' },
@@ -209,78 +110,48 @@ describe('AOI Timeline kit', () => {
       { key: 'AOI 3', value: '3 ms' },
       { key: 'Other 2 AOIs', value: '3 ms' },
     ])
-
-    const i = input()
-    const s = sceneOf(i)
-    const last = kit.hit!(s.scene, s.frame.right - 1, s.frame.y + 5, s.frame, i)
-    expect(last?.data).toMatchObject({ binIndex: 3 })
+    expect(hitAt(input(), 0.999, 0.02)?.target).toMatchObject({ binIndex: 3 })
   })
 
   it('rounds AOI values by magnitude: whole from 100, one decimal from 1, two significant below', () => {
-    const i = input({}, { data: result([[123.4], [1.26], [0.04]]) })
-    const { scene, frame } = sceneOf(i)
-    const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, i)
-    expect(hit?.content.slice(1)).toEqual([
+    const hit = hitAt(input({}, { data: result([[123.4], [1.26], [0.04]]) }), 0.5, 0.02)
+    expect(hit?.rows.slice(1)).toEqual([
       { key: 'AOI 1', value: '123 ms' },
       { key: 'AOI 2', value: '1.3 ms' },
       { key: 'AOI 3', value: '0.04 ms' },
     ])
   })
 
-  it('keys the overlay on guide pixels inside the window, not on the cursor arrays', () => {
-    const { scene } = sceneOf(input())
-    const key = (times: number[]) => kit.overlay!.key!(scene, { times, participants: [] }, input())
-    expect(kit.overlay!.key!(scene, NO_CURSOR, input())).toBe(':')
-    expect(key([200])).not.toBe(':')
-    expect(key([200])).toBe(key([200, 9999]))
-    // No bins: the fabricated empty timeline takes no guide.
-    const empty = sceneOf(input({}, { data: result([], { timeline: timelineDomain(0, 100) }) }))
-    expect(kit.overlay!.key!(empty.scene, { times: [50], participants: [] }, input())).toBe(':')
-  })
-
-  it('publishes the hovered time live and retracts on a legend hover', () => {
-    const i = input()
-    const built = sceneOf(i)
-    const act = actsOf(built, i)
-    kit.hover!({ kind: 'bin', binIndex: 0, x: built.frame.x + built.frame.width / 2 }, act)
-    const at = act.publish.mock.calls[0][0]
-    expect(at.times()).toEqual([200])
-    // No participant channel: every series is group-aggregated.
-    expect(at.participants).toBeUndefined()
-    kit.hover!({ kind: 'legend', item: kit.legend!.geometry(built.scene)!.items[0] }, act)
-    expect(act.publish).toHaveBeenLastCalledWith(null)
-  })
-
-  it('toggles the clicked legend AOI', () => {
-    const i = input()
-    const built = sceneOf(i)
-    const act = actsOf(built, i)
-    const item = kit.legend!.geometry(built.scene)!.items[1]
-    kit.click!({ kind: 'legend', item }, act)
-    expect(act.toggleHighlight).toHaveBeenCalledWith(aoi(2))
-    kit.click!({ kind: 'bin', binIndex: 0, x: 0 }, act)
-    expect(act.toggleHighlight).toHaveBeenCalledTimes(1)
-  })
-
-  it.each(['stream', 'distribution', 'ridgeline', 'heatmap'] as const)(
-    'draws the %s alignment, its chrome and overlay',
-    alignment => {
-      const i = input({ alignment }, { highlights: [aoi(1)] })
-      const { scene, frame } = sceneOf(i)
-      const rec = recordingContext()
-      kit.draw(rec.ctx, scene, frame)
-      kit.drawAboveAxes!(rec.ctx, scene, frame)
-      kit.overlay!.draw(rec.ctx, scene, frame, {
-        hover: { kind: 'bin', binIndex: 1, x: frame.x + 120 },
-        cursor: { times: [150], participants: [] },
-        input: i,
-      })
-      if (alignment === 'heatmap') expect(rec.count('fillRect')).toBeGreaterThan(0)
-      else expect(rec.count('fill')).toBeGreaterThanOrEqual(VALUES.length)
-      // The cursor guide and the hover line.
-      expect(rec.count('stroke')).toBeGreaterThan(0)
+  it('publishes the hovered bin centre on the time channel only, and toggles nothing from a bin', () => {
+    for (const alignment of ['stream', 'distribution', 'ridgeline', 'heatmap'] as const) {
+      const hit = hitAt(input({ alignment }), 0.6, 0.5)
+      expect(hit?.cursor, alignment).toEqual({ times: [250] })
+      expect(hit?.toggle, alignment).toBeUndefined()
     }
-  )
+  })
+
+  it('toggles the AOI of a legend item under the pointer', () => {
+    const i = input()
+    const s = plotStill(kit, i, text, 600, 400, 1)
+    const d = decided(i)
+    const b = (k: 0 | 1 | 2 | 3) => boxValue(s.placement.boxes, BOX.LEGEND, k)
+    const toggles = new Map<number, string>()
+    for (let y = b(1); y < b(1) + b(3); y += 2) {
+      for (let x = b(0); x < b(0) + b(2); x += 2) {
+        const h = kit.hit?.(i, d, { scene: s.scene, placement: s.placement, text, x, y })
+        if (h?.target.kind !== 'legend') continue
+        expect(h.toggle).toBeDefined()
+        if (h.toggle) toggles.set(h.toggle.ref, h.toggle.name)
+      }
+    }
+    expect([...toggles]).toEqual([[aoi(1), 'AOI 1'], [aoi(2), 'AOI 2'], [aoi(3), 'AOI 3']])
+  })
+
+  it('ends the heatmap colour bar at the data max, like the cells, and names its rows', () => {
+    const p = prepare(input({ alignment: 'heatmap' }))
+    expect(p.heat?.colorbar.hi).toBe(40)
+    expect(p.names?.labels).toEqual(['AOI 1', 'AOI 2', 'AOI 3'])
+  })
 })
 
 describe('AOI Timeline view', () => {
@@ -372,7 +243,7 @@ describe('AOI Timeline value-scale sync on the demo study', () => {
   it('Yarbus Free viewing draws Outside the stimulus with time, alone and in a synced group', () => {
     const plots = plotsOf(() => ({ alignment: 'ridgeline' }))
     const outsideOf = (i: AoiStreamInput) => i.data.series.find(r => r.id === -2)
-    const legendOf = (i: AoiStreamInput) => sceneOf(i).chrome.legendItems.map(l => l.identifier)
+    const legendOf = (i: AoiStreamInput) => Array.from(prepare(i).legend.refs)
     for (const input of [own(plots)[0], synced(demo, plots)[0].input]) {
       const outside = outsideOf(input)
       expect(outside?.label).toBe('Outside the stimulus')
@@ -388,24 +259,21 @@ describe('AOI Timeline value-scale sync on the demo study', () => {
     expect(yarbus.every(s => s >= 0)).toBe(true)
     expect(new Set(alone.map(i => i.data.maxValue)).size).toBe(3)
     expect(new Set(alone.map(i => i.data.series.length)).size).toBeGreaterThan(1)
-    const aloneStrips = alone.map(i => sceneOf(i, 500, 600).scene.coords?.seriesPaint.map(p => p.stripBottom))
-    expect(aloneStrips[2]).not.toEqual(aloneStrips[0])
+    const aloneBaselines = alone.map(i => Array.from(prepare(i).ridge?.baselines ?? []))
+    expect(aloneBaselines[2]).not.toEqual(aloneBaselines[0])
 
-    const scenes = synced(demo, plots).map(({ input }) => sceneOf(input, 500, 600))
-    const [first, ...rest] = scenes
-    const { scale } = first.chrome
-    expect(scale.max).toBe(Math.max(...alone.map(i => i.data.maxValue)))
-    expect(scale.topPeak).toBe(Math.max(...alone.map(i => i.data.topPeak)))
-    for (const s of rest) {
-      expect(s.chrome.scale).toEqual(scale)
-      expect(computeMTop(s.chrome.scale.topPeak, s.chrome.scale.max)).toBe(computeMTop(scale.topPeak, scale.max))
-      expect(s.scene.data.series.map(r => r.id)).toEqual(first.scene.data.series.map(r => r.id))
-      expect(s.frame).toEqual(first.frame)
-      expect(s.chrome.axes?.left?.reserve).toEqual(first.chrome.axes?.left?.reserve)
-      expect(s.scene.coords?.ridgeUnitPx).toBe(first.scene.coords?.ridgeUnitPx)
-      expect(s.scene.coords?.seriesPaint.map(p => p.stripBottom)).toEqual(
-        first.scene.coords?.seriesPaint.map(p => p.stripBottom)
-      )
+    const drawn = synced(demo, plots).map(({ input }) => ({ p: prepare(input), d: decided(input, 500, 600) }))
+    const [first, ...rest] = drawn
+    expect(first.p.scaleMax).toBe(Math.max(...alone.map(i => i.data.maxValue)))
+    expect(first.p.topPeak).toBe(Math.max(...alone.map(i => i.data.topPeak)))
+    for (const { p, d } of rest) {
+      expect([p.scaleMax, p.topPeak]).toEqual([first.p.scaleMax, first.p.topPeak])
+      expect(computeMTop(p.topPeak, p.scaleMax)).toBe(computeMTop(first.p.topPeak, first.p.scaleMax))
+      expect(Array.from(p.refs)).toEqual(Array.from(first.p.refs))
+      expect(d.frame).toEqual(first.d.frame)
+      expect(p.ridge?.unitPerValue).toBe(first.p.ridge?.unitPerValue)
+      expect(p.ridge?.barText).toBe(first.p.ridge?.barText)
+      expect(Array.from(p.ridge?.baselines ?? [])).toEqual(Array.from(first.p.ridge?.baselines ?? []))
     }
   })
 
@@ -427,7 +295,7 @@ describe('AOI Timeline value-scale sync on the demo study', () => {
     expect(out[2].view.meta).toBeUndefined()
     expect(out[2].input.groupMax).toBeUndefined()
     const max = Math.max(alone[0].data.maxValue, alone[1].data.maxValue)
-    const effectiveMax = (i: AoiStreamInput) => sceneOf(i).chrome.gradientLegend?.effectiveMaxValue
+    const effectiveMax = (i: AoiStreamInput) => prepare(i).heat?.colorbar.hi
     expect(out.map(p => effectiveMax(p.input))).toEqual([max, max, 500])
   })
 
@@ -436,10 +304,10 @@ describe('AOI Timeline value-scale sync on the demo study', () => {
     const alone = own(plots)
     expect(alone.every(i => i.data.refusal === undefined)).toBe(true)
     const max = Math.max(...alone.map(i => i.data.maxTotal))
-    const scenes = synced(demo, plots).map(p => sceneOf(p.input))
-    expect(scenes.map(s => s.chrome.scale.max)).toEqual([max, max, max])
-    const labels = scenes.map(s => s.chrome.axes?.left?.ticksFor?.(300).labels)
-    expect(labels[1]).toEqual(labels[0])
-    expect(labels[2]).toEqual(labels[0])
+    const inputs = synced(demo, plots).map(p => p.input)
+    expect(inputs.map(i => prepare(i).scaleMax)).toEqual([max, max, max])
+    const axes = inputs.map(i => [prepare(i).axisMax, decided(i).y?.key])
+    expect(axes[1]).toEqual(axes[0])
+    expect(axes[2]).toEqual(axes[0])
   })
 })

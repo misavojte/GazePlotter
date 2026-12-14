@@ -28,7 +28,8 @@ export interface LoadingProgress {
 }
 
 const TITLES: Record<LoadingPhase, string> = {
-  start: 'Starting GazePlotter',
+  // The splash names the app right above: the line says only what happens.
+  start: 'Starting',
   download: 'Downloading data',
   read: 'Reading data',
   classify: 'Classifying eye movements',
@@ -74,6 +75,8 @@ export function amountLine(progress: LoadingProgress, shown: number): string {
   if (amount.unit === 'recordings') return `${count(Math.round(shown))} of ${count(amount.total ?? 0)} recordings`
   // A read has no total until its formats have named what they read: only the title shows.
   if (amount.total === null && progress.phase === 'read') return ''
+  // No byte and no size yet: the server has not answered, and "0 Bytes" would say it had.
+  if (amount.total === null && amount.loaded === 0) return 'Waiting for the server'
   if (amount.total === null) return `${formatSizeProgress(shown, null)} downloaded${amount.sizePending ? '' : ', total size unknown'}`
   // Before the first byte the total is just the size: "4.0 MiB".
   if (progress.fraction === null) return formatSizeProgress(amount.total, null)

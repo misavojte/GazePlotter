@@ -1,7 +1,7 @@
 import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { Scope } from '$lib/metrics'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { HighlightRef } from '$lib/data/highlightRef'
 import type { Sample } from '$lib/plots/shared/labels'
 

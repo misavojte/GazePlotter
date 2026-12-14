@@ -2,7 +2,6 @@ import type { Component } from 'svelte'
 import type { LucideIconComponent } from '$lib/shared/icon'
 import type { Position, Alignment } from '$lib/shared/placement/types'
 
-export type SlideFrom = 'top' | 'left'
 
 
 interface MenuDisplayItem {
@@ -84,7 +83,6 @@ export interface ContextMenuOptions {
   verticalAlign?: Alignment
   horizontalAlign?: Alignment
   offset?: number
-  slideFrom?: SlideFrom
   /** When set, items with a `value` field render a leading radio/checkbox
    *  affordance, checked iff `isHighlighted`. Used by Select; action menus
    *  leave it unset. */
@@ -122,10 +120,11 @@ export interface OpenContextMenu {
   content?: string
   /** Absolute X position in the viewport. */
   x: number
-  /** Absolute Y position in the viewport. */
+  /** Absolute Y position in the viewport: the menu's top edge, or its bottom edge when it `rises`. */
   y: number
-  /** Direction the menu slides in from. */
-  slideFrom: SlideFrom
+  /** The menu stands above `y`, grown up from its anchor: a list that
+   *  shrinks (a search) or runs longer than estimated stays against it. */
+  rises: boolean
   /** When set, value-bearing items render a leading radio/checkbox indicator. */
   selectionMode?: 'radio' | 'checkbox'
   /** Resolved menu width in px (overrides MENU_WIDTH when set). */

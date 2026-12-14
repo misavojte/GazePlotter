@@ -3,6 +3,7 @@
     GazePlotter,
     fromUrl,
     hostContextMenuAction,
+    hostTooltipAction,
     withShortcut,
     allowFileDrag,
     unclaimedDrop,
@@ -14,10 +15,11 @@
   import { page } from '$app/state'
   import { browser } from '$app/environment'
   import { onMount, untrack } from 'svelte'
-  import { StatusBar, StudyMenu } from './components'
+  import { HelpMenu, StudyMenu } from './components'
   import { announceVersionOnce } from './versionNotice'
   import { cachedLoader } from './cachedLoader'
   import { registerServiceWorker } from './serviceWorker'
+  import { splash } from '$lib/workspace/splash.svelte'
 
   // Versioned by content (vite.config.ts), so the stored copy never goes stale.
   const demoUrl = `${base}/data/demo.gazeplotter?v=${__DEMO_HASH__}`
@@ -38,6 +40,7 @@
   }>()
   const workspaceActions = $derived(gazePlotterRef?.getActions())
   const contextMenu = hostContextMenuAction(() => gazePlotterRef?.getSession())
+  const tooltip = hostTooltipAction(() => gazePlotterRef?.getSession())
   const saveStatus = {
     unsaved: 'Unsaved changes',
     saved: 'All changes saved',
@@ -51,9 +54,6 @@
     if (!session?.ingest.isUserDataset) return 'Demo study'
     return session.workspaceFile.suggestedName
   })
-  const participantCount = $derived(
-    gazePlotterRef?.getSession().engine.metadata?.participants.order.length ?? null
-  )
 
   // Browser history follows the layers over the workspace (the library
   // panel, dialogs): opening one adds an entry, so Back (the button, the
@@ -101,12 +101,14 @@
   })
 
   // Once the bundled demo is on screen, say so and how to swap in real data:
-  // nothing else marks these plots as sample data.
+  // nothing else marks these plots as sample data. On screen means classified
+  // too, and the splash gone: the note follows the plots, never lies over the splash.
   let demoAnnounced = false
   $effect(() => {
     const session = gazePlotterRef?.getSession()
     if (dataUrl || demoAnnounced || !session) return
     if (session.ingest.status !== 'ready' || session.ingest.isUserDataset) return
+    if (session.engine.classifyProgress !== null || splash.up) return
     demoAnnounced = true
     session.toastState.addInfo(
       `This is demo data. Drop your own files anywhere, or ${withShortcut('choose them', 'open')}.`
@@ -168,10 +170,10 @@
   />
 </svelte:head>
 
-<!-- The homepage is the app: one field filling the screen, with the study
-     menu at its top left and the credits in its bottom-left corner, both
-     floating over it. The menu drives it through getActions(). With
-     nothing around it to scroll, the wheel pans. -->
+<!-- The homepage is the app: the workspace fills the screen; the study
+     menu starts its bar and the help menu ends it. The menu
+     drives it through getActions(). With nothing around it to scroll, the
+     wheel pans. -->
 <!-- A file dropped anywhere loads like one dropped on the workspace; the
      browser never opens it in place of the app. -->
 <svelte:window
@@ -199,30 +201,28 @@
     bind:this={gazePlotterRef}
     gestures="canvas"
   >
-    {#snippet lead()}
+    {#snippet lead(back: boolean)}
       <StudyMenu
+        {back}
         name={studyName}
-        participants={participantCount}
         actions={workspaceActions}
         {contextMenu}
         saveLabel={saveIndicator ? saveStatus[saveIndicator] : ''}
       />
     {/snippet}
-    {#snippet corner()}
-      <StatusBar />
+    {#snippet trail(side: 'top' | 'right' | 'bottom')}
+      <HelpMenu {contextMenu} {tooltip} {side} />
     {/snippet}
   </GazePlotter>
 </main>
 
 <style>
-  /* Everything under the bar. A length, not 100%: the component's root has
-     no height of its own for a percentage to resolve against. */
-  /* The field is the whole screen; the app's chrome floats over it. */
+  /* A length, not 100%: the component's root has no height of its own
+     for a percentage to resolve against. */
   .app {
     height: 100dvh;
     overflow: hidden;
     --gp-workspace-height: 100dvh;
-    --gp-toaster-bottom: 40px;
   }
 
   .noscript {

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from 'svelte'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { untrack, type Snippet } from 'svelte'
   import Button, { type CommitVariant } from '$lib/shared/components/Button.svelte'
   import PaneDivider from '$lib/workspace/pane/PaneDivider.svelte'
   import { setPaneRowLayout } from '$lib/shared/components/paneRow'
@@ -8,6 +7,7 @@
   import Stepper from '$lib/shared/components/steps/Stepper.svelte'
   import { StepFlow, type StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
   import Foot from './Foot.svelte'
+  import { getLibraryHost } from './host'
   import type { TaskGuard } from './taskGuard'
   import type { Step } from '$lib/shared/components/steps/step'
   import { UNDO_LINE } from '$lib/data/library/words'
@@ -80,7 +80,7 @@
     holds = null,
     guard = null,
   }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const host = getLibraryHost()
   setPaneRowLayout()
   const noteId = `task-note-${crypto.randomUUID()}`
   const direct = $derived(steps.length === 0)
@@ -93,12 +93,9 @@
   /** Numbered steps carry Cancel and the commit in the open card; a direct or one-step task keeps the footer. */
   const stepped = $derived(steps.length > 1)
   const atCheck = $derived(direct || steps.length === 1 || flow.current?.check === true)
-  let heading = $state<HTMLElement | null>(null)
 
-  // The task opens: focus goes to its title, unless focus already sits on a control that stayed.
-  onMount(() => {
-    if (document.activeElement === document.body || document.activeElement === null) heading?.focus({ preventScroll: true })
-  })
+  /** The head's back, named by the library, does what Esc does: leaves the task, or while it holds work moves to its Cancel. */
+  const back = $derived(host ? { label: host.name, onselect: () => (guard?.hold() ? undefined : oncancel()) } : undefined)
 
   let root = $state<HTMLElement | null>(null)
   $effect(() =>
@@ -109,13 +106,6 @@
   )
 
 </script>
-
-{#snippet head()}
-  <div class="mode">
-    <h2 class="title" tabindex="-1" use:tooltipAction={{ content: title, whenClipped: true }} bind:this={heading}>{title}</h2>
-    {#if status}<span class="status" aria-live="polite">{status}</span>{/if}
-  </div>
-{/snippet}
 
 {#snippet checkBody()}
   {@render check?.()}
@@ -141,7 +131,8 @@
 {/snippet}
 
 <div class="task" bind:this={root}>
-<Screen current={title} {head} foot={stepped ? undefined : foot}>
+<Screen current={title} {back} task foot={stepped ? undefined : foot}>
+  {#if status}<p class="status" aria-live="polite">{status}</p>{/if}
   {#if now}
     <div class="now">{@render now()}</div>
     <PaneDivider />
@@ -160,36 +151,16 @@
   .task {
     display: contents;
   }
-  /* The task's name and its quiet status, nothing to leave by. */
-  .mode {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
-  }
+  /* What the task holds so far, quiet, over its steps. */
   .status {
-    flex: none;
+    margin: 0;
+    padding: 4px var(--edge) 0;
     font-size: var(--text-sm);
-    font-weight: 400;
     color: var(--c-darkgrey);
     font-variant-numeric: tabular-nums;
   }
   .now {
     padding: 14px var(--edge) 8px;
-  }
-  .title {
-    min-width: 0;
-    margin: 0;
-    font-size: var(--text-xl);
-    line-height: 20px;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* Focus lands on the title only so the task is announced; it is not a control, so no ring. */
-  .title:focus {
-    outline: none;
   }
   .direct {
     display: flex;

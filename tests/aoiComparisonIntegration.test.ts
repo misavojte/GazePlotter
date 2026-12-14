@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { ingest } from '$lib/data/ingest/ingest'
 import { makeTwoAoiEngine } from './helpers/testEngine'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { aoiComparisonDefinition } from '../src/lib/plots/aoi-comparison/definition'
 
 const getAoiComparisonData = aoiComparisonDefinition.collect

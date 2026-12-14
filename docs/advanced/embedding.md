@@ -8,8 +8,9 @@ Electron shells, web apps, other eye-tracking software.
 The component has no top bar. Its actions (Import, Prepare, Export, saving,
 undo, zoom) go behind your own buttons (see
 [Your own controls](#your-own-controls)). The workspace is always the page:
-Import and Export open dialogs, and each data library opens in a large
-dialog over the workspace.
+Import and Export open dialogs, and each data library opens as a page over
+the workspace, with its list in a panel on the left and the data on the grey
+surface on the right.
 
 The component is self-contained: it injects its own design tokens into the
 document head and needs no server.
@@ -183,11 +184,11 @@ with reactive flags for whether each action may run right now:
   than Import, a drop is refused with the reason.
 - `libraries`, `openLibrary(library)`, `closeLibrary()`, `library`: the data
   libraries this dataset has (`'stimuli'`, `'aois'`, `'participants'`,
-  `'events'` only with events, `'eyeMovements'`), opening one in its dialog
+  `'events'` only with events, `'eyeMovements'`), opening one as a page
   (replacing the one open), closing it, and the one open or `null`.
   `LIBRARY_LABELS` names them as the app does.
 - `openExport()`: the export dialog (figures, data, the workspace file).
-- `openLayers`, `closeLayer()`: how many layers (the library dialog, other dialogs)
+- `openLayers`, `closeLayer()`: how many layers (library pages, dialogs)
   are open, and closing the frontmost one. gazeplotter.com maps them to
   browser history so Back closes a layer instead of leaving the app.
 - `save()`, `saveAs()`: write the workspace file. `save()` asks where only the

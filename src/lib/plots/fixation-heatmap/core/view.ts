@@ -7,10 +7,10 @@ import { hasEventBound, lockEventOf, noRangePlaceholder, rangeQualifierOf, takes
 import { resolveRanges, type Ranges } from '$lib/data/engine/timeRange'
 import { getParticipantsIds, mediumOfCell, shownMedium } from '$lib/data/engine'
 import { NONE } from '$lib/data/parts/table'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
 import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
-import { fixationHeatmapKit } from './kit'
+import { fixationHeatmapSceneKit } from './sceneKit'
 import { getFixationHeatmapData } from './transformer'
 import { FIXATION_HEATMAP_LAYOUT as L } from '../const'
 import type {
@@ -186,6 +186,7 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
   }
 }
 
+/** The input the kit draws: the view's, with the host's note on a medium that failed to open. */
 export type FixationHeatmapInput = ReturnType<typeof fixationHeatmapInput>
 
 /** What a fixation heatmap draws; an auto-scaled map also offers its scale to the color sync. */
@@ -206,7 +207,8 @@ export function deriveFixationHeatmapView(engine: DataEngine, settings: Fixation
           ].join(';'),
         }
       : undefined
-  return plotView(fixationHeatmapKit, input, { meta })
+  // The input is its own stimulus part: the host's player reads the medium, the span and the trail.
+  return plotView(fixationHeatmapSceneKit, input, { meta, stimulus: input })
 }
 
 export type FixationHeatmapView = ReturnType<typeof deriveFixationHeatmapView>

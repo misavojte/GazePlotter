@@ -21,6 +21,7 @@ npx gazeplotter inspect study.gazeplotter           # participants, stimuli, AOI
 npx gazeplotter help metrics dwell                  # metrics with "dwell" in the name, in full
 npx gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}"   # change it
 npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
+npx gazeplotter plot study.gazeplotter --do "plot scarf stimuli='Map A'" --out scarf.svg   # a figure, SVG or PNG
 npx gazeplotter run --help                          # what one command takes
 ```
 
@@ -451,6 +452,7 @@ npx gazeplotter@2.0.0 run study.gazeplotter --metrics scalar --out metrics.csv
 | `plan <study>` | What `set --do` would do, as JSON, writing nothing: per line what it does or why not, and for an AOI change the fixations each AOI gains and loses |
 | `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, and the source record |
 | `run <study>` | The metrics table as CSV, to stdout or `--out` |
+| `plot <study>` | One plot as a figure, from a [plot line](#plots): drawn by the same engine as the app, on a white page with a margin. An SVG, whose marks stay shapes and whose text is outlines, or a PNG |
 | `help` | Commands and options, in short |
 | `help metrics` | Every base metric, one line each: id, unit, shape, description |
 | `help metrics <word...>` | Those metrics in full |
@@ -616,6 +618,45 @@ more than the recording.
 | `--decimal ,` | Decimal comma, `;` between columns, and a byte-order mark, as Excel expects in comma-decimal locales |
 | `--out <file.csv>` | Write to that file (its folder is made) and `<stem>.run.json` beside it |
 | `--lenient` | Go on without what could not be applied, exit 0; an empty table still exits 2 |
+
+### Plots
+
+A plot is defined by a line, in the shape of a metric line:
+`plot [<name> =] <type> [key=value ...]`. `help plots` lists the types and
+`help plots <type>` prints what one takes, with its values and a line to copy.
+
+```bash
+npx gazeplotter plot study.gazeplotter \
+  --do "plot Readers = scarf stimuli='Map A' participants='Caption readers' timeline=relative" \
+  --out readers.svg
+```
+
+The keys are words `run` already knows, and the values are names the study
+has, never ids: `stimuli` (one, for a plot of one stimulus), `participants`
+and `aois` (the name of a [selection](#selections)), `start`, `end` and
+`during` (the [time range](#time-range)), `metrics`, and the type's own
+settings, such as `timeline` or `hideNoAoi`. A key is matched without case,
+hyphens or underscores: `hide-no-aoi`, `hideNoAoi` and `Hide_No_AOI` are one.
+A value that is not a choice, a name the study lacks or a key the type does not
+take is refused, with what is near and what is taken, and nothing is drawn.
+
+`--do` takes one line, a file of lines or `-`, as for `set`. Other lines in it
+(`selection`, `rename`, a `metric`) change the study in memory first, so one
+file is a whole recipe, and the study stays as it is: a plot is drawn, not
+stored in it, and `set` refuses a plot line. A line without a name is named by
+its type (`scarf`, then `scarf 2`). A figure is one plot: where the lines define
+several, `--plot <name>` picks one.
+
+| Option | Meaning |
+| --- | --- |
+| `--do <line, file or ->` | The plot lines, and any lines that change the study first |
+| `--plot <name>` | Which plot, when the lines define several |
+| `--out <file.svg, file.png or ->` | Required. Write to that file (its folder is made). The extension says which: `.svg`, `.png`, and a name without one gets `.svg`. `-` prints the SVG, which is large: an agent should write a file instead |
+| `--dpi <n>` | A PNG's resolution, 72 or more. Default: 96. An SVG has no resolution and ignores it |
+
+The page is the plot at its default size with a 20 px white margin, the same as
+**Export figures** gives. The picture or video of a stimulus is not drawn, only
+the data over it, and a note says so.
 
 ### Format questions
 

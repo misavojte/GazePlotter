@@ -7,22 +7,12 @@
  * The entire module is exported through the main '..' index.
  */
 
-// Export shared types
-export type * from './types'
-
 // Export shared utilities
 export * from './selectOptionsGetters'
 export * from './subtitles'
 export * from './plotSizeUtility'
 export * from './timelineUtils'
 export * from './displayBudget'
-export * from './axisUtils'
-export * from './canvasUtils'
-export * from './plotArea'
-
-// Export legend rendering utilities
-export * from './legendRendering'
-export * from './legendGradient'
 
 // Export shared constants
 export * from './const'
@@ -32,12 +22,7 @@ export * from './labels'
 export * from './resultShapes'
 export * from './metricResolver'
 export * from './plotSync.svelte'
-export * from './frame'
-export * from './usePlot.svelte'
 export * from './plotData.svelte'
 export * from './ticks'
-export * from './canvasBlockSelect.action'
-export * from './matrixLayout'
-export * from './matrixRenderer'
-export * from './drawCanvasPlaceholder'
+export * from './placeholderContent'
 export * from './highlightReconcile'

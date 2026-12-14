@@ -24,8 +24,6 @@
     // contextMenuAction); closing the whole modal would discard staged work.
     if (contextMenuState.current) return
     if (event.key === 'Escape' && activeModal) {
-      // The dialog's own first claim: cancelling what is in progress.
-      if (activeModal.escape?.(event.target)) return
       // A focused field is the nearer layer: the first Escape returns focus
       // to the dialog, the next one closes it (and its staged work).
       const dialog = (event.target as HTMLElement | null)?.closest?.('.modal')
@@ -164,8 +162,9 @@
     z-index: 1000;
     width: 100%;
     height: 100%;
-    /* A plain dim: a full-screen backdrop blur is redrawn every frame of
-       the fade, over the plots behind. */
-    background-color: color-mix(in srgb, var(--c-black) 58%, transparent);
+    /* A plain dim, light enough that the desk stays legible behind: the
+       dialog's own shadow sets it apart. A backdrop blur would be redrawn
+       every frame of the fade, over the plots behind. */
+    background-color: color-mix(in srgb, var(--c-black) 36%, transparent);
   }
 </style>

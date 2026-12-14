@@ -46,7 +46,7 @@
     <label
       class:compact-label={compact}
       for={id}
-      use:tooltipAction={{ content: definition ?? '', disabled: !definition, position: 'bottom', horizontalAlign: 'start', width: 240 }}
+      use:tooltipAction={{ content: definition ?? '', disabled: !definition, width: 240, ...(row ? { position: 'right', beside: '[data-pane]' } : { position: 'bottom', horizontalAlign: 'start' }) }}
     >{label}</label>
   {/if}
   {@render children?.()}
@@ -74,9 +74,9 @@
   }
 
   /* Pane row: label column + control column, the control 176px from the pane
-     edge (fields at 48 + 120 + 8). One 32px band per row (28px control + 2px
-     above and below), the pitch of a section row. Top-aligned, with the
-     label centred on the 28px control: a control that carries a line under
+     edge (fields at 48 + 120 + 8). One --row-height band per row (a
+     --field-height control and 2px above and below). Top-aligned, with the
+     label centred on the control: a control that carries a line under
      it (a metric's parameters) keeps its label level. No row hover: only the
      control responds to a click, so only the control shows hover. */
   .input.row {
@@ -84,7 +84,7 @@
     grid-template-columns: 120px minmax(0, 1fr);
     column-gap: 8px;
     align-items: start;
-    min-height: 32px;
+    min-height: var(--row-height);
     padding-block: 2px;
     box-sizing: border-box;
   }
@@ -104,8 +104,9 @@
   }
 
   .row > label {
-    padding-block: 6px;
-    font-size: var(--text-sm);
+    padding-block: 8px;
+    font-size: var(--text-md);
+    font-family: inherit;
     line-height: 16px;
     letter-spacing: 0;
     white-space: nowrap;

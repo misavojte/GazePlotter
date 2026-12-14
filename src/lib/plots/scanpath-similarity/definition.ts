@@ -164,7 +164,7 @@ export const scanpathSimilarityDefinition = definePlot<
         {
           kind: 'colorScale',
           key: 'colorScale',
-          palette: 'blues',
+          palette: 'ylorrd',
           showWhen: viewIs('matrix'),
         },
         ...outOfBoundsFields({ showWhen: viewIs('matrix') }),
@@ -174,12 +174,6 @@ export const scanpathSimilarityDefinition = definePlot<
   ],
   view: {
     deriveView: deriveScanpathSimilarityView,
-    // A node click only repaints: re-deriving would re-run the similarity and
-    // the force layout.
-    viewOnly: {
-      settings: ['highlights'],
-      input: s => (s.view === 'scangraph' ? { highlights: s.highlights ?? [] } : {}),
-    },
   },
   highlights: ['participant'],
   // Both views mark participants (matrix rows and columns, graph nodes); no time
@@ -195,7 +189,7 @@ export const scanpathSimilarityDefinition = definePlot<
     edgePercent: 5,
     minCliqueSize: 2,
     selectedClique: 'none',
-    colorScale: paletteScale('blues'),
+    colorScale: paletteScale('ylorrd'),
     stimuliColorValueRanges: [],
     ...OUT_OF_BOUNDS_DEFAULTS,
   }),

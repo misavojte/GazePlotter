@@ -1,7 +1,12 @@
+<!--
+  One tile on the board. The board draws it (the sheet, its shadows, the name,
+  the selection's ring and grips: render/chrome/tile.ts) and the plot on it;
+  this element tree is the tile's unseen mirror, laid over the drawn tile at
+  the same unrounded board px: it takes the pointer (select, move, resize,
+  the right-click menu) and holds the name for assistive technology.
+-->
 <script lang="ts">
-  import { fade } from 'svelte/transition'
-  import type { Snippet } from 'svelte'
-  import { GRID_ITEM_BODY_PADDING } from './const'
+  import { untrack, type Snippet } from 'svelte'
   import {
     gridGestureAction,
     type GridGestureParams,
@@ -12,31 +17,40 @@
   import type { PlotSubtitleParts } from '$lib/plots/definePlot'
   import { responsive } from '../responsive.svelte'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltip } from '$lib/tooltip'
+  import { estimateTooltipWidth } from '$lib/tooltip/tooltipState.svelte'
+  import { getBoard, setTileStack, type TileStack } from '$lib/plots/shared/host/board.svelte'
+  import { GRID_ITEM_FOOT_HEIGHT } from './const'
+  import { TILE_REACH, tileKit, type TileState, type TileTarget } from '$lib/render/chrome/tile'
+  import type { PlotHit } from '$lib/render/chrome/hover'
+  import type { PlotHandle, Surface } from '$lib/render/surface'
+  import type { TileRects } from './pixels'
+  import { Tween } from 'svelte/motion'
+  import { ease, ms, reducedMotion } from '$lib/shared/motion'
 
   const { grid } = getGazePlotterSession()
   const contextMenuAction = useContextMenuAction()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltip()
+  const board = getBoard()
 
   type GridRect = { id: number; x: number; y: number; w: number; h: number }
-  type IdOnly = { id: number }
   type GridEvent<T> = (payload: T) => void
 
   interface Props {
     id: number
+    /** Its cells, grid units: what a move or a resize starts from. */
     x: number
     y: number
     w: number
     h: number
+    /** Where the tile, its sheet and its strip belong on the board, board px, a hand's travel included. */
+    rects: TileRects
     minW?: number
     minH?: number
-    cellSize: { width: number; height: number }
-    gap: number
-    /** Set: the plot lands after this many ms (the entrance after a load). */
-    enterDelay?: number
     title?: string
     subtitle?: PlotSubtitleParts
-    body: Snippet
+    /** The plot, given the sheet and strip as they are drawn now, mid-glide included. */
+    body: Snippet<[Pick<TileRects, 'sheet' | 'strip'>]>
     interaction: GridInteractionController
     onmove: GridEvent<GridRect[]>
     onresize: GridEvent<GridRect>
@@ -50,11 +64,9 @@
     y,
     w,
     h,
+    rects,
     minW = 1,
     minH = 1,
-    cellSize,
-    gap,
-    enterDelay,
     title = '',
     subtitle,
     body,
@@ -74,28 +86,23 @@
   // Sole selection: this is the only selected item. The resize handles are
   // sole-only: they are inherently single-item.
   const isSoleSelection = $derived(grid.selectedItemId === id)
-  // A selection rectangle is still being dragged: the handles would churn as it grows over one plot after another, and the grid takes
-  // no pointer events mid-drag anyway. The outlines alone follow it.
+  // A selection rectangle is still being dragged: the handles would churn as it grows over one plot after another.
   const isSettled = $derived(interaction.mode !== 'selecting')
 
-  // Group member: selected as part of a multi-selection. Members get a
-  // subtler dashed outline (the solid group box bounds them) and drag the
-  // whole group.
+  // Group member: selected as part of a multi-selection. Members carry no ring
+  // of their own (the group's contour bounds them) and drag the whole group.
   const isGroupMember = $derived(isSelected && grid.selectedCount > 1)
 
   // What a drag of this item moves: the whole selection when it belongs to a
-  // multi-selection, otherwise just this item. Dragging any member moves the
-  // group together (the controller applies one shared, clamped delta).
+  // multi-selection, otherwise just this item.
   const moveItems = $derived(
     isGroupMember
       ? grid.selectedItems.map(i => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h }))
       : [item]
   )
 
-  // Any of these — either native interactive controls OR elements explicitly
-  // opted out via the `data-block-select` attribute (see blockGridSelect
-  // action) — bypass the grid-item's click-to-select behavior and suppress
-  // the dashed hover affordance.
+  // Native controls and anything marked `data-block-select` (a plot's press
+  // targets, the grips) keep their own clicks: no selection, no hover ring.
   const BLOCK_SELECTOR =
     'button, a, [role="button"], input, select, textarea, [data-block-select]'
 
@@ -103,20 +110,15 @@
     const target = e.target as HTMLElement | null
     if (target?.closest(BLOCK_SELECTOR)) return
     // Cmd (mac) / Ctrl (win) / Shift: additive multi-select. A 2D grid has no
-    // linear range, so Shift behaves like Cmd/Ctrl (toggle in/out) rather than
-    // a range-select. Building a multi-set does not auto-open the pane — the
-    // Pane reacts to the selection count.
+    // linear range, so Shift toggles in and out.
     if (e.metaKey || e.ctrlKey || e.shiftKey) {
-      // Shift-click can start a browser text selection; clear it so the
-      // gesture reads purely as a selection toggle.
       window.getSelection?.()?.removeAllRanges?.()
       grid.toggleInSelection(id)
       return
     }
-    // Plain click: select only this item. Desktop: selection immediately
-    // opens the settings pane — the two are conceptually one action.
-    // Mobile: decouple — tap only selects (so the plot becomes draggable),
-    // and the floating Edit FAB drives the explicit step that opens the sheet.
+    // Plain click: select only this item. Desktop: selection opens the
+    // settings pane. Mobile: a tap only selects (so the plot becomes
+    // draggable); the floating Edit FAB opens the sheet.
     const wasSole = grid.selectedItemId === id
     grid.selectOnly(id)
     if (!wasSole && !responsive.isMobile) {
@@ -127,46 +129,138 @@
   // While its right-click menu is open the plot keeps the hover ring, so the
   // menu's target stays visible once the pointer moves into the menu.
   let isMenuTarget = $state(false)
+  // The pointer is over the tile and not over one of the plot's press targets.
+  let isHovered = $state(false)
 
-  // The press look. A finger that slides off is panning the canvas, not
-  // pressing the plot, so a touchmove releases it too.
-  let isPressed = $state(false)
-
-  function onPointerDown(e: PointerEvent) {
+  function onPointerMove(e: PointerEvent) {
     const target = e.target as HTMLElement | null
-    if (target?.closest(BLOCK_SELECTOR)) return
-    isPressed = true
+    isHovered = !target?.closest(BLOCK_SELECTOR)
   }
 
-  function onPointerUp() {
-    isPressed = false
+  // ── The drawn tile.
+  let handle = $state.raw<PlotHandle<unknown, PlotHit<TileTarget>, TileState> | null>(null)
+
+  const tileState = $derived<TileState>({
+    selected: isSelected,
+    mate: isGroupMember,
+    hovered: isHovered || grid.pointedItemId === id,
+    menu: isMenuTarget,
+    grips: isSoleSelection && isSettled && !isPreviewed,
+    dragging: isDragging,
+  })
+
+  // The plot on this tile fills in `plot` and says when it could not be drawn.
+  let failure = $state<string | null>(null)
+  const stack: TileStack = {
+    plot: null,
+    get failure() {
+      return failure
+    },
+    set failure(next) {
+      failure = next
+    },
+    raise() {
+      handle?.raise()
+      stack.plot?.raise()
+    },
+  }
+  setTileStack(stack)
+
+  // A card that is let go, or stands aside for one in hand, glides to its cells on M3's emphasized
+  // curve; the card in hand follows the pointer at once, and reduced motion places it at once. The
+  // DOM mirror, the drawn tile and the plot all read this one value, so they never part.
+  const shown = Tween.of(() => rects, {
+    duration: () => (isPreviewed || reducedMotion() ? 0 : ms('medium')),
+    easing: ease('emphasized'),
+  })
+  const tile = $derived(shown.current.tile)
+
+  // The drawn tile is the reach over the gap above (where a risen name stands), the band and the
+  // sheet; the strip under it is board, or the plot's playback. The sheet stays where the cells put it.
+  const drawn = $derived({ x: tile.x, y: tile.y - TILE_REACH, width: tile.width, height: Math.max(tile.height - GRID_ITEM_FOOT_HEIGHT, 0) + TILE_REACH })
+  const tileInput = $derived({
+    title,
+    subtitle: subtitle ?? [],
+    failure,
+    height: drawn.height,
+  })
+
+  /** The input the handle holds. */
+  let sent: unknown = null
+
+  $effect(() => {
+    const surface = board?.surface
+    if (!surface) return
+    return untrack(() => register(surface))
+  })
+
+  function register(surface: Surface) {
+    const h = surface.add(tileKit, tileInput, drawn.x, drawn.y, drawn.width, drawn.height)
+    sent = tileInput
+    h.setState(tileState)
+    // Enters by opacity alone, at the next frame with the plot on it.
+    h.setOpacity(0)
+    const frame = requestAnimationFrame(() => h.setOpacity(1))
+    h.raise()
+    stack.plot?.raise()
+    handle = h
+    return () => {
+      cancelAnimationFrame(frame)
+      h.remove()
+      handle = null
+    }
   }
 
-  const itemWidth = $derived(w * cellSize.width + (w - 1) * gap)
-  const itemHeight = $derived(h * cellSize.height + (h - 1) * gap)
-  const itemX = $derived(x * (cellSize.width + gap))
-  const itemY = $derived(y * (cellSize.height + gap))
+  $effect(() => {
+    const next = tileInput
+    if (!handle || next === sent) return
+    sent = next
+    handle.setInput(next)
+  })
 
-  const pressScaleX = $derived(Math.max(0.8, (itemWidth - 3) / itemWidth))
-  const pressScaleY = $derived(Math.max(0.8, (itemHeight - 3) / itemHeight))
+  $effect(() => {
+    const { x, y, width, height } = drawn
+    handle?.setRect(x, y, width, height)
+  })
 
-  const itemStyle = $derived(`
-    transform: translate(${itemX}px, ${itemY}px);
-    width: ${itemWidth}px;
-    height: ${itemHeight}px;
-    --grid-item-body-padding: ${GRID_ITEM_BODY_PADDING}px;
-    --press-scale-x: ${pressScaleX};
-    --press-scale-y: ${pressScaleY};
-  `)
+  $effect(() => {
+    const next = tileState
+    handle?.setState(next)
+  })
 
-  // Frame-level drag: once the item is selected, the whole frame is a
-  // drag target (title bar, padding, empty plot chrome), with no
-  // dedicated Move button. `shouldStart` carves out regions
-  // that have their own click semantics (buttons, inputs, plot canvas)
-  // via the same BLOCK_SELECTOR the frame click handler uses.
-  // The move arms instead of starting: under the 3px drag threshold the
-  // press is a click that toggles selection, and no move session opens. The
-  // frame keeps its own `cursor: move` while dragged.
+  // Raised over its neighbours wherever its mirror is: selected, or in hand.
+  $effect(() => {
+    if (isSelected || isPreviewed) stack.raise()
+  })
+
+  // The name's tooltips: a cut name in full, what each part of the subtitle is.
+  let tooltipShown = false
+  function onHeaderMove(e: PointerEvent) {
+    const h = handle
+    const canvas = board?.canvas
+    if (!h || !canvas || !board) return
+    const rect = canvas.getBoundingClientRect()
+    const hit = h.hit(e.clientX - rect.left, e.clientY - rect.top)
+    if (!hit || hit.rows.length === 0) {
+      if (tooltipShown) tooltip.update(null, 0)
+      tooltipShown = false
+      return
+    }
+    const at = board.clientOf(h, hit.x, hit.y)
+    const rows = [...hit.rows]
+    tooltip.update({ content: rows, x: at.x + 5, y: at.y + 5, width: estimateTooltipWidth(rows) })
+    tooltipShown = true
+  }
+  function onHeaderLeave() {
+    if (tooltipShown) tooltip.update(null, 0)
+    tooltipShown = false
+  }
+
+  // Frame-level drag: once the item is selected, the whole frame is a drag
+  // target (the band, the sheet), with no dedicated Move button.
+  // `shouldStart` leaves out what has its own press (a plot's press targets,
+  // the grips). The move arms instead of starting: under the drag threshold
+  // the press is a click that toggles selection.
   const moveGesture = $derived<GridGestureParams>({
     enabled: isSelected,
     interaction,
@@ -178,6 +272,7 @@
       const target = event.target as HTMLElement | null
       return !!target && !target.closest(BLOCK_SELECTOR)
     },
+    onStart: () => stack.raise(),
     onCommit: rects => onmove(rects),
   })
 
@@ -194,9 +289,12 @@
     gesture: { kind: 'resizing', item, min: minimumSize, direction },
     // Diagonal cursors: tl/br share one axis, tr/bl the other.
     cursor: direction === 'tl' || direction === 'br' ? 'nwse-resize' : 'nesw-resize',
-    preventDefaultOnStart: true,
+    // Arm: a press holds the grip and a drag resizes, so a click on a corner
+    // flashes no drop preview.
+    claimPress: true,
+    deferStart: () => true,
     preventDefaultOnMove: true,
-    stopPropagationOnStart: true,
+    onStart: () => stack.raise(),
     onCommit: ([rect]) => onresize(rect),
   })
 </script>
@@ -208,9 +306,12 @@
   class:resizing={isResizing}
   class:is-ghosted={isPreviewed}
   class:selected={isSelected}
-  style={itemStyle}
-  transition:fade={{ duration: 120 }}
+  style:transform="translate({tile.x}px, {tile.y}px)"
+  style:width="{tile.width}px"
+  style:height="{tile.height}px"
+  style:--foot="{GRID_ITEM_FOOT_HEIGHT}px"
   role="figure"
+  aria-label={title}
   use:contextMenuAction={{
     trigger: 'pointer',
     items: menuItems,
@@ -219,57 +320,29 @@
     onClose: () => (isMenuTarget = false),
   }}
 >
-  <div 
-    class="grid-item-scaler"
-    class:is-pressed={isPressed && !interaction.isPanning}
-    class:entering={enterDelay !== undefined}
-    style:--enter-delay={enterDelay === undefined ? undefined : `${enterDelay}ms`}
-    onpointerdowncapture={onPointerDown}
-    onpointerupcapture={onPointerUp}
-    onpointercancelcapture={onPointerUp}
-    onpointerleavecapture={onPointerUp}
-    ontouchmovecapture={onPointerUp}
-  >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="grid-item-frame"
     class:selected={isSelected}
-    class:group-member={isGroupMember}
-    class:menu-target={isMenuTarget}
     onclick={onFrameClick}
+    onpointermove={onPointerMove}
+    onpointerleave={() => (isHovered = false)}
     use:gridGestureAction={moveGesture}
   >
-    <div class="grid-item-header">
-      <div class="grid-item-label">
+    <div class="grid-item-header" onpointermove={onHeaderMove} onpointerleave={onHeaderLeave}>
       <h3 class="grid-item-title">{title}</h3>
-      {#if subtitle && subtitle.length > 0}
-        <div class="grid-item-subtitle">
-          {#each subtitle as part, i (part.label)}
-            {#if i > 0}
-              <span class="grid-item-subtitle-divider" aria-hidden="true"></span>
-            {/if}
-            <span
-              class="grid-item-subtitle-value"
-              use:tooltipAction={{ content: part.label, position: 'bottom' }}
-            >{part.value}</span>
-          {/each}
-        </div>
-      {/if}
-      </div>
     </div>
 
     <div class="grid-item-body">
-      {@render body()}
+      {@render body(shown.current)}
     </div>
+    <div class="grid-item-foot"></div>
   </div>
 
   {#if isSoleSelection && isSettled}
-    <!-- Corner resize affordances. Placed outside the .grid-item-frame
-         (which has overflow:hidden) so their half-outside-half-inside
-         positioning isn't clipped. All four corners are wired to the
-         resize action, each with its own direction (tl/tr/bl/br). Each
-         carries data-block-select so its clicks don't toggle selection. -->
+    <!-- Corner resize grips over the drawn ones, each with its own direction.
+         Each carries data-block-select so its clicks don't toggle selection. -->
     {#each CORNERS as [corner, direction] (direction)}
       <div
         class="corner-handle {corner}"
@@ -278,66 +351,21 @@
         aria-hidden="true"
       ></div>
     {/each}
-
   {/if}
-  </div>
 </div>
 
 <style>
   .grid-item {
     position: absolute;
+    top: 0;
+    left: 0;
     z-index: 1;
     box-sizing: border-box;
-    will-change: transform, width, height;
     cursor: default;
   }
 
-  .grid-item-scaler {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    transform-origin: center center;
-    /* Settles without overshoot: a spring past 1.0 softens the plot text. */
-    transition: transform var(--transition-fast) cubic-bezier(0.2, 0, 0, 1);
-    will-change: transform;
-  }
-
-  /* `backwards` hides the plot through its delay and leaves nothing behind
-     once it has landed, so press feedback and stacking are untouched. */
-  .grid-item-scaler.entering {
-    animation: land 450ms cubic-bezier(0.22, 1, 0.36, 1) var(--enter-delay)
-      backwards;
-  }
-
-  @keyframes land {
-    from {
-      opacity: 0;
-      transform: scale(0.96);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .grid-item-scaler.entering {
-      animation: none;
-    }
-  }
-
-  .grid-item-scaler.is-pressed {
-    transform: scale(var(--press-scale-x, 0.99), var(--press-scale-y, 0.99));
-  }
-
-  /* Selected items render above unselected peers. Without this, the
-     selection outline and resize handles are obscured by any neighbor grid
-     item whose box overlaps them. `is-being-dragged` / `resizing` / `is-ghosted` already
-     jump to 100 during the interaction; 10 gives static selection a
-     clear lane above neighbors without competing with the drag layer.
-     Intentionally uses a class directly on `.grid-item` rather than a
-     `:has(.grid-item-frame.selected)` selector: `:has()` can resolve a
-     frame later than normal selector matching, and for a just-duplicated
-     item that lag shows up as its handles briefly rendering behind the
-     neighbor above before z-index lifts them into place. */
+  /* Selected items stand above unselected peers, so their grips are reached
+     where a neighbour overlaps them; in hand above everything. */
   .grid-item.selected {
     z-index: 10;
   }
@@ -346,221 +374,92 @@
   .grid-item.resizing,
   .grid-item.is-ghosted {
     z-index: 100;
-    opacity: 0.4;
   }
 
   .grid-item-frame {
     width: 100%;
     height: 100%;
     box-sizing: border-box;
-    background-color: var(--c-lightgrey);
-    border-radius: var(--rounded-lg);
-    /* Flat on the desk, no shadow: the border and tinted header set it apart. */
-    border: 1px solid var(--c-border);
-    overflow: hidden;
     display: flex;
     flex-direction: column;
     position: relative;
-
-    /* Affordance ring sits ON TOP of the frame's existing 1px border.
-       Hover and selected share the 2px width so the visual "weight"
-       doesn't jump when the user actually clicks — only the color
-       intensity changes. Hover is a lighter blue (mixed toward white),
-       selected is the full info-color. */
-    outline: 2px solid transparent;
-    outline-offset: -1px;
-  }
-
-  /* Suppress the hover affordance when:
-     - the item is already selected (the solid selected ring is the
-       authoritative state; layering a hover preview on top of it is
-       redundant noise — desired: hover has no effect once selected); or
-     - the user is actually hovering an interactive child or a region
-       explicitly marked with `data-block-select` (via the blockGridSelect
-       action — plot figures, legends, etc.). Those have their own click
-       semantics, and showing the selection hint would distract. */
-  .grid-item-frame:hover:not(.selected):not(
-      :has(
-        :is(
-            button,
-            a,
-            [role='button'],
-            input,
-            select,
-            textarea,
-            [data-block-select]
-          ):hover
-      )
-    ),
-  .grid-item-frame.menu-target:not(.selected) {
-    outline-color: color-mix(in srgb, var(--c-info) 25%, var(--c-grey));
-    /* Only the hover ring eases in: on the frame itself the fade would also run
-       on deselect, flashing a blue ring out while width and style snap. */
-    transition: outline-color var(--transition-fast) ease-out;
   }
 
   .grid-item-frame.selected {
-    outline-color: var(--c-info);
-    /* Signals the selected-frame "drag-from-anywhere" affordance: once
-       selected, the whole frame becomes a grab target (see
-       frameMoveActionParams in the script). Dragging any selected member
-       moves the whole selection together. Interactive children carry their
-       own cursors; scoped CSS cannot reach `[data-block-select]` content
-       rendered by other components, so there is no override for it here. */
+    /* Once selected the whole frame is a grab target; a drag moves the selection. */
     cursor: move;
   }
 
-  /* Members of a multi-selection get a subtler, thinner dashed outline; the
-     solid group bounding box (drawn by the grid) provides the strong
-     emphasis and disambiguates which enclosed plots are actually selected. */
-  .grid-item-frame.group-member {
-    outline-width: 1px;
-    outline-style: dashed;
-  }
-
-  /* The band is board-sized; the label row in it keeps a readable screen
-     size as the board zooms out, as Figma keeps frame names legible: below
-     80% it scales up against the zoom (a transform, so the plot never
-     reflows), until it fills the band. */
+  /* The band the name is drawn in. */
   .grid-item-header {
-    --label-scale: max(1, min(2.4, calc(0.8 / var(--board-zoom, 1))));
-    display: flex;
-    align-items: center;
-    padding: 0 var(--grid-item-body-padding);
-    height: 47px;
-    box-sizing: border-box;
-    background: var(--c-lightgrey);
-    overflow: hidden;
-    border-radius: calc(var(--rounded-lg) - 1px) calc(var(--rounded-lg) - 1px) 0 0;
+    flex: none;
+    height: var(--band);
     user-select: none;
     -webkit-user-select: none;
-    transition: background-color var(--transition-fast) ease;
   }
 
-  /* Title and subtitle share a baseline. */
-  .grid-item-label {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex: none;
-    width: calc(100% / var(--label-scale));
-    min-width: 0;
-    transform: scale(var(--label-scale));
-    transform-origin: left center;
-  }
-
+  /* The accessible name; the board draws the one that is seen. */
   .grid-item-title {
     margin: 0;
-    font-size: var(--text-xl);
-    letter-spacing: -0.01em;
-    font-weight: 600;
-    color: var(--c-black);
-    line-height: var(--leading-tight);
-    min-width: 0;
+    color: transparent;
+    font-size: var(--text-md);
+    line-height: var(--band);
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Scope values on one line, divided by hairlines; each names what it is in its tooltip. */
-  .grid-item-subtitle {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-shrink: 0;
-    max-width: 60%;
-    min-width: 0;
-  }
-
-  .grid-item-subtitle-value {
-    font-size: var(--text-sm);
-    color: var(--c-darkgrey);
-    line-height: var(--leading-tight);
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: help;
-  }
-
-  .grid-item-subtitle-divider {
-    flex-shrink: 0;
-    width: 1px;
-    height: 12px;
-    background-color: var(--c-border);
-  }
-
+  /* The sheet: exactly the plot's rectangle. */
   .grid-item-body {
-    padding: var(--grid-item-body-padding);
+    position: relative;
     flex-grow: 1;
-    overflow: auto;
-    /* Concentric with the frame: its radius minus the 1px border. */
-    border-radius: calc(var(--rounded-lg) - 1px);
-    background-color: var(--c-white);
-    transition: background-color var(--transition-fast) ease;
+    min-height: 0;
   }
 
-  /* Selected-state corner handles. Centered exactly on each corner of the
-     blue outline (which itself sits on the frame's border). Handles, the
-     outline and the border occupy the same visual ring — one cohesive
-     selection frame. */
+  /* The strip under the sheet: board, where the mirror of a plot that plays lays its controls. */
+  .grid-item-foot {
+    flex: none;
+    height: var(--foot);
+  }
+
+  /* The grips' hit areas over the drawn arcs at the sheet's corners: the arcs
+     lie just outside the sheet and reach 20 px along each edge (tile.ts). */
   .corner-handle {
+    --margin: calc(4px * var(--unzoom));
+    --arm: calc(22px * var(--unzoom));
+    --outset: calc(var(--ring) + var(--margin));
     position: absolute;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--c-white);
-    border: 1.5px solid var(--c-info);
-    box-sizing: border-box;
     z-index: 7;
-    transition: background var(--transition-fast) ease;
-    animation: handle-in var(--transition-fast) ease-out;
+    width: calc(var(--margin) + var(--arm));
+    height: calc(var(--margin) + var(--arm));
   }
 
-  @keyframes handle-in {
-    from {
-      opacity: 0;
-    }
+  /* While the plot moves or resizes, its grips stay with the ghost. */
+  .grid-item.is-ghosted .corner-handle {
+    visibility: hidden;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .corner-handle {
-      animation: none;
-    }
-  }
-  .corner-handle:hover {
-    background: var(--c-info);
-  }
-  .corner-handle.top-left {
-    top: 0;
-    left: 0;
-    transform: translate(-50%, -50%);
-    cursor: nwse-resize;
-  }
+  .corner-handle.top-left,
   .corner-handle.top-right {
-    top: 0;
-    right: 0;
-    transform: translate(50%, -50%);
-    cursor: nesw-resize;
+    top: calc(var(--band) - var(--outset));
   }
-  .corner-handle.bottom-left {
-    bottom: 0;
-    left: 0;
-    transform: translate(-50%, 50%);
-    cursor: nesw-resize;
-  }
+  .corner-handle.bottom-left,
   .corner-handle.bottom-right {
-    bottom: 0;
-    right: 0;
-    transform: translate(50%, 50%);
+    bottom: calc(var(--foot) - var(--outset));
+  }
+  .corner-handle.top-left,
+  .corner-handle.bottom-left {
+    left: calc(-1 * var(--outset));
+  }
+  .corner-handle.top-right,
+  .corner-handle.bottom-right {
+    right: calc(-1 * var(--outset));
+  }
+  .corner-handle.top-left,
+  .corner-handle.bottom-right {
     cursor: nwse-resize;
   }
-
-
-  /* Tactile "press" feedback */
-  .grid-item-scaler.is-pressed:not(.selected) .grid-item-frame {
-    /* Add a subtle inner shadow to make it feel pushed 'in' */
-    box-shadow: inset 0 1px 4px color-mix(in srgb, var(--c-black) 6%, transparent);
+  .corner-handle.top-right,
+  .corner-handle.bottom-left {
+    cursor: nesw-resize;
   }
 </style>

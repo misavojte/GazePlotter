@@ -32,7 +32,7 @@
     gap: 12px;
     padding: 12px var(--edge, 16px) calc(12px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--c-border);
-    background: var(--c-white);
+    background: var(--c-panel);
   }
   .note {
     flex: 1;

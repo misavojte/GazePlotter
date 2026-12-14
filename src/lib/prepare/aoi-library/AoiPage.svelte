@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIBRARY_LABELS } from '../panelState.svelte'
   import { nameKey } from '$lib/data/parts/table'
   import { isStill, shapeAt } from '$lib/data/aois/outlines'
   import InputRadio from '$lib/shared/components/InputRadio.svelte'
@@ -166,7 +167,7 @@
 </script>
 
 <ItemPage
-  back={here ? `AOIs on ${here.name}` : 'AOIs on all stimuli'}
+  back={LIBRARY_LABELS.aois}
   onback={() => ui.closePage()}
   name={aoi.name}
   rename={{ oncommit: (to, via) => ui.rename(aoi.id, to, via), stamp: ui.confirmFor('field:name') }}

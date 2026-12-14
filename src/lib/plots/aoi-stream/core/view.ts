@@ -8,9 +8,8 @@ import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { effectiveReduction, getMetric } from '$lib/metrics'
 import { getAoiStreamPlotData } from './transformer'
-import { aoiStreamKit } from './kit'
+import { aoiStreamSceneKit } from './sceneKit'
 import type { AoiStreamPlotSettings } from '../types'
-import type { HighlightRef } from '$lib/data/highlightRef'
 
 /**
  * The timeline window from settings alone: the timeline sync merges the group
@@ -58,12 +57,8 @@ export function aoiStreamInput(
   }
 }
 
-/**
- * Plus what the platform overlays: `highlights` (`view.viewOnly`) and, on
- * screen, a sync group's AoiStreamScale where it exceeds the plot's own.
- */
+/** Plus, on screen, a sync group's AoiStreamScale where it exceeds the plot's own. */
 export type AoiStreamInput = ReturnType<typeof aoiStreamInput> & {
-  highlights?: readonly HighlightRef[]
   groupMax?: number
   groupTopPeak?: number
 }
@@ -95,5 +90,5 @@ export function deriveAoiStreamView(
   ctx?: PlotViewContext
 ): AoiStreamView {
   const input = aoiStreamInput(engine, settings, ctx)
-  return plotView(aoiStreamKit, input, { meta: scaleMeta(engine, input) })
+  return plotView(aoiStreamSceneKit, input, { meta: scaleMeta(engine, input) })
 }

@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
 import { makeTestEngine } from './helpers/testEngine'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 
 const def = plotRegistry.stimulusComparison
 const any = { kind: 'pick-any-fixation' as const }

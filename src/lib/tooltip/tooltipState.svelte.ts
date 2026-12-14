@@ -14,8 +14,11 @@ export type TooltipRow = { key: string; value: string }
 export interface TooltipStateType {
   content: TooltipRow[]
   x: number
+  /** Where the box stands: its top at 0 rise, its middle at 0.5, its bottom at 1. */
   y: number
   width?: number
+  /** The share of its own drawn height the box rises above `y` (default 0). */
+  rise?: number
 }
 
 /** Stored tooltip: the payload plus the identity `update` assigns. The id

@@ -21,7 +21,7 @@
  */
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
-import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { ParticipantScope } from '$lib/data/types'
 import {
   getParticipant,

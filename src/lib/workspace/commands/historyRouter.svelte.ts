@@ -310,7 +310,7 @@ export interface FrontDialog {
  * dialog or while a load replaces the workspace.
  */
 export class HistoryRouter {
-  /** Each open library dialog's placement (one object per place call), by dialog id. */
+  /** Each open library page's placement (one object per place call), by layer id. */
   #placed = $state.raw<ReadonlyMap<number, { scope: HistoryScope }>>(new Map())
 
   constructor(
@@ -328,7 +328,7 @@ export class HistoryRouter {
     return dialog === null ? this.workspace : (this.#placed.get(dialog.id)?.scope ?? null)
   }
 
-  /** Where a step made now is made: in Prepare while any library dialog is open (under another dialog too), else on the workspace. */
+  /** Where a step made now is made: in Prepare while any library page is open (under a dialog too), else on the workspace. */
   get surface(): Surface {
     return this.#placed.size > 0 ? 'prepare' : 'workspace'
   }

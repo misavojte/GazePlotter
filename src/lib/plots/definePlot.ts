@@ -7,7 +7,9 @@ import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { ModalState } from '$lib/modals/modalState.svelte'
 import type { LibraryPanelState } from '$lib/prepare/panelState.svelte'
 import type { PlotGroup } from './groups'
-import type { AnyPlotKit, PlotKit } from './shared/kit'
+import type { Decision, PlotKit } from '$lib/render/kit'
+import type { PlotHit, PlotState } from '$lib/render/chrome/hover'
+import type { StimulusInput } from './shared/stimulusSpace'
 import type { HighlightKind } from '$lib/data/highlightRef'
 import type { SyncKind, SyncValues } from './shared/plotSync.svelte'
 
@@ -19,7 +21,8 @@ export type DefaultPlotParams = {
 export const DEFAULT_PLOT_SIZE = {
   min: { w: 11, h: 10 },
   w: 12,
-  h: 12,
+  // One row over a square: the name band and the strip under the sheet take that row.
+  h: 13,
 } as const
 
 export type PlotItemContract<TType extends string, TSettings> = {
@@ -35,12 +38,19 @@ export type PlotItemContract<TType extends string, TSettings> = {
 }
 
 /**
- * What a plot draws: a kit and its plain input. The single "what does this plot
- * draw" view-model: the screen container and the export modal both render it
- * through the one canvas host, so they can never drift.
+ * A scene kit as the host holds it: input, hit target and state widened to
+ * unknown. A concrete kit is assignable because PlotKit declares its members
+ * as methods.
  */
-export type PlotView<I = any, M = unknown> = {
-  kit: AnyPlotKit
+export type ViewKit = PlotKit<unknown, Decision, PlotHit<unknown>, PlotState<unknown>>
+
+/**
+ * What a plot draws: a scene kit and its plain input. The single "what does
+ * this plot draw" view-model: the board, the export preview and the exported
+ * file all draw it through the one plot host, so they can never drift.
+ */
+export type PlotView<I = unknown, M = unknown> = {
+  kit: ViewKit
   input: I
   /**
    * `false` when the plot has data-independent reasons to show the loading /
@@ -49,13 +59,15 @@ export type PlotView<I = any, M = unknown> = {
   hasData?: boolean
   /** Values the plot's sync offers need beyond the input (sync keys, data maxima); export ignores it. */
   meta?: M
+  /** The stimulus the host plays and shows: the same object as the input's stimulus part. */
+  stimulus?: StimulusInput
 }
 
 /** A view of `kit`, its input checked against the kit's own. */
-export function plotView<I, M = undefined>(
-  kit: PlotKit<I, any, any, any, any>,
+export function plotView<I, D extends Decision, T, M = undefined>(
+  kit: PlotKit<I, D, PlotHit<T>, PlotState<T>>,
   input: I,
-  options: { meta?: M; hasData?: boolean } = {}
+  options: { meta?: M; hasData?: boolean; stimulus?: StimulusInput } = {}
 ): PlotView<I, M> {
   return { kit, input, ...options }
 }
@@ -75,9 +87,9 @@ export type PlotViewContext = {
  * Declares how a plot derives its view from (engine, settings). The single
  * derivation for BOTH hosts: the generic screen container (`PlotContainer`)
  * derives through it via `usePlotData`, and the generic download modal renders
- * it directly — no per-plot container or export component exists.
+ * it directly: no per-plot container or export component exists.
  */
-export type PlotViewConfig<TSettings, TView extends PlotView<object> = PlotView> = {
+export type PlotViewConfig<TSettings, TView extends PlotView<object> = PlotView<object>> = {
   /**
    * Returns the view-model, or `null` when the plot has nothing to draw (no
    * spatial data, no fixations) — the host then renders nothing. `ctx` carries
@@ -93,16 +105,6 @@ export type PlotViewConfig<TSettings, TView extends PlotView<object> = PlotView>
    * container then re-derives on width resize. Height never re-derives.
    */
   viewDependsOnWidth?: boolean
-  /**
-   * View-only settings (e.g. `highlights`): `settings` lists the keys
-   * `deriveView` never reads, so a change to them never re-derives; `input` maps
-   * them to the input part they feed, merged over `view.input` on screen and in
-   * export alike.
-   */
-  viewOnly?: {
-    settings: readonly string[]
-    input: (settings: TSettings, engine: DataEngine) => Partial<TView['input']>
-  }
 }
 
 /**
@@ -420,7 +422,7 @@ export function paneSectionKey(entry: PaneSectionEntry): string {
 export type PlotDefinition<
   TType extends string,
   TSettings,
-  TView extends PlotView<object> = PlotView,
+  TView extends PlotView<object> = PlotView<object>,
   TParams extends DefaultPlotParams = DefaultPlotParams,
 > = {
   type: TType
@@ -434,7 +436,7 @@ export type PlotDefinition<
   getDefaultSettings: (params?: TParams) => TSettings
   /**
    * Grid sizing in grid units — pure data. Omitted values fall back to
-   * {@link DEFAULT_PLOT_SIZE} (min 11×10, default 12×12); most plots omit
+   * {@link DEFAULT_PLOT_SIZE} (min 11×10, default 12×13); most plots omit
    * the whole field.
    */
   size?: {
@@ -518,14 +520,14 @@ export type PlotRuntime<TSettings> = Pick<
 export type DefinedPlot<
   TType extends string,
   TSettings,
-  TView extends PlotView<object> = PlotView,
+  TView extends PlotView<object> = PlotView<object>,
   TParams extends DefaultPlotParams = DefaultPlotParams,
 > = PlotDefinition<TType, TSettings, TView, TParams> & { readonly requiresMask: number }
 
 export function definePlot<
   TType extends string,
   TSettings,
-  TView extends PlotView<object> = PlotView,
+  TView extends PlotView<object> = PlotView<object>,
   TParams extends DefaultPlotParams = DefaultPlotParams,
 >(definition: PlotDefinition<TType, TSettings, TView, TParams>): DefinedPlot<TType, TSettings, TView, TParams> {
   const keys = definition.paneSections.map(paneSectionKey)

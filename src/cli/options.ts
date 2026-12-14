@@ -18,6 +18,8 @@ export const OPTIONS = {
   codebook: { type: 'boolean', default: false },
   decimal: { type: 'string', default: '.' },
   out: { type: 'string' },
+  plot: { type: 'string' },
+  dpi: { type: 'string', default: '96' },
   prompt: { type: 'string', multiple: true, default: [] as string[] },
   lenient: { type: 'boolean', default: false },
   classification: { type: 'string' },
@@ -62,6 +64,17 @@ export function runProblems({ format, decimal, start, end, during, rows, codeboo
   // Only two literal times can be compared before the data are read.
   const [s, e] = [bounds.start, bounds.end]
   if (s && e && !s.event && !e.event && e.ms > 0 && e.ms <= s.ms) problems.push(`--end ${end} is not after --start ${start}.`)
+  return problems
+}
+
+/** Every problem with plot's option values. */
+export function plotProblems({ out, dpi }: Values): string[] {
+  const problems: string[] = []
+  // A figure is a file; the SVG is printed only when asked for (a PNG is binary, and an SVG fills a context).
+  if (out === undefined) problems.push('--out is needed: a file.svg or file.png, or - to print the SVG.')
+  if (out !== undefined && /\.[^./\\]+$/.test(out) && !/\.(svg|png)$/i.test(out))
+    problems.push(`--out ends in .svg or .png: the file name says which, not ${out}.`)
+  if (!(Number(dpi) >= 72)) problems.push(`--dpi is 72 or more, not ${dpi}.`)
   return problems
 }
 

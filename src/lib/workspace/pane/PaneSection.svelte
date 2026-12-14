@@ -38,12 +38,8 @@
     flex-direction: column;
   }
 
-  /* Sections of one stage follow each other with a small gap, no rule: the
-     stage heading groups them, the space tells one subject from the next. */
-  .pane-section:not(:first-child) {
-    margin-top: 8px;
-  }
-
+  /* Sections of one stage follow each other on the row pitch, no rule and
+     no gap: the stage heading groups them. */
   .pane-section.titled {
     padding-top: 8px;
   }

@@ -456,7 +456,7 @@ describe('the loading card', () => {
   const none = { download: null, reading: null, downloadOrigin: null }
 
   it('starts, downloads, reads, then classifies', () => {
-    expect(loadingProgress(none, null)).toMatchObject({ phase: 'start', title: 'Starting GazePlotter', amount: null, fraction: null })
+    expect(loadingProgress(none, null)).toMatchObject({ phase: 'start', title: 'Starting', amount: null, fraction: null })
     const download = loadingProgress({ download: { source: 'data.csv from osf.io', loaded: 1024, total: 4096, waiting: null }, reading: null, downloadOrigin: 'initial' }, { done: 1, total: 4 })
     expect(download).toMatchObject({ phase: 'download', title: 'Downloading data', source: 'data.csv from osf.io', fraction: 0.25, skippable: true })
     expect(amountLine(download, 1024)).toBe('1.0 of 4.0 KiB')

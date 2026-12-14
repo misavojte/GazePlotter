@@ -15,7 +15,7 @@ import type { MetricMatrixPlotSettings } from './types'
  * metric value, with no-data / not-usable cells rendered visually distinct from
  * low values. The un-reduced, per-participant consumer of a scalar instance: a
  * researcher scans the whole grid to see which recordings are trustworthy.
- * Draws through the shared `matrixKit`; no figure of its own.
+ * Draws through the shared matrix scene kit; no figure of its own.
  */
 export const metricMatrixDefinition = definePlot<
   'metricMatrix',
@@ -43,7 +43,7 @@ export const metricMatrixDefinition = definePlot<
         {
           kind: 'colorScale',
           key: 'colorScale',
-          palette: 'blues',
+          palette: 'ylorrd',
         },
         ...outOfBoundsFields({ range: (s: { scaleRange: readonly number[] }) => s.scaleRange }),
       ],
@@ -56,7 +56,7 @@ export const metricMatrixDefinition = definePlot<
   getDefaultSettings: (params = {}) => ({
     hideEmptyParticipants: false,
     metricInstanceIds: [METRIC_MATRIX_DEFAULTS.defaultMetricId],
-    colorScale: paletteScale('blues'),
+    colorScale: paletteScale('ylorrd'),
     // `0 = Auto`; the scaleRange field writes an explicit [min, max] here. Must
     // be materialised (the scaleRange field carries no self-default) or
     // registration throws for the whole registry.

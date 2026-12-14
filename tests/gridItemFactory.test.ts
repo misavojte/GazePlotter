@@ -17,7 +17,7 @@ describe('gridItemFactory', () => {
       x: 0,
       y: 0,
       w: 12,
-      h: 12,
+      h: 13,
       min: { w: 11, h: 10 },
     })
     expect(item.settings).toMatchObject({

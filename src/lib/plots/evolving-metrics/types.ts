@@ -3,7 +3,7 @@ import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { ParticipantScope } from '$lib/data/types'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 
 export type EvolvingMetricsSettings = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number

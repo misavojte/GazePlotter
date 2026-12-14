@@ -69,6 +69,14 @@ export const COMMAND_TEXT = {
     example: 'gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out recordings.csv',
     agent: 'notes on stderr say which recordings were left out and why; `--metrics` is required',
   },
+  plot: {
+    synopsis: ['<study>', 'One plot as a figure, from a plot line: SVG (marks and text stay editable) or PNG'],
+    help: `  --do <line|file|->  plot [<name> =] <type> [key=value ...] (help plots); other lines change the study in memory first. --plot <name> picks one of several
+  --out <file.svg|file.png|->  Needed: the extension says which, - prints the SVG. --dpi <n> sets a PNG's resolution (default: 96)
+`,
+    example: `gazeplotter plot study.gazeplotter --do "plot scarf stimuli='Map A' timeline=relative" --out scarf.svg`,
+    agent: 'a figure the user can open or edit, written to --out (an SVG is large: do not print it with --out -); `help plots <type>` says what a plot takes; the picture of a stimulus is not drawn, its data are',
+  },
   help: {
     synopsis: ['[topic]', 'The commands and their options; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
     help: '',

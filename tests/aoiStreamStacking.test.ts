@@ -6,12 +6,17 @@
  * every metric, overlap or not, with the values they always had.
  */
 import { beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { plotView } from '$lib/plots/definePlot'
 import { resolve } from 'node:path'
 import { makeTestEngine } from './helpers/testEngine'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import { getAoiStreamPlotData, listEntries } from '$lib/plots/aoi-stream/core/transformer'
-import { aoiStreamKit } from '$lib/plots/aoi-stream/core/kit'
+import { prepare } from '$lib/plots/aoi-stream/core/scenePrepare'
+import { aoiStreamSceneKit } from '$lib/plots/aoi-stream/core/sceneKit'
+import { isRefusal } from '$lib/render/chrome/placeholder'
+import { createTypesetter, openFont } from '$lib/render/text/font'
 import { aoiStreamInput } from '$lib/plots/aoi-stream/core/view'
 import { aoiStreamPlotDefinition } from '$lib/plots/aoi-stream/definition'
 import type { AoiStreamPlotSettings } from '$lib/plots/aoi-stream/types'
@@ -91,10 +96,10 @@ describe('AOI Timeline stacking', () => {
   it('paints the refusal through the kit, so exports carry it', () => {
     const settings = { ...aoiStreamPlotDefinition.getDefaultSettings({ stimulusId: STIM }), alignment: 'stream' as const }
     const input = aoiStreamInput(overlapping(), settings)
-    const chrome = aoiStreamKit.chrome
-    if (!chrome) throw new Error('no chrome')
-    const { placeholder } = chrome(input, { width: 400, height: 300, margin: 0 })
-    expect(placeholder).toEqual({ message: 'AOI 1 and AOI 2 share 1 fixation. This plot needs one AOI per fixation.', steps: [LAYOUT_STEP] })
+    const bytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
+    const text = createTypesetter(openFont(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)))
+    const d = aoiStreamSceneKit.decide(input, { width: 400, height: 300, text })
+    expect(isRefusal(d) ? d.refusal : null).toEqual({ message: 'AOI 1 and AOI 2 share 1 fixation. This plot needs one AOI per fixation.', steps: [LAYOUT_STEP] })
   })
 })
 
@@ -191,13 +196,8 @@ describe('AOI Timeline on a stimulus with a picture', () => {
     expect(narrow.entries.map(s => s.id)).toEqual([-1, -2])
     expect(narrow.listed.has(aoi(-2))).toBe(false)
     const plotSettings: AoiStreamPlotSettings = { ...aoiStreamPlotDefinition.getDefaultSettings(), ...settings }
-    const chrome = aoiStreamKit.chrome
-    if (!chrome) throw new Error('the kit has chrome')
-    const legend = chrome(
-      { data: narrow, settings: plotSettings, colorValueRange: [0, 0] },
-      { width: 800, height: 400, margin: 0 }
-    ).legendItems.map(i => i.identifier)
-    expect(legend).not.toContain(aoi(-2))
+    const narrowInput = { data: narrow, settings: plotSettings, colorValueRange: [0, 0] as [number, number] }
+    expect(Array.from(prepare(narrowInput).legend.refs)).not.toContain(aoi(-2))
 
     // The legend channel's input: the group's union, entries in their order.
     const spec = aoiStreamPlotDefinition.sync?.find(s => s.channel === 'aoi-stream-legend')
@@ -205,7 +205,7 @@ describe('AOI Timeline on a stimulus with a picture', () => {
     const synced = listEntries(narrow, full.listed)
     expect(synced.series.slice(-2).map(s => s.id)).toEqual([-1, -2])
     expect([...(synced.series.at(-1)?.values ?? [])].every(v => v === 0)).toBe(true)
-    const view = { kit: aoiStreamKit, input: { data: narrow, settings: plotSettings, colorValueRange: [0, 0] as [number, number] } }
+    const view = plotView(aoiStreamSceneKit, narrowInput)
     expect(spec.input(view, full.listed).data?.series.map(s => s.id)).toEqual(synced.series.map(s => s.id))
   })
 })

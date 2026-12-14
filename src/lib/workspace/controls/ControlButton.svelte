@@ -21,8 +21,11 @@
     side?: 'left' | 'right' | 'top' | 'bottom'
     /** Render the label as text beside the icon instead of a tooltip. */
     showLabel?: boolean
+    /** A toggle's state: on or off (unset for a plain button). */
+    pressed?: boolean
     /** A short visible name beside the icon; the tooltip keeps `label`. */
     caption?: string
+    filled?: boolean
     /** Text in place of an icon (e.g. the zoom percentage). */
     text?: string
     /** Menu search box placeholder; no search box when unset. */
@@ -38,7 +41,9 @@
     disabled = false,
     side = 'right',
     showLabel = false,
+    pressed,
     caption,
+    filled = false,
     text,
     search,
     menuWidth,
@@ -66,15 +71,20 @@
 <button
   type="button"
   class="control"
+  class:filled
   class:with-label={showLabel || caption !== undefined}
   class:with-text={text !== undefined}
   onclick={handleClick}
   {disabled}
   aria-label={label}
+  aria-pressed={pressed}
   use:tooltipAction={{
     content: label,
     position: side,
-    disabled: isMenuVisible || showLabel,
+    // Stacked in the panel's rail: said beside the panel, as its rows.
+    beside: side === 'right' ? '[data-pane]' : undefined,
+    // A caption that says it all needs no tooltip to repeat it.
+    disabled: isMenuVisible || showLabel || caption === label,
   }}
   use:contextMenuAction={{
     items: hasMenu ? menuItems : undefined,
@@ -82,7 +92,6 @@
     horizontalAlign: side === 'top' ? 'center' : 'start',
     verticalAlign: side === 'top' ? 'end' : undefined,
     offset: 14,
-    slideFrom: side === 'left' || side === 'right' ? 'left' : 'top',
     search,
     width: menuWidth,
     maxHeight: menuMaxHeight,
@@ -106,13 +115,14 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: none;
     border-radius: var(--rounded-md);
     background: transparent;
     color: var(--c-darkgrey);
+    font-family: inherit;
     cursor: pointer;
     transition:
       background-color var(--transition-fast) ease,
@@ -121,7 +131,7 @@
 
   .control:hover:not(:disabled),
   .control:focus-visible {
-    background-color: var(--c-lightgrey);
+    background-color: var(--c-well);
     color: var(--c-black);
   }
 
@@ -132,6 +142,12 @@
 
   .control:active:not(:disabled) {
     background-color: var(--c-grey);
+  }
+
+  /* A toggle that is on holds the hover tint. */
+  .control[aria-pressed='true'] {
+    background-color: var(--c-well);
+    color: var(--c-black);
   }
 
   .control:disabled {
@@ -160,5 +176,20 @@
     font-weight: 500;
     color: var(--c-black);
     font-variant-numeric: tabular-nums;
+  }
+  /* The panel's foot pill: from a row's left edge (x = 8), its icon on the
+     icon column (centre 28) and its caption on the text column (56), as the
+     rows above it. */
+  .control.filled,
+  .control.filled:hover:not(:disabled) {
+    gap: 20px;
+    height: 36px;
+    padding: 0 16px 0 12px;
+    border-radius: 999px;
+    background: var(--c-black);
+    color: var(--c-white);
+  }
+  .control.filled:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--c-black) 86%, var(--c-white));
   }
 </style>

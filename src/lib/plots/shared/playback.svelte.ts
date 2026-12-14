@@ -2,7 +2,7 @@
  * A PLAYER's end of the playback clock (playbackClock.svelte.ts), for plots
  * that declare `playback` (Scanpath, Fixation Heatmap): the clock
  * the platform holds (`plotHost.svelte.ts`), and the shell-side state (span,
- * rest time) that `components/PlaybackFigure.svelte` hands its
+ * rest time) that the plot host (`host/plotDriver.svelte.ts`) hands its
  * kit. The pane fields live in playbackFields.ts, so plot definitions import
  * no clock code. Export has no clock: it draws the moment saved with the plot
  * (`playTime`), else the rest the screen parks at.

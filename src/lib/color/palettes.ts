@@ -88,21 +88,21 @@ export const COLOR_FALLBACKS = {
  * read as a non-fixation. The AOI colour picker offers exactly these.
  */
 export const AOI_PALETTE: readonly { color: string; name: string }[] = [
-  { color: '#e6194b', name: 'red' },
-  { color: '#f58231', name: 'orange' },
-  { color: '#ffe119', name: 'yellow' },
-  { color: '#bfef45', name: 'lime' },
-  { color: '#3cb44b', name: 'green' },
-  { color: '#42d4f4', name: 'cyan' },
-  { color: '#4363d8', name: 'blue' },
-  { color: '#911eb4', name: 'purple' },
-  { color: '#f032e6', name: 'magenta' },
-  { color: '#800000', name: 'maroon' },
-  { color: '#9a6324', name: 'brown' },
-  { color: '#808000', name: 'olive' },
-  { color: '#469990', name: 'teal' },
-  { color: '#000075', name: 'navy' },
-  { color: '#fabed4', name: 'pink' },
+  { color: '#e5484d', name: 'red' },
+  { color: '#f7851b', name: 'orange' },
+  { color: '#f5c518', name: 'yellow' },
+  { color: '#a3d64a', name: 'lime' },
+  { color: '#30a46c', name: 'green' },
+  { color: '#3cc0e0', name: 'cyan' },
+  { color: '#3e63dd', name: 'blue' },
+  { color: '#8e4ec6', name: 'purple' },
+  { color: '#d6409f', name: 'magenta' },
+  { color: '#8c2a3c', name: 'maroon' },
+  { color: '#a8703f', name: 'brown' },
+  { color: '#8a8f2a', name: 'olive' },
+  { color: '#12a594', name: 'teal' },
+  { color: '#27367f', name: 'navy' },
+  { color: '#f4a6c6', name: 'pink' },
 ]
 
 /**

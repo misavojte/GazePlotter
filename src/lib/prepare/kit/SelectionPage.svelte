@@ -48,10 +48,10 @@
   }
 </script>
 
-<Screen trail={[{ label: allLabel, onselect: () => selections.close() }]} current={selection.name} showTitle={false}>
+<Screen back={{ label: allLabel, onselect: () => selections.close() }} current={selection.name}>
   <div class="sheet">
     <PaneSection>
-      <NameField title value={selection.name} label="Name" oncommit={to => rename(to)} />
+      <NameField value={selection.name} label="Name" oncommit={to => rename(to)} />
     </PaneSection>
     <PaneSection title={plural(members.length, one, many)} body="list">
       {#if members.length === 0 && selection.absent.length === 0}

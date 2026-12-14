@@ -8,13 +8,14 @@ import {
 } from './layout'
 import {
   placeInViewport,
+  computePlacement,
+  VIEWPORT_PADDING,
   attachOutsideDismiss,
   computeZIndex,
 } from '$lib/shared/placement'
 import type { Position, Alignment } from '$lib/shared/placement'
 import type {
   ContextMenuOptions,
-  SlideFrom,
 } from './types'
 import { DEFAULT_OFFSET, MENU_SELECTOR } from './const'
 import type { GazePlotterSession } from '$lib/session'
@@ -25,7 +26,6 @@ interface InternalState {
   vAlign: Alignment
   hAlign: Alignment
   offset: number
-  slideFrom: SlideFrom
   disabled: boolean
 }
 
@@ -39,7 +39,6 @@ const resolveInternalState = (
   vAlign: options.verticalAlign ?? previous?.vAlign ?? 'start',
   hAlign: options.horizontalAlign ?? previous?.hAlign ?? 'start',
   offset: options.offset ?? previous?.offset ?? DEFAULT_OFFSET,
-  slideFrom: options.slideFrom ?? previous?.slideFrom ?? 'top',
   disabled: options.disabled ?? previous?.disabled ?? false,
 })
 
@@ -126,13 +125,20 @@ const contextMenuAction = (
         ? { ...baseSize, width: options.width }
         : baseSize
     const { left, top } = placeInViewport(rect, menuSize, state)
+    // Above its anchor (opened upward, or pushed up by the window's foot), the
+    // menu hangs from the bottom edge it asked for, kept in the window: the
+    // edge then holds against the anchor, and a list taller than the room
+    // above scrolls instead of covering the anchor.
+    const rises = top < rect.top
+    const asked = computePlacement(rect, menuSize, state.position, state.offset, state.hAlign, state.vAlign)
+    const bottom = Math.min(asked.y + menuSize.height, window.innerHeight - VIEWPORT_PADDING)
 
     menu.update({
       items: options.items,
       content: options.content,
       x: left,
-      y: top,
-      slideFrom: state.slideFrom,
+      y: rises ? bottom : top,
+      rises,
       selectionMode: options.selectionMode,
       width: options.width,
       search: options.search,

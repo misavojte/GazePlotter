@@ -34,7 +34,7 @@ export const transitionMatrixDefinition = definePlot<
         {
           kind: 'colorScale',
           key: 'colorScale',
-          palette: 'blues',
+          palette: 'ylorrd',
         },
         ...outOfBoundsFields(),
       ],
@@ -43,7 +43,6 @@ export const transitionMatrixDefinition = definePlot<
   ],
   view: {
     deriveView: deriveTransitionMatrixView,
-    viewOnly: { settings: ['highlights'], input: s => ({ highlights: s.highlights ?? [] }) },
   },
   highlights: ['aoi'],
   onCommand: reconcileHighlights<TransitionMatrixPlotSettings>((engine, s) => aoiLayerHighlights(engine, s.stimulusId)),
@@ -67,7 +66,7 @@ export const transitionMatrixDefinition = definePlot<
     stimuliColorValueRanges: [],
     metricInstanceIds: ['transitionCount-fix'],
     ...OUT_OF_BOUNDS_DEFAULTS,
-    colorScale: paletteScale('blues'),
+    colorScale: paletteScale('ylorrd'),
     hideNoAoi: false,
   }),
   requires: ['eyeMovements'],

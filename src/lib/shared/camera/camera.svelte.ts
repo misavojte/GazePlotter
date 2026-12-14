@@ -55,6 +55,9 @@ export type CameraOptions = {
   initial?: View
 }
 
+const sameView = (a: View, b: View) =>
+  Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-4
+
 export class Camera {
   #x = $state(0)
   #y = $state(0)
@@ -66,11 +69,14 @@ export class Camera {
   #animation: number | null = null
   /** Where a running animation ends, so repeated steps build on it. */
   #target: View | null = null
+  /** The zoom of `#target`, for readers that follow it (see `restingZoom`). */
+  #targetZoom = $state<number | null>(null)
   #grab = $state.raw<Point | null>(null)
   /** The view is a fit (or one is waiting for a size): a resize refits. */
   #fitted = false
   /** What the fit shows: null for the whole content. */
   #fitBounds: Bounds | null = null
+  #visit: { from: View; at: View } | null = null
   #o: CameraOptions
   /** Two fingers are down (set by the surface): a surface's own gestures wait. */
   pinching = false
@@ -92,6 +98,10 @@ export class Camera {
   }
   get zoom(): number {
     return this.#zoom
+  }
+  /** The zoom the view is at, or is on its way to: constant through an animation. */
+  get restingZoom(): number {
+    return this.#targetZoom ?? this.#zoom
   }
 
   /** The frame's size, reactive; null before it is laid out. */
@@ -161,6 +171,7 @@ export class Camera {
     ).matches
     if (!raf || reduced) return this.#set(to)
     this.#target = to
+    this.#targetZoom = to.zoom
     const start = globalThis.performance.now()
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / ms)
@@ -171,7 +182,7 @@ export class Camera {
         zoom: from.zoom + (to.zoom - from.zoom) * k,
       })
       if (t < 1) this.#animation = raf(step)
-      else this.#animation = this.#target = null
+      else this.#animation = this.#target = this.#targetZoom = null
     }
     this.#animation = raf(step)
   }
@@ -244,10 +255,38 @@ export class Camera {
   }
 
   /**
+   * A closer look with a way back: `bounds` fitted, and the view it left
+   * kept. `comeBack` returns there, unless the view has moved since (then
+   * the user has gone somewhere of their own and stays).
+   */
+  visit(bounds: Bounds): void {
+    const from = this.#origin()
+    this.fit(bounds)
+    this.#visit = { from, at: this.#resting() }
+  }
+
+  comeBack(): void {
+    const visit = this.#visit
+    this.#visit = null
+    if (visit && sameView(this.#resting(), visit.at)) this.animateTo(visit.from)
+  }
+
+  /** Where the view is, or is on its way to. */
+  #resting(): View {
+    return this.#target ?? this.view
+  }
+
+  /** Where a new visit comes back to: the place the running one left, else here. */
+  #origin(): View {
+    const visit = this.#visit
+    return visit && sameView(this.#resting(), visit.at) ? visit.from : this.view
+  }
+
+  /**
    * The least pan, same zoom, that brings a world rectangle clear of the
    * chrome (`insets`), as a map moves a picked place out from under its
    * panel: nothing moves when it already shows. A rectangle larger than the
-   * room shows from its top left.
+   * room shows from its top left. A visit: `comeBack` undoes the pan.
    */
   uncover(rect: Bounds): void {
     const size = this.size
@@ -263,7 +302,9 @@ export class Camera {
     const x = axis(this.#x, rect.left, rect.right, size.width, insets.left, insets.right)
     const y = axis(this.#y, rect.top, rect.bottom, size.height, insets.top, insets.bottom)
     if (x === this.#x && y === this.#y) return
+    const from = this.#origin()
     this.animateTo({ zoom, x, y })
+    this.#visit = { from, at: this.#resting() }
   }
 
   /** A world rectangle to the frame's middle, same zoom. */
@@ -283,11 +324,15 @@ export class Camera {
     if (!(event.ctrlKey || event.metaKey)) return false
     event.preventDefault()
     if (!this.#frame) return true
+    const from = this.#zoom
     this.#fitted = false
     this.#stop()
     const px = this.#pixels(event.deltaY, event.deltaMode)
     const anchor = this.#toFrame({ x: event.clientX, y: event.clientY })
-    const zoom = this.#zoom * Math.exp(-px * WHEEL_RATE)
+    const { min, max } = this.limits
+    const zoom = clamp(from * Math.exp(-px * WHEEL_RATE), min, max)
+    // Every step lands at once, as the Shift pan does: the content stays under the
+    // fingers and the system's own momentum is the only motion.
     this.#set(this.#clamped(this.#around(this.view, zoom, anchor)))
     return true
   }
@@ -297,7 +342,10 @@ export class Camera {
     event.preventDefault()
     const dx = this.#pixels(event.deltaX, event.deltaMode)
     const dy = this.#pixels(event.deltaY, event.deltaMode)
-    if (event.shiftKey && dx === 0) this.panBy(-dy, 0)
+    // Shift pans sideways only, by the stronger axis: a trackpad's first
+    // events of a gesture carry a little of both before the system settles
+    // on one, and those must not pan down.
+    if (event.shiftKey) this.panBy(Math.abs(dy) > Math.abs(dx) ? -dy : -dx, 0)
     else this.panBy(-dx, -dy)
   }
 
@@ -401,7 +449,7 @@ export class Camera {
   #stop(): void {
     if (this.#animation !== null)
       globalThis.cancelAnimationFrame?.(this.#animation)
-    this.#animation = this.#target = null
+    this.#animation = this.#target = this.#targetZoom = null
   }
 
   #centre(): Point | null {

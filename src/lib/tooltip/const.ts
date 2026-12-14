@@ -10,6 +10,11 @@ export const TOOLTIP_ANIMATION_DURATION = 200
 /** Debounce delay for showing/hiding the tooltip in ms */
 export const TOOLTIP_DEBOUNCE_DELAY = 150
 
+/** How long the pointer rests on a control before its first tooltip shows,
+ *  in ms. A pointer passing over a toolbar raises none; once one shows, the
+ *  next control's follows at the debounce delay. */
+export const TOOLTIP_REST_DELAY = 450
+
 /** Default offset from the trigger element in pixels */
 export const TOOLTIP_DEFAULT_OFFSET = 10
 

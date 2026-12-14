@@ -5,7 +5,7 @@ import {
   type TooltipState,
   type TooltipStateType,
 } from './tooltipState.svelte'
-import { TOOLTIP_DEFAULT_OFFSET, WIDTH_ESTIMATION } from './const'
+import { TOOLTIP_DEFAULT_OFFSET, TOOLTIP_REST_DELAY, WIDTH_ESTIMATION } from './const'
 import type { Action } from 'svelte/action'
 import {
   estimateTextWidth,
@@ -26,6 +26,11 @@ export interface TooltipActionOptions {
   /** Only while the node's own text is cut off (an ellipsed name): the
    *  tooltip then shows the whole of it. */
   whenClipped?: boolean
+  /** A selector for an ancestor the tooltip stands outside of: on `position`'s
+   *  axis it keeps its gap from that ancestor's edge, on the other it stays
+   *  centred on the node. A panel's rows say what they do beside the panel,
+   *  never over their neighbours. Without such an ancestor, the node alone. */
+  beside?: string
 }
 
 const normalizeContent = (content: TooltipActionOptions['content']) =>
@@ -35,15 +40,15 @@ const normalizeContent = (content: TooltipActionOptions['content']) =>
     line wrapping — a sentence capped at the max width wraps to several
     lines, and a top-positioned tooltip placed with a one-line estimate
     would extend down over the very element it explains. */
-const estimateTooltipHeight = (
+export const estimateTooltipHeight = (
   content: TooltipRow[],
   width: number
 ): number => {
   // One line is 11px over --leading-normal (15.4px); each item adds 3px of
   // padding top and bottom, and the box 2px of padding and a 1px border.
-  // Rounded up, since a short estimate is what lets the box cover its own
-  // trigger.
-  const LINE_HEIGHT = 16
+  // Exact, not rounded up: a tooltip above its trigger is placed by this
+  // height, so any excess shows as a wider gap.
+  const LINE_HEIGHT = WIDTH_ESTIMATION.FONT_SIZE * 1.4
   const ITEM_PADDING = 6
   const BOX_EDGES = 6
   const usable = Math.max(width - WIDTH_ESTIMATION.PADDING, 20)
@@ -91,17 +96,39 @@ export const placeTooltip = (
 ): TooltipStateType => {
   const content = normalizeContent(options.content)
   const width = options.width ?? estimateTooltipWidth(content)
+  const height = estimateTooltipHeight(content, width)
+  const position = options.position ?? 'top'
+  const vAlign = options.verticalAlign ?? 'center'
   const { left, top } = placeInViewport(
     anchor,
-    { width, height: estimateTooltipHeight(content, width) },
+    { width, height },
     {
-      position: options.position ?? 'top',
+      position,
       offset: options.offset ?? TOOLTIP_DEFAULT_OFFSET,
       hAlign: options.horizontalAlign ?? 'center',
-      vAlign: options.verticalAlign ?? 'center',
+      vAlign,
     }
   )
-  return { content, x: left, y: top, width }
+  // The height is an estimate until the box is drawn, so the box hangs
+  // from the line the placement holds: its bottom above the anchor, its
+  // middle beside it. A wrapped line then never moves it off its gap.
+  const rise =
+    position === 'top' ? 1
+    : position === 'bottom' ? 0
+    : vAlign === 'center' ? 0.5
+    : vAlign === 'end' ? 1
+    : 0
+  return { content, x: left, y: top + rise * height, width, rise }
+}
+
+/** The node's box, or on `position`'s axis the box of the ancestor it stands beside. */
+const anchorOf = (node: HTMLElement, options: TooltipActionOptions): DOMRect => {
+  const own = node.getBoundingClientRect()
+  const lane = options.beside ? node.closest(options.beside)?.getBoundingClientRect() : undefined
+  if (!lane) return own
+  return options.position === 'left' || options.position === 'right'
+    ? new DOMRect(lane.left, own.top, lane.width, own.height)
+    : new DOMRect(own.left, lane.top, own.width, lane.height)
 }
 
 /** The node's text is cut off: wider than its own box. */
@@ -129,7 +156,8 @@ const tooltipAction = (
       tooltip()?.update(null)
       return
     }
-    tooltip()?.update(placeTooltip(node.getBoundingClientRect(), options))
+    const state = tooltip()
+    state?.update(placeTooltip(anchorOf(node, options), options), state.current ? undefined : TOOLTIP_REST_DELAY)
   }
 
   const hide = () => {

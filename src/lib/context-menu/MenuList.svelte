@@ -13,7 +13,7 @@
     isMenuFlyoutItem,
   } from './types'
   import { MENU_MAX_HEIGHT } from './const'
-  import { flyoutPlacement } from './layout'
+  import { flyoutPlacement, listMaxHeight } from './layout'
   import MenuList from './MenuList.svelte'
   import MenuPanel from './MenuPanel.svelte'
 
@@ -44,6 +44,10 @@
 
   const contextMenuState = useContextMenu()
 
+  // A list where some rows carry an icon keeps one text column: a row
+  // without one leaves the icon's place empty.
+  const iconColumn = $derived(items.some(it => !isMenuDivider(it) && it.icon !== undefined))
+
   // The open flyout on this level, placed when its row was clicked.
   let open = $state<{ label: string; x: number; y: number; width: number } | null>(null)
 
@@ -66,9 +70,11 @@
       it.onAction?.()
     }
 
+    // Only a choice marks what was chosen; an action row (a flyout's parent
+    // too) shows its open state alone.
     if (selectionMode === 'checkbox') {
       it.isHighlighted = !it.isHighlighted
-    } else {
+    } else if (selectionMode === 'radio') {
       highlightMenuItem(items, it.label)
     }
 
@@ -129,13 +135,15 @@
             <span class="thumbnail" aria-hidden="true">{@html it.thumbnail}</span>
           {:else if !showIndicator && it.icon}
             {@const Icon = it.icon}
-            <Icon size={'1em'} strokeWidth={1} />
+            <span class="icon" aria-hidden="true"><Icon size={16} strokeWidth={1.75} /></span>
+          {:else if !showIndicator && iconColumn}
+            <span class="icon" aria-hidden="true"></span>
           {/if}
           {#if it.disabled && it.disabledReason}
             <span class="item-body">
               <span class="item-label" use:tooltipAction={{ content: it.label ?? '', whenClipped: true }}>{it.label}</span>
               <span class="item-detail reason">
-                <CircleAlert size={11} strokeWidth={2} aria-hidden="true" />{it.disabledReason}
+                <CircleAlert size={12} strokeWidth={2} aria-hidden="true" />{it.disabledReason}
               </span>
             </span>
           {:else if it.detail}
@@ -150,7 +158,7 @@
             <span class="item-aside">{it.aside}</span>
           {/if}
           {#if flyout}
-            <ChevronRight class="arrow" size={14} strokeWidth={2} aria-hidden="true" />
+            <ChevronRight class="arrow" size={16} strokeWidth={1.75} aria-hidden="true" />
           {/if}
         </button>
         {#if flyout && open && isOpen}
@@ -160,7 +168,7 @@
             y={open.y}
             zIndex={parentZIndex + 1}
             width={open.width}
-            maxHeight={`${MENU_MAX_HEIGHT}px`}
+            maxHeight={listMaxHeight(MENU_MAX_HEIGHT, open.y, false)}
           >
             {#if isMenuComponentItem(flyout)}
               {@const Flyout = flyout.component}
@@ -190,7 +198,7 @@
               close()
             }}
           >
-            <SecIcon size={13} strokeWidth={1.5} />
+            <SecIcon size={14} strokeWidth={1.75} />
           </button>
         {/if}
       </li>
@@ -205,47 +213,54 @@
     list-style: none;
   }
 
+  /* Every line of a menu starts where the rows' content does: the row's
+     4 px inset plus its 12 px padding. */
+  ul {
+    --menu-text-inset: 16px;
+  }
+
+  /* Inset like the rows' text, so a group break reads as air, not a rule. */
   li.divider {
     height: 1px;
     background: var(--c-border);
-    margin: 4px 0;
+    margin: 4px var(--menu-text-inset);
   }
 
-  /* A labelled divider: the heading of the items below it. */
+  /* A labelled divider: the heading of the items below it, in the pane's
+     sentence case, quieter than the items. */
   li.heading {
-    padding: 8px 12px 4px;
-    font-size: var(--text-xs);
+    padding: 10px var(--menu-text-inset) 4px;
+    font-size: var(--text-sm);
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    line-height: var(--leading-tight);
     color: var(--c-darkgrey);
   }
 
   li.heading:first-child {
-    padding-top: 4px;
+    padding-top: 6px;
   }
 
+  /* A plot glyph stands bare, as in the study pane's list, drawn at five
+     sixths (40 x 27): the picture is the cue, a frame would be one more box. */
   .thumbnail {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     width: 48px;
     height: 32px;
-    border-radius: var(--rounded);
-    background: var(--c-white);
-    box-shadow: inset 0 0 0 1px var(--c-border);
-    overflow: hidden;
+    margin: -2px -4px;
+    transform: scale(0.8333);
   }
 
-  /* A colour-scale swatch is its own shape: no card around it. */
+  /* A colour-scale swatch is its own shape, at its own size. */
   .thumbnail:has(> :global(svg[height='12'])) {
     height: 12px;
-    background: none;
-    box-shadow: none;
+    margin: 0;
+    transform: none;
   }
 
   button:disabled .thumbnail {
-    opacity: 0.5;
+    opacity: 0.45;
     filter: grayscale(1);
   }
 
@@ -258,35 +273,42 @@
 
   button:has(.thumbnail) {
     gap: 10px;
-    padding: 4px 8px;
+    padding: 6px 8px;
   }
 
+  /* One row: 32 px at least, the panel's field height, 8 px corners inside
+     the card's 4 px inset. */
   button[role='menuitem'] {
     background: none;
     border: none;
+    min-height: var(--field-height);
     padding: 6px 12px;
-    font-size: var(--text-md);
+    font: inherit;
     color: var(--c-black);
     cursor: pointer;
     text-align: left;
     display: flex;
     align-items: center;
-    gap: 8px;
-    transition: background var(--transition-fast) ease;
-    border-radius: var(--rounded-md);
+    gap: 10px;
+    transition: background-color var(--transition-fast) ease;
+    border-radius: var(--rounded-field);
     margin: 0 4px;
     width: calc(100% - 8px);
   }
 
   button[role='menuitem']:focus-visible {
-    outline: 2px solid var(--c-brand);
+    outline: 2px solid var(--c-info);
     outline-offset: -2px;
   }
 
-  button:hover:not(:disabled),
+  /* The state layer: the ink at the hover opacity, as on every button. */
+  button[role='menuitem']:hover:not(:disabled),
   button.active {
-    background: var(--c-lightgrey);
-    color: var(--c-black);
+    background: color-mix(in srgb, var(--c-black) calc(var(--state-hover) * 100%), transparent);
+  }
+
+  button[role='menuitem']:active:not(:disabled) {
+    background: color-mix(in srgb, var(--c-black) calc(var(--state-pressed) * 100%), transparent);
   }
 
   /* A disabled row (a taken option, an empty-state note) reads as unavailable. */
@@ -295,24 +317,37 @@
     cursor: default;
   }
 
+  .icon {
+    flex: none;
+    display: flex;
+    min-width: 16px;
+    color: var(--c-darkgrey);
+  }
+
+  button:hover:not(:disabled) .icon {
+    color: var(--c-black);
+  }
+
+  /* The chosen option: the one "on" colour, as in every check and radio. */
   button.selected {
-    background: color-mix(in srgb, var(--c-brand) 6%, var(--c-white));
+    background: color-mix(in srgb, var(--c-on) 8%, var(--c-white));
   }
 
   button.selected:hover,
   button.selected.active {
-    background: color-mix(in srgb, var(--c-brand) 10%, var(--c-white));
+    background: color-mix(in srgb, var(--c-on) 12%, var(--c-white));
   }
 
   button.selected:not(:has(.indicator)) {
-    color: var(--c-brand);
-    font-weight: 500;
+    color: var(--c-on);
+    font-weight: 600;
   }
 
   .indicator {
     flex-shrink: 0;
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
     border: 1.5px solid var(--c-midgrey);
     transition:
       background var(--transition-fast),
@@ -325,7 +360,7 @@
   }
 
   .indicator.radio.checked {
-    border-color: var(--c-brand);
+    border-color: var(--c-on);
   }
 
   .indicator.radio.checked::after {
@@ -337,11 +372,11 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--c-brand);
+    background: var(--c-on);
   }
 
   .indicator.checkbox {
-    border-radius: 2px;
+    border-radius: 3px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -350,14 +385,14 @@
   }
 
   .indicator.checkbox.checked {
-    background: var(--c-brand);
-    border-color: var(--c-brand);
+    background: var(--c-on);
+    border-color: var(--c-on);
   }
 
   .item-body {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 2px;
     min-width: 0;
     flex: 1;
   }
@@ -380,16 +415,18 @@
     padding: 8px 12px;
   }
 
+  /* A shortcut or count at the row's end: quiet, figures aligned. */
   .item-aside {
     margin-left: auto;
-    padding-left: 12px;
-    font-size: var(--text-2xs);
+    padding-left: 16px;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
     color: var(--c-darkgrey);
     white-space: nowrap;
   }
 
   .item-detail {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     font-family: var(--font-small);
     color: var(--c-darkgrey);
     line-height: var(--leading-tight);
@@ -399,7 +436,7 @@
   }
 
   button.selected .item-detail {
-    color: color-mix(in srgb, var(--c-brand) 70%, var(--c-darkgrey));
+    color: color-mix(in srgb, var(--c-on) 70%, var(--c-darkgrey));
   }
 
   li.has-secondary {
@@ -407,12 +444,12 @@
   }
 
   button[role='menuitem'].has-secondary {
-    padding-right: 32px;
+    padding-right: 36px;
   }
 
   .secondary-action {
     position: absolute;
-    right: 10px;
+    right: 8px;
     top: 50%;
     transform: translateY(-50%);
     opacity: 0;
@@ -420,15 +457,17 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 24px;
+    height: 24px;
     background: transparent;
     border: none;
-    border-radius: var(--rounded);
-    padding: 4px;
+    border-radius: 6px;
+    padding: 0;
     color: var(--c-darkgrey);
     cursor: pointer;
     transition:
       opacity var(--transition-fast) ease,
-      background var(--transition-fast) ease,
+      background-color var(--transition-fast) ease,
       color var(--transition-fast) ease;
   }
 
@@ -439,12 +478,12 @@
   }
 
   .secondary-action:hover {
-    background: var(--c-grey);
-    color: var(--c-brand);
+    background: color-mix(in srgb, var(--c-black) calc(var(--state-pressed) * 100%), transparent);
+    color: var(--c-black);
   }
 
   .secondary-action:focus-visible {
-    outline: 2px solid var(--c-brand);
+    outline: 2px solid var(--c-info);
     outline-offset: -2px;
     opacity: 1;
     pointer-events: auto;

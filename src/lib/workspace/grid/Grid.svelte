@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
   import GridItem from './GridItem.svelte'
   import Button from '$lib/shared/components/Button.svelte'
   import {
@@ -21,11 +20,11 @@
     duplicateGridItems,
   } from './itemCommands'
   import {
-    GridInteractionOverlay,
     type GridInteractionController,
   } from './interaction'
   import { responsive } from '../responsive.svelte'
   import { generateSelectionPath } from './selectionPath'
+  import { GRID_ITEM_HEADER_HEIGHT } from './const'
   import { useContextMenu, useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { exportFiguresModal } from '$lib/modals/definitions'
   import Copy from 'lucide-svelte/icons/copy'
@@ -36,21 +35,17 @@
   import ArrowDown from 'lucide-svelte/icons/arrow-down'
   import ArrowUp from 'lucide-svelte/icons/arrow-up'
   import Scan from 'lucide-svelte/icons/scan'
-  import { gridBoundsOf } from './pixels'
+  import { gridBoundsOf, tileRects } from './pixels'
+  import { contentScaleAt } from '$lib/render/placement'
   import type { Camera } from '$lib/shared/camera/camera.svelte'
   import { plotDataExport } from '../pane/dataExport'
   import ClipboardCopy from 'lucide-svelte/icons/clipboard-copy'
-  import type { PlotView } from '$lib/plots/definePlot'
-  import {
-    canCopyImages,
-    copyCanvasToClipboard,
-  } from '$lib/plots/shared/figureExport'
-  import FigureRenderHost from '$lib/modals/export/export-figures/FigureRenderHost.svelte'
-  import type { PlotExportProps } from '$lib/modals/export/export-figures/types'
+  import { canCopyImages, copyBlobToClipboard } from '$lib/plots/shared/figureExport'
+  import { exportFigure } from '$lib/plots/shared/host/exportFigure'
   import {
     deriveItemView,
     itemExportProps,
-    itemPlayback,
+    itemHighlights,
   } from '$lib/modals/export/export-figures/view'
   import { DEFAULT_CANVAS_EXPORT_MARGIN } from '$lib/modals/export/shared/helpers'
 
@@ -163,8 +158,6 @@
 
   interface Props {
     gridItems: AllGridTypes[]
-    /** The plots land one after another (after a load), not all at once. */
-    entrance?: boolean
     gridConfig: GridConfig
     gridHeight: number
     gridWidth: number
@@ -175,7 +168,6 @@
 
   const {
     gridItems,
-    entrance = false,
     gridConfig,
     gridHeight,
     gridWidth,
@@ -184,30 +176,15 @@
     camera,
   }: Props = $props()
 
-  // Entrance delays in reading order, fixed at mount: the camera pulls back
-  // first, then the plots land within ENTRANCE_SPREAD_MS whatever their count.
-  // Plots added later are not in the map and keep their own fade.
-  const ENTRANCE_START_MS = 350
-  const ENTRANCE_STEP_MS = 40
-  const ENTRANCE_SPREAD_MS = 400
-  const entranceDelays = untrack(() => {
-    const delays = new Map<number, number>()
-    if (!entrance) return delays
-    const order = [...gridItems].sort((a, b) => a.y - b.y || a.x - b.x)
-    const step =
-      order.length > 1
-        ? Math.min(ENTRANCE_STEP_MS, ENTRANCE_SPREAD_MS / (order.length - 1))
-        : 0
-    order.forEach((item, rank) =>
-      delays.set(item.id, ENTRANCE_START_MS + rank * step)
-    )
-    return delays
-  })
+  // How much the desk's lines (the selection's ring, the marquee) grow against
+  // the zoom: as the tiles' drawn chrome does, by the board's content scale.
+  const unzoom = $derived(contentScaleAt(camera.zoom) / camera.zoom)
 
   // The contour drawn around a multi-selection: how far outside the plots it
-  // runs, and how round its corners are.
+  // runs, and how round its corners are (the sheet's 14 px plus the margin,
+  // so the line runs parallel to the sheets it holds).
   const SELECTION_CONTOUR_MARGIN = 6
-  const SELECTION_CONTOUR_RADIUS = 26
+  const SELECTION_CONTOUR_RADIUS = 20
 
   const selectionPath = $derived(
     generateSelectionPath(
@@ -244,33 +221,22 @@
 
   const duplicatePlots = (ids: number[]) => duplicateGridItems(workspace, grid, ids, !responsive.isMobile)
 
-  // Copy as image: the figure export's off-screen render at twice screen
-  // resolution, onto the clipboard.
+  // Copy as image: the figure export at twice screen resolution, onto the clipboard.
   const COPY_DPI = 192
-  let copyJob = $state.raw<{
-    view: PlotView
-    playback: boolean
-    exportProps: PlotExportProps
-    resolve: (canvas: HTMLCanvasElement | null) => void
-  } | null>(null)
 
   function copyPlot(item: AllGridTypes): void {
-    if (copyJob) return
     const name = getPlotDisplayName(item.type)
     const view = deriveItemView(engine, item)
-    const canvas = new Promise<HTMLCanvasElement | null>(resolve => {
-      if (!view) return resolve(null)
-      copyJob = {
-        view,
-        playback: itemPlayback(item),
-        exportProps: itemExportProps(item, grid, COPY_DPI, DEFAULT_CANVAS_EXPORT_MARGIN),
-        resolve: result => {
-          copyJob = null
-          resolve(result)
-        },
-      }
-    })
-    copyCanvasToClipboard(canvas).then(
+    const png = view
+      ? exportFigure(view, {
+          ...itemExportProps(item, grid, DEFAULT_CANVAS_EXPORT_MARGIN),
+          dpi: COPY_DPI,
+          highlights: itemHighlights(item),
+          mime: 'image/png',
+          files: engine.files,
+        })
+      : Promise.resolve(null)
+    copyBlobToClipboard(png).then(
       () => toastState.addSuccess(`${name} copied as an image, ready to paste`),
       error =>
         errorService.report({
@@ -403,15 +369,17 @@
   class="grid-container"
   class:is-interacting={interaction.isInteracting}
   class:is-panning={interaction.isPanning}
-  style="width: {gridWidth}px; height: {gridHeight}px;"
+  style="width: {gridWidth}px; height: {gridHeight}px; --band: {GRID_ITEM_HEADER_HEIGHT}px; --unzoom: {unzoom};"
   role="application"
 >
   {#if !gridIsEmpty}
     {#each gridItems as item (item.id)}
       {@const plotLabel = getPlotDisplayName(item.type)}
       {@const plotSubtitle = getPlotSubtitle(item, engine)}
+      {@const at = interaction.placementOf(item)}
+      {@const rects = tileRects(at, interaction.travelOf(item.id) ?? { x: 0, y: 0 }, gridConfig)}
       <!-- No wrapper transition here: GridItem's root `.grid-item`
-           already fades (150ms). An outer `transition:fade` would wrap
+           already fades (120ms). An outer `transition:fade` would wrap
            the component in an opacity<1 stacking context with z-index
            auto, which paints below neighbors' `.grid-item { z-index: 1 }`
            — causing a freshly-duplicated item's action chip to sit
@@ -419,15 +387,13 @@
            stacking context dissolves. -->
         <GridItem
           id={item.id}
-          x={item.x}
-          y={item.y}
-          w={item.w}
-          h={item.h}
+          x={at.x}
+          y={at.y}
+          w={at.w}
+          h={at.h}
+          {rects}
           minW={item.min?.w || gridConfig.minWidth}
           minH={item.min?.h || gridConfig.minHeight}
-          cellSize={gridConfig.cellSize}
-          gap={gridConfig.gap}
-          enterDelay={entranceDelays.get(item.id)}
           {interaction}
           title={plotLabel}
           subtitle={plotSubtitle}
@@ -436,12 +402,12 @@
             commitGridItemResize(workspace, gridItems, gridConfig, event)}
           menuItems={plotMenuItems(item.id)}
         >
-          {#snippet body()}
+          {#snippet body(shown)}
             <div class="grid-item-content">
               <svelte:boundary
                 onerror={error => reportPlotRenderError(item, plotLabel, error)}
               >
-                <PlotContainer {item} />
+                <PlotContainer {item} sheet={shown.sheet} strip={shown.strip} {camera} />
 
                 {#snippet failed(error, reset)}
                   <div class="plot-error-state">
@@ -475,12 +441,6 @@
   {/if}
 
 
-  <GridInteractionOverlay
-    previews={interaction.previewRects}
-    {gridConfig}
-    mode={interaction.mode}
-  />
-
   {#if interaction.marqueeBounds}
     {@const bounds = interaction.marqueeBounds}
     <div
@@ -493,15 +453,6 @@
   {/if}
 </div>
 
-{#if copyJob}
-  <FigureRenderHost
-    view={copyJob.view}
-    playback={copyJob.playback}
-    exportProps={copyJob.exportProps}
-    onResult={copyJob.resolve}
-  />
-{/if}
-
 
 <style>
   .grid-container.is-interacting {
@@ -512,10 +463,19 @@
     cursor: grabbing;
   }
 
+  /* The tiles' mirror: the same unrounded board px and camera transform as
+     the board's canvas under it, so every hit target stands on what is drawn.
+     `--unzoom` (set inline) is how much the desk's lines grow against the
+     board's zoom, as the drawn chrome does (the board's content scale).
+     `--ring` is the selection's one line width: the group contour and the
+     drop preview. */
   .grid-container {
     position: relative;
+    transform: scale(var(--board-zoom, 1));
+    transform-origin: 0 0;
+    --sheet-radius: 14px;
+    --ring: calc(2px * var(--unzoom));
   }
-
 
   /* The selection rectangle being dragged across the desk. Grid-space, like
      every other overlay here: it is anchored to the plots it is drawn
@@ -527,7 +487,7 @@
     z-index: 50;
     pointer-events: none;
     box-sizing: border-box;
-    border: 1px solid var(--c-info);
+    border: calc(1px * var(--unzoom)) solid var(--c-info);
     background: color-mix(in srgb, var(--c-info) 8%, transparent);
   }
 
@@ -549,7 +509,7 @@
   .group-selection-path {
     fill: color-mix(in srgb, var(--c-info) 5%, transparent);
     stroke: var(--c-info);
-    stroke-width: 2px;
+    stroke-width: var(--ring);
     stroke-linejoin: round;
     stroke-linecap: round;
   }

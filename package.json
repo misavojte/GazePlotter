@@ -1,6 +1,6 @@
 {
   "name": "gazeplotter",
-  "version": "1.12.0",
+  "version": "2.0.0",
   "license": "GPL-3.0-only",
   "description": "Eye-tracking analysis for Tobii Pro Lab, SMI BeGaze, GazePoint, Pupil Cloud, Varjo and OGAMA exports: AOI dwell time, fixation metrics, scarf plots, scanpaths and heatmaps. Web app and CLI, data stays local.",
   "repository": {
@@ -46,7 +46,9 @@
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest",
     "bench": "vitest bench --run",
-    "layout": "playwright test"
+    "layout": "playwright test",
+    "motion": "playwright test --config playwright.motion.config.ts",
+    "zoom": "playwright test --config playwright.zoom.config.ts"
   },
   "exports": {
     ".": {

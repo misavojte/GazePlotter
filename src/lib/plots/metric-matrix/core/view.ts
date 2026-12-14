@@ -3,9 +3,9 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { formatCompact } from '$lib/plots/shared/labels'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
-import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
+import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
 import { getMetricMatrixData } from './transformer'
 import { getMetricMatrixLegendTitle, METRIC_MATRIX_DEFAULTS } from '../const'
@@ -30,7 +30,7 @@ const REFUSED_LABEL: Record<MetricNeed, string> = {
 }
 
 /**
- * Single source of truth for "what a metric matrix draws" — a `matrixKit`
+ * Single source of truth for what a metric matrix draws: a matrix kit
  * input. Rows = participants, columns = stimuli or events. Every NA bucket stores NaN, so
  * the matrix kit paints it via `nonFiniteColor` and suppresses the cell
  * value; the tooltip (`STATE_LABEL`) still discloses the exact NA reason.
@@ -68,9 +68,9 @@ export function deriveMetricMatrixView(
 
   // [min, max]; max 0 = auto (the figure derives the finite data max itself).
   const colorValueRange: [number, number] = settings.scaleRange ?? [0, 0]
-  const colorRamp = resolveScale(settings.colorScale, 'blues')
+  const colorRamp = resolveScale(settings.colorScale, 'ylorrd')
 
-  return plotView(matrixKit, {
+  return plotView(matrixSceneKit, {
     matrix: data.values,
     rowLabels,
     colLabels,
@@ -89,9 +89,6 @@ export function deriveMetricMatrixView(
     showBelowMinLabels: settings.showBelowMinLabels,
     showAboveMaxLabels: settings.showAboveMaxLabels,
     legendTitle: placeholder ? null : getMetricMatrixLegendTitle(instance, data.samples),
-    // The grid width varies with the stimulus count; pin the gradient legend
-    // to one fixed length centered under the figure (no dynamic shortening).
-    legendFixedWidth: true,
     // Participants × stimuli are two kinds of thing: columns widen into the
     // free width so the stimulus names can read horizontally.
     cells: 'fit',
@@ -100,7 +97,6 @@ export function deriveMetricMatrixView(
       events ? 'Reduce the number of participants or events shown' : 'Reduce the number of participants or stimuli shown',
       'Or extend the plot',
     ],
-    tooltipWidth: 240,
     formatCellValue: formatCompact,
     getCellTooltip: (row: number, col: number) => buildTooltip(data, row, col, colKey),
   })

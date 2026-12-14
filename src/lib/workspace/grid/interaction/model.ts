@@ -139,6 +139,33 @@ export function followPointer(
   }
 }
 
+/**
+ * A resize as the hand holds it, in cells and parts of a cell: the dragged
+ * corner under the pointer (`travel` grid px since the press), the opposite
+ * one where it was, never under the plot's least size. The release rounds it
+ * to whole cells (the session's preview).
+ */
+export function heldRectOf(
+  session: Extract<GridInteractionSession, { kind: 'resizing' }>,
+  travel: InteractionPoint,
+  config: GridConfig
+): GridInteractionRect {
+  const { origin, min, direction } = session
+  const pitchX = config.cellSize.width + config.gap
+  const pitchY = config.cellSize.height + config.gap
+  const fromLeft = direction === 'tl' || direction === 'bl'
+  const fromTop = direction === 'tl' || direction === 'tr'
+  const w = Math.max(min.w, origin.w + (fromLeft ? -travel.x : travel.x) / pitchX)
+  const h = Math.max(min.h, origin.h + (fromTop ? -travel.y : travel.y) / pitchY)
+  return {
+    id: origin.id,
+    x: fromLeft ? origin.x + origin.w - w : origin.x,
+    y: fromTop ? origin.y + origin.h - h : origin.y,
+    w,
+    h,
+  }
+}
+
 /** The rectangle the two corners span, in grid px, however it was dragged. */
 export function marqueeBoundsOf(
   session: Extract<GridInteractionSession, { kind: 'selecting' }>

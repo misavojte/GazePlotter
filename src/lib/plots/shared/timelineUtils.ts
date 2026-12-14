@@ -1,10 +1,9 @@
 /**
- * A value axis's domain and the formatting of its values. The ticks are not
- * here: they are chosen for the axis's real length when the frame is laid out
- * (`extendedTicks`, via `FrameAxis.ticksFor`).
+ * A value axis's domain and the formatting of its values, and the interval
+ * search over sorted spans.
  */
 import { groupThousands, toFixedMinus } from '$lib/shared/format'
-import { clamp, roundHalfAway } from '$lib/shared/math'
+import { roundHalfAway } from '$lib/shared/math'
 
 /** A value axis's [min, max]: the data's range, the axis ending at the data. */
 export interface TimelineDomain {
@@ -15,30 +14,6 @@ export interface TimelineDomain {
 /** A tick label at `decimals` places; whole labels group thousands by thin spaces (SI / ISO 80000-1), never a comma. */
 export function formatTimelineLabel(value: number, decimals: number): string {
   return decimals === 0 ? groupThousands(roundHalfAway(value)) : toFixedMinus(value, decimals)
-}
-
-/**
- * Gets the position ratio (0-1) for a given value
- * @param timeline The timeline data or just min/max bounds
- * @param value The value to position
- * @param clamp Whether to clamp the value within the timeline bounds (default: true)
- * @returns A value between 0 and 1 representing the position
- */
-export function getTimelinePositionRatio(
-  timeline: TimelineDomain,
-  value: number,
-  clampToRange: boolean = true
-): number {
-  const { minValue, maxValue } = timeline
-  if (maxValue <= minValue) return 0
-
-  // Optional clamp value within bounds
-  const usedValue = clampToRange
-    ? clamp(value, minValue, maxValue)
-    : value
-
-  // Calculate position
-  return (usedValue - minValue) / (maxValue - minValue)
 }
 
 /** The domain [min, max], min never negative and max never below min. */
@@ -79,25 +54,3 @@ export function intervalAt(
 
 /** The colour of a join tick: where a time axis over every occurrence leaves the time between two out. */
 export const JOIN_TICK_COLOR = '#374151'
-
-/**
- * Ticks along the bottom edge of a covered time axis, one per distinct join
- * (`coveredJoins`), 1 px wide and 6 px high: where some participant's time
- * between two occurrences is left out. A rug, so where many fall shows.
- */
-export function paintJoinTicks(
-  ctx: CanvasRenderingContext2D,
-  frame: { x: number; width: number; bottom: number },
-  timeline: TimelineDomain,
-  joins: ArrayLike<number>
-): void {
-  if (joins.length === 0 || frame.width <= 0) return
-  ctx.save()
-  ctx.fillStyle = JOIN_TICK_COLOR
-  for (let i = 0; i < joins.length; i++) {
-    if (joins[i] <= timeline.minValue || joins[i] >= timeline.maxValue) continue
-    const x = Math.round(frame.x + getTimelinePositionRatio(timeline, joins[i]) * frame.width)
-    ctx.fillRect(x - 0.5, frame.bottom - 6, 1, 6)
-  }
-  ctx.restore()
-}

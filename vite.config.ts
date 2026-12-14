@@ -7,6 +7,8 @@ import pkg from './package.json'
 
 export default defineConfig({
   plugins: [sveltekit()],
+  // The font tables are a binary the command line inlines (`?inline`, src/cli/font.ts); the app fetches them (`?url`).
+  assetsInclude: ['**/*.fonttable'],
   worker: {
     // ES-format worker so the ingest worker can code-split: workspace parsing
     // (whose migration chain materializes metric instances through the metric

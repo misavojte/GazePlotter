@@ -8,20 +8,20 @@ export type ModalStackEntry = {
   definition: AnyModalDefinition
   props: Record<string, unknown>
   resolve: (value: unknown | null) => void
-  /** The content's first claim on Escape (`ModalEntryControls.setEscape`): true when it used the key. */
-  escape: ((target: EventTarget | null) => boolean) | null
 }
 
 export class ModalState {
   // Replaced whole on every change, never edited in place: no deep proxy over dialogs and their props.
   stack = $state.raw<ModalStackEntry[]>([])
   activeModal = $derived(this.stack.at(-1) ?? null)
-  private nextEntryId = 0
+  private lastLayerId = 0
 
-  /** Undo, redo and save are the workspace's: no dialog in front, or one
-   *  that keeps them (a library). */
+  /** The next id of a layer over the workspace, a dialog or a library page: one count, so the front layer is told by its id. */
+  newLayerId = (): number => ++this.lastLayerId
+
+  /** Undo, redo and save are the workspace's: no dialog in front. */
   get blocksShortcuts(): boolean {
-    return this.activeModal !== null && !this.activeModal.definition.keepsShortcuts
+    return this.activeModal !== null
   }
 
   /**
@@ -47,8 +47,8 @@ export class ModalState {
   }
 
   /**
-   * A dialog over the one in front (a question asked mid-way, a library
-   * opened from another): closing it returns to that dialog as it was.
+   * A dialog over the one in front (a question asked mid-way): closing it
+   * returns to that dialog as it was.
    */
   push<TDefinition extends ModalDefinition<Component<any>, any>>(
     definition: TDefinition,
@@ -92,11 +92,10 @@ export class ModalState {
     resolve: (value: unknown | null) => void
   ): ModalStackEntry {
     return {
-      id: ++this.nextEntryId,
+      id: this.newLayerId(),
       definition: definition as AnyModalDefinition,
       props: props as Record<string, unknown>,
       resolve,
-      escape: null,
     }
   }
 }

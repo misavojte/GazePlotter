@@ -93,10 +93,7 @@
 {/snippet}
 
 <Screen
-  trail={[
-    { label: 'AOIs', onselect: () => ui.closePage() },
-    { label: aoi.name, onselect: () => ui.pick(null) },
-  ]}
+  back={{ label: aoi.name, onselect: () => ui.pick(null) }}
   current={outlineName(index)}
 >
   <PaneSection>

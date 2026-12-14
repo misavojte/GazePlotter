@@ -1,10 +1,10 @@
 /**
  * The platform's per-plot services, built once per grid item from the plot's
- * declarations (`cursor`, `sync`, `playback`, `highlights`, `view.viewOnly`): the view derived
- * from the settings (a drag draft and sync merged in), its input with the
- * platform's overlays, and the `PlotHost` a kit acts through. Every rune a plot
- * needs lives here, so plot folders stay plain TS and the container stays
- * markup. Call during component init (`PlotContainer`).
+ * declarations (`cursor`, `sync`, `playback`, `highlights`): the view derived
+ * from the settings (sync merged in), its input with synced values over it,
+ * and the `PlotHost` the plot host (`host/Plot.svelte`) acts through for the
+ * plot. Every rune a plot needs lives here, so plot folders stay plain TS and
+ * the container stays markup. Call during component init (`PlotContainer`).
  */
 import { untrack } from 'svelte'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
@@ -17,18 +17,47 @@ import type { GridItemMap, PlotType } from '$lib/workspace/grid/types'
 import { getGazePlotterSession } from '$lib/session/context'
 import type { HighlightRef } from '$lib/data/highlightRef'
 import { linkedHighlightUpdates, type HighlightTarget } from './highlightLink'
-import { NO_CURSOR } from './cursorMarks'
-import type { PlotHost } from './kit'
-import { usePlaybackMembership } from './playback.svelte'
+import { NO_CURSOR, type CursorRead } from '$lib/render/chrome/hover'
+import type { Camera } from '$lib/shared/camera/camera.svelte'
+import { gridBoundsOf } from '$lib/workspace/grid/pixels'
+import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
+import { usePlaybackMembership, type PlotPlayback } from './playback.svelte'
 import type { PlaybackSettings } from './playbackFields'
 import { usePlotData, type PlotDataHandle } from './plotData.svelte'
-import { plotCursorPort } from './plotCursor.svelte'
+import { plotCursorPort, type CursorPosition } from './plotCursor.svelte'
 import { useSynced, type SyncKind } from './plotSync.svelte'
+
+/** What a plot does to the workspace: the cursor, highlights, settings, the camera and playback. */
+export interface PlotHost {
+  /** The shared PLOT CURSOR as this plot reads it. */
+  cursor(): CursorRead
+  /** What the pointer is over now; null when it leaves. */
+  publish(at: CursorPosition | null): void
+  /** The HighlightRefs of the plot's `highlights` setting; empty for a plot without one. */
+  highlights(): readonly number[]
+  toggleHighlight(ref: number): void
+  /** Brings the plot into view at a size it reads at (a legend's "N more"). */
+  visit(): void
+  /** The plot's clock; null for a plot that does not play, and in export. */
+  readonly playback: PlotPlayback | null
+}
+
+const NO_HIGHLIGHTS: readonly number[] = []
+
+/** A plot with no workspace around it: the export preview. */
+export const INERT_HOST: PlotHost = {
+  cursor: () => NO_CURSOR,
+  publish: () => {},
+  highlights: () => NO_HIGHLIGHTS,
+  toggleHighlight: () => {},
+  visit: () => {},
+  playback: null,
+}
 
 export interface PlotItemHost {
   /** The derived view; null while the plot has nothing to draw. */
   readonly view: PlotView | null
-  /** The view's input with view-only settings and synced values merged over it. */
+  /** The view's input with synced values merged over it. */
   readonly input: object | null
   readonly host: PlotHost
   /** The plot declares `playback`. */
@@ -39,8 +68,10 @@ export function usePlotHost<K extends PlotType>(options: {
   item: () => GridItemMap[K]
   engine: DataEngine
   workspace: WorkspaceCommandBus
+  /** The board's camera, which `visit` moves. */
+  camera: Camera
 }): PlotItemHost {
-  const { engine, workspace } = options
+  const { engine, workspace, camera } = options
   const live = {
     get item() {
       return options.item()
@@ -50,10 +81,7 @@ export function usePlotHost<K extends PlotType>(options: {
   const definition = untrack(() => resolvePlotRuntime(live.item.type))
   const source = () => createCommandSourcePlotPattern(live.item, 'plot')
 
-  // The committed settings, or a draft a drag assigns over them. A writable
-  // derived: it IS the committed object until assigned, and drops the draft by
-  // itself once the committed settings change (the commit, an undo).
-  let settings = $derived(live.item.settings)
+  const settings = $derived(live.item.settings)
 
   // Bound below; sync offers read the view only later, from deriveds.
   let data: PlotDataHandle<PlotView | null> | null = null
@@ -81,7 +109,8 @@ export function usePlotHost<K extends PlotType>(options: {
   const view = usePlotData({
     epoch: () => live.item.redrawTimestamp,
     settings: () => syncedSettings,
-    viewOnly: definition.view.viewOnly?.settings,
+    // The host hands highlights to the kit's state: they never re-derive.
+    ignore: definition.highlights ? ['highlights'] : [],
     watch: definition.view.viewDependsOnWidth ? () => live.item.w : undefined,
     derive: s =>
       definition.view.deriveView(engine, s, {
@@ -94,9 +123,8 @@ export function usePlotHost<K extends PlotType>(options: {
   const input = $derived.by(() => {
     const v = view.current
     if (!v) return null
-    const merged: Record<string, unknown> = { ...v.input }
-    const viewOnly = definition.view.viewOnly
-    if (viewOnly) Object.assign(merged, viewOnly.input(settings, engine))
+    if (syncs.length === 0) return v.input as object
+    const merged: Record<string, unknown> = { ...(v.input as object) }
     for (const sync of syncs) Object.assign(merged, sync.input(v))
     return merged
   })
@@ -147,19 +175,11 @@ export function usePlotHost<K extends PlotType>(options: {
   const host: PlotHost = {
     cursor: () => (port ? { times: port.times, participants: port.participants } : NO_CURSOR),
     publish: at => port?.publish(at),
-    settings: () => settings,
+    highlights: () => (settings as { highlights?: readonly number[] }).highlights ?? NO_HIGHLIGHTS,
     toggleHighlight,
-    draft(patch) {
-      settings = { ...settings, ...patch }
-    },
-    commit(patch) {
-      const changes = patch ?? draftChanges(settings, live.item.settings)
-      // One settings command per gesture: one undo step.
-      if (Object.keys(changes).length > 0) {
-        workspace.updateItemsSettings([live.item.id], changes, source())
-      }
-      // Drops a draft the command did not apply (or a no-op gesture's).
-      settings = live.item.settings
+    visit() {
+      const bounds = gridBoundsOf([live.item], DEFAULT_GRID_CONFIG)
+      if (bounds) camera.visit(bounds)
     },
     playback,
   }
@@ -198,13 +218,4 @@ function bindSync<S, W extends PlotView<object>, V extends SyncKind>(
       return toInput && v !== null ? toInput(view, v) : null
     },
   }
-}
-
-/** The keys a draft changed against the committed settings. */
-function draftChanges<S extends object>(draft: S, committed: S): Partial<S> {
-  const changes: Partial<S> = {}
-  for (const key of Object.keys(draft) as (keyof S)[]) {
-    if (draft[key] !== committed[key]) changes[key] = draft[key]
-  }
-  return changes
 }

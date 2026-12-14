@@ -1,7 +1,9 @@
+import { resolveItemPositionCollisions } from '../engine'
 import type { GridConfig, GridItemPosition } from '../types'
 import {
   followPointer,
   marqueeBoundsOf,
+  heldRectOf,
   startSession,
   withPreviews,
   type Gesture,
@@ -41,10 +43,28 @@ const towards = (direction: Direction, speed: number): number =>
 const edgeDirection = (at: number, low: number, high: number): Direction =>
   at >= high - EDGE ? 1 : at <= low + EDGE ? -1 : 0
 
-/** The one gesture under way on the workspace grid, and what it previews. */
+/** The layout a gesture acts in: where every plot stands, and how many columns the window shows. */
+export type InteractionLayout = {
+  readonly positions: GridItemPosition[]
+  readonly columns: number
+}
+
+const sameRect = (a: GridInteractionRect, b: GridInteractionRect): boolean =>
+  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+/**
+ * The one gesture under way on the workspace grid, shown as it happens: the
+ * plot in hand follows the pointer, moved or resized, pixel by pixel, and
+ * the plots in the way stand aside at once, where the release would put
+ * them. Letting go settles the plot into the nearest cells, never more than
+ * half a cell away.
+ */
 export class GridInteractionController {
-  #session = $state<GridInteractionSession>({ kind: 'idle' })
+  #session = $state.raw<GridInteractionSession>({ kind: 'idle' })
+  // How far the pointer is from its press, in grid px.
+  #travel = $state.raw<InteractionPoint>({ x: 0, y: 0 })
   #camera: () => InteractionCamera
+  #layout: () => InteractionLayout
   #config: GridConfig
   // The last pointer position (client px), replayed while auto-pan moves the
   // grid under a still pointer.
@@ -53,10 +73,26 @@ export class GridInteractionController {
   #speed = { x: 0, y: 0 }
   #frame: number | null = null
 
-  constructor(camera: () => InteractionCamera, config: GridConfig) {
+  constructor(camera: () => InteractionCamera, layout: () => InteractionLayout, config: GridConfig) {
     this.#camera = camera
+    this.#layout = layout
     this.#config = config
   }
+
+  // Where the release would put the plots in the way: the same resolution
+  // the commit runs, on the layout with the previews in place.
+  #aside = $derived.by(() => {
+    const previews = this.previewRects
+    const aside = new Map<number, GridInteractionRect>()
+    if (previews.length === 0) return aside
+    const { positions, columns } = this.#layout()
+    const landed = withPreviews(positions, previews)
+    for (const { itemId, settings } of resolveItemPositionCollisions(previews.map(p => p.id), landed, columns)) {
+      const at = landed.find(position => position.id === itemId)
+      if (at) aside.set(itemId, { ...at, ...settings })
+    }
+    return aside
+  })
 
   get mode(): GridInteractionMode {
     return this.#session.kind
@@ -86,8 +122,26 @@ export class GridInteractionController {
     return []
   }
 
+  /** The layout as the release would leave it: the previews, and the plots that stand aside for them. */
   withPreviews<T extends GridItemPosition>(positions: T[]): T[] {
-    return withPreviews(positions, this.previewRects)
+    return withPreviews(positions, [...this.previewRects, ...this.#aside.values()])
+  }
+
+  /**
+   * Where a plot stands while the gesture lasts, in cells. A moved plot keeps
+   * its place and adds {@link travelOf}; a resized one is as the hand holds
+   * it, between whole cells; one in the way is where it stands aside.
+   */
+  placementOf<T extends GridItemPosition>(item: T): GridItemPosition {
+    const session = this.#session
+    if (session.kind === 'resizing' && session.preview.id === item.id) return heldRectOf(session, this.#travel, this.#config)
+    return this.#aside.get(item.id) ?? item
+  }
+
+  /** How far a moved plot is from its place, in grid px; null for any other plot. */
+  travelOf(id: number): InteractionPoint | null {
+    const session = this.#session
+    return session.kind === 'moving' && session.members.some(member => member.id === id) ? this.#travel : null
   }
 
   begin(gesture: Gesture, point: InteractionPoint): void {
@@ -127,10 +181,23 @@ export class GridInteractionController {
     this.#direction = { x: 0, y: 0 }
     this.#speed = { x: 0, y: 0 }
     this.#session = { kind: 'idle' }
+    this.#travel = { x: 0, y: 0 }
   }
 
   #follow(): void {
-    this.#session = followPointer(this.#session, this.#toGrid(this.#pointer), this.#config)
+    const session = this.#session
+    const grid = this.#toGrid(this.#pointer)
+    const next = followPointer(session, grid, this.#config)
+    if (next.kind === 'moving' && session.kind === 'moving') {
+      this.#travel = { x: grid.x - session.startGrid.x, y: grid.y - session.startGrid.y }
+      // The same cells: the plots in the way stay as they are.
+      if (next.members.every((member, i) => sameRect(member.preview, session.members[i].preview))) return
+    }
+    if (next.kind === 'resizing' && session.kind === 'resizing') {
+      this.#travel = { x: grid.x - session.startGrid.x, y: grid.y - session.startGrid.y }
+      if (sameRect(next.preview, session.preview)) return
+    }
+    this.#session = next
   }
 
   /** Client px to grid px: the frame's padding box, the camera, the zoom. */

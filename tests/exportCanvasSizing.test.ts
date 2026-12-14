@@ -12,10 +12,10 @@ const gridConfig = {
 }
 
 describe('getWorkspaceCanvasExportDimensions', () => {
-  it('adds the default 20px margin around the workspace figure area', () => {
+  it('adds the default 20px margin around the sheet', () => {
     // Grid px: 12 cells = 12 * 40 + 11 * 10 = 590 each way.
-    // Width: 590 - 40 body padding = 550, + 2 * 20 margin = 590.
-    // Height: 590 - 89 chrome (PLOT_BASE_CHROME_HEIGHT), + 40 margin = 541.
+    // Width: the whole tile, 590, + 2 * 20 margin = 630.
+    // Height: 590 less the 40 px name band and the 32 px strip, + 40 margin = 558.
     expect(
       getWorkspaceCanvasExportDimensions(
         { w: 12, h: 12 },
@@ -23,23 +23,23 @@ describe('getWorkspaceCanvasExportDimensions', () => {
         DEFAULT_CANVAS_EXPORT_MARGIN
       )
     ).toEqual({
-      width: 590,
-      height: 541,
+      width: 630,
+      height: 558,
     })
   })
 
-  it('keeps dimensions positive after margins for the smallest grid item sizes', () => {
-    // Width: 1 cell = 40 px - 40 padding goes negative, floored to 1, + 40 = 41.
-    // Height: 3 cells = 140 px - 89 chrome = 51, + 40 = 91.
+  it('keeps dimensions positive for the smallest grid item sizes', () => {
+    // Width: 1 cell = 40 px, + 40 = 80.
+    // Height: 1 cell = 40 px less the band and the strip is nothing, floored to 1, + 40 = 41.
     expect(
       getWorkspaceCanvasExportDimensions(
-        { w: 1, h: 3 },
+        { w: 1, h: 1 },
         gridConfig,
         DEFAULT_CANVAS_EXPORT_MARGIN
       )
     ).toEqual({
-      width: 41,
-      height: 91,
+      width: 80,
+      height: 41,
     })
   })
 })

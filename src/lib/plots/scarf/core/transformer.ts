@@ -43,8 +43,7 @@ import type {
   ScarfStyleItem,
   ScarfStyling,
 } from '../types'
-import type { LegendGroup } from '$lib/plots/shared/legendRendering'
-import { memoByRef } from '$lib/plots/shared/kit'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 import { hasEventBound, type LockedRows } from '$lib/plots/shared/timeRange'
 
 interface ResolvedSlices {
@@ -675,6 +674,8 @@ export function transformDataToScarfPlot(
     { length: totalStyleCount },
     () => new Float32GrowBuffer(512)
   )
+  // Styles with a strip inside the window: only those are listed.
+  const stripInWindow = new Uint8Array(totalStyleCount)
 
   const isOrdinal = settings.timeline === 'ordinal'
   const isRelative = settings.timeline === 'relative'
@@ -807,6 +808,7 @@ export function transformDataToScarfPlot(
               const w = ev.isPoint ? 0 : (ev.end - ev.start) * scale
               if (!ev.isPoint && w <= 0) continue
               merged.push({ start: ev.start, end: ev.end, order: chIdx })
+              stripInWindow[styleIdx] = 1
               mStyleIdx.push(styleIdx)
               mX.push(x0 + (ev.start - pieceMin) * scale)
               mW.push(w)
@@ -824,6 +826,7 @@ export function transformDataToScarfPlot(
             const end = Math.min(pieceMax, ms[i + 1])
             if (end <= start) continue
             merged.push({ start, end, order: visibleEventChannels.length + k })
+            stripInWindow[shownBaseStyleIdx + k] = 1
             mStyleIdx.push(shownBaseStyleIdx + k)
             mX.push(x0 + (start - pieceMin) * scale)
             mW.push((end - start) * scale)
@@ -867,7 +870,7 @@ export function transformDataToScarfPlot(
     }
   }
   for (let style = eventStripBaseStyleIdx; style < totalStyleCount; style++) {
-    if (visualEventBuckets[style].length > 0) listed.add(styleItemsInOrder[style].identifier)
+    if (stripInWindow[style] === 1) listed.add(styleItemsInOrder[style].identifier)
   }
 
   // Fused gaze source: everything the renderer/hover/highlight need to composite
@@ -913,12 +916,10 @@ export function transformDataToScarfPlot(
  * The legend's groups: the items of `legendData` the plot lists (`listed`),
  * a group with none of them left out.
  */
-export function listedLegendGroups(data: Pick<ScarfData, 'legendData' | 'listed'>): LegendGroup[] {
+export function listedLegendGroups(data: Pick<ScarfData, 'legendData' | 'listed'>): ScarfLegendGroup[] {
   return data.legendData.groups.flatMap(group => {
     const items = group.items.filter(i => data.listed.has(i.identifier))
-    return items.length === 0
-      ? []
-      : [{ title: group.title, items: items.map(({ identifier, name, color, styleType }) => ({ identifier, name, color, type: styleType })) }]
+    return items.length === 0 ? [] : [{ title: group.title, items }]
   })
 }
 

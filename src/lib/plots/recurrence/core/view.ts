@@ -2,7 +2,7 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView } from '$lib/plots/definePlot'
 import { collectRecurrenceData, computedMethod } from './collector'
 import { buildHighlightMask } from './highlightMask'
-import { recurrenceKit } from './kit'
+import { recurrenceSceneKit } from './sceneKit'
 import { resolveRange } from '$lib/data/engine/timeRange'
 import { participantItemOf } from '$lib/data/engine/selectors/entitySelectors'
 import { noRangePlaceholder, timeRangeOf } from '$lib/plots/shared/timeRange'
@@ -41,4 +41,4 @@ export function recurrenceInput(engine: DataEngine, settings: RecurrencePlotSett
 export type RecurrenceInput = ReturnType<typeof recurrenceInput>
 
 export const deriveRecurrenceView = (engine: DataEngine, settings: RecurrencePlotSettings) =>
-  plotView(recurrenceKit, recurrenceInput(engine, settings))
+  plotView(recurrenceSceneKit, recurrenceInput(engine, settings))

@@ -9,7 +9,11 @@ export type PointerSessionOptions = {
   onEnd: (point: InteractionPoint | null, event?: PointerEvent) => void
   preventDefaultOnStart?: boolean
   preventDefaultOnMove?: boolean
-  stopPropagationOnStart?: boolean
+  /**
+   * The press is this session's from pointerdown on, also while it is armed:
+   * no ancestor sees it and it starts no default (text selection, focus).
+   */
+  claimPress?: boolean
   /**
    * `touch-action` while enabled. Defaults to 'none' (the session owns every
    * touch). The workspace frame passes 'pan-x pan-y' so one finger still
@@ -103,11 +107,6 @@ export function createPointerSession(
     } as EventListenerOptions)
   }
 
-  function maybePreventStart(event: PointerEvent): void {
-    if (options.preventDefaultOnStart) event.preventDefault()
-    if (options.stopPropagationOnStart) event.stopPropagation()
-  }
-
   function maybeRestoreTouchAction(): void {
     node.style.touchAction = initialTouchAction
   }
@@ -124,11 +123,15 @@ export function createPointerSession(
     activePointerId = event.pointerId
     downPoint = getPoint(event)
     beginTracking()
+    if (options.claimPress) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
     if (options.deferStart?.(event)) {
       armed = true
       return
     }
-    maybePreventStart(event)
+    if (options.preventDefaultOnStart) event.preventDefault()
     node.setPointerCapture?.(event.pointerId)
     options.onStart(getPoint(event), event)
   }

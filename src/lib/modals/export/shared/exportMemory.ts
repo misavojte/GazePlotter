@@ -36,7 +36,7 @@ const VALID: { [K in keyof ExportMemory]: (value: unknown) => boolean } = {
   decimalSeparator: value => value === '.' || value === ',',
   metricFormat: value => value === 'long' || value === 'wide',
   includeCodebook: value => typeof value === 'boolean',
-  figureFileType: value => value === '.png' || value === '.jpg',
+  figureFileType: value => value === '.png' || value === '.jpg' || value === '.svg',
   figureDpi: value => typeof value === 'number' && Number.isFinite(value) && value >= 72,
   figureMargin: value => typeof value === 'number' && Number.isFinite(value) && value >= 0,
 }

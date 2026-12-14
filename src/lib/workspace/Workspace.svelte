@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createBoard, setBoard } from '$lib/plots/shared/host/board.svelte'
   import { onDestroy, untrack, type Snippet } from 'svelte'
   import { IndicatorEmpty, IndicatorLoading } from './'
   import { loadingProgress } from './loadingProgress'
@@ -30,8 +31,9 @@
     itemIdsTouchedByMarquee,
   } from './grid/interaction'
   import type { Camera } from '$lib/shared/camera/camera.svelte'
+  import type { WorkspaceActions } from './actions.svelte'
   import type { Bounds } from '$lib/shared/camera/core'
-  import { enterLayout, openLayout, zoomToSelection } from './camera'
+  import { openLayout, zoomToSelection } from './camera'
   import { FileDropTarget } from './fileDrop.svelte'
   import {
     isTextEntryTarget,
@@ -48,10 +50,10 @@
     gestures?: 'cooperative' | 'canvas'
     /** Show the built-in floating controls (see GazePlotter). */
     controls?: boolean
-    /** The host's island before the controls (see GazePlotter). */
-    lead?: Snippet
-    /** The host's bottom-left line (see GazePlotter). */
-    corner?: Snippet
+    /** The host's two ends of the panel (see GazePlotter). */
+    lead?: Snippet<[boolean]>
+    trail?: Snippet<['top' | 'right' | 'bottom']>
+    actions: WorkspaceActions
   }
 
   const {
@@ -60,10 +62,11 @@
     gestures = 'cooperative',
     controls = true,
     lead,
-    corner,
+    trail,
+    actions,
   }: Props = $props()
   const session = getGazePlotterSession()
-  const { engine, ingest, grid, workspace, modalState } = session
+  const { engine, ingest, grid, workspace, modalState, prepare } = session
   const contextMenuAction = useContextMenuAction()
 
   // Single upload owner: the drag-drop handler below and the click entry
@@ -163,6 +166,7 @@
 
   let workspaceContainer: HTMLElement | null = $state(null)
   let gridSurface: HTMLElement | null = $state(null)
+  let stage: HTMLElement | null = $state(null)
 
   // Right-click on empty canvas: add a plot where the click was, or act on
   // all plots. The cell is read in the capture phase, before the menu opens.
@@ -214,7 +218,11 @@
   const fileDrop = new FileDropTarget()
   // A running parse refuses a drop, so the hint promises nothing it would break.
   const dropOffered = $derived(fileDrop.isActive && !ingest.reading)
-  const interaction = new GridInteractionController(() => camera, gridConfig)
+  const interaction = new GridInteractionController(
+    () => camera,
+    () => ({ positions: grid.positions, columns: grid.getAvailableColumns() }),
+    gridConfig
+  )
   const positionsWithPreview = $derived(interaction.withPreviews(grid.positions))
   const gridHeight = $derived(
     calculateGridHeight(positionsWithPreview, grid.isEmpty, isLoading, gridConfig)
@@ -237,23 +245,12 @@
     camera.setContentBounds(() => contentBounds)
   })
 
-  // Armed by the loading card, so only the grid a load hands over makes an
-  // entrance; one that appears from the empty state just opens.
-  let entrance = $state(false)
-  $effect(() => {
-    if (isLoading) entrance = true
-    else if (grid.isEmpty) entrance = false
-  })
-
   // A freshly shown grid (first load, a new dataset, a restored workspace)
-  // opens showing the whole layout, as far as it stays readable.
+  // opens at once showing the whole layout, as far as it stays readable.
+  // After a load it is ready under the splash, which uncovers it as it clears.
   $effect(() => {
     if (!gridSurface) return
-    untrack(() => {
-      if (entrance) enterLayout(camera, contentBounds)
-      else openLayout(camera, contentBounds)
-      entrance = false
-    })
+    untrack(() => openLayout(camera, contentBounds))
   })
 
   // A layout shift (a plot dropped past the origin, or its undo) moves every
@@ -319,7 +316,7 @@
     )
       return
 
-    // A library's dialog sits in front: the workspace's keys wait.
+    // A library page is in front: the workspace's keys wait.
     if (session.prepare.isOpen) return
 
     if (shortcut === 'zoom-fit' || shortcut === 'zoom-selection') {
@@ -348,10 +345,18 @@
     `--min-workspace-height: ${MIN_WORKSPACE_HEIGHT}px; --sticky-banner-height: ${stickyBanner.height}px;`
   )
 
-  // Whole-pixel camera offset: a fractional translate smears every plot's
-  // text and hairlines across two pixels.
-  const screenX = $derived(Math.round(camera.x))
-  const screenY = $derived(Math.round(camera.y))
+  // The board: one surface under the grid draws every plot and tile. It takes
+  // the camera in the same flush as the grid's transform, and again at every
+  // step of the camera's own motion, so the drawn plots and the DOM above them
+  // move as one. Unrounded: positions are continuous.
+  const board = createBoard()
+  setBoard(board)
+  $effect(() => {
+    const surface = board.surface
+    if (!surface) return
+    surface.setCamera(-camera.x / camera.zoom, -camera.y / camera.zoom, camera.zoom)
+    surface.frame(performance.now())
+  })
 </script>
 
 {#snippet dropHint()}
@@ -359,17 +364,24 @@
     <div class="drop-copy">
       <p class="drop-title">Drop files to load</p>
       <!-- Over loaded data, say what a drop does to it before it happens. -->
-      <p class="drop-hint">
-        {engine.hasValidData
-          ? 'Data files replace the current dataset; images and videos attach to its stimuli'
-          : 'Supported formats are detected and parsed automatically'}
-      </p>
+      {#if engine.hasValidData}
+        <p class="drop-hint">Data files replace the current data. Images and videos attach to its stimuli.</p>
+      {/if}
     </div>
   </div>
 {/snippet}
 
 <div class="workspace-wrapper" style={styleProps}>
+  <!-- A phone has no room for the panel: the host's two ends make a bar. -->
+  {#if responsive.isMobile && (lead || trail)}
+    <header class="bar">
+      {@render lead?.(false)}
+      <span class="bar-space"></span>
+      {@render trail?.('bottom')}
+    </header>
+  {/if}
   <div class="workspace-body">
+    <div class="field">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
@@ -377,6 +389,7 @@
       class:is-drop-target={dropOffered}
       bind:this={workspaceContainer}
       role="none"
+      inert={prepare.isOpen}
       ondragenter={fileDrop.enter}
       ondragover={fileDrop.over}
       ondragleave={fileDrop.leave}
@@ -432,6 +445,8 @@
       {:else if isLoading}
         <IndicatorLoading progress={loading} />
       {:else}
+        <!-- The board's canvas, under the grid: the DOM above it is the plots' mirror. -->
+        <canvas class="board" aria-hidden="true" {@attach board.attach}></canvas>
         <!-- Lives with the grid it points into, so no branch can strand it.
              Outside .zoom-surface: a transformed ancestor would become the
              containing block for its `position: fixed`. -->
@@ -443,7 +458,7 @@
         <div
           class="grid-surface"
           bind:this={gridSurface}
-          style="transform: translate({screenX}px, {screenY}px) scale({camera.zoom}); width: {gridWidth}px; height: {gridHeight}px; --board-zoom: {camera.zoom};"
+          style="transform: translate({camera.x}px, {camera.y}px); width: {gridWidth}px; height: {gridHeight}px; --board-zoom: {camera.zoom};"
         >
           <Grid
             gridItems={grid.items}
@@ -452,7 +467,6 @@
             {gridHeight}
             {gridWidth}
             gridIsEmpty={grid.isEmpty}
-            {entrance}
             {camera}
           />
         </div>
@@ -463,28 +477,14 @@
         {/if}
       {/if}
     </div>
+    <!-- A library's data, on the grey surface over the board: the board stays as it was under it, out of reach. -->
+    <div class="library-data" bind:this={stage}></div>
+    </div>
 
-    <!-- The chrome floats over the field, as in a map: the bar at the top
-         left, the credits in the bottom-left corner, the pane over the
-         right edge. The camera keeps the plots clear of it (its insets). -->
-    {#if lead || (controls && !responsive.isMobile)}
-      <div class="float bar" data-block-select data-panel>
-        {@render lead?.()}
-        {#if controls && !responsive.isMobile}
-          <WorkspaceControls {camera} />
-        {/if}
-      </div>
-    {/if}
-    {#if corner && !responsive.isMobile}
-      <!-- As wide as the field left of the pane: the credits drop pieces by
-           the room they have (a container), never run under the pane. -->
-      <div class="float corner" data-panel style:right="{camera.insets.right - 24}px">{@render corner()}</div>
-    {/if}
-
-    <Pane {camera} />
+    <Pane {camera} {actions} {lead} {trail} {controls} {stage} />
   </div>
 
-  {#if controls && responsive.isMobile}
+  {#if controls && responsive.isMobile && !prepare.isOpen}
     <WorkspaceControls {camera} />
   {/if}
 </div>
@@ -502,7 +502,7 @@
       --gp-workspace-height,
       calc(100dvh - var(--sticky-banner-height, 0px))
     );
-    background-color: var(--c-white);
+    background-color: var(--c-canvas);
   }
 
   .workspace-body {
@@ -510,6 +510,22 @@
     display: flex;
     flex: 1 1 auto;
     min-height: 0;
+  }
+
+  /* The field right of the panel: the board, and a library's data over it. */
+  .field {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .library-data {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    pointer-events: none;
   }
 
   .workspace-container {
@@ -522,29 +538,31 @@
     overflow: hidden;
     cursor: grab;
     background-color: var(--c-canvas);
-    background-image: var(--bg-canvas);
-  }
-
-  /* Inert itself, so the field still pans between the islands; each
-     island takes pointer events back (pointer-events: auto). */
-  .float {
-    position: absolute;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    pointer-events: none;
   }
 
   .bar {
-    top: 12px;
-    left: 12px;
+    box-sizing: border-box;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 44px;
+    padding: 0 8px;
+    background-color: var(--c-canvas);
+    border-bottom: 1px solid var(--c-border);
   }
 
-  .corner {
-    left: 0;
-    bottom: 0;
-    container-type: inline-size;
+  .bar-space {
+    flex: 1 1 auto;
+  }
+
+  .board {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
   }
 
   .grid-surface {
@@ -552,7 +570,9 @@
     top: 0;
     left: 0;
     transform-origin: top left;
-    will-change: transform;
+    /* Only moved, never scaled: the grid inside takes the zoom. No layer
+       hint: with one the browser keeps the board's first raster and scales
+       that picture, which softens every name and edge at any zoom but 100 %. */
   }
 
   /* ---- drag-and-drop indicator ---- */
@@ -565,16 +585,15 @@
     outline-offset: -12px;
   }
 
-  /* Carded so it reads over plots, and inert so the frame keeps the drop
-     and its enter/leave counter. */
+  /* A white sheet, as a menu is, so it reads over plots; inert, so the
+     frame keeps the drop and its enter/leave counter. */
   .drop-indicator {
     position: absolute;
     inset: 0;
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    padding: 24px;
     z-index: 10;
     pointer-events: none;
   }
@@ -584,25 +603,30 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 12px 20px;
-    border-radius: var(--rounded-md);
-    background-color: var(--c-lightgrey);
-    border: 1px solid var(--c-border);
+    max-width: 320px;
+    padding: 16px 24px;
+    border-radius: var(--rounded-panel);
+    background-color: var(--c-white);
+    box-shadow:
+      0 0 0 1px var(--c-border-overlay),
+      0 2px 4px color-mix(in srgb, var(--c-black) 6%, transparent),
+      0 16px 40px -12px color-mix(in srgb, var(--c-black) 22%, transparent);
+    text-align: center;
   }
 
   .drop-title {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: 600;
+    line-height: var(--leading-tight);
     color: var(--c-black);
-    text-wrap: balance;
   }
 
   .drop-hint {
     margin: 0;
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
+    line-height: var(--leading-normal);
     color: var(--c-darkgrey);
-    text-wrap: pretty;
+    text-wrap: balance;
   }
 </style>

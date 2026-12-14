@@ -1,6 +1,5 @@
 <script lang="ts" module>
   import type { DataEngine } from '$lib/data/engine'
-  import { maskOf, type Requirement } from '$lib/data/capabilities'
   import type { Library } from '$lib/prepare/panelState.svelte'
   import type { PaneSectionItem } from '../../definePlot'
 
@@ -30,9 +29,10 @@
     passSelectedStimulus?: boolean
     /** A boolean setting beneath the picker, shown only when an edit target has `key`. */
     toggle?: { key: string; label: string }
-    /** What some trial must have for the section to show (`$lib/data/capabilities`):
-     *  only the event axis sets it; the other axes always exist. Absent: always shown. */
-    requires?: Requirement
+    /** Whether the section shows for the stimuli of the plots edited: only
+     *  the event axis sets it, since a stimulus may have no events, and then
+     *  the time range's Events row says so and brings them. Absent: always shown. */
+    shownFor?: (engine: DataEngine, stimulusIds: readonly number[]) => boolean
     /** One read-only fact under the picker ("Classified by"), or null where the plot has none. */
     fact?: (engine: DataEngine, item: PaneSectionItem) => { label: string; lines: string[] } | null
   }
@@ -72,6 +72,13 @@
   const { engine, prepare } = getGazePlotterSession()
   const bulk = createBulkContext<Record<string, unknown>>(() => item)
 
+  const shown = $derived(
+    !config.shownFor ||
+      config.shownFor(
+        engine,
+        bulk.distinct(s => s.stimulusId).filter(id => typeof id === 'number')
+      )
+  )
   const selections = $derived(config.getSelections(engine))
   const fact = $derived(config.fact?.(engine, item) ?? null)
   const options = $derived([
@@ -97,7 +104,7 @@
 
 </script>
 
-{#if engine.capable(maskOf(config.requires ?? []))}
+{#if shown}
 <PaneSection
   onReset={(!state.mixed && !!state.value) || (toggle && !toggle.state.mixed && toggle.state.value)
     ? () =>

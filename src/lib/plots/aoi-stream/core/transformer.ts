@@ -22,7 +22,7 @@ import {
 } from '$lib/metrics'
 import type { AoiStreamPlotResult, AoiStreamPlotSeries, AoiStreamPlotSettings } from '../types'
 import { COLOR_FALLBACKS } from '$lib/color'
-import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { refusalOf, refusalPlaceholder } from '$lib/plots/shared/refusalPlaceholder'
 import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
 

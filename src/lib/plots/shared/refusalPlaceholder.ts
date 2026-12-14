@@ -3,7 +3,7 @@ import { getAois } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { meetsNeed, refusalMessage, unmetNeed, type Refusal } from '$lib/metrics/core/aoiSlots'
 import type { MetricInstance } from '$lib/metrics/instances'
-import type { PlotPlaceholderContent } from './drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from './placeholderContent'
 
 /**
  * The placeholder of a plot whose metric the shown AOIs refuse on the

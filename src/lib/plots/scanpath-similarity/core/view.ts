@@ -1,7 +1,7 @@
 import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
+import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { toFixedMinus } from '$lib/shared/format'
 import {
   buildMetricLabel,
@@ -13,9 +13,9 @@ import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import {
   NO_PARTICIPANTS_MESSAGE,
   type PlotPlaceholderContent,
-} from '$lib/plots/shared/drawCanvasPlaceholder'
-import { memoByRef } from '$lib/plots/shared/kit'
-import { scangraphKit } from './kit'
+} from '$lib/plots/shared/placeholderContent'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { scangraphSceneKit } from './sceneKit'
 import { reorderSimilarity, similarityOrder } from './order'
 import {
   similarityDataFor,
@@ -25,7 +25,7 @@ import {
   scangraphCliques,
 } from './transformer'
 import type { ScanpathSimilarityData, ScanpathSimilaritySettings } from '../types'
-import type { HighlightRef } from '$lib/data/highlightRef'
+import { highlightRef } from '$lib/data/highlightRef'
 
 /** The scangraph's input; the graph is built at the resolved threshold (Auto included), which the kit styles links by. */
 export function scangraphInput(
@@ -57,10 +57,7 @@ export function scangraphInput(
   }
 }
 
-/** Plus `highlights` (`view.viewOnly`): clicked nodes' participant refs; ones off the graph mark nothing. */
-export type ScangraphInput = ReturnType<typeof scangraphInput> & {
-  highlights?: readonly HighlightRef[]
-}
+export type ScangraphInput = ReturnType<typeof scangraphInput>
 
 export type ScanpathSimilarityView = PlotView<ScangraphInput> | PlotView<MatrixInput>
 
@@ -76,7 +73,7 @@ export function deriveScanpathSimilarityView(
   const refusal = similarityData.refusal ?? null
   const hasData = similarityData.size > 0 || refusal !== null
   if (settings.view === 'scangraph') {
-    return plotView(scangraphKit, scangraphInput(settings, similarityData, refusal), { hasData })
+    return plotView(scangraphSceneKit, scangraphInput(settings, similarityData, refusal), { hasData })
   }
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
@@ -88,16 +85,18 @@ export function deriveScanpathSimilarityView(
   // Bare quantity (no qualifiers) for the per-cell tooltip key.
   const valueLabel = formatInstanceLabel(resolvedInstance, 'Similarity')
   return plotView(
-    matrixKit,
+    matrixSceneKit,
     {
       matrix,
       labels,
       // Both axes are participants, so the PLOT CURSOR marks a row AND a column.
       rowParticipantIds: ordered.participantIds,
       colParticipantIds: ordered.participantIds,
+      // Names toggle the participant's highlight and the tint dims the others, as nodes do in the graph.
+      labelIds: ordered.participantIds.map(id => highlightRef('participant', id)),
       xAxisTitle: 'Participant',
       yAxisTitle: 'Participant',
-      colorRamp: resolveScale(settings.colorScale, 'blues'),
+      colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
       colorValueRange: settings.stimuliColorValueRanges?.[settings.stimulusId] ?? [0, 0],
       // Every pair metric here is a [0, 1] score: auto spans the whole score,
       // so 0.47 never borrows the colour of "identical". A typed max still wins.
@@ -122,7 +121,6 @@ export function deriveScanpathSimilarityView(
       fitSteps: [
         'Reduce the number of participants in Plot Settings > Participants',
       ],
-      tooltipWidth: 160,
       getCellTooltip: (row: number, col: number) => {
         const v = matrix[row * labels.length + col]
         return [

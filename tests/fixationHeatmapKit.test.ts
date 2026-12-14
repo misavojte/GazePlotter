@@ -1,23 +1,29 @@
-import { migrateColorList } from '$lib/color/scale'
 /**
- * The Fixation Heatmap kit (`fixation-heatmap/core/kit.ts`): pure functions,
- * so no canvas host. Build the view's input from a test engine, add the
- * player's state as the playback shell would, then lay out, hit-test and draw
- * into a recording context.
+ * The Fixation Heatmap's view and scene kit as the host meets them: the view hands over the scene
+ * kit, its input and its stimulus part; the kit answers the pointer with the tooltip rows and what
+ * hovering publishes, and draws hover and playback from the host's state. Pixels, rules and stills
+ * are in tests/render/kit-fixation-heatmap.test.ts.
  */
-import { describe, expect, it, vi } from 'vitest'
-import { makeTestEngine } from './helpers/testEngine'
-import { recordingContext } from './helpers/canvasRecorder'
-import { fixationHeatmapKit } from '$lib/plots/fixation-heatmap/core/kit'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { migrateColorList } from '$lib/color/scale'
 import { deriveFixationHeatmapView, type FixationHeatmapInput } from '$lib/plots/fixation-heatmap/core/view'
+import { fixationHeatmapSceneKit as kit, type FixationHeatmapTarget } from '$lib/plots/fixation-heatmap/core/sceneKit'
 import type { FixationHeatmapPlotSettings } from '$lib/plots/fixation-heatmap/types'
-import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
-import { PLOT_LEGEND_GAP } from '$lib/plots/shared/const'
-import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradient'
-import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
-import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
-import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
+import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
+import { BOX } from '$lib/render/chrome/frame'
+import { NO_CURSOR, type PlotState } from '$lib/render/chrome/hover'
+import { isRefusal } from '$lib/render/chrome/placeholder'
+import { plotStill } from '$lib/render/kit/still'
+import type { PlotPlacement } from '$lib/render/placement'
+import { BOX_STRIDE } from '$lib/render/scene'
+import { createTypesetter, openFont } from '$lib/render/text/font'
+import { makeTestEngine } from './helpers/testEngine'
 import { mediaTable, type TestMedium } from './helpers/media'
+
+const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
+const text = createTypesetter(openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength)))
 
 /** [start, end, x, y] */
 type Fix = [number, number, number, number]
@@ -35,7 +41,7 @@ const P1: Fix[] = [
 
 const IMAGE: TestMedium = { stimulus: 1, width: 400, height: 300 }
 
-function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: TestMedium | null = IMAGE): FixationHeatmapInput {
+function viewOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: TestMedium | null = IMAGE) {
   const stimuli = [[], [P0, P1]]
   const engine = makeTestEngine(
     stimuli.map(ps => ps.map(fs => fs.map(([s, e]) => [s, e, 0]))),
@@ -57,132 +63,94 @@ function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: TestMed
     playbackSpeed: 1,
     ...over,
   }
-  return deriveFixationHeatmapView(engine, settings).input
+  return deriveFixationHeatmapView(engine, settings)
 }
 
-/** The shell's merge: the player's state over the view's input. */
-const playing = (input: FixationHeatmapInput, over: Partial<PlayerState> = {}): FixationHeatmapInput & StimulusInput => ({
-  ...input,
-  player: {
-    playTime: null,
-    trail: input.trailLength,
-    isPlaying: false,
-    picture: null,
-    ...over,
-  },
+type State = PlotState<FixationHeatmapTarget>
+const parked = (input: FixationHeatmapInput, hover: FixationHeatmapTarget | null = null): State => ({
+  hover,
+  highlights: [],
+  cursor: NO_CURSOR,
+  playback: { ...PARKED_PLAYBACK, trail: input.trailLength },
 })
 
-/** Chrome, the frame usePlot carves from it (the colorbar's band below), and the scene. */
-function sceneOf(input: FixationHeatmapInput, width = 500, height = 450) {
-  const size = { width, height, margin: 0 }
-  const chrome = fixationHeatmapKit.chrome!(input, size)
-  const slot = chrome.gradientLegend
-  const band = slot ? PLOT_LEGEND_GAP + getGradientLegendRequiredHeight(slot.title, width) : 0
-  const { rect, leftTitleOffset, bottomTitleOffset } = resolveFrameLayout(
-    { ...chrome.gutters, legendHeight: band },
-    { left: 0, top: 0, right: width, bottom: height },
-    chrome.axes ?? {}
-  )
-  const frame: PlotFrame = { ...rect, leftTitleOffset, bottomTitleOffset }
-  const ctx: SceneContext<typeof chrome> = { frame, size, chrome, pixelRatio: 1, gradientLegend: null }
-  return { chrome, ctx, frame, scene: fixationHeatmapKit.scene(input, ctx) }
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value')
+  return value
 }
 
-/** Canvas point of a gaze point under the scene's projection. */
-function canvasAt(scene: ReturnType<typeof sceneOf>['scene'], frame: PlotFrame, wx: number, wy: number) {
-  const v = scene.space!.view
-  return { x: frame.x + wx * v.zoom + v.x, y: frame.y + wy * v.zoom + v.y }
+/** Device px of a gaze point: DATA frames the media. */
+function deviceAt(p: PlotPlacement, wx: number, wy: number) {
+  const o = BOX.DATA * BOX_STRIDE
+  return { x: p.boxes[o] + (wx / 400) * p.boxes[o + 2], y: p.boxes[o + 1] + (wy / 300) * p.boxes[o + 3] }
 }
 
-describe('fixation heatmap kit', () => {
-  it('passes the unavailable message through as the data placeholder', () => {
-    const unavailable = inputOf({ timelineStart: 5000 })
-    const chrome = fixationHeatmapKit.chrome!(unavailable, { width: 400, height: 400, margin: 0 })
-    expect(chrome.placeholder).toBe(unavailable.unavailableMessage)
-    expect(chrome.placeholder).toMatchObject({ message: 'No fixations in the selected time range.' })
-    expect(unavailable.dataEnd).toBeNull()
+function probeAt(input: FixationHeatmapInput, wx: number, wy: number) {
+  const s = plotStill(kit, input, text, 500, 450, 1, parked(input))
+  const d = kit.decide(input, { width: 496, height: 448, text })
+  const at = deviceAt(s.placement, wx, wy)
+  return must(kit.hit)(input, d, { scene: s.scene, placement: s.placement, text, x: at.x, y: at.y })
+}
+
+describe('fixation heatmap view', () => {
+  it('hands over the scene kit, its input as the stimulus part, and no highlights or player', () => {
+    const view = must(viewOf())
+    expect(view.kit).toBe(kit)
+    expect(view.stimulus).toBe(view.input)
+    expect('highlights' in view.input).toBe(false)
+    expect('player' in view.input).toBe(false)
   })
 
-  it('frames the media rect with ticks over it, and a colorbar titled for the range', () => {
-    const input = inputOf()
-    const { chrome, frame } = sceneOf(input)
-    expect(chrome.world).toEqual({ x: 0, y: 0, width: 400, height: 300 })
-    expect(chrome.gutters.aspect).toBeCloseTo(4 / 3)
-    expect(frame.width / frame.height).toBeCloseTo(4 / 3, 1)
-    expect(chrome.axes.bottom?.ticks?.labels).toContain('0')
-    expect(chrome.gradientLegend?.title).toBe(input.legendTitle)
+  it('refuses with the unavailable message when there is nothing to draw', () => {
+    const input = must(viewOf({ timelineStart: 5000 })).input
+    expect(input.unavailableMessage).toMatchObject({ message: 'No fixations in the selected time range.' })
+    expect(input.dataEnd).toBeNull()
+    const d = kit.decide(input, { width: 400, height: 400, text })
+    expect(isRefusal(d) && d.refusal).toBe(input.unavailableMessage)
+  })
+})
+
+describe('fixation heatmap scene kit', () => {
+  it('answers a looked-at cell with its rows and publishes the participants within R', () => {
+    const input = must(viewOf()).input
+    const hit = must(probeAt(input, 105, 102))
+    expect(hit.target.kind).toBe('cell')
+    expect(hit.rows.find(r => r.key === 'Participants')?.value).toBe('2 of 2')
+    expect(hit.cursor).toEqual({ participants: [0, 1] })
+    expect(hit.toggle).toBeUndefined()
   })
 
-  it('settles the gutters: the frame its ticks carve shows exactly those ticks', () => {
-    for (const [width, height] of [[500, 450], [333, 271], [900, 380]]) {
-      const { chrome, frame } = sceneOf(inputOf(), width, height)
-      expect(chrome.axes).toEqual(stimulusAxes(chrome.world!, frame.width, frame.height))
-    }
+  it('answers an empty cell without rows and publishes nothing', () => {
+    const input = must(viewOf()).input
+    const hit = must(probeAt(input, 395, 5))
+    expect(hit.rows).toEqual([])
+    expect(hit.cursor).toBeUndefined()
   })
 
-  it('shows the parked map at rest, and the window\'s frame at a moment', () => {
-    const input = inputOf()
-    expect(sceneOf(input).scene.shown).toBe(input.data)
-    const moment = playing(input, { playTime: 400, trail: 0 })
-    const { chrome, scene } = sceneOf(moment)
-    expect(chrome.window).toEqual({ start: 0, end: 400 })
-    expect(chrome.gradientLegend?.title).toContain('400')
-    expect(scene.shown).not.toBe(input.data)
-    expect(scene.shown!.summary.fixations).toBe(4)
+  it('rings the hovered cell from the host\'s state, and nothing else hovered', () => {
+    const input = must(viewOf()).input
+    const cell = must(probeAt(input, 105, 102)).target
+    const ringed = must(plotStill(kit, input, text, 500, 450, 1, parked(input, cell)).overlay)
+    const bare = must(plotStill(kit, input, text, 500, 450, 1, parked(input)).overlay)
+    expect(ringed.markCount).toBeGreaterThan(bare.markCount)
+    // A chrome target rings nothing.
+    const legend = must(plotStill(kit, input, text, 500, 450, 1, parked(input, { kind: 'more' })).overlay)
+    expect(legend.markCount).toBe(bare.markCount)
   })
 
-  it('keeps the frame and the colour table across rebuilds of one moment (a resize)', () => {
-    const moment = playing(inputOf(), { playTime: 400, trail: 0 })
-    const a = sceneOf(moment, 500, 450).scene
-    const b = sceneOf(moment, 700, 600).scene
-    expect(b.shown).toBe(a.shown)
-    expect(b.lut).toBe(a.lut)
-    // The next moment is a new frame.
-    expect(sceneOf(playing(inputOf(), { playTime: 600 })).scene.shown).not.toBe(a.shown)
-  })
-
-  it('hit-tests a looked-at cell into its tooltip and payload, and empty space into a track-only hit', () => {
-    const input = inputOf()
-    const { scene, frame } = sceneOf(input)
-    const at = canvasAt(scene, frame, 105, 102)
-    const hit = fixationHeatmapKit.hit!(scene, at.x, at.y, frame, input)
-    expect(hit?.data?.cell).toBeGreaterThanOrEqual(0)
-    expect(hit?.content.find(r => r.key === 'Participants')?.value).toBe('2 of 2')
-    const empty = canvasAt(scene, frame, 395, 5)
-    const none = fixationHeatmapKit.hit!(scene, empty.x, empty.y, frame, input)
-    expect(none?.content).toEqual([])
-  })
-
-  it('publishes the participants within R of the hovered cell', () => {
-    const input = inputOf()
-    const { scene, frame } = sceneOf(input)
-    const at = canvasAt(scene, frame, 105, 102)
-    const hit = fixationHeatmapKit.hit!(scene, at.x, at.y, frame, input)!
-    const publish = vi.fn()
-    const act: PlotActions<FixationHeatmapInput, typeof scene, Record<string, unknown>> = {
-      scene: () => scene,
-      input: () => input,
-      frame: () => frame,
-      settings: () => ({}),
-      publish,
-      toggleHighlight() {},
-      draft() {},
-      commit() {},
-    }
-    fixationHeatmapKit.hover!(hit.data!, act)
-    expect(publish.mock.calls[0][0].participants()).toEqual([0, 1])
-    fixationHeatmapKit.hover!(null, act)
-    expect(publish).toHaveBeenLastCalledWith(null)
-  })
-
-  it('draws the media, the dots and the hover ring', () => {
-    const input = inputOf({ showFixations: true })
-    const { scene, frame } = sceneOf(input)
-    const rec = recordingContext()
-    fixationHeatmapKit.draw(rec.ctx, scene, frame)
-    // White inside the media outline (no decoded image), then a halo and a dot per fixation.
-    expect(rec.count('fillRect')).toBe(1 + 2 * 5)
-    fixationHeatmapKit.overlay!.draw(rec.ctx, scene, frame, { hover: { cell: 0 }, cursor: NO_CURSOR, input })
-    expect(rec.count('arc')).toBe(1)
+  it('answers a playback moment from the placement\'s time and trail', () => {
+    const input = must(viewOf()).input
+    const s = plotStill(kit, input, text, 500, 450, 1, parked(input))
+    const d = kit.decide(input, { width: 496, height: 448, text })
+    // At 150 ms with the whole past only the first fixations count: nobody has looked at (300, 200) yet.
+    const late = deviceAt(s.placement, 300, 200)
+    const probe = { scene: s.scene, placement: s.placement, text, x: late.x, y: late.y }
+    expect(must(kit.hit)(input, d, probe)?.rows.length).toBeGreaterThan(0)
+    s.placement.time = 150
+    s.placement.trail = Infinity
+    expect(must(kit.hit)(input, d, probe)?.rows ?? []).toEqual([])
+    // Early fixations are there at that moment.
+    const early = deviceAt(s.placement, 110, 95)
+    expect(must(kit.hit)(input, d, { ...probe, x: early.x, y: early.y })?.cursor).toEqual({ participants: [0, 1] })
   })
 })

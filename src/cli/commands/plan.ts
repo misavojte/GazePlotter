@@ -29,7 +29,7 @@ export async function planCommand(args: string[], values: Values, io: Io): Promi
   if (values.do.length === 0) throw new Error(`nothing to plan on ${study}: give a --do`)
   const before = new DataEngine()
   const lines: PlannedLine[] = []
-  await load([study], values, io, (line, applied, data) => {
+  const { plotLines } = await load([study], values, io, (line, applied, data) => {
     if (applied.unmatched.length > 0) return void lines.push({ line, notApplied: applied.unmatched })
     const entry: PlannedLine = { line, said: applied.said, normal: applied.normal }
     lines.push(entry)
@@ -43,6 +43,9 @@ export async function planCommand(args: string[], values: Values, io: Io): Promi
     entry.fixations = Object.fromEntries([...reach.aois].map(([name, r]) => [name, { gained: r.gained.length, lost: r.lost.length }]))
   })
   io.stdout(json({ gazeplotter: GAZEPLOTTER_VERSION, lines }))
-  const failed = lines.flatMap(l => (l.notApplied ?? []).map(why => `  ${l.line}: ${why}`))
+  const failed = [
+    ...lines.flatMap(l => (l.notApplied ?? []).map(why => `  ${l.line}: ${why}`)),
+    ...plotLines.map(line => `  ${line}: a plot is drawn by the plot command, not planned`),
+  ]
   if (failed.length > 0) throw new Unmatched(`could not apply, so set would write nothing:\n${failed.join('\n')}`)
 }

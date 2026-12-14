@@ -30,7 +30,7 @@ import { lastingEvents, stimulusEvents } from '$lib/data/engine/lastingEvents'
 import { formatPlaybackTime } from '$lib/shared/format'
 import { roundHalfAway } from '$lib/shared/math'
 import { timeRangeQualifier } from './labels'
-import type { PlotPlaceholderContent } from './drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from './placeholderContent'
 import { maskOf } from '$lib/data/capabilities'
 
 const EVENTS = maskOf(['events'])

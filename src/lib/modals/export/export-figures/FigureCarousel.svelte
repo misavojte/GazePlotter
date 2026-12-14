@@ -46,7 +46,7 @@
   const about = $derived(current ? describe(current) : null)
   const size = $derived.by(() => {
     if (!current) return null
-    const props = itemExportProps(current, grid, null, margin)
+    const props = itemExportProps(current, grid, margin)
     const w = Math.round(props.width * (dpi / 96))
     const h = Math.round(props.height * (dpi / 96))
     const cm = (px: number) => ((px / dpi) * 2.54).toFixed(1)

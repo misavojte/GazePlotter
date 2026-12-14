@@ -3,7 +3,7 @@ import { getParticipant, getParticipantsIds, shownMedium } from '$lib/data/engin
 import { pictureRegion } from '$lib/data/media/table'
 import type { CellView } from '$lib/data/engine/cellView'
 import type { Rect } from '$lib/data/media/mediaAlignment'
-import { memoByRef } from '$lib/plots/shared/kit'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveRanges, type LeftOut, type Ranges } from '$lib/data/engine/timeRange'
 import {

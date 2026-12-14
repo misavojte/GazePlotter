@@ -106,10 +106,10 @@ export function createToolControls(
       id: 'add-visualization',
       // Like "Nothing to undo": a disabled control says why.
       label: !options.isValidData
-        ? 'Add Visualization (load data first)'
+        ? 'Add plot (load data first)'
         : options.inheritsSelection
-          ? "Add Visualization (with the selected plot's stimulus and participants)"
-          : 'Add Visualization',
+          ? "Add plot (with the selected plot's stimulus and participants)"
+          : 'Add plot',
       icon: controlIcons['add-visualization'],
       actions: addVisualizationActions(options.visualizations, options.onAddVisualization),
       disabled: options.isProcessing || !options.isValidData,

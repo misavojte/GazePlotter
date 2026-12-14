@@ -1,12 +1,11 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { getParticipantsIds } from '$lib/data/engine'
-import { scarfKit } from './kit'
+import { scarfSceneKit } from './sceneKit'
 import { buildScarfTooltipContent } from './tooltip'
 import { eventLocked, scarfDataMax, scarfRange, transformDataToScarfPlot } from './transformer'
 import { lockedRows } from '$lib/plots/shared/timeRange'
 import type { ScarfData, ScarfPlotSettings } from '../types'
-import type { HighlightRef } from '$lib/data/highlightRef'
 
 /**
  * The PLOT CURSOR's TIME scope: only 'absolute' x is elapsed ms — 'ordinal' is a
@@ -36,7 +35,7 @@ export function scarfOwnMax(engine: DataEngine, settings: ScarfPlotSettings): nu
   return scarfDataMax(engine, settings.stimulusId, ids, settings.timeline === 'ordinal')
 }
 
-/** The scarf segments for the (drafted and synced) settings; null when metadata isn't ready. */
+/** The scarf segments for the (synced) settings; null when metadata isn't ready. */
 export function getScarfData(engine: DataEngine, settings: ScarfPlotSettings): ScarfData | null {
   if (!engine.metadata) return null
   const ids = getParticipantsIds(engine, settings, settings.stimulusId)
@@ -56,21 +55,17 @@ export function scarfInput(engine: DataEngine, settings: ScarfPlotSettings) {
     data && {
       data,
       settings,
-      /** The data's own x extent, before any range or sync: a released pan ending at or past it commits auto. */
-      dataMax: scarfOwnMax(engine, settings),
       getTooltipContent: (participantId: number, segmentOrderId: number, drawnAs: string) =>
         buildScarfTooltipContent(engine, settings.stimulusId, settings.aoiSelectionId, participantId, segmentOrderId, drawnAs),
     }
   )
 }
 
-/** Plus `highlights`, which the platform merges in (`view.viewOnly`). */
-export type ScarfInput = NonNullable<ReturnType<typeof scarfInput>> & {
-  highlights?: readonly HighlightRef[]
-}
+export type ScarfInput = NonNullable<ReturnType<typeof scarfInput>>
 export type ScarfView = PlotView<ScarfInput>
 
 export function deriveScarfView(engine: DataEngine, settings: ScarfPlotSettings): ScarfView | null {
   const input = scarfInput(engine, settings)
-  return input && plotView(scarfKit, input)
+  if (!input) return null
+  return plotView(scarfSceneKit, input)
 }

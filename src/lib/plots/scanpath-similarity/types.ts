@@ -3,7 +3,7 @@ import type { ColorScale } from '$lib/color/scale'
 import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { HighlightRef } from '$lib/data/highlightRef'
 
 export type ScanpathSimilarityView = 'matrix' | 'scangraph'

@@ -7,6 +7,8 @@ import pkg from './package.json'
 // bundler; Node has none, so the CLI is built here with runes compiled.
 export default defineConfig({
   plugins: [svelte({ configFile: false })],
+  // The font tables are inlined into the program (src/cli/font.ts), so it is one file.
+  assetsInclude: ['**/*.fonttable'],
   resolve: { alias: { $lib: fileURLToPath(new URL('./src/lib', import.meta.url)) } },
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   build: {

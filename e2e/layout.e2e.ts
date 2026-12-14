@@ -32,8 +32,7 @@ test.beforeAll(async ({ browser }, info) => {
 /** A fresh app with a study dropped on the workspace, like a user's files; `read` is text the workspace shows once it is in. */
 async function loadStudy(files: { name: string; type: string; text: string }[], read: RegExp) {
   await page.goto('/')
-  const prepare = page.getByRole('button', { name: 'Prepare', exact: true })
-  await expect(prepare).toBeEnabled({ timeout: 60_000 })
+  await studyIdle()
   await page.evaluate(files => {
     const transfer = new DataTransfer()
     for (const f of files) transfer.items.add(new File([f.text], f.name, { type: f.type }))
@@ -42,8 +41,35 @@ async function loadStudy(files: { name: string; type: string; text: string }[], 
     for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }))
   }, files)
   await expect(page.getByText(read).first()).toBeVisible({ timeout: 120_000 })
-  await expect(prepare).toBeEnabled()
+  await studyIdle()
   await dismissAll()
+}
+
+/** The library page open over the workspace (the front one): a panel on the left, the grey surface on the right. */
+/** The open library: its panel side and, beside it, its data on the grey surface. */
+const libraryPage = () => page.locator('[data-library-page]:visible')
+
+/** The study's identity (the panel's top; a phone's menu button): busy while a load runs. */
+const study = () => page.locator('[data-study]')
+
+/** No load running: the study is no longer busy. */
+async function studyIdle() {
+  await expect(study()).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
+}
+
+/** Import, Export or a library, from the panel's study view (a phone: from the study menu). */
+async function fromStudyMenu(item: string) {
+  const inPanel = page.locator('aside.pane').getByRole('button', { name: new RegExp(`^${item}`) }).first()
+  if (await inPanel.isVisible()) return inPanel.click()
+  await study().click()
+  await page.getByRole('menuitem', { name: new RegExp(`^${item}`) }).first().click()
+}
+
+/** The plot's settings left by deselecting: the panel returns to the study (a phone's sheet closes). */
+async function leaveSettings() {
+  // A focused field keeps the first Escape to itself.
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press('Escape')
 }
 
 /** The Classification page of Eye movements on the synthetic study with samples (loaded once per window size, after the stress study's views). */
@@ -54,8 +80,8 @@ async function openClassification() {
     samplesLoaded = true
   }
   await openLibrary('Eye movements')
-  await page.getByRole('dialog').getByText('Classification', { exact: true }).first().click()
-  await expect(page.getByRole('dialog').getByText('Eye movements come from').first()).toBeVisible()
+  await libraryPage().getByText('Classification', { exact: true }).first().click()
+  await expect(libraryPage().getByText('Eye movements come from').first()).toBeVisible()
   await settled()
 }
 
@@ -63,7 +89,7 @@ async function openClassification() {
 async function compareWithI2mc() {
   await openClassification()
   await showData()
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   const item = page.locator(`[role="menuitem"][data-label="I2MC, authors' values"]`)
   // A press while the right side still fades in lands on the leaving copy: press until the menu shows.
   await expect(async () => {
@@ -92,8 +118,8 @@ async function rangePane(plot: string, stimulus: string, choices: [string, strin
 
 /** The Time range section's rows in view. */
 async function rangeInView() {
-  const heading = page.getByRole('button', { name: 'Time range', exact: true }).first()
-  await heading.scrollIntoViewIfNeeded()
+  const start = page.getByRole('button', { name: 'Start source', exact: true }).or(page.getByRole('spinbutton', { name: 'Start time', exact: true })).first()
+  await start.scrollIntoViewIfNeeded()
   await settled()
 }
 
@@ -130,9 +156,8 @@ async function eventColumns(plot: string) {
   await plotSettings(plot, null)
   await page.getByRole('radio', { name: 'Events', exact: true }).click()
   await settled()
-  // The Stimuli section's Only, not the Metric's.
-  const heading = page.getByRole('button', { name: 'Stimuli', exact: true }).first()
-  const only = page.locator(`[id="${await heading.getAttribute('aria-controls')}"]`).getByRole('button', { name: 'Only', exact: true })
+  // The event columns' stimulus: the last Stimulus field, below the plot's own.
+  const only = page.getByRole('button', { name: 'Stimulus', exact: true }).last()
   if ((await only.innerText()).trim() !== 'Screen Recording 1') {
     await only.scrollIntoViewIfNeeded()
     await settled()
@@ -173,9 +198,7 @@ async function exportRange() {
   await plotSettings('AOI Comparison', 'Screen Recording 1')
   await rangeInView()
   await pickSource('Start', 'Task 3')
-  const close = page.getByRole('button', { name: 'Close settings' })
-  if (await close.isVisible()) await close.click()
-  else await page.keyboard.press('Escape')
+  await leaveSettings()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await settled()
   await page.locator('.grid-item').first().click({ button: 'right', position: { x: 40, y: 12 } })
@@ -184,7 +207,7 @@ async function exportRange() {
   if (fromPlot) await download.click()
   else {
     await closeAll()
-    await page.getByRole('button', { name: /^Export/ }).first().click()
+    await fromStudyMenu('Export')
     await page.getByRole('dialog').getByRole('button', { name: /^Metrics…/ }).click()
   }
   const dialog = page.getByRole('dialog').last()
@@ -223,16 +246,22 @@ async function closeAll() {
     await close.last().click()
     await popped
   }
-  // A view may leave a plot's settings open (on a phone, a sheet over the workspace).
-  const settings = page.getByRole('button', { name: 'Close settings' })
-  if (await settings.isVisible()) {
-    await settings.click()
-    // The pane slides away: its sections stay in the page until it has.
+  // A library is a page over the workspace: its Back leaves it (a library opened from another, one at a time).
+  const back = page.locator('[data-library-page]:visible [data-back="leave"]')
+  for (let i = 0; i < 3 && (await back.count()) > 0; i++) {
+    const popped = page.evaluate(() => new Promise(resolve => {
+      addEventListener('popstate', () => resolve(true), { once: true })
+      setTimeout(() => resolve(false), 2000)
+    }))
+    await back.last().click()
+    await popped
+  }
+  await expect(libraryPage()).toHaveCount(0)
+  // A view may leave a plot's settings open (in the panel; on a phone, a sheet over the workspace).
+  const settings = page.locator('aside.pane .verbs')
+  if ((await settings.count()) || (await page.locator('.sheet-backdrop').count())) {
+    await leaveSettings()
     await expect(settings).toHaveCount(0)
-  } else if (await page.locator('.sheet-backdrop').count()) {
-    // A focused text field keeps Escape to itself (a filter): the sheet takes it from the page.
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
-    await page.keyboard.press('Escape')
   }
   await expect(page.locator('.sheet-backdrop')).toHaveCount(0)
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -244,11 +273,11 @@ async function closeAll() {
  * a phone its picture side (Back to the list).
  */
 async function toList() {
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   const steps = [
     dialog.locator('button.switch.back').first(),
     dialog.getByRole('button', { name: 'Cancel', exact: true }).first(),
-    dialog.getByRole('navigation', { name: 'Place' }).locator('button.back').first(),
+    dialog.locator('[data-back="up"]').first(),
   ]
   for (let i = 0; i < 6; i++) {
     let stepped = false
@@ -270,9 +299,8 @@ async function toList() {
 /** Opens a library at its list; for AOIs and Events on `stimulus` (a name, or 'All stimuli') when given. */
 async function openLibrary(label: string, stimulus: string | null = null) {
   await closeAll()
-  await page.getByRole('button', { name: 'Prepare', exact: true }).click()
-  await page.getByRole('menuitem', { name: label, exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
+  await fromStudyMenu(label)
+  await expect(libraryPage().first()).toBeVisible()
   await toList()
   if (stimulus) {
     await page.getByRole('button', { name: 'Stimulus', exact: true }).click()
@@ -434,7 +462,7 @@ async function attach(stimulus: string, video = false) {
     ? { name: 'scene.webm', mimeType: 'video/webm', buffer: await recordedVideo(3) }
     : { name: 'picture.png', mimeType: 'image/png', buffer: plainPng(1920, 1080) }
   await openLibrary('Stimuli')
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   await dialog.getByText(stimulus, { exact: true }).first().click()
   // The stimulus page's own Attach link opens the library's one picker.
   const chooser = page.waitForEvent('filechooser')
@@ -447,7 +475,7 @@ async function attach(stimulus: string, video = false) {
 
 /** On a phone, the picture side of a library (Show stimulus); elsewhere it shows already. */
 async function showData() {
-  const show = page.getByRole('dialog').locator('button.switch:not(.back)').first()
+  const show = libraryPage().locator('button.switch:not(.back)').first()
   if (!(await show.isVisible())) return
   await show.click()
   // The swap starts a frame after the press; a press during it would land on the moving view.
@@ -464,7 +492,7 @@ async function showData() {
 async function drawBox(stimulus = DRAWN_ON): Promise<string> {
   await attach(stimulus, stimulus === VIDEO_ON)
   await openLibrary('Areas of Interest', stimulus)
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   const name = `Drawn box ${++drawn}`
   await dialog.getByRole('button', { name: 'New AOI…' }).click()
   await dialog.getByLabel('Name', { exact: true }).fill(name)
@@ -475,7 +503,7 @@ async function drawBox(stimulus = DRAWN_ON): Promise<string> {
 
 /** In a drawing task: Box, then a box dragged across the middle of the stage. Ends at the Check. */
 async function drawOnStage() {
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   await dialog.getByText('Box', { exact: true }).click()
   await showData()
   const stage = page.locator('.stage canvas').first()
@@ -489,14 +517,14 @@ async function drawOnStage() {
   await page.mouse.down()
   await page.mouse.move(cx + r, cy + r * 0.7, { steps: 6 })
   await page.mouse.up()
-  const back = dialog.getByRole('button', { name: /^Back to / })
+  const back = dialog.getByRole('button', { name: /^Back to / }).and(page.locator(':not([data-back="leave"])'))
   if (await back.isVisible()) await back.click()
   await expect(dialog.getByLabel('Angle / °', { exact: true })).toBeVisible()
 }
 
 /** From an AOI's page, its first outline's page. */
 async function toOutline() {
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   await expect(dialog.getByText('Outlines on', { exact: false })).toBeVisible()
   await dialog.getByText('Outline 1', { exact: true }).first().click()
   await expect(dialog.getByLabel('Angle / °', { exact: true })).toBeVisible()
@@ -505,7 +533,7 @@ async function toOutline() {
 /** An AOI's page on {@link DRAWN_ON}, found by name. */
 async function openAoi(name: string) {
   await openLibrary('Areas of Interest', DRAWN_ON)
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   const find = dialog.getByPlaceholder('Find by name')
   if (await find.isVisible()) await find.fill(name)
   await dialog.getByText(name, { exact: true }).first().click()
@@ -514,21 +542,21 @@ async function openAoi(name: string) {
 /** A drawn box finished (Done lands on its AOI's page), then its outline's page. Returns the AOI's name. */
 async function drawnOutline(stimulus = DRAWN_ON): Promise<string> {
   const name = await drawBox(stimulus)
-  await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click()
+  await libraryPage().getByRole('button', { name: 'Done', exact: true }).click()
   await toOutline()
   return name
 }
 
 /** Opens a library's list head and, from it, the item `name` matches (a saved selection, or New selection…). */
 async function fromHead(many: string, name: string | RegExp) {
-  await page.getByRole('dialog').getByRole('button', { name: new RegExp(`^All \\d+ ${many}`) }).click()
+  await libraryPage().getByRole('button', { name: new RegExp(`^All \\d+ ${many}`) }).click()
   await page.getByRole('menuitem', { name }).first().click()
 }
 
 /** An event channel's page, found by name on all stimuli. */
 async function openChannel(name: string) {
   await openLibrary('Events', 'All stimuli')
-  const dialog = page.getByRole('dialog')
+  const dialog = libraryPage()
   await dialog.getByPlaceholder('Find by name').fill(name)
   await dialog.getByText(name, { exact: true }).first().click()
   await expect(dialog.getByRole('button', { name: new RegExp(`^Delete ${name}`) })).toBeVisible()
@@ -539,10 +567,9 @@ async function settled() {
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
 }
 
-/** In a plot's settings, the first select of the section titled `section` set to `value`. */
-async function choose(section: string, value: string) {
-  const heading = page.getByRole('button', { name: section, exact: true }).first()
-  const select = page.locator(`[id="${await heading.getAttribute('aria-controls')}"] button[aria-haspopup="listbox"]`).first()
+/** In a plot's settings, the select labelled `field` set to `value`. */
+async function choose(field: string, value: string) {
+  const select = page.locator('aside.pane, [role="dialog"]').getByRole('button', { name: field, exact: true }).first()
   if ((await select.innerText()).trim() === value) return
   // A menu closes when the settings scroll: bring the select into view first.
   await select.scrollIntoViewIfNeeded()
@@ -560,7 +587,7 @@ function menuItem(title: string) {
 const CLEAN = COPIED_TO[1]
 
 /**
- * The workspace with one plot (its name in Add Visualization) on
+ * The workspace with one plot (its name in Add plot) on
  * `stimulus` (null for a plot of several stimuli), `choices` made in its
  * settings (a section's title, the value picked in its first select), the
  * settings left open.
@@ -574,7 +601,7 @@ async function plotSettings(plot: string, stimulus: string | null, choices: [str
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.press('Backspace')
   await expect(page.locator('.grid-item')).toHaveCount(0)
-  await page.getByRole('button', { name: /^Add Visualization/ }).click()
+  await page.getByRole('button', { name: /^Add plot/ }).click()
   await menuItem(plot).click()
   // A phone opens the settings on request; a desktop with the plot.
   const edit = page.getByRole('button', { name: 'Edit plot settings' })
@@ -589,9 +616,7 @@ async function plotSettings(plot: string, stimulus: string | null, choices: [str
 async function plotOn(plot: string, stimulus: string, choices: [string, string][] = [], edit?: () => Promise<void>) {
   await plotSettings(plot, stimulus, choices)
   if (edit) await edit()
-  const close = page.getByRole('button', { name: 'Close settings' })
-  if (await close.isVisible()) await close.click()
-  else await page.keyboard.press('Escape')
+  await leaveSettings()
   // Fit measures the frame as it is: wait until the settings have slid away.
   await settled()
   await page.keyboard.press('Shift+Digit1')
@@ -612,8 +637,7 @@ const metricSettings = () => page.getByRole('dialog').filter({ has: page.getByRo
  */
 async function editMetric(plot: string, stimulus: string | null, metric: string, pick = true) {
   await plotSettings(plot, stimulus, pick ? [['Metric', metric]] : [])
-  const heading = page.getByRole('button', { name: 'Metric', exact: true }).first()
-  const select = page.locator(`[id="${await heading.getAttribute('aria-controls')}"] button[aria-haspopup="listbox"]`).first()
+  const select = page.locator('aside.pane, [role="dialog"]').getByRole('button', { name: 'Metric', exact: true }).first()
   // A menu closes when the settings scroll: bring the select into view first.
   await select.scrollIntoViewIfNeeded()
   await settled()
@@ -650,7 +674,7 @@ async function noAoiOptions(metric: string, plot: string, stimulus: string | nul
 async function scangraphStep(step: RegExp) {
   await attach(DRAWN_ON)
   await closeAll()
-  await page.getByRole('button', { name: /^Export/ }).first().click()
+  await fromStudyMenu('Export')
   await page.getByRole('dialog').getByRole('button', { name: /^Scanpaths for ScanGraph…/ }).click()
   const dialog = page.getByRole('dialog').last()
   await dialog.getByRole('button', { name: /^(Change|Go to) Stimulus/ }).click()
@@ -674,24 +698,24 @@ async function paneNoAoiOptions(): Promise<string[]> {
 /**
  * Two Recurrence Plots by AOI, one on {@link DRAWN_ON} (a picture) and one
  * on {@link CLEAN} (no picture yet), the one on the picture made last, its
- * settings open (a desktop: a phone hides Add Visualization under a plot).
+ * settings open (a desktop: a phone hides Add plot under a plot).
  */
 async function twoRecurrencePlots() {
   if (attached.has(CLEAN)) throw new Error(`${CLEAN} has a picture already`)
   await attach(DRAWN_ON)
-  await plotOn('Recurrence Plot', CLEAN, [['Method', 'AOI']])
-  await page.getByRole('button', { name: /^Add Visualization/ }).click()
+  await plotOn('Recurrence Plot', CLEAN, [['Recurrence', 'AOI']])
+  await page.getByRole('button', { name: /^Add plot/ }).click()
   await menuItem('Recurrence Plot').click()
   await settled()
   await choose('Stimulus', DRAWN_ON)
-  await choose('Method', 'AOI')
+  await choose('Recurrence', 'AOI')
 }
 
 /** Transition matrix, scanpath similarity, recurrence by AOI and the stacked AOI stream: they refuse on overlap and draw on a clean stimulus. */
 const sequencePlots: { name: string; plot: string; choices?: [string, string][] }[] = [
   { name: 'transition matrix', plot: 'Transition Matrix' },
   { name: 'scanpath similarity', plot: 'Scanpath Similarity' },
-  { name: 'recurrence aoi', plot: 'Recurrence Plot', choices: [['Method', 'AOI']] },
+  { name: 'recurrence aoi', plot: 'Recurrence Plot', choices: [['Recurrence', 'AOI']] },
   { name: 'aoi stream', plot: 'AOI Timeline' },
 ]
 
@@ -701,7 +725,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'add plot menu',
     go: async () => {
       await closeAll()
-      await page.getByRole('button', { name: /^Add Visualization/ }).click()
+      await page.getByRole('button', { name: /^Add plot/ }).click()
       await expect(menuItem('Scarf Plot')).toBeVisible()
     },
   },
@@ -718,7 +742,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'import',
     go: async () => {
       await closeAll()
-      await page.getByRole('button', { name: 'Import', exact: true }).click()
+      await fromStudyMenu('Import')
       await expect(page.getByRole('dialog')).toBeVisible()
     },
   },
@@ -726,7 +750,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'import details',
     go: async () => {
       await closeAll()
-      await page.getByRole('button', { name: 'Import', exact: true }).click()
+      await fromStudyMenu('Import')
       await page.getByText(/^Current data:/).click()
       await page.getByRole('button', { name: 'Open', exact: true }).click()
     },
@@ -759,10 +783,9 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'plot pane classified by',
     go: async () => {
       await plotSettings('Scarf Plot', CLEAN)
-      const heading = page.getByRole('button', { name: 'Eye movements', exact: true }).first()
-      await heading.scrollIntoViewIfNeeded()
-      if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click()
-      await expect(page.getByText('Classified by', { exact: true }).first()).toBeVisible()
+      const fact = page.locator('aside.pane, [role="dialog"]').getByText('Classification', { exact: true }).first()
+      await fact.scrollIntoViewIfNeeded()
+      await expect(fact).toBeVisible()
       await settled()
     },
   },
@@ -854,7 +877,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     go: async () => {
       if (test.info().project.name === 'phone') {
         await attach(DRAWN_ON)
-        await plotSettings('Recurrence Plot', DRAWN_ON, [['Method', 'AOI']])
+        await plotSettings('Recurrence Plot', DRAWN_ON, [['Recurrence', 'AOI']])
         expect(await paneNoAoiOptions()).toEqual(['Keep', 'Skip Outside the stimulus', 'Skip'])
         return
       }
@@ -881,7 +904,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'plot recurrence aoi held',
     go: async () => {
       if (test.info().project.name === 'phone') {
-        await plotSettings('Recurrence Plot', CLEAN, [['Method', 'AOI']])
+        await plotSettings('Recurrence Plot', CLEAN, [['Recurrence', 'AOI']])
         expect(await paneNoAoiOptions()).toEqual(['Keep', 'Skip'])
         return
       }
@@ -1051,7 +1074,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'export metrics aois only',
     go: async () => {
       await closeAll()
-      await page.getByRole('button', { name: /^Export/ }).first().click()
+      await fromStudyMenu('Export')
       await page.getByRole('dialog').getByRole('button', { name: /^Metrics…/ }).click()
       const dialog = page.getByRole('dialog').last()
       await dialog.getByRole('button', { name: /^(Change|Go to) AOIs/ }).click()
@@ -1171,7 +1194,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'plot time range whole recording',
     go: async () => {
       await rangePane('Fixation Heatmap', 'Screen Recording 1')
-      await expect(page.getByRole('button', { name: 'Edit events…', exact: true })).toBeVisible()
+      // With events, Start and End list them; no separate events row.
+      await expect(page.getByRole('button', { name: 'Start source', exact: true })).toBeVisible()
     },
   },
   {
@@ -1223,7 +1247,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await rangePane('Fixation Heatmap', 'Screen Recording 1')
       await pickSource('Start', 'Task 3')
       if (test.info().project.name === 'phone') return
-      await page.getByRole('button', { name: /^Add Visualization/ }).click()
+      await page.getByRole('button', { name: /^Add plot/ }).click()
       await menuItem('Fixation Heatmap').click()
       await settled()
       await choose('Stimulus', 'Trials')
@@ -1241,7 +1265,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'plot time range no events',
     go: async () => {
       await rangePane('Fixation Heatmap', 'Calibration')
-      await expect(page.getByRole('button', { name: 'Import events…', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Import…', exact: true })).toBeVisible()
     },
   },
   {
@@ -1333,7 +1357,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     go: async () => {
       await closeAll()
       await page.goto('/')
-      await expect(page.getByRole('button', { name: 'Prepare', exact: true })).toBeEnabled({ timeout: 60_000 })
+      await studyIdle()
       await page.evaluate(files => {
         const transfer = new DataTransfer()
         for (const f of files) transfer.items.add(new File([f.text], f.name, { type: f.type }))
@@ -1342,11 +1366,11 @@ const views: { name: string; go: () => Promise<void> }[] = [
         for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }))
       }, framesFiles())
       await page.getByRole('button', { name: 'Load data', exact: true }).click()
-      await expect(page.getByRole('button', { name: 'Prepare', exact: true })).toBeEnabled({ timeout: 60_000 })
+      await studyIdle()
       await dismissAll()
       // The stress and interval studies are gone: views after this one load their own.
       intervalsLoaded = false
-      await page.getByRole('button', { name: 'Import', exact: true }).click()
+      await fromStudyMenu('Import')
       await page.getByText(/^Current data:/).click()
       const scene = page.getByRole('dialog').getByText('Scene.mp4', { exact: true })
       await scene.scrollIntoViewIfNeeded()

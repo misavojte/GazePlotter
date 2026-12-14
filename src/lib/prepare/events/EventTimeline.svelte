@@ -134,7 +134,6 @@
   }
   .foot {
     padding-left: var(--names);
-    background: color-mix(in srgb, var(--c-lightgrey) 50%, var(--c-white));
   }
   canvas {
     display: block;

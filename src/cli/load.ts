@@ -12,6 +12,7 @@ import type { Io } from './io'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { CLASSIFIERS } from '$lib/data/eyeMovements/methods'
 import type { Values } from './options'
+import { isPlotLine } from './plotLine'
 
 export const UNREADABLE = 'no such file, or it cannot be read'
 
@@ -184,6 +185,8 @@ export async function load(paths: string[], values: Values, io: Io, each?: (line
   const unmatched: string[] = []
   const said: string[] = []
   const normalised: string[] = []
+  // A plot line defines a figure, not a change to the study: the plot command reads these.
+  const plotLines = operations.filter(isPlotLine)
   if (operations.length > 0) {
     let data = loaded.engine.toDataType()!
     // The selection ids the study's plots point at stay spent, as in the app.
@@ -191,7 +194,7 @@ export async function load(paths: string[], values: Values, io: Io, each?: (line
     const reserved = Object.fromEntries(
       Object.entries(SELECTION_SETTING).map(([axis, key]) => [axis, referencedSelectionIds(plots, key)])
     ) as Reserved
-    for (const line of operations) {
+    for (const line of operations.filter(line => !isPlotLine(line))) {
       const applied = applyOperation(data, line, reserved)
       each?.(line, applied, data)
       data = applied.data
@@ -216,6 +219,7 @@ export async function load(paths: string[], values: Values, io: Io, each?: (line
     unmatched,
     said,
     operations,
+    plotLines,
     normalised,
     from,
     parsed,

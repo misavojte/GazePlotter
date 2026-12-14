@@ -1,8 +1,7 @@
 import type { DecimalSeparator } from '$lib/data/export/encoders/csv'
 import type { ExportFileType } from '$lib/plots/shared/figureExport'
-import { PLOT_BASE_CHROME_HEIGHT } from '$lib/plots/shared/const'
-import { calculatePlotDimensionsWithHeader } from '$lib/plots/shared/plotSizeUtility'
 import type { GridConfig } from '$lib/workspace/grid'
+import { tileRects } from '$lib/workspace/grid/pixels'
 
 export const DEFAULT_CANVAS_EXPORT_MARGIN = 20
 
@@ -42,6 +41,7 @@ export const IMAGE_TYPE_OPTIONS: Array<{
 }> = [
   { value: '.png', label: 'PNG' },
   { value: '.jpg', label: 'JPG' },
+  { value: '.svg', label: 'SVG, vector' },
 ]
 
 export const DPI_PRESET_OPTIONS = [
@@ -51,28 +51,16 @@ export const DPI_PRESET_OPTIONS = [
   { value: 600, label: '600 DPI' },
 ]
 
+/** The exported page: the plot's sheet on the board (never its playback strip) with the margin around it. */
 export function getWorkspaceCanvasExportDimensions(
   item: GridSizedFrame,
   gridConfig: GridConfig,
   margin: number = DEFAULT_CANVAS_EXPORT_MARGIN
 ) {
-  // Mirror BasePlot's headerless sizing: every plot now renders without an
-  // inline header, so the figure reclaims only the base chrome (grid-item
-  // header + body padding + frame border), not the legacy inline-header
-  // reserve. Keeps the default export aspect ratio matching the screen.
-  const dimensions = calculatePlotDimensionsWithHeader(
-    item.w,
-    item.h,
-    gridConfig,
-    PLOT_BASE_CHROME_HEIGHT
-  )
-
-  const contentWidth = Math.max(1, Math.round(dimensions.width))
-  const contentHeight = Math.max(1, Math.round(dimensions.height))
+  const { sheet } = tileRects({ x: 0, y: 0, w: item.w, h: item.h }, { x: 0, y: 0 }, gridConfig)
   const totalMargin = Math.max(0, Math.round(margin)) * 2
-
   return {
-    width: contentWidth + totalMargin,
-    height: contentHeight + totalMargin,
+    width: Math.max(1, sheet.width) + totalMargin,
+    height: Math.max(1, sheet.height) + totalMargin,
   }
 }

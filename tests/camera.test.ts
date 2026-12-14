@@ -11,7 +11,6 @@ import {
   ZOOM_MAX,
   FIT_ZOOM_MIN,
   createWorkspaceCamera,
-  enterLayout,
   openLayout,
 } from '$lib/workspace/camera'
 
@@ -34,7 +33,7 @@ function frame(width = 800, height = 600) {
 function camera(
   bounds: Bounds | null = { left: 0, top: 0, right: 1600, bottom: 1200 }
 ) {
-  const cam = createWorkspaceCamera(() => FRAME_INSET)
+  const cam = createWorkspaceCamera()
   cam.setFrame(frame())
   cam.setContentBounds(() => bounds)
   return Object.assign(cam, { bounds })
@@ -107,40 +106,6 @@ describe('the workspace camera', () => {
     const small = camera({ left: 0, top: 0, right: 200, bottom: 100 })
     openLayout(small, small.bounds)
     expect(small.zoom).toBe(ZOOM_MAX)
-  })
-
-  it('enters by pulling back from full scale onto the open view', () => {
-    const bounds = { left: 0, top: 0, right: 1400, bottom: 500 }
-    const opened = camera(bounds)
-    openLayout(opened, opened.bounds)
-
-    let pending: FrameRequestCallback | null = null
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      pending = cb
-      return 1
-    })
-    vi.spyOn(performance, 'now').mockReturnValue(0)
-    try {
-      const cam = camera(bounds)
-      enterLayout(cam, cam.bounds)
-      // Starts at 1:1 with the layout's centre where the open view puts it.
-      expect(cam.zoom).toBe(ZOOM_MAX)
-      const centre = (c: Camera) => c.x + 700 * c.zoom
-      expect(centre(cam)).toBeCloseTo(centre(opened))
-      pending!(10_000)
-      expect(cam.zoom).toBeCloseTo(opened.zoom)
-      expect(cam.x).toBeCloseTo(opened.x)
-      expect(cam.y).toBeCloseTo(opened.y)
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
-  it('enters without motion when the open view is already full scale', () => {
-    const cam = camera({ left: 0, top: 0, right: 200, bottom: 100 })
-    enterLayout(cam, cam.bounds)
-    expect(cam.zoom).toBe(ZOOM_MAX)
-    expect(cam.y).toBeCloseTo(FRAME_INSET.top)
   })
 
   it('steps zoom by a factor around the middle of the frame', () => {
@@ -330,6 +295,39 @@ function touchSurface(cam: Camera, onePanFinger = false) {
     end: (...fingers: Point[]) => fire('touchend', ...fingers),
   }
 }
+
+describe('a visit and the way back', () => {
+  const plot = { left: 900, top: 100, right: 1300, bottom: 400 }
+
+  it('comes back from a closer look to the view it left', () => {
+    const cam = camera()
+    const before = cam.view
+    cam.visit(plot)
+    expect(cam.view).not.toEqual(before)
+    cam.comeBack()
+    expect(cam.view).toEqual(before)
+  })
+
+  it('comes back from an uncovering pan, and from a closer look taken during it, to the first view', () => {
+    const cam = camera()
+    const before = cam.view
+    cam.uncover(plot)
+    expect(cam.zoom).toBe(before.zoom)
+    expect(cam.x).not.toBe(before.x)
+    cam.visit(plot)
+    cam.comeBack()
+    expect(cam.view).toEqual(before)
+  })
+
+  it('stays where the user has gone since', () => {
+    const cam = camera()
+    cam.visit(plot)
+    cam.panBy(-40, 0)
+    const moved = cam.view
+    cam.comeBack()
+    expect(cam.view).toEqual(moved)
+  })
+})
 
 describe('cameraSurface touch', () => {
   it('pans through the wobble of a two-finger drag without zooming', () => {
@@ -536,7 +534,7 @@ describe('a fitted view as the frame resizes', () => {
     const layout = { left: 0, top: 0, right: 1600, bottom: 1200 }
     const plot = { left: 400, top: 300, right: 1200, bottom: 900 }
     const el = observed()
-    const cam = createWorkspaceCamera(() => FRAME_INSET)
+    const cam = createWorkspaceCamera()
     cam.setFrame(el)
     cam.setContentBounds(() => layout)
     cam.fit()
@@ -547,7 +545,7 @@ describe('a fitted view as the frame resizes', () => {
     // Zoom to plot stays on that plot.
     cam.fit(plot)
     resize(el, 1000, 800)
-    const fresh = createWorkspaceCamera(() => FRAME_INSET)
+    const fresh = createWorkspaceCamera()
     fresh.setFrame(frame(1000, 800))
     fresh.setContentBounds(() => layout)
     fresh.fit(plot)

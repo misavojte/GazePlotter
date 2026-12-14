@@ -4,11 +4,11 @@ import { INACTIVE_COLOR, smoothRamp } from '$lib/color'
 import { sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
-import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
-import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
-import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { matrixSceneKit, MIN_LEGIBLE_SPLOM_CELL, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
+import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
+import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { getMetricCorrelationData } from './transformer'
-import { createSplomCellRenderer, createSplomCursorRing, SPLOM_COLOR_RAMP } from './splom'
+import { SPLOM_COLOR_RAMP } from './splom'
 import {
   CORRELATION_NEGATIVE_COLOR,
   CORRELATION_POSITIVE_COLOR,
@@ -43,7 +43,7 @@ function buildLegendTitle(result: MetricCorrelationResult): string {
 
 /**
  * Single source of truth for "what a metric-correlation plot draws" — the
- * heatmap and SPLOM are both `matrixKit` inputs; `settings.view` picks
+ * heatmap and SPLOM are both matrix kit inputs; `settings.view` picks
  * which. Both screen and export render it.
  */
 export function deriveMetricCorrelationView(
@@ -51,7 +51,7 @@ export function deriveMetricCorrelationView(
   settings: MetricCorrelationSettings
 ): PlotView<MatrixInput> {
   const isSplom = settings.view === 'splom'
-  const result = getMetricCorrelationData(engine, settings, { includePoints: isSplom })
+  const result = getMetricCorrelationData(engine, settings)
   const labels = result.metrics.map(m => m.label)
   const methodLabel = result.correlationMethod === 'spearman' ? 'ρ' : 'r'
 
@@ -94,7 +94,7 @@ export function deriveMetricCorrelationView(
   if (isSplom) {
     // The same field as every matrix (the diagonal a hole), faintly tinted by
     // r; the dots, r values and units are drawn on top of it.
-    return plotView(matrixKit, {
+    return plotView(matrixSceneKit, {
       ...shared,
       matrix: flatMatrix,
       colorRamp: SPLOM_COLOR_RAMP,
@@ -105,14 +105,12 @@ export function deriveMetricCorrelationView(
       // bar, as the faint tint only echoes the r values printed in the cells.
       legendTitle: buildLegendTitle(result),
       legendTitleOnly: true,
-      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL_SIZE,
-      tooltipWidth: 220,
-      drawCells: createSplomCellRenderer(result),
-      drawCellsCursor: createSplomCursorRing(result),
+      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL,
+      splom: splomCells(result),
     })
   }
 
-  return plotView(matrixKit, {
+  return plotView(matrixSceneKit, {
     ...shared,
     matrix: flatMatrix,
     colorRamp: HEATMAP_COLOR_RAMP,
@@ -121,6 +119,5 @@ export function deriveMetricCorrelationView(
     // A metric's correlation with itself is 1 by definition.
     maskDiagonal: true,
     legendTitle: buildLegendTitle(result),
-    tooltipWidth: 200,
   })
 }

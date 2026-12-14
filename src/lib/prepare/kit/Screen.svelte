@@ -1,22 +1,23 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { useTooltipAction } from '$lib/tooltip'
   import PaneHeader from '$lib/workspace/pane/PaneHeader.svelte'
-  import Place from './Place.svelte'
+  import LibraryHead from './LibraryHead.svelte'
 
   /**
-   * One frame for every screen of the library (3.1): the pane header with
-   * the place bar (on a page, the back link with no rule under it) and at
-   * most one menu trigger, one scrolling body of
-   * Sections and PaneDividers, and the fixed footer on the lists and
-   * every task (absent on pages).
+   * One frame for every screen of the library (3.1): the panel's head (the
+   * way back and the title, `LibraryHead`), under it the header row where a
+   * screen has a menu or a task's status, one scrolling body of Sections and
+   * PaneDividers, and the fixed footer on the lists and every task (absent
+   * on pages). A page names where its back lands in `back` and its own name
+   * in `current`.
    */
   interface Props {
-    trail?: readonly { label: string; onselect: () => void }[]
+    /** A page: where the head's back lands. */
+    back?: { label: string; onselect: () => void }
     current: string
-    /** False when the body shows the name itself (an AOI or selection page). */
-    showTitle?: boolean
-    /** In place of the place bar: a list head that is itself a menu ("All 13 participants"), or a title edited in place. */
+    /** A task: the title (`current`) takes focus as the task opens. */
+    task?: boolean
+    /** A list head that is itself a menu ("All 13 participants"). */
     head?: Snippet
     /** The header's end slot: one menu trigger ("Advanced" or "More"). */
     end?: Snippet
@@ -24,30 +25,26 @@
     children: Snippet
   }
 
-  let { trail = [], current, showTitle = true, head, end, foot, children }: Props = $props()
-  const tooltipAction = useTooltipAction()
-  /** A page: a back link above its content, nothing else on that line. */
-  const page = $derived(trail.length > 0 && !head)
+  let { back, current, task = false, head, end, foot, children }: Props = $props()
 </script>
 
-{#snippet lead()}<Place {trail} {current} showTitle={page ? false : showTitle} />{/snippet}
-
-<div class="screen" class:page>
-  <PaneHeader title={current} lead={head ?? lead} {end} />
-  <div class="body">
-    <!-- A page's fixed title stands under its back link, never beside it (the header keeps it for screen readers). -->
-    {#if page && showTitle}<p class="page-title" aria-hidden="true" use:tooltipAction={{ content: current, whenClipped: true }}>{current}</p>{/if}
+<div class="screen">
+  <LibraryHead {back} title={back ? current : undefined} focusTitle={task} />
+  {#if head || end}
+    <PaneHeader title={current} lead={head} {end} />
+  {/if}
+  <div class="body" class:padded={!head}>
     {@render children()}
   </div>
   {#if foot}{@render foot()}{/if}
 </div>
 
 <style>
-  /* --edge: where every library's text starts, the dialog title's inset (20 px), so the
+  /* --edge: where every library's text starts, the panel's content edge (16 px), so the
      list, Find, the pane titles, sections and tasks line up under it. Rows draw their
      hover surface from 8 px and pad the rest. */
   .screen {
-    --edge: 20px;
+    --edge: 16px;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -60,25 +57,9 @@
   .screen :global(.pane-header) {
     padding-left: var(--edge);
   }
-  /* A page under its back link: no rule between them, only a small margin, so the back link reads as part of the page. */
-  .page :global(.pane-header) {
-    min-height: 40px;
-    border-bottom: 0;
-  }
-  .page .body > :global(:first-child) {
-    padding-top: 2px;
-  }
-  /* A fixed title, the size of an editable one, so every page starts the same way. */
-  .page-title {
-    margin: 0;
-    padding: 2px var(--edge) 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 18px;
-    font-weight: 650;
-    line-height: 36px;
-    color: var(--c-black);
+  /* A page or a task: a little room under the head's rule. */
+  .padded {
+    padding-top: 8px;
   }
   .body {
     flex: 1;

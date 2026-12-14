@@ -10,15 +10,12 @@ import type { AoiSlotInfo } from '$lib/metrics/core/dsl'
 import { asShape, resolveMetric } from '$lib/plots/shared'
 import { buildAoiSlots, nonAoiEntries } from '$lib/metrics/core/aoiSlots'
 import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import type { TransitionMatrixData } from '../types'
 import { resolveRanges, type TimeRange } from '$lib/data/engine/timeRange'
 import { highlightRef } from '$lib/data/highlightRef'
 
 const CONTRACT = { outputShape: 'aoi-pair-matrix', windowing: 'forbidden', crossParticipant: 'reduce' } as const satisfies PlotMetricContract
-
-/** The mark a compact axis shows in place of an entry's index: No AOI, Outside the stimulus. */
-const COMPACT_MARK = { [-1]: 'Ø', [-2]: '+' } as const
 
 export function getTransitionMatrixData(
   engine: DataEngine,
@@ -60,7 +57,6 @@ export function getTransitionMatrixData(
       matrix: out,
       labels: [...aoiList.map(a => a.name), ...entries.map(e => e.name)],
       labelIds: [...aoiList, ...entries].map(e => highlightRef('aoi', e.id)),
-      compactMarks: [...aoiList.map(() => null), ...entries.map(e => COMPACT_MARK[e.id])],
       hidEntries: hideNoAoi && (slots?.entries.length ?? 0) > 0,
     }
   }

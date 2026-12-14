@@ -1,37 +1,43 @@
 <script lang="ts">
   import type { Action } from 'svelte/action'
+  import { MediaQuery } from 'svelte/reactivity'
   import ChevronDown from 'lucide-svelte/icons/chevron-down'
+  import ArrowLeft from 'lucide-svelte/icons/arrow-left'
+  import { fly, scale } from 'svelte/transition'
   import {
     LIBRARY_LABELS,
     type ContextMenuOptions,
     type MenuItem,
     type WorkspaceActions,
   } from '$lib'
+  import { GAZEPLOTTER_VERSION } from '$lib/version'
 
   /**
-   * The app's one island at the field's top left, as Figma opens a file
-   * from its name: the mark, the study's name and size, and the menu of
-   * everything done to the study as a whole (import, export, the
-   * libraries, the guide). Its dot says there is unsaved work.
+   * The study's identity: the mark, the study's name and a dot
+   * for unsaved work. On a desktop it heads the workspace's panel, which
+   * lists the study's parts itself. A phone has no panel: there it is a
+   * button whose menu holds Import, Export and the libraries.
    */
   interface Props {
     /** The study's name: the user's file, or "Demo study". */
     name: string
-    /** How many participants it holds, or null before data. */
-    participants: number | null
     actions: WorkspaceActions | undefined
     contextMenu: Action<HTMLElement, ContextMenuOptions>
     /** The save state in words, under Export. */
     saveLabel: string
+    /** The line leads back to the study: an arrow takes the mark's place. */
+    back?: boolean
   }
 
-  let { name, participants, actions, contextMenu, saveLabel }: Props = $props()
+  let { name, actions, contextMenu, saveLabel, back = false }: Props = $props()
 
   let expanded = $state(false)
 
   const libraries = $derived(actions?.canPrepare ? actions.libraries : [])
 
-  const items = $derived<MenuItem[]>([
+  const narrow = new MediaQuery('max-width: 768px')
+
+  const fileItems = $derived<MenuItem[]>([
     {
       label: 'Import',
       detail: 'Your eye-tracking files or a saved workspace',
@@ -44,6 +50,10 @@
       disabled: !actions?.canExport,
       onAction: () => actions?.openExport(),
     },
+  ])
+
+  const items = $derived<MenuItem[]>([
+    ...fileItems,
     // The study's parts, each with what it holds; a pick opens its library.
     ...(libraries.length ? [{ isDivider: true as const }] : []),
     ...libraries.map(library => ({
@@ -51,94 +61,120 @@
       aside: actions?.librarySummary(library) ?? '',
       onAction: () => actions?.openLibrary(library),
     })),
-    { isDivider: true as const },
-    {
-      label: 'Guide',
-      detail: 'Press ? for keyboard shortcuts',
-      onAction: () => window.open('/docs', '_blank', 'noopener'),
-    },
   ])
-
-  const count = $derived(
-    participants === null ? '' : `${participants} participant${participants === 1 ? '' : 's'}`
-  )
 </script>
 
-<button
-  type="button"
-  class="study"
-  aria-haspopup="menu"
-  aria-expanded={expanded}
-  aria-busy={actions?.isLoading ?? true}
-  aria-label="{name}, study menu"
-  use:contextMenu={{
-    items,
-    position: 'bottom',
-    horizontalAlign: 'start',
-    offset: 8,
-    width: 280,
-    onOpen: () => (expanded = true),
-    onClose: () => (expanded = false),
-  }}
->
-  <img src="/logos/gazeplotter.svg" width="24" height="24" alt="" />
-  <span class="name">{name}</span>
-  {#if count}<span class="count">{count}</span>{/if}
+{#snippet identity()}
+  <span class="mark">
+    {#if back}
+      <span class="arrow" in:fly={{ x: 6, duration: 160 }}><ArrowLeft size={16} strokeWidth={2} aria-hidden="true" /></span>
+    {:else}
+      <img src="/logos/gazeplotter.svg" width="22" height="22" alt="" in:scale={{ start: 0.7, duration: 160 }} />
+    {/if}
+  </span>
+  <span class="text">
+    <span class="name">{name}</span>
+    {#if !back}<span class="version">GazePlotter v{GAZEPLOTTER_VERSION}</span>{/if}
+  </span>
   {#if actions?.saveIndicator === 'unsaved'}
-    <span class="dot" aria-hidden="true"></span>
+    <span class="dot" role="img" aria-label="Unsaved changes" title={saveLabel}></span>
   {/if}
-  <span class="caret"><ChevronDown size={16} strokeWidth={2} aria-hidden="true" /></span>
-</button>
+{/snippet}
+
+{#if narrow.current}
+  <button
+    type="button"
+    class="study menu"
+    data-study
+    aria-haspopup="menu"
+    aria-expanded={expanded}
+    aria-busy={actions?.isLoading ?? true}
+    aria-label="{name}, study menu"
+    use:contextMenu={{
+      items,
+      position: 'bottom',
+      horizontalAlign: 'start',
+      offset: 4,
+      width: 280,
+      onOpen: () => (expanded = true),
+      onClose: () => (expanded = false),
+    }}
+  >
+    {@render identity()}
+    <span class="caret"><ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></span>
+  </button>
+{:else}
+  <span class="study" data-study aria-busy={actions?.isLoading ?? true}>{@render identity()}</span>
+{/if}
 
 <style>
   .study {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    height: 44px;
-    max-width: 420px;
-    padding: 0 12px 0 10px;
+    gap: 16px;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
     border: none;
-    border-radius: 12px;
-    background: var(--c-white);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--c-black) 6%, transparent),
-      0 2px 8px color-mix(in srgb, var(--c-black) 8%, transparent);
+    background: none;
     color: var(--c-black);
     font: inherit;
+  }
+
+  /* On a desktop the line heads the panel: the mark on its icon column,
+     the name on its text column, 16 px apart. A phone's button is tighter. */
+  .menu {
+    gap: 8px;
+    padding: 0 8px 0 6px;
+    border-radius: var(--rounded-md);
     cursor: pointer;
-    pointer-events: auto;
-    transition: background-color var(--transition-fast) ease;
   }
 
-  .study:hover,
-  .study[aria-expanded='true'] {
-    background: color-mix(in srgb, var(--c-black) 3%, var(--c-white));
+  .menu[aria-expanded='true'] {
+    background: var(--c-well);
   }
 
-  .study:focus-visible {
+  .menu:focus-visible {
     outline: 2px solid var(--c-info);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
-  img {
+  /* One slot for the mark and the way back, so the name never moves. */
+  .mark {
     flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+  }
+
+  .arrow {
+    display: flex;
+    color: var(--c-black);
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .version {
+    font-size: var(--text-xs, 11px);
+    line-height: 12px;
+    margin-top: 1px;
+    color: var(--c-darkgrey);
+    white-space: nowrap;
   }
 
   .name {
     min-width: 0;
+    line-height: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-md);
     font-weight: 600;
-  }
-
-  .count {
-    flex: none;
-    font-size: var(--text-sm);
-    color: var(--c-darkgrey);
-    white-space: nowrap;
   }
 
   .dot {

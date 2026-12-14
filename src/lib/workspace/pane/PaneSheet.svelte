@@ -103,7 +103,7 @@
     ontouchcancel={release}
   >
     <div class="handle" aria-hidden="true"></div>
-    <PaneHeader {title} />
+    <PaneHeader {title} centered />
   </div>
   <div class="body">
     {@render children()}

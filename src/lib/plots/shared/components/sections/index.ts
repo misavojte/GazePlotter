@@ -28,6 +28,7 @@ import { metricHandlers } from '$lib/plots/shared/metricInstanceHandlers'
 import { metricLibraryModal } from '$lib/modals/definitions'
 import type { Library } from '$lib/prepare/panelState.svelte'
 import { buildAoiSlots } from '$lib/metrics/core/aoiSlots'
+import { stimulusEvents } from '$lib/data/engine/lastingEvents'
 import { getRecipe } from '$lib/metrics/core/defineMetric'
 import { resolveInstance } from '$lib/metrics/instances'
 import { keptEntriesOf } from '$lib/metrics/query'
@@ -273,8 +274,9 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
     library: 'events',
     editLabel: 'Edit events & selections',
     passSelectedStimulus: true,
-    // No events in the dataset → nothing the section could narrow or edit.
-    requires: ['events'],
+    // No events on the plot's stimulus: nothing to narrow. The time range's
+    // Events row then says "None" and imports them: one Events row either way.
+    shownFor: (engine, stimulusIds) => stimulusIds.some(id => stimulusEvents(engine, id).length > 0),
   }),
   eyeMovement: entitySection({
     title: 'Eye movements',

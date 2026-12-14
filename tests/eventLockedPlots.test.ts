@@ -12,7 +12,7 @@ import type { MetricInstance } from '../src/lib/metrics'
 import { getParticipantsIds } from '../src/lib/data/engine'
 import { lockedRows } from '../src/lib/plots/shared/timeRange'
 import { getScarfData, absoluteTimeScope, isAutoRange } from '../src/lib/plots/scarf/core/view'
-import { getXAxisLabel } from '../src/lib/plots/scarf/core/layout'
+import { getScarfXAxisLabel } from '../src/lib/plots/scarf/const'
 import { getAoiStreamPlotData } from '../src/lib/plots/aoi-stream/core/transformer'
 import { aoiStreamInput } from '../src/lib/plots/aoi-stream/core/view'
 import { getEvolvingMetricsData } from '../src/lib/plots/evolving-metrics/core/transformer'
@@ -21,7 +21,11 @@ import { getFixationHeatmapData } from '../src/lib/plots/fixation-heatmap/core/t
 import { fixationHeatmapInput } from '../src/lib/plots/fixation-heatmap/core/view'
 import { scanpathInput } from '../src/lib/plots/scanpath/core/view'
 import { recurrenceInput } from '../src/lib/plots/recurrence/core/view'
-import { recurrenceKit } from '../src/lib/plots/recurrence/core/kit'
+import { recurrenceSceneKit } from '../src/lib/plots/recurrence/core/sceneKit'
+import { isRefusal } from '../src/lib/render/chrome/placeholder'
+import { createTypesetter, openFont } from '../src/lib/render/text/font'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { ScarfGazeSource, ScarfPlotSettings } from '../src/lib/plots/scarf/types'
 import type { AoiStreamPlotSettings } from '../src/lib/plots/aoi-stream/types'
 import type { EvolvingMetricsSettings } from '../src/lib/plots/evolving-metrics/types'
@@ -113,8 +117,8 @@ describe('Scarf over an event range', () => {
     // To the furthest row end from its onset: P0 500 − 100, P1 600 − 300.
     expect([data.timeline.minValue, data.timeline.maxValue]).toEqual([0, 400])
     // Who it left out is drawn on the figure, as its N; the header says nothing of it.
-    expect(getXAxisLabel(scarfSettings(), { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })).toBe('Time from Go / ms (N\u00a0=\u00a02\u00a0of\u00a03)')
-    expect(getXAxisLabel(scarfSettings(), { used: 3, leftOut: 0 })).toBe('Time from Go / ms')
+    expect(getScarfXAxisLabel(scarfSettings(), { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })).toBe('Time from Go / ms (N\u00a0=\u00a02\u00a0of\u00a03)')
+    expect(getScarfXAxisLabel(scarfSettings(), { used: 3, leftOut: 0 })).toBe('Time from Go / ms')
     expect(stimulusParticipantsSubtitle({ item: { settings: scarfSettings() }, engine: engine() })?.map(p => p.label)).not.toContain('Left out by the time range')
     // Time from each own onset is shared by no recording ms: no cursor, no sync.
     expect(absoluteTimeScope(scarfSettings())).toBeNull()
@@ -348,7 +352,9 @@ describe('Scanpath and Recurrence over an event range', () => {
     expect(recurrenceInput(engine(), settings(1)).data!.fixationCount).toBe(2)
     const left = recurrenceInput(engine(), settings(2))
     expect(left.data).toBeNull()
-    const chrome = recurrenceKit.chrome!(left, { width: 300, height: 300, margin: 0 })
-    expect(chrome.placeholder).toEqual(left.noRange)
+    const bytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
+    const text = createTypesetter(openFont(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)))
+    const decision = recurrenceSceneKit.decide(left, { width: 300, height: 300, text })
+    expect(isRefusal(decision) && decision.refusal).toEqual(left.noRange)
   })
 })

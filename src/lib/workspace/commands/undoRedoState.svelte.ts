@@ -16,7 +16,7 @@ function createWorkspaceHistoryError(message: string): Error {
   return error
 }
 
-/** Where a step was made: in Prepare (a library dialog open) or on the workspace. */
+/** Where a step was made: in Prepare (a library page open) or on the workspace. */
 export type Surface = 'prepare' | 'workspace'
 
 /**

@@ -6,17 +6,19 @@ import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { CAPABILITIES } from '$lib/data/capabilities'
 import { remedyOf } from '$lib/data/ingest/formats/registry'
 import { json, type Io } from './io'
+import { plotsHelp } from './plotLine'
 
-const TOPICS = ['metrics', 'operations', 'capabilities']
+const TOPICS = ['metrics', 'operations', 'capabilities', 'plots']
 
 /** `help <topic> [words]`: the metrics, the operations, or the capabilities. */
 export async function helpTopic(args: string[], io: Io): Promise<void> {
   const [topic, ...words] = args
   if (topic === 'operations') return io.stdout(operationsHelp(words))
   if (topic === 'capabilities') return io.stdout(capabilitiesHelp())
+  if (topic === 'plots') return io.stdout(plotsHelp(words))
   if (topic !== 'metrics')
     throw new Error(
-      `no help on ${topic}.${didYouMean(topic, TOPICS)} help alone lists the commands; help metrics the metrics; help operations the operations; help capabilities what the data must have.`
+      `no help on ${topic}.${didYouMean(topic, TOPICS)} help alone lists the commands; help metrics the metrics; help operations the operations; help capabilities what the data must have; help plots the plots.`
     )
   const all = metricCatalog()
   // Match order: metric id, part of an id or label, then parameter, tag, description.

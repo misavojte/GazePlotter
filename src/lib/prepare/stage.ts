@@ -1,8 +1,7 @@
 import { densityAlpha, densityGrid } from '$lib/data/media/mediaAlignment'
 import { toScreen, type Insets, type View } from '$lib/shared/camera/core'
-import { linearTicksFor } from '$lib/plots/shared/ticks'
+import { linearTicksFor, type PlotAreaTicks } from '$lib/plots/shared/ticks'
 import { FONT_PRIMARY } from '$lib/plots/shared/const'
-import type { PlotAreaTicks } from '$lib/plots/shared/plotArea'
 
 /**
  * What the Prepare panes beside a list draw on: the stimulus where it was

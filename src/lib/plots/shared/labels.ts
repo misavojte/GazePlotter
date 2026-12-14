@@ -85,6 +85,20 @@ export function withQualifiers(
 }
 
 /**
+ * A label without its trailing qualifiers: `Quantity / unit (q1; q2)` gives `Quantity / unit`.
+ * The short form a plot shows where the whole label does not fit. A label without them is returned as it is.
+ */
+export function withoutQualifiers(label: string): string {
+  if (!label.endsWith(')')) return label
+  let depth = 0
+  for (let i = label.length - 1; i >= 0; i--) {
+    if (label[i] === ')') depth++
+    else if (label[i] === '(' && --depth === 0) return i > 0 ? label.slice(0, i).trimEnd() : label
+  }
+  return label
+}
+
+/**
  * Interval qualifier in math notation: `"<symbol> ∈ [a, b] <unit>"`,
  * `"<symbol> ≥ a <unit>"`, `"<symbol> ≤ b <unit>"`, or `null` when no bound is
  * set. The trailing unit is plain (`"100 ms"`) — this is an interval

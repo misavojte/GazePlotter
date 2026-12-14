@@ -1,4 +1,3 @@
-import { FRAME_INSET } from '$lib/shared/camera/camera.svelte'
 import { describe, expect, it, vi } from 'vitest'
 import { FileDropTarget, unclaimedDrop } from '$lib/workspace/fileDrop.svelte'
 import { createGazePlotterSession } from '$lib/session'
@@ -145,7 +144,7 @@ describe('unclaimedDrop', () => {
 describe('a file dropped anywhere', () => {
   function setup() {
     const session = createGazePlotterSession({ openFiles: async () => [] })
-    const actions = createWorkspaceActions(session, createWorkspaceCamera(() => FRAME_INSET))
+    const actions = createWorkspaceActions(session, createWorkspaceCamera())
     const loadFiles = vi.spyOn(session.ingest, 'loadFiles').mockResolvedValue(true)
     const addInfo = vi.spyOn(session.toastState, 'addInfo')
     return { session, actions, loadFiles, addInfo }

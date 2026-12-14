@@ -37,6 +37,8 @@
     options.some(o => o.value === current) ? current : options.find(o => !o.disabled)?.value
   )
 
+  const chosenIndex = $derived(options.findIndex(o => o.value === current))
+
   function pick(next: string) {
     if (next === current) return
     onchange(new CustomEvent('change', { detail: next }))
@@ -58,7 +60,18 @@
 </script>
 
 <InputScaffold {label} id={labelId} compact {showLabel}>
-  <div class="track" role="radiogroup" aria-label={label} bind:this={group} id={labelId}>
+  <div
+    class="track"
+    role="radiogroup"
+    aria-label={label}
+    bind:this={group}
+    id={labelId}
+    style:--count={options.length}
+    style:--at={chosenIndex}
+    class:none={chosenIndex < 0}
+  >
+    <!-- The chosen segment's lift: one thumb that slides to the pick. -->
+    <span class="thumb" aria-hidden="true"></span>
     {#each options as option, i (option.value)}
       <button
         type="button"
@@ -77,9 +90,10 @@
 
 <style>
   .track {
+    position: relative;
     display: flex;
     gap: 2px;
-    height: 28px;
+    height: var(--field-height);
     padding: 2px;
     box-sizing: border-box;
     border-radius: var(--rounded-field);
@@ -87,20 +101,20 @@
     min-width: 0;
   }
 
-  /* Inner radius 4 = track radius 6 minus its 2px padding, so the corners nest. */
+  /* Inner radius 6 = the track's 8 minus its 2px padding, so the corners nest. */
   button {
     position: relative;
     flex: 1 1 0;
     min-width: 0;
-    height: 24px;
+    height: 28px;
     padding: 0 4px;
     border: 0;
-    border-radius: 4px;
+    border-radius: 6px;
     background: none;
     color: var(--c-darkgrey);
     font: inherit;
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
+    font-weight: 500;
     line-height: 16px;
     white-space: nowrap;
     overflow: hidden;
@@ -138,13 +152,29 @@
   }
 
   /* Chosen: lifted, not outlined; the same weight as the others, so the text
-     never shifts. It takes no state layer: it is already the answer. */
-  button[aria-checked='true'] {
+     never shifts. The lift is the thumb under it, which slides to the pick. */
+  .thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px - (var(--count) - 1) * 2px) / var(--count));
+    border-radius: 6px;
     background: var(--c-white);
-    color: var(--c-black);
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--c-black) 7%, transparent),
       0 1px 2px color-mix(in srgb, var(--c-black) 14%, transparent);
+    transform: translateX(calc(var(--at) * (100% + 2px)));
+    transition: transform 180ms var(--ease-standard);
+    pointer-events: none;
+  }
+
+  .none .thumb {
+    display: none;
+  }
+
+  button[aria-checked='true'] {
+    color: var(--c-black);
   }
 
   button[aria-checked='true']::after {
@@ -158,7 +188,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     button,
-    button::after {
+    button::after,
+    .thumb {
       transition: none;
     }
   }

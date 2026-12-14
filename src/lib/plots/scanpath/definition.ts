@@ -34,7 +34,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
         {
           kind: 'colorScale',
           key: 'colorScale',
-          palette: 'viridis',
+          palette: 'ylorrd',
           showWhen: commonIs(s => s.colorMode ?? 'time', 'time'),
         },
         {
@@ -63,7 +63,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
     // Old workspaces lack these keys; the item factory merges the defaults
     // in, so no migration is needed.
     colorMode: 'time',
-    colorScale: paletteScale('viridis'),
+    colorScale: paletteScale('ylorrd'),
     solidColor: SCANPATH_COLORS.fixationFill,
     background: 'image',
     playbackSpeed: 1,

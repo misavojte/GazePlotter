@@ -26,7 +26,8 @@ describe('GridState', () => {
       }))
     ).toEqual([
       { id: 1, x: 0, y: 0 },
-      { id: 2, x: 0, y: 12 },
+      // Under the first plot, which takes the default 13 rows.
+      { id: 2, x: 0, y: 13 },
     ])
   })
 })

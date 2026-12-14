@@ -88,7 +88,7 @@
   }
 </script>
 
-<Screen trail={[{ label: 'Eye movements', onselect: () => ui.closePage() }]} current="Classification">
+<Screen back={{ label: 'Eye movements', onselect: () => ui.closePage() }} current="Classification">
   <PaneSection>
     {#key lit}
       <InputRadio layout="list" legend="Eye movements come from" options={rows} value={lit} onchange={event => choose(event.detail)} />
@@ -106,7 +106,7 @@
           <div class="line" class:warn={line.warn}>
             {#if line.fraction !== undefined}
               <span class="progress" aria-live="polite">
-                <ProgressRing small fraction={line.fraction} phase="classify" label="Classifying eye movements" />
+                <ProgressRing fraction={line.fraction} phase="classify" label="Classifying eye movements" />
                 <span>{line.text}</span>
               </span>
             {:else}

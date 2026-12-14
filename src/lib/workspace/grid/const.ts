@@ -7,9 +7,9 @@ import { maskOf, meets } from '$lib/data/capabilities'
  */
 export const DEFAULT_GRID_STATE_DATA: GridItemSnapshot[] = [
   { type: 'scarf', x: 0, y: 0 },
-  { type: 'transitionMatrix', x: 20, y: 0, w: 12, h: 12 },
-  { type: 'aoiComparison', x: 0, y: 12, w: 12, h: 12 },
-  { type: 'aoiStreamPlot', x: 12, y: 12, w: 12, h: 12 },
+  { type: 'transitionMatrix', x: 20, y: 0, w: 12, h: 13 },
+  { type: 'aoiComparison', x: 0, y: 13, w: 12, h: 13 },
+  { type: 'aoiStreamPlot', x: 12, y: 13, w: 12, h: 13 },
 ]
 
 /**
@@ -18,16 +18,16 @@ export const DEFAULT_GRID_STATE_DATA: GridItemSnapshot[] = [
  * from the one plot its data can feed.
  */
 export const EVENT_ONLY_GRID_STATE_DATA: GridItemSnapshot[] = [
-  { type: 'eventComparison', x: 0, y: 0, w: 20, h: 12 },
+  { type: 'eventComparison', x: 0, y: 0, w: 20, h: 13 },
 ]
 
 // Spatial data opens with the scanpath on top, the full-width scarf below.
 const SPATIAL_GRID_STATE_DATA: GridItemSnapshot[] = [
-  { type: 'scanpath', x: 0, y: 0, w: 20, h: 12 },
-  { type: 'transitionMatrix', x: 20, y: 0, w: 12, h: 12 },
-  { type: 'scarf', x: 0, y: 12, w: 32 },
-  { type: 'aoiComparison', x: 0, y: 24, w: 12, h: 12 },
-  { type: 'aoiStreamPlot', x: 12, y: 24, w: 12, h: 12 },
+  { type: 'scanpath', x: 0, y: 0, w: 20, h: 13 },
+  { type: 'transitionMatrix', x: 20, y: 0, w: 12, h: 13 },
+  { type: 'scarf', x: 0, y: 13, w: 32 },
+  { type: 'aoiComparison', x: 0, y: 26, w: 12, h: 13 },
+  { type: 'aoiStreamPlot', x: 12, y: 26, w: 12, h: 13 },
 ]
 
 /**
@@ -51,8 +51,8 @@ const EVENTS = maskOf(['events'])
 
 // Default grid configuration
 export const DEFAULT_GRID_CONFIG: GridConfig = {
-  cellSize: { width: 40, height: 40 },
-  gap: 10,
+  cellSize: { width: 30, height: 30 },
+  gap: 20,
   minWidth: 3,
   minHeight: 3,
 }
@@ -65,4 +65,8 @@ export const DEFAULT_WORKSPACE_WIDTH = 1000
 // Shared by GridItem visual padding and plot size calculations. Applied
 // on all four sides of `.grid-item-body`. Total horizontal padding
 // (subtracted from figure width) is this × 2; same for vertical.
-export const GRID_ITEM_BODY_PADDING = 20
+export const GRID_ITEM_BODY_PADDING = 24
+/** The band on the desk above every sheet, where the plot's name stands. */
+export const GRID_ITEM_HEADER_HEIGHT = 40
+/** The strip on the board under the sheet of a plot that plays, where its playback stands (render/chrome/playback.ts). */
+export const GRID_ITEM_FOOT_HEIGHT = 32

@@ -1,6 +1,6 @@
 import { UI_COLORS } from '$lib/color'
 
-/** Layout constants: visual primitives only; the axis gutters are measured by usePlot. */
+/** Layout constants: visual primitives only; the scene kit measures the rest. */
 export const SCANPATH_LAYOUT = {
   /** Marker radius range (CSS px); area is linear in duration. */
   minRadius: 4,
@@ -21,18 +21,14 @@ export const SCANPATH_LAYOUT = {
   /** Mark opacity: strong enough to read over a full-color image or video frame. */
   fixationFillAlpha: 0.85,
   polylineAlpha: 0.8,
-
-  /** Fixation tooltip width (px). */
-  tooltipWidth: 170,
 } as const
 
 /**
- * Visual palette. Warm-orange fill with darker stroke is the cross-tool
+ * Visual palette. A warm-orange fill is the cross-tool
  * convention (Tobii Pro Lab, BeGaze) for scanpath fixation markers.
  */
 export const SCANPATH_COLORS = {
   fixationFill: '#e07a3a',
-  fixationStroke: '#a04816',
   polyline: UI_COLORS.CONNECTOR,
   numberLabel: UI_COLORS.TEXT_PRIMARY,
   /** White separation halo behind marks and labels, for legibility over

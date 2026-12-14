@@ -3,7 +3,7 @@ import type { ColorScale } from '$lib/color/scale'
 import type { Sample } from '$lib/plots/shared/labels'
 import type { ParticipantScope } from '$lib/data/types'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { HighlightRef } from '$lib/data/highlightRef'
 
 export type TransitionMatrixPlotSettings = ParticipantScope & OutOfBoundsSettings & TimelineRangeSettings & {
@@ -32,8 +32,6 @@ export interface TransitionMatrixData {
   labels: string[]
   /** Highlight ref per axis entry: an AOI, No AOI or Outside the stimulus. */
   labelIds: HighlightRef[]
-  /** Per axis entry, its compact-axis mark; null for an AOI. */
-  compactMarks: (string | null)[]
   /** Whether "AOIs only" hid an entry the result carries. */
   hidEntries: boolean
   /** Why no metric draws: the instance is missing, or shown AOIs share fixations on the stimulus. */

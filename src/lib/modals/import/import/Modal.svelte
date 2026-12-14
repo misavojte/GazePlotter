@@ -143,6 +143,8 @@
       <span class="folder"><Button onclick={() => choose('folder')}>Choose folder</Button></span>
     </div>
     <div class="formats"><SupportedInputs /></div>
+    <!-- Said where the fear is: at the moment files are handed over. -->
+    <p class="private">Your files are read in this browser. Nothing is uploaded.</p>
   </section>
 
   <form class="link" onsubmit={openLink} novalidate>
@@ -251,7 +253,7 @@
     margin: 0;
   }
 
-  /* The way in. Neutral at rest; the brand colour marks the action, and the
+  /* The way in. Neutral at rest; the accent marks the action, and the
      whole box takes it while files are dragged over the dialog. */
   .drop {
     display: flex;
@@ -270,13 +272,13 @@
 
   .drop.dropping {
     border-style: solid;
-    border-color: var(--c-brand);
-    background: color-mix(in srgb, var(--c-brand) 6%, var(--c-white));
+    border-color: var(--c-info);
+    background: color-mix(in srgb, var(--c-info) 6%, var(--c-white));
   }
 
   .mark {
     display: flex;
-    color: var(--c-brand);
+    color: var(--c-darkgrey);
   }
 
   .drop-title {
@@ -296,6 +298,13 @@
   .formats {
     max-width: 440px;
     margin-top: 6px;
+  }
+
+  .private {
+    margin: 0;
+    font-family: var(--font-small);
+    font-size: var(--text-sm);
+    color: var(--c-darkgrey);
   }
 
   /* Nothing is dropped with a finger, and phone browsers pick no folders: the file button leads. */
@@ -330,12 +339,12 @@
     padding: 0;
     border: none;
     background: none;
-    color: var(--c-brand-dark);
+    color: var(--c-info);
     font: inherit;
     font-size: var(--text-md);
     font-weight: 500;
     text-decoration: underline;
-    text-decoration-color: color-mix(in srgb, var(--c-brand-dark) 40%, transparent);
+    text-decoration-color: color-mix(in srgb, var(--c-info) 40%, transparent);
     text-underline-offset: 3px;
     cursor: pointer;
     transition: text-decoration-color var(--transition-fast) ease;
@@ -346,7 +355,7 @@
   }
 
   .example:focus-visible {
-    outline: 2px solid var(--c-brand);
+    outline: 2px solid var(--c-info);
     outline-offset: 2px;
     border-radius: var(--rounded);
   }
@@ -373,7 +382,7 @@
   }
 
   .field input:focus-visible {
-    outline: 2px solid var(--c-brand);
+    outline: 2px solid var(--c-info);
     outline-offset: -1px;
   }
 

@@ -1,18 +1,21 @@
 /**
- * Tick builders: "domain -> (axis length -> PlotAreaTicks)", for
- * `FrameAxis.ticksFor`. Every value axis in the app takes its ticks from here,
- * and every one of them is chosen by Extended Wilkinson (`extendedTicks`) for
- * the axis's real length in px, once the frame resolver knows it.
- *
- * `PlotAreaTicks.positions` are normalised 0..1 along the edge (0 = left/top,
- * 1 = right/bottom). `labels` align with `positions`.
+ * Ticks for a linear value axis of a known length in px, chosen by Extended
+ * Wilkinson (`extendedTicks`). Positions are normalised 0..1 along the edge
+ * (0 = left/top, 1 = right/bottom); labels align with them.
  */
-import type { PlotAreaTicks } from './plotArea'
 import { typographicMinus } from '$lib/shared/format'
-import { formatTimelineLabel, type TimelineDomain } from './timelineUtils'
+import { formatTimelineLabel } from './timelineUtils'
 import { extendedTicks } from './extendedTicks'
 import { FONT_PRIMARY } from './const'
 import { estimateTextWidth } from '$lib/shared/textMeasure'
+
+/** Ticks along one edge of a plot area. */
+export interface PlotAreaTicks {
+  /** Normalised positions along the edge (0 = left/top, 1 = right/bottom). */
+  positions: number[]
+  /** Optional labels aligned with `positions`. Omit for tick marks only. */
+  labels?: string[]
+}
 
 type Orientation = 'horizontal' | 'vertical'
 
@@ -51,28 +54,6 @@ function valueTicks(
 }
 
 /**
- * A value axis over `domain` (time, durations, counts): as many labels as the
- * length comfortably holds, never colliding, never past the data (the axis
- * ends at the data max). `invert` for a bottom-origin vertical axis.
- */
-export function timelineTicksFor(
-  domain: TimelineDomain,
-  options: { orientation?: Orientation; invert?: boolean } = {}
-): (lengthPx: number) => PlotAreaTicks {
-  const { minValue: min, maxValue: max } = domain
-  return lengthPx => {
-    const { values, labels } = valueTicks(min, max, {
-      lengthPx,
-      labelExtent: labelExtentFor(options.orientation ?? 'horizontal'),
-      pxPerLabel: PX_PER_LABEL,
-    })
-    const span = max - min || 1
-    const positions = values.map(v => (v - min) / span)
-    return { positions: options.invert ? positions.map(p => 1 - p) : positions, labels }
-  }
-}
-
-/**
  * A linear [min, max] axis `lengthPx` long, e.g. gaze coordinates (min may be
  * negative). Labels share one precision, from the chosen step, so "0.0" never
  * stands beside "2.5" as "0".
@@ -92,81 +73,4 @@ export function linearTicksFor(
     pxPerLabel: PX_PER_LABEL,
   })
   return { positions: values.map(v => (v - min) / (max - min)), labels }
-}
-
-/**
- * A 1-based index axis (items 1..count), whole steps only. Item 1 keeps its
- * tick; with `labelFirst: false` it goes unlabelled, so a shared origin reads
- * "1" once.
- */
-export function indexTicksFor(
-  count: number,
-  options: { invert?: boolean; labelFirst?: boolean; orientation?: Orientation } = {}
-): (lengthPx: number) => PlotAreaTicks {
-  return lengthPx => {
-    if (count < 2) return { positions: [0], labels: ['1'] }
-    const span = count - 1
-    const { values } = extendedTicks(1, count, {
-      lengthPx,
-      format: String,
-      labelExtent: labelExtentFor(options.orientation ?? 'horizontal'),
-      pxPerLabel: PX_PER_LABEL,
-      integer: true,
-    })
-    const all = values[0] === 1 ? values : [1, ...values]
-    return {
-      positions: all.map(v => {
-        const p = (v - 1) / span
-        return options.invert ? 1 - p : p
-      }),
-      labels: all.map(v => (v === 1 && options.labelFirst === false ? '' : String(v))),
-    }
-  }
-}
-
-/**
- * A streamgraph's centred value axis over [-halfRange, halfRange]: the values
- * are picked for HALF the axis (centre to edge) and mirrored below the centre,
- * both halves labelled with the unsigned distance (a stream grows outward both
- * ways, and "-2000" would read as negative time). The centre reads 0 once.
- */
-export function centeredTicksFor(halfRange: number): (lengthPx: number) => PlotAreaTicks {
-  return lengthPx => {
-    const { values, labels: valueLabels } = valueTicks(0, halfRange, {
-      lengthPx: lengthPx / 2,
-      labelExtent: labelExtentFor('vertical'),
-      pxPerLabel: PX_PER_LABEL,
-      // Half an axis: at least the centre and one value a side, mirrored.
-      minLabels: 2,
-    })
-    const positions: number[] = []
-    const labels: string[] = []
-    values.forEach((v, i) => {
-      const offset = halfRange > 0 ? (v / halfRange) * 0.5 : 0
-      positions.push(0.5 - offset)
-      labels.push(valueLabels[i])
-      if (v > 0) {
-        positions.push(0.5 + offset)
-        labels.push(valueLabels[i])
-      }
-    })
-    return { positions, labels }
-  }
-}
-
-/**
- * Label stride for a compact index axis (rows or cells numbered 0..count-1):
- * the whole step Extended Wilkinson picks for the axis's length, so index
- * labels thin by the same rule as every value axis and never collide.
- */
-export function indexStride(count: number, lengthPx: number, orientation: Orientation = 'vertical'): number {
-  if (count < 2) return 1
-  const { values } = extendedTicks(0, count - 1, {
-    lengthPx,
-    format: String,
-    labelExtent: labelExtentFor(orientation),
-    pxPerLabel: PX_PER_LABEL,
-    integer: true,
-  })
-  return values.length > 1 ? Math.max(1, Math.round(values[1] - values[0])) : count
 }

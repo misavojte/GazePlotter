@@ -3,6 +3,7 @@ import {
   formatQuantity,
   formatInstanceLabel,
   withQualifiers,
+  withoutQualifiers,
   rangeQualifier,
   timeRangeQualifier,
   msText,
@@ -151,5 +152,16 @@ describe('composed plot labels (the unified grammar)', () => {
   it('scarf ordinal x-axis: order-index range qualifier', () => {
     expect(withQualifiers('Order index', rangeQualifier('i', 5, 20)))
       .toBe('Order index (i ∈ [5, 20])')
+  })
+})
+
+describe('withoutQualifiers', () => {
+  it('drops the trailing qualifiers and keeps a label without them', () => {
+    expect(withoutQualifiers('Fixation duration share / % (R = 75; N = 13)')).toBe('Fixation duration share / %')
+    expect(withoutQualifiers(withQualifiers('Order index', rangeQualifier('i', 5, 20)))).toBe('Order index')
+    expect(withoutQualifiers('Elapsed time / ms')).toBe('Elapsed time / ms')
+    // Nested parentheses belong to the one trailing group; a label that is all parenthesis stays.
+    expect(withoutQualifiers('Dwell / ms (mean (trimmed); N = 4)')).toBe('Dwell / ms')
+    expect(withoutQualifiers('(alone)')).toBe('(alone)')
   })
 })

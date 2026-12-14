@@ -2,12 +2,10 @@
   import { responsive } from './responsive.svelte'
   import Button from '$lib/shared/components/Button.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { importModal } from '$lib/modals/import/import/definition'
   import SupportedInputs from '$lib/shared/SupportedInputs.svelte'
   import IndicatorCard from './IndicatorCard.svelte'
 
-  const { engine, errorService, ingest, modalState, workspace } =
-    getGazePlotterSession()
+  const { engine, errorService, ingest, workspace, examples } = getGazePlotterSession()
 
   const canResetLayout = $derived(engine.hasValidData)
   // A layout saved with no plots has nothing to return to.
@@ -26,14 +24,12 @@
   })
 
   const cardTitle = $derived(
-    fatalLoadError
-      ? 'Data load failed'
-      : canResetLayout
-        ? 'Workspace empty'
-        : 'No data loaded'
+    fatalLoadError ? 'The data could not be loaded' : canResetLayout ? 'No plots' : 'Open eye-tracking data'
   )
 
-  const openImport = () => void modalState.open(importModal, {})
+  // The first step is the system file picker itself: Import's dialog adds
+  // links and folders, which the header's Import and a drop already reach.
+  const chooseFiles = () => void ingest.openAndLoadFiles('files')
 
   const handleResetLayout = () => {
     workspace.resetLayoutGuarded(ingest.loadedLayout, 'IndicatorEmpty')
@@ -41,72 +37,66 @@
 </script>
 
 <IndicatorCard title={cardTitle}>
-  <div class="content-inner">
-    <p>
-      {#if fatalLoadError}
-        {fatalSentence} Copy the details for a problem report, or import different data.
-      {:else if canResetLayout}
-        Data is loaded, but no plots are shown. Add one with Add
-        Visualization{responsive.isMobile ? '' : ' or by right-clicking here'}{hasLayoutToRestore ? ', reset the layout,' : ''} or import
-        new data.
-      {:else}
-        Drop eye-tracking files anywhere here, or import them to start.
-      {/if}
-    </p>
-    {#if !fatalLoadError && !canResetLayout}
-      <!-- Answers "will my export work?" before the first try. -->
-      <div class="formats"><SupportedInputs /></div>
+  <p>
+    {#if fatalLoadError}
+      {fatalSentence}
+    {:else if canResetLayout}
+      Add a plot with Add plot{responsive.isMobile ? '' : ', or right-click here'}.
+    {:else if responsive.isMobile}
+      Choose files from an eye tracker or a saved workspace.
+    {:else}
+      Drop files or a folder from an eye tracker anywhere here, or choose them.
     {/if}
+  </p>
+  {#if !fatalLoadError && !canResetLayout}
+    <!-- Answers "will my export work?" before the first try. -->
+    <div class="formats"><SupportedInputs /></div>
+  {/if}
+  {#if !canResetLayout || fatalLoadError || undoRemoval || hasLayoutToRestore}
     <div class="actions">
-      {#if canRetry}
-        <Button variant="primary" onclick={() => ingest.retryLoad()}>
-          Try again
-        </Button>
-      {/if}
       {#if fatalLoadError}
+        {#if canRetry}
+          <Button variant="primary" onclick={() => ingest.retryLoad()}>Try again</Button>
+        {/if}
+        <Button variant={canRetry ? 'secondary' : 'primary'} onclick={chooseFiles}>Choose other files</Button>
         <Button onclick={() => errorService.copyDetails(fatalLoadError)}>Copy details</Button>
       {:else if canResetLayout}
         {#if undoRemoval}
-          <Button variant="primary" onclick={() => workspace.router.undo()}>
-            {undoRemoval}
-          </Button>
+          <Button variant="primary" onclick={() => workspace.router.undo()}>{undoRemoval}</Button>
         {/if}
         {#if hasLayoutToRestore}
           <Button onclick={handleResetLayout}>Reset layout</Button>
         {/if}
+      {:else}
+        <Button variant="primary" onclick={chooseFiles}>Choose files</Button>
+        <!-- Someone without data at hand can still see what GazePlotter does. -->
+        {#each examples as example (example.name)}
+          <Button onclick={() => void ingest.loadFrom(example.load, 'example')}>Open {example.name}</Button>
+        {/each}
       {/if}
-      <!-- The lone first step is the primary one. -->
-      <Button
-        variant={!fatalLoadError && !canResetLayout ? 'primary' : 'secondary'}
-        onclick={openImport}
-      >
-        Import workspace or data
-      </Button>
     </div>
-  </div>
+  {/if}
 </IndicatorCard>
 
 <style>
-  .content-inner {
-    text-align: left;
-  }
-
   p {
-    margin: 0 0 24px 0;
+    margin: 0;
     color: var(--c-black);
     line-height: var(--leading-relaxed);
     font-size: var(--text-lg);
   }
 
-  /* Pulls up under the message: a footnote to it, not a paragraph of its own. */
   .formats {
-    margin: -8px 0 24px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-border);
   }
 
+  /* Side by side, the first step first: one row reads as one choice. */
   .actions {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 8px;
-    align-items: flex-start;
+    margin-top: 24px;
   }
 </style>

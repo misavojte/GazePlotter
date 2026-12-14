@@ -190,7 +190,7 @@
   }
 
   /* Indeterminate = "Mixed" across a multi-selection: filled box with a dash.
-     Checked is ink, the one "on" colour. */
+     Checked is the one "on" colour. */
   .check:checked,
   .check:indeterminate {
     background: var(--c-on);
@@ -233,31 +233,97 @@
     outline-offset: 1px;
   }
 
-  /* Pane row: the box at the control edge with its label right beside it,
-     as Keynote's inspector draws a checkbox; the label column stays empty,
-     so the eye never bridges a gap between a name and its box. */
+  /* Pane row: a setting like the others, its name in the label column and
+     a switch where every control starts. A yes or no among fields reads as
+     one more row, never as a stray box under them. */
   label.row {
     display: grid;
-    grid-template-columns: 120px auto minmax(0, 1fr);
+    grid-template-columns: 120px auto;
     column-gap: 8px;
     align-items: center;
     justify-content: start;
-    min-height: 32px;
+    min-height: var(--row-height);
     padding: 0;
+  }
+
+  label.row .label-content {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
   }
 
   label.row .check-wrap {
     grid-column: 2;
+    grid-row: 1;
+    width: 32px;
+    height: 18px;
+    margin-left: 2px;
   }
 
-  label.row .label-content {
-    grid-column: 3;
-    min-width: 0;
+  label.row .check {
+    border: 0;
+    border-radius: 9px;
+    background: var(--c-midgrey);
+    box-shadow: none;
+    transition: background-color 160ms var(--ease-standard);
   }
 
-  /* Same type as every other pane label (outranks the compact 11px label). */
+  label.row .check:hover:not(:disabled) {
+    box-shadow: none;
+    background: var(--c-faint);
+  }
+
+  /* On is the one "on" colour, the same as a ticked box. */
+  label.row .check:checked,
+  label.row .check:checked:hover:not(:disabled) {
+    background: var(--c-on);
+  }
+
+  label.row .check:indeterminate {
+    background: var(--c-faint);
+  }
+
+  label.row .check:active {
+    transform: none;
+  }
+
+  /* The knob: slides to the on side; stays in the middle while the selected
+     plots disagree. */
+  label.row .check-wrap::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--c-white);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--c-black) 30%, transparent);
+    pointer-events: none;
+    transition: transform 160ms var(--ease-standard);
+  }
+
+  label.row .check-wrap:has(.check:checked)::after {
+    transform: translateX(14px);
+  }
+
+  label.row .check-wrap:has(.check:indeterminate)::after {
+    transform: translateX(7px);
+  }
+
+  label.row .check-icon,
+  label.row .dash-icon {
+    display: none;
+  }
+
   label.row.compact .main-label {
-    font-size: var(--text-sm);
+    color: var(--c-darkgrey);
+    font-weight: 400;
+    font-family: inherit;
+  }
+
+  label.row.compact .main-label {
+    font-size: var(--text-md);
     line-height: 16px;
     letter-spacing: 0;
     white-space: nowrap;
@@ -333,5 +399,13 @@
     font-size: var(--text-2xs);
     font-family: var(--font-small);
     line-height: var(--leading-tight);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .check,
+    label.row .check,
+    label.row .check-wrap::after {
+      transition: none;
+    }
   }
 </style>

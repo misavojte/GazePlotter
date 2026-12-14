@@ -1,23 +1,26 @@
 /**
- * The SPLOM's PLOT CURSOR ring. The load-bearing pin is (a): the ring and the dot
- * must come out of ONE projection, so a future edit to either cannot move them
- * apart. The ring also reads the VECTORS, never `cell.points` — the points are
- * NaN-filtered, so a point index is not a participant row.
+ * The SPLOM's PLOT CURSOR ring, drawn by the matrix kit's overlay. The ring and
+ * the dot come out of one projection (splomPoint), so a ring sits exactly on a
+ * dot of the scene. The ring reads the vectors per participant, so a participant
+ * with a missing value rings only the cells where the pair is complete.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  createSplomCellRenderer,
-  createSplomCursorRing,
-} from '$lib/plots/metric-correlation/core/splom'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { MetricCorrelationResult } from '$lib/plots/metric-correlation/types'
-import type { MatrixLayout } from '$lib/plots/shared'
-// `filledArcs` = the dots (data pass), `strokedArcs` = the rings (overlay pass).
-import { canvasRecorder as recorder } from './helpers/canvasRecorder'
+import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
+import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
+import { smoothRamp } from '$lib/color/scale'
+import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
+import { plotStill } from '$lib/render/kit/still'
+import { HEAD, headKind, MARK, MARK_F_STRIDE, MARK_I_STRIDE, P0, type Scene } from '$lib/render/scene'
+import { createTypesetter, openFont } from '$lib/render/text/font'
 
-const LAYOUT = { xOffset: 10, yOffset: 20, cellWidth: 100, cellHeight: 100 } as MatrixLayout
+const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
+const text = createTypesetter(openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength)))
 
-/** 3 metrics x 3 participants. p1 has a NaN on metric 2. */
-function result(participantIds: readonly number[] = [11, 22, 33]): MetricCorrelationResult {
+/** 3 metrics x 3 participants. Participant 22 has a NaN on metric c. */
+function result(): MetricCorrelationResult {
   const vectors = [
     { metricId: 'a', values: [1, 2, 3] },
     { metricId: 'b', values: [10, 20, 30] },
@@ -25,15 +28,7 @@ function result(participantIds: readonly number[] = [11, 22, 33]): MetricCorrela
   ]
   const cells = []
   for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const points =
-        row > col
-          ? vectors[col].values
-              .map((x, i) => ({ x, y: vectors[row].values[i] }))
-              .filter(p => !Number.isNaN(p.x) && !Number.isNaN(p.y))
-          : undefined
-      cells.push({ rowMetricId: 'r', colMetricId: 'c', r: 0.5, n: 3, points })
-    }
+    for (let col = 0; col < 3; col++) cells.push({ rowMetricId: vectors[row].metricId, colMetricId: vectors[col].metricId, r: 0.5, n: 3 })
   }
   return {
     metrics: vectors.map(v => ({ id: v.metricId, label: v.metricId, unit: '' })),
@@ -41,46 +36,67 @@ function result(participantIds: readonly number[] = [11, 22, 33]): MetricCorrela
     cells,
     correlationMethod: 'pearson',
     sampleSize: 3,
-    participantIds,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any
+    participantIds: [11, 22, 33],
+  }
+}
+
+function input(): MatrixInput {
+  return {
+    matrix: new Float64Array([1, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 1]),
+    labels: ['a', 'b', 'c'],
+    xAxisTitle: 'Metric',
+    yAxisTitle: 'Metric',
+    colorRamp: smoothRamp(['#eef1f7', '#f5f6f8', '#f8eeee']),
+    colorValueRange: [-1, 1],
+    maskDiagonal: true,
+    legendTitle: 'Pearson correlation coefficient',
+    legendTitleOnly: true,
+    getCellTooltip: () => [],
+    splom: splomCells(result()),
+  }
+}
+
+/** Each disc's anchor floats (the mark's points, before its radius). */
+function discs(scene: Scene | null): string[] {
+  const out: string[] = []
+  if (scene === null) return out
+  for (let m = 0; m < scene.markCount; m++) {
+    if (headKind(scene.markI[m * MARK_I_STRIDE + HEAD]) !== MARK.DISC) continue
+    out.push(Array.from(scene.markF.subarray(m * MARK_F_STRIDE, m * MARK_F_STRIDE + P0)).join(','))
+  }
+  return out
+}
+
+function overlayFor(participants: readonly number[]) {
+  return plotStill(matrixSceneKit, input(), text, 600, 520, 1, {
+    hover: null,
+    highlights: [],
+    cursor: { times: [], participants },
+    playback: PARKED_PLAYBACK,
+  })
 }
 
 describe('splom cursor ring', () => {
   it('rings exactly where that participant dot was drawn (one projection)', () => {
-    const data = result()
-    const dots = recorder()
-    createSplomCellRenderer(data)(dots.ctx, LAYOUT)
-    const rings = recorder()
-    createSplomCursorRing(data)(rings.ctx, LAYOUT, [33])
-
-    // Participant 33 is row index 2, and has no NaN, so every lower-triangle cell
-    // rings. Each ring centre must coincide with one drawn dot.
-    expect(rings.strokedArcs).toHaveLength(3)
-    for (const ring of rings.strokedArcs) {
-      expect(
-        dots.filledArcs.some(d => d.cx === ring.cx && d.cy === ring.cy)
-      ).toBe(true)
-    }
+    const s = overlayFor([33])
+    // Participant 33 has no NaN, so all three lower-triangle cells ring it: a halo and a ring each.
+    const rings = discs(s.overlay)
+    expect(rings).toHaveLength(3 * 2)
+    const dots = discs(s.scene)
+    for (const ring of rings) expect(dots).toContain(ring)
   })
 
   it('skips a cell where that participant has an incomplete pair', () => {
-    const rings = recorder()
-    // Participant 22 is NaN on metric 'c', so the two cells pairing c drop out.
-    createSplomCursorRing(result())(rings.ctx, LAYOUT, [22])
-    expect(rings.strokedArcs).toHaveLength(1)
+    // Participant 22 is NaN on metric c, so the two cells pairing c drop out.
+    expect(discs(overlayFor([22]).overlay)).toHaveLength(1 * 2)
   })
 
   it('draws nothing for a participant this plot does not show', () => {
-    const rings = recorder()
-    createSplomCursorRing(result())(rings.ctx, LAYOUT, [999])
-    expect(rings.strokedArcs).toHaveLength(0)
+    expect(discs(overlayFor([999]).overlay)).toHaveLength(0)
   })
 
-  it('rings BOTH of a cursor pair, in every cell where each has a pair', () => {
-    const rings = recorder()
-    // 11 (no NaN) rings 3 cells; 22 (NaN on 'c') rings 1. Never merged, never one.
-    createSplomCursorRing(result())(rings.ctx, LAYOUT, [11, 22])
-    expect(rings.strokedArcs).toHaveLength(4)
+  it('rings both of a cursor pair, in every cell where each has a pair', () => {
+    // 11 rings 3 cells; 22 rings 1.
+    expect(discs(overlayFor([11, 22]).overlay)).toHaveLength(4 * 2)
   })
 })

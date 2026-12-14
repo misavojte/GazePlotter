@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OPERATIONS, VERBS, applyOperation } from '../src/lib/data/analysis/operations'
+import { isPlotLine, parsePlotLines } from '../src/cli/plotLine'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { GET } from '../src/routes/llms.txt/+server'
 import { COMMAND_TEXT } from '../src/lib/cliText'
@@ -37,7 +38,12 @@ function operationsIn(raw: string): string[] {
 
 async function refusedByGrammar(lines: string[]): Promise<string[]> {
   const data = (await ingest([new File([GAZE], 'rec.csv')])).engine.toDataType()!
-  return lines.flatMap(line => applyOperation(data, line).unmatched.filter(why => GRAMMAR.test(why)).map(why => `${line}  →  ${why}`))
+  // A plot line is read by its own parser (plot command); the names it holds are checked against a study when it is drawn.
+  const [plots, operations] = [lines.filter(isPlotLine), lines.filter(line => !isPlotLine(line))]
+  return [
+    ...plots.flatMap(line => parsePlotLines([line]).problems),
+    ...operations.flatMap(line => applyOperation(data, line).unmatched.filter(why => GRAMMAR.test(why)).map(why => `${line}  →  ${why}`)),
+  ]
 }
 
 describe('the operations a reader is shown', () => {

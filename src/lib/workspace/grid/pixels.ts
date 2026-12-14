@@ -1,4 +1,5 @@
 import type { GridConfig } from './types'
+import { GRID_ITEM_FOOT_HEIGHT, GRID_ITEM_HEADER_HEIGHT } from './const'
 
 /** All the grid-to-pixel maths reads: the cell geometry, nothing else. */
 export type PixelConfig = Pick<GridConfig, 'cellSize' | 'gap'>
@@ -55,5 +56,35 @@ export function gridToPixelDimensions(
   return {
     width: w * (gridConfig.cellSize.width + gridConfig.gap) - gridConfig.gap,
     height: h * (gridConfig.cellSize.height + gridConfig.gap) - gridConfig.gap,
+  }
+}
+
+/** A rectangle in board px. */
+export type BoardRect = { x: number; y: number; width: number; height: number }
+
+/** The three rectangles of a tile, board px. */
+export type TileRects = { tile: BoardRect; sheet: BoardRect; strip: BoardRect }
+
+/**
+ * Where a tile stands on the board, unrounded: the whole tile (the name's band,
+ * the sheet and the strip under it), the sheet, which is the plot's rectangle,
+ * and the strip, where a plot that plays has its playback and any other is
+ * board. Every tile keeps the strip, so sheets of one grid size line up.
+ * `travel` is how far a hand has moved it from its cells.
+ */
+export function tileRects(
+  item: { x: number; y: number; w: number; h: number },
+  travel: { x: number; y: number },
+  gridConfig: PixelConfig
+): TileRects {
+  const { left, top } = gridToPixelPosition(item.x, item.y, gridConfig)
+  const { width, height } = gridToPixelDimensions(item.w, item.h, gridConfig)
+  const x = left + travel.x
+  const y = top + travel.y
+  const sheet = { x, y: y + GRID_ITEM_HEADER_HEIGHT, width, height: Math.max(0, height - GRID_ITEM_HEADER_HEIGHT - GRID_ITEM_FOOT_HEIGHT) }
+  return {
+    tile: { x, y, width, height },
+    sheet,
+    strip: { x, y: sheet.y + sheet.height, width, height: GRID_ITEM_FOOT_HEIGHT },
   }
 }

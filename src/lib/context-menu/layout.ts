@@ -4,12 +4,15 @@ import {
   ITEM_HEIGHT,
   DIVIDER_HEIGHT,
   HEADING_HEIGHT,
-  THUMBNAIL_ITEM_HEIGHT,
+  TALL_ITEM_HEIGHT,
   SEARCH_HEIGHT,
   DEFAULT_COMPONENT_HEIGHT,
 } from './const'
 import { type MenuFlyoutItem, type MenuItem, isMenuComponentItem } from './types'
-import { adjustForViewport, type Dimensions } from '$lib/shared/placement'
+import { adjustForViewport, VIEWPORT_PADDING, type Dimensions } from '$lib/shared/placement'
+
+/** The scrolling body's 4 px inset above and below the rows. */
+const MENU_PADDING = 8
 
 const estimateMenuHeight = (
   items: MenuItem[] | undefined,
@@ -19,8 +22,9 @@ const estimateMenuHeight = (
   if (items && items.length > 0) {
     return items.reduce((acc, it) => {
       if (it.isDivider) return acc + (it.label ? HEADING_HEIGHT : DIVIDER_HEIGHT)
-      return acc + (it.thumbnail ? THUMBNAIL_ITEM_HEIGHT : ITEM_HEIGHT)
-    }, 0)
+      const tall = it.thumbnail || it.detail || (it.disabled && it.disabledReason)
+      return acc + (tall ? TALL_ITEM_HEIGHT : ITEM_HEIGHT)
+    }, 0) + MENU_PADDING
   }
   return 0
 }
@@ -30,12 +34,27 @@ export const getMenuSize = (
   hasContent: boolean,
   options: { search?: string; maxHeight?: number } = {}
 ): Dimensions => {
-  const estimatedHeight =
-    estimateMenuHeight(items, hasContent) + (options.search ? SEARCH_HEIGHT : 0)
+  // The cap is the list's (ContextMenu): a search box stands above it, so a
+  // menu opened above its anchor is placed by both and never covers it.
+  const list = Math.min(estimateMenuHeight(items, hasContent), options.maxHeight ?? MENU_MAX_HEIGHT)
   return {
     width: MENU_WIDTH,
-    height: Math.min(estimatedHeight, options.maxHeight ?? MENU_MAX_HEIGHT),
+    height: list + (options.search ? SEARCH_HEIGHT : 0),
   }
+}
+
+/** The CSS max-height of a menu's scrolling list: its cap, or less where
+ *  the window ends first (a `header` above the list, a search box, counts
+ *  against the room). The list is border-box: the cap includes its inset,
+ *  as `getMenuSize` estimates it. */
+export const listMaxHeight = (
+  cap: number,
+  y: number,
+  rises: boolean,
+  header = 0
+): string => {
+  const room = rises ? `${y - header - VIEWPORT_PADDING}px` : `calc(100dvh - ${y + header + VIEWPORT_PADDING}px)`
+  return `min(${cap}px, ${room})`
 }
 
 /** Where a flyout opens beside its row: overlapping it by 4px, mirrored to

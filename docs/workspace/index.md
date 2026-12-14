@@ -22,7 +22,7 @@ The app has four parts: the header above, the rail on the left, the canvas, and 
 ### Header
 Along the **top edge** of the app (icons only on phones):
 - **Import**: loads [eye-tracking files](/docs/upload-data/), [event files](/docs/upload-data/events/) or a saved [workspace](/docs/export/workspace/), from your computer, [from a link](/docs/advanced/source-metadata/#loading-data), or from the example studies the site offers. Once data is loaded, it also shows where that data came from and what was left out (see [Current data](/docs/advanced/source-metadata/#current-data)). With no data loaded, files dropped anywhere on the canvas load at once.
-- **Prepare**: a short menu of the data libraries: [Stimuli](/docs/workspace/stimuli-library/), [Areas of Interest](/docs/workspace/aoi-library/), [Participants](/docs/workspace/participant-library/), [Events](/docs/workspace/event-library/) (only when the data has events) and [Eye movements](/docs/workspace/eye-movement-type-library/). The one you pick opens in a large dialog over the canvas (the whole screen on phones); the plots behind it follow every edit. Every **Edit** link in a plot's settings opens the same dialog on that plot's stimulus. See [Closing a library](#closing-a-library) and [Undo in Prepare](#undo-in-prepare).
+- **Prepare**: a short menu of the data libraries: [Stimuli](/docs/workspace/stimuli-library/), [Areas of Interest](/docs/workspace/aoi-library/), [Participants](/docs/workspace/participant-library/), [Events](/docs/workspace/event-library/) (only when the data has events) and [Eye movements](/docs/workspace/eye-movement-type-library/). The one you pick opens in the panel on the left, as a plot's settings do, and shows its data on the grey surface in place of the plots (on a phone, one side at a time). The plots follow every edit. Every **Edit** link in a plot's settings opens the same library on that plot's stimulus, and the back arrow returns to the plot's settings. See [Closing a library](#closing-a-library) and [Undo in Prepare](#undo-in-prepare).
 - **Export**: save your [workspace configurations](/docs/export/workspace/), [high-resolution figures](/docs/export/figures/), [segmented gaze data](/docs/export/segmented-data/), letter-coded [ScanGraph sequences](/docs/export/scangraph/), or calculated [metric tables](/docs/export/metric-data/). A dot on the icon marks unsaved changes.
 - **Read guide**: opens this guide. Here the same button reads **Launch app** and returns to the app.
 
@@ -114,7 +114,7 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 - **Selections**: the button at the top of the list (**All 24 AOIs**) lists the saved selections, how many plots use each, and **New selection…**. A plot can show only a selection.
   - A selection may be empty: plots that show it show none of the items.
   - A name the selection holds that the study does not have stays in it, greyed at the bottom of its members as *Not in this study*. No plot counts it. Untick it in **Change members…** to take it out.
-- **Every change applies at once.** **Undo** in the library's header names the change it takes back (**Undo delete Price tag**). Deleting needs no confirmation for that reason. When a change cannot be seen where you are, such as a deleted item, a short message says so, with **Undo**.
+- **Every change applies at once.** **Undo** at the foot of the panel names the change it takes back (**Undo delete Price tag**). Deleting needs no confirmation for that reason. When a change cannot be seen where you are, such as a deleted item, a short message says so, with **Undo**.
 - **Right-click** a row (long-press on touch) for the same actions as its page.
 - On a phone, one side shows at a time: the list or page first, the data one tap away.
 
@@ -126,7 +126,7 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 
 ### Closing a library
 
-- **Close** (`×`) or `Esc` closes the library. Clicking the dimmed workspace around it never closes it.
+- The **back arrow** at the top left of the panel or `Esc` closes the library and returns to the workspace, which stays as you left it.
 - `Esc` goes back one level at a time, and closes the library only when there is nothing left to go back from:
   - during a drag, it cancels the drag and puts back what was dragged, and does nothing else;
   - in a task with nothing chosen yet, it leaves the task. Once a task holds something you typed, picked or drew, `Esc` moves to its **Cancel** instead, so a stray key loses nothing;
@@ -134,11 +134,11 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 - In a text or number field, `Enter` keeps what you typed and leaves the field; `Esc` puts back what was there and leaves the field. **Find** keeps the focus, since it changes nothing.
 - Closing a library ends a running task as **Done** would: what the task already changed stays, and anything unfinished, such as a polygon not yet closed, is dropped.
 - The browser's Back button, or the back gesture on a phone, closes the open library or dialog instead of leaving the app.
-- A dialog that a library opens, such as **Check files** or the question asked about added event files, opens over the library. When it closes, the library is there as you left it.
+- A dialog that a library opens, such as **Check files** or the question asked about added event files, opens over the library page. When it closes, the library is there as you left it.
 
 ### Undo in Prepare
 
-- Inside a library, **Undo** and **Redo** in its header (or `Cmd` + `Z` and `Shift` + `Cmd` + `Z`) go one step at a time, through every library: undoing a change made in another library opens that library on the changed row. Inside Prepare, Undo stops at the last change made on the workspace.
+- Inside a library, **Undo** and **Redo** at the foot of the panel (or `Cmd` + `Z` and `Shift` + `Cmd` + `Z`) go one step at a time, through every library: undoing a change made in another library opens that library on the changed row. Inside Prepare, Undo stops at the last change made on the workspace.
 - While a text or number field has focus, those keys undo and redo your typing in the field.
 - While you drag, trim or scrub, Undo and Redo wait until you let go. Inside a task, Undo goes only through the task's own steps (see the [AOI Library](/docs/workspace/aoi-library/#tasks)).
 - A short message about a change you cannot see, such as a deletion, carries **Undo**. It goes away as soon as Undo would take back another change, so its Undo always takes back the change it names.

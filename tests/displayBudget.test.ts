@@ -17,7 +17,7 @@ import {
   DEFAULT_MAX_COLUMNS,
 } from '../src/lib/plots/shared/displayBudget'
 import { calculatePlotWidthPx } from '../src/lib/plots/shared/plotSizeUtility'
-import { DEFAULT_GRID_CONFIG } from '../src/lib/workspace/grid/const'
+import { DEFAULT_GRID_CONFIG, GRID_ITEM_BODY_PADDING } from '../src/lib/workspace/grid/const'
 
 describe('resolveColumnBudget', () => {
   it('uses the headless default when width is unknown or non-positive', () => {
@@ -51,19 +51,18 @@ describe('budget is grounded in the real drawable pixel width', () => {
     const { cellSize, gap } = DEFAULT_GRID_CONFIG
     for (const w of [3, 12, 24]) {
       const totalPx = w * (cellSize.width + gap) - gap
-      // GRID_ITEM_BODY_PADDING (20) × 2 sides = 40px of chrome.
-      expect(calculatePlotWidthPx(w, DEFAULT_GRID_CONFIG)).toBe(totalPx - 40)
+      expect(calculatePlotWidthPx(w, DEFAULT_GRID_CONFIG)).toBe(totalPx - GRID_ITEM_BODY_PADDING * 2)
     }
   })
 
   it('a small plot yields far fewer columns than the old 256 floor', () => {
-    // w=3 -> 3×50-10-40 = 100px -> 100 columns (was clamped up to 256 before).
-    expect(resolveColumnBudget(calculatePlotWidthPx(3, DEFAULT_GRID_CONFIG))).toBe(100)
+    // w=3 -> 3×50-20-48 = 82px -> 82 columns (was clamped up to 256 before).
+    expect(resolveColumnBudget(calculatePlotWidthPx(3, DEFAULT_GRID_CONFIG))).toBe(82)
   })
 
   it('a typical plot budgets its true width, not units×50', () => {
-    // w=12 -> 590-40 = 550px -> 550 columns (the old code gave 600).
-    expect(resolveColumnBudget(calculatePlotWidthPx(12, DEFAULT_GRID_CONFIG))).toBe(550)
+    // w=12 -> 580-48 = 532px -> 532 columns (the old code gave 600).
+    expect(resolveColumnBudget(calculatePlotWidthPx(12, DEFAULT_GRID_CONFIG))).toBe(532)
   })
 })
 

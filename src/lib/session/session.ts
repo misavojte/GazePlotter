@@ -18,7 +18,6 @@ import { ModalState } from '$lib/modals/modalState.svelte'
 import { ToastState } from '$lib/toaster/toastState.svelte'
 import { importModal } from '$lib/modals/import/import/definition'
 import { LibraryPanelState } from '$lib/prepare/panelState.svelte'
-import { libraryModals } from '$lib/prepare/definitions'
 import { LibraryUis } from '$lib/prepare/libraryUis.svelte'
 import { GridState } from '$lib/workspace/grid/gridState.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
@@ -97,10 +96,11 @@ export function createGazePlotterSession(
     errorService,
     grid,
     toastState,
-    dialogs: modalState,
+    // The layer in front: a dialog, else the library page under it.
+    dialogs: { get activeModal(): { readonly id: number } | null { return modalState.activeModal ?? prepare.front } },
     busy: () => ingest.isLoading,
   })
-  const prepare = new LibraryPanelState(modalState, libraryModals, new LibraryUis({ engine, workspace, notices: toastState, grid, land: step => prepare.land(step) }))
+  const prepare = new LibraryPanelState(modalState.newLayerId, new LibraryUis({ engine, workspace, notices: toastState, grid, land: step => prepare.land(step) }))
   const ingest: IngestService = new IngestService({
     openImport: () => void modalState.open(importModal, {}),
     errorService,

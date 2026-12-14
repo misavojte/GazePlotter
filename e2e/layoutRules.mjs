@@ -70,6 +70,8 @@ export function lintPage() {
       continue
     }
     if (el instanceof SVGElement || !ownText(el)) continue
+    // Text in a transparent ink is a mirror of something drawn (the board's tile titles): not seen.
+    if (/^rgba\(.*,\s*0\)$|^transparent$/.test(getComputedStyle(el).color)) continue
     const v = visibleRect(el)
     if (!v) continue
     texts.push({ el, v })

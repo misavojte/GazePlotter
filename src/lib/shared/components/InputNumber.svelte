@@ -166,19 +166,20 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 28px;
+    height: var(--field-height);
     width: 100%;
     box-sizing: border-box;
-    padding: 0 8px;
+    padding: 0 10px;
     border-radius: var(--rounded-field);
     background: var(--c-well);
-    box-shadow: inset 0 0 0 1px var(--c-well-edge);
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
+    font-weight: 500;
     line-height: 16px;
     font-variant-numeric: tabular-nums;
     cursor: text;
-    transition: box-shadow var(--transition-fast) var(--ease-standard);
+    transition:
+      background-color var(--transition-fast) var(--ease-standard),
+      box-shadow var(--transition-fast) var(--ease-standard);
   }
 
   .well:hover {

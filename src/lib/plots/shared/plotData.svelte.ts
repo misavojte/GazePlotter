@@ -14,7 +14,7 @@ import { sameValue } from '$lib/data/fields'
  *  2. `settings` — read reactively here, then handed to `derive` as a plain,
  *                  deeply-frozen snapshot. Re-derivation is gated on deep
  *                  equality, so settings churn that doesn't change content
- *                  (or touches only `viewOnly` keys) never re-runs the
+ *                  (or touches only `ignore` keys) never re-runs the
  *                  transform.
  *  3. `watch`    — layout / cross-plot inputs the derivation reads that are
  *                  neither settings nor engine data (`item.w`, `grid.items`).
@@ -37,10 +37,10 @@ export interface PlotDataOptions<TSettings extends object, TResult> {
   /** Reactive settings read; the value is snapshotted before `derive` sees it. */
   settings: () => TSettings
   /**
-   * Settings keys the derivation provably never reads (view-only state such
-   * as `highlights`). Changes to these keys never re-run `derive`.
+   * Settings keys the derivation never reads (state the host hands the kit
+   * directly, such as `highlights`). Changes to these keys never re-run `derive`.
    */
-  viewOnly?: readonly string[]
+  ignore?: readonly string[]
   /**
    * Layout / cross-plot reactive dependencies, declared by reading them here
    * (return value is ignored) — `item.w` for width-dependent display budgets,
@@ -60,19 +60,19 @@ export interface PlotDataHandle<TResult> {
 /**
  * The snapshot gate: turns successive reads of reactive settings into plain,
  * deeply-frozen snapshots with a STABLE REFERENCE under noise — when a re-read
- * produces deep-equal content (e.g. a `viewOnly` key changed, or an unrelated
+ * produces deep-equal content (e.g. an `ignore` key changed, or an unrelated
  * spread rebuilt the object), the previous snapshot object is returned so
  * downstream derivation is not invalidated. Pure apart from `$state.snapshot`;
  * exported for unit tests.
  */
 export function createSettingsGate<TSettings extends object>(
-  viewOnly?: readonly string[]
+  ignore?: readonly string[]
 ): (raw: TSettings) => TSettings {
   let last: TSettings | undefined
   return raw => {
     const next = plainClone(raw)
-    if (viewOnly) {
-      for (const key of viewOnly) {
+    if (ignore) {
+      for (const key of ignore) {
         delete (next as Record<string, unknown>)[key]
       }
     }
@@ -105,7 +105,7 @@ function plainClone<T>(value: T): T {
 export function usePlotData<TSettings extends object, TResult>(
   options: PlotDataOptions<TSettings, TResult>
 ): PlotDataHandle<TResult> {
-  const gate = createSettingsGate<TSettings>(options.viewOnly)
+  const gate = createSettingsGate<TSettings>(options.ignore)
   const settingsSnapshot = $derived.by(() => gate(options.settings()))
 
   const current = $derived.by(() => {

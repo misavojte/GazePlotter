@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   formatTimelineLabel,
-  getTimelinePositionRatio,
   timelineDomain,
   intervalAt,
 } from '$lib/plots/shared/timelineUtils'
-import { timelineTicksFor } from '$lib/plots/shared/ticks'
 
 describe('timelineUtils', () => {
   describe('formatTimelineLabel', () => {
@@ -40,32 +38,6 @@ describe('timelineUtils', () => {
     })
   })
 
-  describe('getTimelinePositionRatio', () => {
-    const timeline = { minValue: 0, maxValue: 1000 }
-
-    it('should calculate ratio correctly', () => {
-      expect(getTimelinePositionRatio(timeline, 0)).toBe(0)
-      expect(getTimelinePositionRatio(timeline, 500)).toBe(0.5)
-      expect(getTimelinePositionRatio(timeline, 1000)).toBe(1)
-    })
-
-    it('should clamp values outside range by default', () => {
-      expect(getTimelinePositionRatio(timeline, -100)).toBe(0)
-      expect(getTimelinePositionRatio(timeline, 1100)).toBe(1)
-    })
-
-    it('should not clamp values when clamp is false', () => {
-      expect(getTimelinePositionRatio(timeline, -100, false)).toBe(-0.1)
-      expect(getTimelinePositionRatio(timeline, 1100, false)).toBe(1.1)
-    })
-
-    it('should return 0 for invalid range', () => {
-      expect(
-        getTimelinePositionRatio({ minValue: 100, maxValue: 50 }, 75)
-      ).toBe(0)
-    })
-  })
-
   describe('timelineDomain', () => {
     it('is the data range, the axis ending at the data', () => {
       expect(timelineDomain(150, 850)).toEqual({ minValue: 150, maxValue: 850 })
@@ -77,35 +49,6 @@ describe('timelineUtils', () => {
     })
   })
 
-  describe('a VALUE axis must be labelled by the tick labels, never by rounding', () => {
-    // A nice step is often fractional (2.5 x 10^n, or anything when the range is
-    // small), so an integer formatter would collapse distinct ticks onto one
-    // string and print a top label above the axis maximum. The Metric Timeline's
-    // overlay Y axis once did exactly that (0, 0.5, 1, 1.5 -> "0","1","1","2").
-    it.each([3, 2.5, 1, 0.8, 15, 12])('keeps ticks distinct and truthful for max %s', max => {
-      const { labels } = timelineTicksFor(timelineDomain(0, max))(400)
-      expect(new Set(labels).size).toBe(labels!.length)
-      for (const label of labels!) expect(Number(label)).toBeLessThanOrEqual(max)
-    })
-
-    it('labels a fractional step at one shared precision, like linear axes', () => {
-      for (const max of [0.8, 0.3, 7.5]) {
-        const labels = timelineTicksFor(timelineDomain(0, max))(400).labels!
-        const decimals = new Set(labels.map(l => (l.split('.')[1] ?? '').length))
-        expect(decimals.size).toBe(1)
-        expect([...decimals][0]).toBeGreaterThan(0)
-      }
-      expect(timelineTicksFor(timelineDomain(0, 7.5))(300).labels!).toEqual(['0.0', '2.5', '5.0', '7.5'])
-    })
-
-    it('leaves an integer millisecond domain whole, grouped from five digits', () => {
-      const thin = String.fromCharCode(0x2009)
-      const labels = timelineTicksFor(timelineDomain(0, 10000))(400).labels!
-      expect(labels.every(l => !l.includes('.'))).toBe(true)
-      expect(labels[0]).toBe('0')
-      expect(labels[labels.length - 1]).toBe(`10${thin}000`)
-    })
-  })
 })
 
 describe('intervalAt', () => {

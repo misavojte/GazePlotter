@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { fade } from 'svelte/transition'
   import { Tween, prefersReducedMotion } from 'svelte/motion'
-  import { cubicOut } from 'svelte/easing'
 
   /**
    * How far a load or a classification is: a ring filling from 12 o'clock,
    * or a spinner while there is no total yet, the two crossfading so neither
-   * jumps. The loading card draws it at 44 px with the percent inside; a
-   * line of text draws it small, at the text's size, without the percent.
+   * jumps. It sits beside a line of text, at the text's size.
    */
   interface Props {
     /** 0 to 1, or null for the spinner. */
@@ -18,18 +15,12 @@
     label: string
     /** The amount in words, for screen readers. */
     valuetext?: string
-    small?: boolean
   }
 
-  let { fraction, phase, label, valuetext, small = false }: Props = $props()
+  let { fraction, phase, label, valuetext }: Props = $props()
 
   const RADIUS = 17
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS
-
-  const motion = (duration: number) => ({
-    duration: prefersReducedMotion.current ? 0 : duration,
-    easing: cubicOut,
-  })
 
   // The ring glides linearly over about one report interval (a parse
   // reports every 200 ms), trailing the truth without surging. A new phase,
@@ -48,7 +39,6 @@
 
 <div
   class="ring"
-  class:small
   role="progressbar"
   aria-label={label}
   aria-valuemin="0"
@@ -77,25 +67,15 @@
       stroke-dasharray="{CIRCUMFERENCE / 4} {CIRCUMFERENCE}"
     />
   </svg>
-  {#if fraction !== null && !small}
-    <span class="percent" aria-hidden="true" transition:fade={motion(300)}>
-      {Math.floor(ring.current * 100)}%
-    </span>
-  {/if}
 </div>
 
 <style>
+  /* At the size of a line of text, beside it. */
   .ring {
     position: relative;
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-  }
-
-  /* At the size of a line of text, beside it. */
-  .ring.small {
     width: 18px;
     height: 18px;
+    flex-shrink: 0;
   }
 
   svg {
@@ -109,19 +89,17 @@
 
   circle {
     fill: none;
-    stroke-width: 3;
-  }
-
-  .small circle {
     stroke-width: 5;
   }
 
+  /* A hairline groove, the accent filling it: progress is the app's own
+     iris. The ink's hairline shows on the desk and on a white sheet alike. */
   .track {
-    stroke: var(--c-lightgrey);
+    stroke: var(--c-border);
   }
 
   .arc {
-    stroke: var(--c-brand);
+    stroke: var(--c-info);
     stroke-linecap: round;
   }
 
@@ -161,18 +139,5 @@
     .spinner {
       transition: none;
     }
-  }
-
-  .percent {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--text-2xs);
-    font-family: var(--font-small);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--c-black);
   }
 </style>

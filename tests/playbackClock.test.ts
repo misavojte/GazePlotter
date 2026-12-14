@@ -10,7 +10,6 @@ import { PlaybackClocks, type PlaybackClock } from '$lib/plots/shared/playbackCl
 import { PlotCursorState, createPlotCursorPort } from '$lib/plots/shared/plotCursor.svelte'
 import { getScanpathData } from '$lib/plots/scanpath/core/transformer'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
-import { mediaBackground } from '$lib/plots/shared/stimulusBackground'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
 import type { ScanpathPlotSettings } from '$lib/plots/scanpath/types'
 import { makeTestEngine } from './helpers/testEngine'
@@ -308,11 +307,4 @@ describe('saved moment (export parity)', () => {
     expect(image.moment).toBeNull()
   })
 
-  it('draws a video only under the moment shown', () => {
-    // An image is always drawn.
-    expect(mediaBackground('image', { isVideo: false, playTime: null })).toBe('image')
-    // A video under everything: white; under a moment, its frame there.
-    expect(mediaBackground('image', { isVideo: true, playTime: null })).toBe('none')
-    expect(mediaBackground('grayscale', { isVideo: true, playTime: 3000 })).toBe('grayscale')
-  })
 })

@@ -102,7 +102,7 @@ describe('cli', () => {
     expect(err).toContain('Usage:')
     const help = await run(['--help'])
     expect(help.code).toBe(0)
-    expect(help.out.split('\n').length).toBeLessThanOrEqual(59)
+    expect(help.out.split('\n').length).toBeLessThanOrEqual(63)
     expect((await run(['--version'])).out).toMatch(/^\S+\n$/)
     // After a command, --help says what that command takes, and nothing else.
     const runHelp = await run(['run', '--help'])
@@ -393,6 +393,7 @@ describe('cli', () => {
         '  gazeplotter plan    <study>             What set --do would do, written nowhere, and the fixations each AOI gains and loses (JSON)\n' +
         '  gazeplotter inspect <study>             Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)\n' +
         '  gazeplotter run     <study>             The metrics table (CSV)\n' +
+        '  gazeplotter plot    <study>             One plot as a figure, from a plot line: SVG (marks and text stay editable) or PNG\n' +
         '  gazeplotter help    [topic]             The commands and their options; help metrics [word]: the metrics; help operations [verb]: what --do takes\n' +
         'Unknown option --bogus. See --help.\n'
     )

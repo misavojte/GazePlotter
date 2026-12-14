@@ -1,7 +1,7 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { ParticipantScope } from '$lib/data/types'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 
 export type MetricCorrelationView = 'heatmap' | 'splom'
 
@@ -36,19 +36,11 @@ export interface MetricVector {
   values: number[]
 }
 
-export interface CorrelationPoint {
-  /** Raw (x, y) pair for SPLOM scatter cells. */
-  x: number
-  y: number
-}
-
 export interface CorrelationCell {
   rowMetricId: string
   colMetricId: string
   r: number | null
   n: number
-  /** Paired samples for SPLOM rendering. Only populated when needed. */
-  points?: CorrelationPoint[]
 }
 
 export interface MetricCorrelationResult extends TimelineRangeSettings {

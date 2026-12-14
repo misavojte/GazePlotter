@@ -23,8 +23,6 @@ export const RIDGELINE_MIN_M_TOP = 0.2
  */
 export const STREAM_SYMMETRY_FACTOR = 0.5
 
-export const FLOW_CURVE_TENSION = 0
-
 export const Y_AXIS = {
   // The centered streamgraph uses a symmetric domain (e.g. [-50, +50] for 100%).
   // Headroom the axis adds past the data so the band doesn't touch the edges:

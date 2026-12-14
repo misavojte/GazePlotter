@@ -9,7 +9,7 @@ import {
   resolveMetric,
   type MetricResolutionEngine,
 } from '$lib/plots/shared/metricResolver'
-import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
 import { applySorting, valueAxisTimeline } from './data'
 import { computeSummaryStatistics } from './summaryStatistics'

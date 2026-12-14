@@ -7,7 +7,7 @@
   import { getLibraryUi } from './ui.svelte'
   import { FixationTable } from '$lib/data/library/fixationTable'
   import { canOutline, droppedCorner, isSketch } from './steps'
-  import { BAND_HEIGHT, drawCanvasBand } from '$lib/plots/shared/drawCanvasPlaceholder'
+  import { BAND_HEIGHT, drawCanvasBand } from '$lib/plots/shared/placeholderContent'
   import { noGazeFileWords, noGazeStimulusWords, noPictureWords, REFUSE } from '$lib/data/library/words'
   import {
     dotAlpha,

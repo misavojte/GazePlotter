@@ -25,11 +25,12 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   if (recordings.some(path => sameFile(path, study))) throw new Error(`${study} is the study, not a recording; give it once, first.`)
   // The study as it was: a run record made of it before this change names this hash.
   const before = exists ? await sha256(study) : undefined
-  const { engine, files, unmatched, said, operations, normalised, from, parsed, appended, reads: kept, gridItems, mediaBlobs } = await load(
+  const { engine, files, unmatched, said, operations, plotLines, normalised, from, parsed, appended, reads: kept, gridItems, mediaBlobs } = await load(
     exists ? [study, ...recordings] : recordings,
     values,
     io
   )
+  if (plotLines.length > 0) unmatched.push(`${plotLines.length} plot line${plotLines.length > 1 ? 's' : ''}: a plot is drawn, not stored in the study; the plot command reads them (plot ${study} --do ...)`)
   // Recordings added to a study: what it had, to say what is new.
   const was = appended ? await readStudy(study) : null
   const pattern = engine.metadata!.design?.stimulus

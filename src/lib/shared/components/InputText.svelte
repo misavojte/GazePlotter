@@ -83,25 +83,35 @@
     width: 100%;
   }
 
+  /* Compact: the dense-panel soft well, as the compact Select and InputNumber. */
   input.compact {
     width: 100%;
-    /* One control height + radius, matching the compact Select trigger and
-       InputNumber so stacked/paned fields read as one system. */
-    height: 28px;
-    padding: 3px 6px;
-    border-color: var(--c-midgrey);
-    border-radius: var(--rounded);
-    /* The Value role: a typed value is never smaller than its label (12 px). */
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
-    font-weight: 400;
+    height: var(--field-height);
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--rounded-field);
+    background: var(--c-well);
+    font-size: var(--text-md);
+    font-family: inherit;
+    font-weight: 500;
     color: var(--c-black);
     outline: none;
-    transition: border-color var(--transition-normal);
+    transition:
+      background-color var(--transition-fast) var(--ease-standard),
+      box-shadow var(--transition-fast) var(--ease-standard);
+  }
+
+  input.compact:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
   }
 
   input.compact:focus {
-    border-color: var(--c-info);
+    outline: 2px solid var(--c-info);
+    outline-offset: 1px;
+  }
+
+  input.compact[aria-invalid='true'] {
+    color: var(--c-error);
   }
 
   input:disabled {

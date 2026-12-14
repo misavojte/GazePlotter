@@ -1,4 +1,4 @@
-import { INACTIVE_COLOR, UI_COLORS } from '$lib/color'
+import { INACTIVE_COLOR } from '$lib/color'
 import type {
   RecurrenceMethod,
   RecurrenceHighlight,
@@ -36,18 +36,10 @@ export const RECURRENCE_MASKINGS: {
 ]
 
 export const RECURRENCE_LAYOUT = {
-  /** Cap on a recurrent dot's radius (px). */
-  maxDotRadius: 5,
-  /** Dot radius as a share of the spacing between neighbouring fixations. */
-  dotSpacingRatio: 0.45,
-  /** Top/right inset (px): fixation n sits ON the border, so its dot, the
-      mirrored ticks and the label at the axis end need room inside the canvas. */
-  edgePadPx: 7,
   dotColor: '#1a56db',
   diagonalColor: INACTIVE_COLOR,
   highlightDiagonal: '#e74c3c',
   highlightHorizontal: '#8e44ad',
   highlightVertical: '#0d9488',
-  dimmedColor: UI_COLORS.MUTED_MARK,
   dimmedAlpha: 0.15,
 } as const

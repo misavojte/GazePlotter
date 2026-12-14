@@ -49,20 +49,22 @@
     align-items: start;
   }
   .label {
-    padding-block: 8px;
-    font-size: var(--text-sm);
+    padding-block: 10px;
+    font-size: var(--text-md);
     line-height: 16px;
     color: var(--c-darkgrey);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Read-only text starts where a field's text does (its 8px inset). */
   .value {
     display: flex;
     align-items: flex-start;
     gap: 8px;
     min-width: 0;
-    padding-block: 8px;
+    padding-block: 10px;
+    padding-left: 10px;
   }
   .swatch {
     flex: none;
@@ -110,6 +112,6 @@
   .door {
     display: flex;
     align-items: center;
-    min-height: 32px;
+    min-height: var(--row-height);
   }
 </style>

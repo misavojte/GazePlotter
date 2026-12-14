@@ -12,7 +12,7 @@ import type { MetricInstance } from '../src/lib/metrics'
 import { definePlot, paneSectionKey, type PaneSectionEntry } from '../src/lib/plots/definePlot'
 import { plotRegistry } from '../src/lib/plots/registry'
 import { getScarfData } from '../src/lib/plots/scarf/core/view'
-import { getXAxisLabel } from '../src/lib/plots/scarf/core/layout'
+import { getScarfXAxisLabel } from '../src/lib/plots/scarf/const'
 import { aoiStreamInput } from '../src/lib/plots/aoi-stream/core/view'
 import { evolvingMetricsInput } from '../src/lib/plots/evolving-metrics/core/view'
 import { getScanpathData } from '../src/lib/plots/scanpath/core/transformer'
@@ -140,7 +140,7 @@ describe('Scarf over every occurrence', () => {
     expect(piecesOf(data, 0)).toEqual([100, 200, 0, 400, 500, 0.5])
     // P1's touching occurrences stay two pieces, so a join shows between them.
     expect(piecesOf(data, 1)).toEqual([0, 100, 0, 100, 200, 0.5])
-    expect(getXAxisLabel(settings(), { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })).toBe(
+    expect(getScarfXAxisLabel(settings(), { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })).toBe(
       'Time within Task / ms (time between occurrences left out)'
     )
   })

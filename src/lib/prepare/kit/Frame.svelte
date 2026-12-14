@@ -2,20 +2,27 @@
   import type { Snippet } from 'svelte'
   import ChevronLeft from 'lucide-svelte/icons/chevron-left'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
+  import { responsive } from '$lib/workspace/responsive.svelte'
+  import { portal } from '$lib/shared/placement'
+  import { fadeThroughIn, fadeThroughOut } from '$lib/shared/motion'
+  import { getLibraryHost } from './host'
 
   /**
-   * The frame of every library built from the kit (slice 3b). Left is what
-   * it is: the list, an item's page or a task, one at a time. Right is how
-   * it looks in the data: the picture, the recordings, the occurrences.
-   * Narrow (a phone), one side at a time: the left first, the data one tap
-   * away ("Show recordings"), and back the same way.
+   * The frame of every library built from the kit (slice 3b). The list
+   * side is what it is (the page's first line, then the list, an item's page
+   * or a task, one at a time) and sits in the workspace's panel. The data
+   * side is how it looks in the data (the picture, the recordings, the
+   * occurrences) and goes to the grey surface over the board, coming in by a
+   * fade through as the panel's view drills in.
+   * A phone, one side at a time: the list first, the data one tap away
+   * ("Show recordings"), and back the same way.
    */
   interface Props {
     /** The left column's name for screen readers ("Participants"). */
     label: string
     /** The data's name for screen readers (the shown item, "picture"). */
     paneLabel: string
-    /** What the data side shows, for the narrow frame's button: "Show recordings". */
+    /** What the data side shows, for the phone's button: "Show recordings". */
     dataName: string
     list: Snippet
     pane: Snippet
@@ -23,69 +30,73 @@
 
   let { label, paneLabel, dataName, list, pane }: Props = $props()
 
-  let width = $state(0)
+  const host = getLibraryHost()
   let showData = $state(false)
-  const narrow = $derived(width > 0 && width <= 640)
 </script>
 
-<div class="host" bind:clientWidth={width}>
-  <div class="lib" class:narrow class:data={narrow && showData}>
-    <section class="side" aria-label={label} hidden={narrow && showData}>
-      {#if narrow}
-        <button type="button" class="switch" onclick={() => (showData = true)}><span class="text">Show {dataName}</span><ChevronRight size={14} aria-hidden="true" /></button>
-      {/if}
-      {@render list()}
-    </section>
-    <section class="pane" aria-label={paneLabel} hidden={narrow && !showData}>
-      {#if narrow}
-        <button type="button" class="switch back" onclick={() => (showData = false)}><ChevronLeft size={14} aria-hidden="true" /><span class="text">Back to {label}</span></button>
-      {/if}
+{#if responsive.isMobile}
+  <section class="side" aria-label={label} hidden={showData}>
+    <div class="list">{@render list()}</div>
+    <button type="button" class="switch" onclick={() => (showData = true)}><span class="text">Show {dataName}</span><ChevronRight size={14} aria-hidden="true" /></button>
+  </section>
+  <section class="data" aria-label={paneLabel} hidden={!showData}>
+    <button type="button" class="switch back" onclick={() => (showData = false)}><ChevronLeft size={14} aria-hidden="true" /><span class="text">Back to {label}</span></button>
+    {@render pane()}
+  </section>
+{:else}
+  <section class="side" aria-label={label}>
+    <div class="list">{@render list()}</div>
+  </section>
+  {#if host?.stage}
+    <section
+      class="data staged"
+      data-library-page
+      aria-label={paneLabel}
+      hidden={host.covered}
+      use:portal={host.stage}
+      in:fadeThroughIn|global
+      out:fadeThroughOut|global
+    >
       {@render pane()}
     </section>
-  </div>
-</div>
+  {/if}
+{/if}
 
 <style>
-  .host {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-  }
-  .lib {
-    display: grid;
-    grid-template-columns: clamp(300px, 36%, 400px) minmax(0, 1fr);
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    background: var(--c-white);
-    color: var(--c-black);
-    --c-on: var(--c-black);
-  }
   .side {
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-height: 0;
     min-width: 0;
-    border-right: 1px solid var(--c-border);
   }
-  /* The data side: one flat grey under every Prepare screen (owner 2026-12-10); the workspace keeps its canvas. */
-  .pane {
+  .list {
     display: flex;
     flex-direction: column;
+    flex: 1;
     min-height: 0;
     min-width: 0;
-    background: var(--c-lightgrey);
+  }
+  /* The data side: one flat grey, the workspace's canvas. */
+  .data {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    background: var(--c-canvas);
+    color: var(--c-black);
+    font-size: var(--text-md);
+    line-height: 20px;
+  }
+  /* Over the board, the whole field right of the panel. */
+  .staged {
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
   }
   [hidden] {
     display: none;
-  }
-  /* A phone: one side at a time, the full width. */
-  .narrow {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .narrow .side {
-    border-right: 0;
   }
   .switch {
     flex: none;
@@ -96,7 +107,7 @@
     padding: 0 16px 0 20px;
     border: 0;
     border-bottom: 1px solid var(--c-border);
-    background: var(--c-white);
+    background: var(--c-panel);
     color: var(--c-info);
     font: inherit;
     font-size: var(--text-md);
@@ -109,6 +120,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Under the list, over the foot: the way to the data is one tap from where the thumb rests. */
+  .side .switch {
+    border-bottom: 0;
+    border-top: 1px solid var(--c-border);
   }
   .switch.back {
     padding-left: 14px;

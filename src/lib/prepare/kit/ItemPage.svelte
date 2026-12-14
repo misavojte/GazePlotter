@@ -78,13 +78,15 @@
   import PaneTable from '$lib/workspace/pane/PaneTable.svelte'
   import Screen from './Screen.svelte'
   import NameField from './NameField.svelte'
+  import ColourField from './ColourField.svelte'
   import PageLinks from './PageLinks.svelte'
 
   /**
-   * One item's page where the list was, in every library (slice 3b): a
-   * small back link naming where it lands; the name as the page's title,
-   * changed in place (or a fixed title where it cannot change), with the
-   * item's colour beside it; the fact rows the library adds; "Made from N
+   * One item's page where the list was, in every library (slice 3b): the
+   * panel's head names where back lands and holds the item's name as its
+   * title; a Name row and a Colour row change them in place, as in a plot's
+   * settings (a row is left off where it cannot change); the fact
+   * rows the library adds; "Made from N
    * names in your file" when it was joined, opening its names, each with
    * its own action; the library's own sections; then what else can be
    * done, as visible links (a removal last, in red). How the item looks in
@@ -97,7 +99,7 @@
     name: string
     /** The name changed in place; null: a fixed title (Outside the stimulus). */
     rename?: PageRename | null
-    /** The item's colour, a tile beside its editable name. */
+    /** The item's colour, the row under its name. */
     colour?: { color: string; swatches: readonly { color: string }[]; oncommit: (color: string) => void; onpreview?: (color: string | null) => void; stamp?: number | null } | null
     /** Fact rows after the name. */
     facts?: Snippet
@@ -113,10 +115,11 @@
   let partsOpen = $state<Record<string, boolean>>({})
 </script>
 
-<Screen trail={[{ label: back, onselect: onback }]} current={name} showTitle={rename === null} {foot}>
-  {#if rename}
+<Screen back={{ label: back, onselect: onback }} current={name} {foot}>
+  {#if rename || colour}
     <PaneSection>
-      <NameField title {colour} value={name} label="Name" disabled={rename.disabled} stamp={rename.stamp} oncommit={rename.oncommit} />
+      {#if rename}<NameField value={name} label="Name" disabled={rename.disabled} stamp={rename.stamp} oncommit={rename.oncommit} />{/if}
+      {#if colour}<ColourField color={colour.color} swatches={colour.swatches} oncommit={colour.oncommit} onpreview={colour.onpreview} stamp={colour.stamp ?? null} />{/if}
     </PaneSection>
   {/if}
   <PaneSection>

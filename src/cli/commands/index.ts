@@ -9,9 +9,10 @@ import { VERBS } from '$lib/data/analysis/operations'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { helpTopic } from '../help'
 import type { Io } from '../io'
-import { classificationProblems, promptProblems, runProblems, type Option, type Values } from '../options'
+import { classificationProblems, plotProblems, promptProblems, runProblems, type Option, type Values } from '../options'
 import { inspectCommand } from './inspect'
 import { planCommand } from './plan'
+import { plotCommand } from './plot'
 import { runCommand } from './run'
 import { setCommand } from './set'
 
@@ -58,6 +59,13 @@ export const COMMANDS = {
     options: ['metrics', 'participants', 'stimuli', 'aois', 'hide-no-aoi', 'start', 'end', 'during', 'rows', 'format', 'out', 'codebook', 'decimal', 'lenient'],
     check: runProblems,
     run: runCommand,
+  },
+  plot: {
+    ...COMMAND_TEXT.plot,
+    args: 'study',
+    options: ['do', 'plot', 'out', 'dpi'],
+    check: plotProblems,
+    run: plotCommand,
   },
   help: {
     ...COMMAND_TEXT.help,

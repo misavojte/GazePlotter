@@ -172,12 +172,11 @@
     grid-template-columns: 120px minmax(0, 1fr);
     column-gap: 8px;
     align-items: center;
-    min-height: 32px;
+    min-height: var(--row-height);
   }
 
   .events-label {
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
     line-height: 16px;
     color: var(--c-darkgrey);
     white-space: nowrap;
@@ -185,14 +184,16 @@
 
   .events-value {
     display: flex;
-    align-items: center;
+    /* The value and the link beside it stand on one baseline. */
+    align-items: baseline;
     gap: 8px;
     min-width: 0;
+    padding-left: 10px;
   }
 
   .none {
-    font-size: var(--text-sm);
-    font-family: var(--font-small);
+    font-size: var(--text-md);
+    line-height: 16px;
     color: var(--c-darkgrey);
   }
 </style>

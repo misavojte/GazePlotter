@@ -1,6 +1,7 @@
 <script lang="ts" generics="I extends KitItem, C extends { kind: string }, T extends { kind: string }, O extends KitOutcome, F, D extends ListLibraryData<I, C, O, F>, S">
   import type { KitItem, KitOutcome, ListLibraryData } from './libraryData'
   import type { Snippet } from 'svelte'
+  import { responsive } from '$lib/workspace/responsive.svelte'
   import type { MenuItem } from '$lib/context-menu'
   import { finishOnInput } from '$lib/shared/motion'
   import List from './List.svelte'
@@ -12,7 +13,7 @@
   import SelectionTask from './SelectionTask.svelte'
   import { linksAsMenu, type PageLink } from './PageLinks.svelte'
   import { isKitTask, type JoinPreview, type LibraryUi } from './libraryUi.svelte'
-  import { getModalEntry } from '$lib/modals/modalEntry'
+  import { getLibraryHost } from './host'
 
   /**
    * Every library in the kit's frame (slice 3b). Left is what it is, one
@@ -109,24 +110,23 @@
     return item ? `${on}data:${item.id}` : `${on}none`
   })
 
-  let width = $state(1280)
   const listView = new ListView(
-    () => width <= 640,
+    () => responsive.isMobile,
     () => ui.find
   )
   // On a phone the panel's footer runs along the bottom edge: the app's toasts sit above it.
   $effect(() => {
-    if (width > 640) return
+    if (!responsive.isMobile) return
     ui.notices.lift = 'calc(72px + env(safe-area-inset-bottom, 0px))'
     return () => {
       ui.notices.lift = null
     }
   })
 
-  /** The library's own keys go to the dialog in front only: a library under another dialog keeps still. Undo and Redo are the history router's. */
-  const entry = getModalEntry()
+  /** The library's own keys go to the page in front only: a library under another keeps still. Undo and Redo are the history router's. */
+  const host = getLibraryHost()
   function key(event: KeyboardEvent) {
-    if (event.defaultPrevented || !(entry?.isActive ?? true)) return
+    if (event.defaultPrevented || !(host?.isActive ?? true)) return
     onkey?.(event)
   }
 </script>
@@ -204,7 +204,7 @@
   </Swap>
 {/snippet}
 
-<div class="lib" use:finishOnInput bind:clientWidth={width}>
+<div class="lib" use:finishOnInput>
   <p class="sr-only" aria-live="polite">{ui.spoken}</p>
   <Frame {label} paneLabel={paneLabel ?? (overviewShown ? words.many : (ui.dataItem?.name ?? words.many))} {dataName} list={left} pane={right} />
 </div>

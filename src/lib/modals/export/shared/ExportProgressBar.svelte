@@ -42,7 +42,7 @@
   .progress-fill {
     height: 100%;
     border-radius: 2px;
-    background-color: var(--c-brand);
+    background-color: var(--c-info);
     transition: width var(--transition-normal) ease;
   }
 

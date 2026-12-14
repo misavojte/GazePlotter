@@ -4,7 +4,7 @@ import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { HighlightRef } from '$lib/data/highlightRef'
 
 export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & TimelineRangeSettings & {

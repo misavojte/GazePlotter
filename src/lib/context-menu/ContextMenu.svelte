@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useContextMenu } from './contextMenuState.svelte'
   import { MENU_MAX_HEIGHT, MENU_WIDTH, SEARCH_HEIGHT } from './const'
+  import { listMaxHeight } from './layout'
   import { portal } from '$lib/shared/placement'
   import MenuList from './MenuList.svelte'
   import MenuPanel from './MenuPanel.svelte'
@@ -121,15 +122,16 @@
       <MenuPanel
         x={menu.x}
         y={menu.y}
+        rises={menu.rises}
         zIndex={menu.zIndex}
         width={menu.width ?? MENU_WIDTH}
-        maxHeight={`min(${menu.maxHeight ?? MENU_MAX_HEIGHT}px, calc(100dvh - ${menu.y + (menu.search ? SEARCH_HEIGHT : 0) + 16}px))`}
+        maxHeight={listMaxHeight(menu.maxHeight ?? MENU_MAX_HEIGHT, menu.y, menu.rises, menu.search ? SEARCH_HEIGHT : 0)}
         bind:element={menuElement}
       >
         {#snippet header()}
           {#if menu.search}
             <div class="search">
-              <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+              <Search size={16} strokeWidth={1.75} aria-hidden="true" />
               <input
                 type="text"
                 bind:value={query}
@@ -186,8 +188,8 @@
   .search {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 0 12px;
+    gap: 10px;
+    padding: 0 16px;
     height: 40px;
     border-bottom: 1px solid var(--c-border);
     color: var(--c-darkgrey);
@@ -206,6 +208,7 @@
 
   .search input::placeholder {
     color: var(--c-darkgrey);
+    opacity: 1;
   }
 
   .no-match {

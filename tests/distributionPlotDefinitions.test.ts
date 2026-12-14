@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
-import type { BeeswarmInput } from '../src/lib/plots/shared/distribution/beeswarm/kit'
+import { plotView } from '../src/lib/plots/definePlot'
+import type { BeeswarmInput } from '../src/lib/plots/shared/distribution/beeswarm/input'
+import { beeswarmSceneKit } from '../src/lib/plots/shared/distribution/beeswarm/sceneKit'
 import type { DistributionView } from '../src/lib/plots/shared/distribution/figure'
 import { applySorting } from '../src/lib/plots/shared/distribution/data'
 import type { CategoryDistribution } from '../src/lib/plots/shared/distribution/types'
@@ -46,11 +48,9 @@ describe('comparison plots defined by defineDistributionPlot', () => {
     const [sync] = plotRegistry.aoiComparison.sync!
     if (sync.combine === 'union') throw new Error('the value axis folds by max')
     const settings = plotRegistry.aoiComparison.getDefaultSettings()
-    const view: DistributionView = {
-      kit: {} as never,
-      input: { timeline: timelineDomain(0, 40) } as BeeswarmInput,
+    const view: DistributionView = plotView(beeswarmSceneKit, { timeline: timelineDomain(0, 40) } as BeeswarmInput, {
       meta: { syncKey: 'absoluteTime', dataMax: 40 },
-    }
+    })
     const item = { type: 'aoiComparison', w: 12, h: 10 }
     const offer = (over: Partial<typeof settings>, v: DistributionView | null = view) =>
       sync.offer({ settings: { ...settings, ...over }, view: v, item, engine: {} as never })

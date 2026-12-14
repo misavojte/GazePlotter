@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   canCopyImages,
-  copyCanvasToClipboard,
+  copyBlobToClipboard,
 } from '$lib/plots/shared/figureExport'
 
 class FakeClipboardItem {
@@ -26,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('copyCanvasToClipboard', () => {
+describe('copyBlobToClipboard', () => {
   it('is unavailable without the clipboard image API', () => {
     vi.stubGlobal('ClipboardItem', undefined)
     expect(canCopyImages()).toBe(false)
@@ -36,15 +36,15 @@ describe('copyCanvasToClipboard', () => {
 
   it('starts the write before the figure has rendered', () => {
     const written = stubClipboard()
-    const pending = new Promise<HTMLCanvasElement | null>(() => {})
-    void copyCanvasToClipboard(pending)
+    const pending = new Promise<Blob | null>(() => {})
+    void copyBlobToClipboard(pending)
     expect(written).toHaveLength(1)
     expect(Object.keys(written[0].items)).toEqual(['image/png'])
   })
 
   it('fails when the figure has nothing to draw', async () => {
     stubClipboard()
-    await expect(copyCanvasToClipboard(Promise.resolve(null))).rejects.toThrow(
+    await expect(copyBlobToClipboard(Promise.resolve(null))).rejects.toThrow(
       'nothing to draw'
     )
   })

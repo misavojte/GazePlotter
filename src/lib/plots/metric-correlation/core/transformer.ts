@@ -13,7 +13,6 @@ import { asShape, buildMetricLabel } from '$lib/plots/shared'
 import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
 import type {
   CorrelationCell,
-  CorrelationPoint,
   MetricCorrelationResult,
   MetricCorrelationSettings,
   MetricDescriptor,
@@ -21,11 +20,6 @@ import type {
 } from '../types'
 import { correlate } from './correlations'
 import { METRIC_CORRELATION_CONTRACT, MIN_CORRELATION_SAMPLES } from '../const'
-
-interface BuildOptions {
-  /** Whether to populate paired-sample points for SPLOM rendering. */
-  includePoints: boolean
-}
 
 /**
  * Correlates scalar-valued metric instances across participants. The context
@@ -35,8 +29,7 @@ interface BuildOptions {
  */
 export function getMetricCorrelationData(
   engine: DataEngine,
-  settings: MetricCorrelationSettings,
-  options: BuildOptions = { includePoints: false }
+  settings: MetricCorrelationSettings
 ): MetricCorrelationResult {
   const meta = engine.metadata
   if (!meta) return emptyResult(settings)
@@ -88,12 +81,7 @@ export function getMetricCorrelationData(
     }
   }
 
-  const cells = computeCells(
-    metrics,
-    vectors,
-    settings.correlationMethod,
-    options.includePoints
-  )
+  const cells = computeCells(metrics, vectors, settings.correlationMethod)
 
   return {
     metrics,
@@ -140,8 +128,7 @@ function resolveMetrics(
 function computeCells(
   metrics: MetricDescriptor[],
   vectors: MetricVector[],
-  method: MetricCorrelationSettings['correlationMethod'],
-  includePoints: boolean
+  method: MetricCorrelationSettings['correlationMethod']
 ): CorrelationCell[] {
   const cells: CorrelationCell[] = []
   for (let row = 0; row < metrics.length; row++) {
@@ -156,24 +143,7 @@ function computeCells(
       // the display is gated. (n is still carried for the tooltip.)
       const r = n < MIN_CORRELATION_SAMPLES ? null : outcome.r
 
-      let points: CorrelationPoint[] | undefined
-      if (includePoints && row !== col) {
-        points = []
-        for (let i = 0; i < rowVec.length; i++) {
-          const x = colVec[i]
-          const y = rowVec[i]
-          if (Number.isNaN(x) || Number.isNaN(y)) continue
-          points.push({ x, y })
-        }
-      }
-
-      cells.push({
-        rowMetricId: metrics[row].id,
-        colMetricId: metrics[col].id,
-        r,
-        n,
-        points,
-      })
+      cells.push({ rowMetricId: metrics[row].id, colMetricId: metrics[col].id, r, n })
     }
   }
   return cells

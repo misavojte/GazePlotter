@@ -2,9 +2,9 @@
  * A layout change (move, push, OR resize) must NOT bump `redrawTimestamp`.
  * `redrawTimestamp` means "engine data changed, re-derive" (what `triggerRedraw`
  * uses it for; the scarf's size-independent rect-bucket transform keys off it).
- * A move repositions the existing canvas via CSS transform; a resize repaints
- * reactively on its measured width/height (usePlot) — neither changes the data,
- * so neither should force a re-transform. Guards `registry.ts` `updateLayout`.
+ * A move places the same plot elsewhere on the board; a resize repaints it at
+ * its tile's new size. Neither changes the data, so neither should force a
+ * re-transform. Guards `registry.ts` `updateLayout`.
  */
 import { describe, expect, it } from 'vitest'
 import { createWorkspaceCommandRegistry } from '$lib/workspace/commands/registry'

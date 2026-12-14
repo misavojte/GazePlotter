@@ -1,5 +1,5 @@
 import { deriveAoiStreamView, isAutoTimeline, type AoiStreamView } from './core/view'
-import { ownScaleMax } from './core/layout'
+import { ownScaleMax } from './core/scenePrepare'
 import { listEntries } from './core/transformer'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
@@ -94,10 +94,6 @@ export const aoiStreamPlotDefinition = definePlot<
   view: {
     deriveView: deriveAoiStreamView,
     viewDependsOnWidth: true,
-    viewOnly: {
-      settings: ['highlights'],
-      input: s => ({ highlights: s.highlights ?? [] }),
-    },
   },
   // x is absolute ms in all four alignments, except locked on a start event
   // (time from each participant's own onset), which shares no ms.

@@ -13,8 +13,7 @@
   } from '$lib/session'
 
   import type { WorkspaceCommandChain } from '$lib/workspace/commands'
-  import { createWorkspaceCamera, workspaceInsets } from '$lib/workspace/camera'
-  import { responsive } from '$lib/workspace/responsive.svelte'
+  import { createWorkspaceCamera } from '$lib/workspace/camera'
   import {
     createWorkspaceActions,
     type WorkspaceActions,
@@ -49,21 +48,21 @@
      */
     gestures?: 'cooperative' | 'canvas'
     /**
-     * Show the built-in floating controls on the workspace (add plot,
-     * undo/redo, reset layout, zoom). Turn off to drive everything from your
+     * Show the built-in controls in the workspace's panel (add plot,
+     * undo/redo, zoom). Turn off to drive everything from your
      * own UI through `getActions()`.
      */
     controls?: boolean
     /**
-     * The host's own island at the start of the bar floating at the field's
-     * top left (the app's study menu), before the built-in controls.
+     * The host's identity of the study (the app's mark and the study's
+     * name), at the top of the workspace's panel; on a phone it starts the
+     * bar over the field.
      */
-    lead?: Snippet
-    /**
-     * The host's quiet line in the field's bottom-left corner (version,
-     * credits, links), as a map credits its sources. Hidden on phones.
-     */
-    corner?: Snippet
+    lead?: Snippet<[boolean]>
+    /** The host's last control (the app's help menu), at the panel's foot;
+     *  on a phone it ends the bar. Given the side it opens to: above the
+     *  foot, right of the rail, below the phone's bar. */
+    trail?: Snippet<['top' | 'right' | 'bottom']>
   }
 
   const {
@@ -73,19 +72,13 @@
     gestures = 'cooperative',
     controls = true,
     lead,
-    corner,
+    trail,
   }: Props = $props()
 
   // svelte-ignore state_referenced_locally -- read once by design (see prop doc)
   const session = setGazePlotterSessionContext(createGazePlotterSession(options))
   const { ingest, modalState, prepare } = session
-  const camera = createWorkspaceCamera(() =>
-    workspaceInsets({
-      bar: controls || lead !== undefined,
-      corner: corner !== undefined && !responsive.isMobile,
-      pane: !responsive.isMobile && (session.grid.paneOpenId !== null || session.grid.selectedCount > 1),
-    })
-  )
+  const camera = createWorkspaceCamera()
   const actions = createWorkspaceActions(session, camera)
 
   // Ctrl+S is always ours (never the browser's "Save page"); it runs when no
@@ -105,10 +98,14 @@
     document.addEventListener('keydown', handleSaveKey)
     return () => document.removeEventListener('keydown', handleSaveKey)
   })
-  // The libraries edit the loaded data: a load (or a failed one) closes the
-  // panel, and the load shows its progress on the workspace.
+  // The libraries edit the loaded data: a load (or a failed one) closes them
+  // and what sits over them, and the load shows its progress on the workspace.
   $effect(() => {
-    if (prepare.isOpen && !actions.canPrepare) untrack(() => prepare.close({ force: true }))
+    if (!prepare.isOpen || actions.canPrepare) return
+    untrack(() => {
+      modalState.closeAbove(0)
+      prepare.close({ force: true })
+    })
   })
 
   // Media the store dropped (removed, or a new dataset) frees its pictures and
@@ -126,7 +123,9 @@
   })
 
   onMount(() => {
-    void ingest.loadFrom(load, 'initial')
+    // Plots measure and draw their text on canvas: the typeface (both of its
+    // ranges) is in before the first study draws. A failed font never holds the load.
+    void document.fonts.load('12px Figtree', 'a\u011b').finally(() => ingest.loadFrom(load, 'initial'))
     return () => ingest.cancelDownload()
   })
 
@@ -162,7 +161,8 @@
     void unclaimedDrop(event)?.then(files => actions.loadFiles(files))
   }}
 >
-  <Workspace {onWorkspaceCommandChain} {camera} {gestures} {controls} {lead} {corner} />
+  <!-- The libraries open in the workspace's own panel, their data over the board. -->
+  <Workspace {onWorkspaceCommandChain} {camera} {gestures} {controls} {lead} {trail} {actions} />
 
   <Modal />
   <Toaster />

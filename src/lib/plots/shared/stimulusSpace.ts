@@ -1,32 +1,14 @@
 /**
- * A stimulus-space plot (Scanpath, Fixation Heatmap) as plain functions: the
- * input its playback shell (`components/PlaybackFigure.svelte`) reads and fills
- * with the player's state, the equal-aspect frame of `world` (gaze px) with its
- * ticks, the projection to canvas px, and the stimulus drawn under the moment
- * shown. The shell owns the runes (player, decoded media, play bar); export
- * renders through it with no clock. Kits import this.
+ * What a stimulus-space plot (Scanpath, Fixation Heatmap) carries besides its
+ * data: the settings and time span its player reads (`PlotView.stimulus`), the
+ * play rail over every occurrence of an event, and the medium drawn under it.
  */
-import { clamp } from '$lib/shared/math'
-import type { Rect } from '$lib/data/media/mediaAlignment'
-import { boundsOf, fitView } from '$lib/shared/camera/core'
 import type { ShownMedium } from '$lib/data/media/table'
-import { PLOT_BORDER_PX } from './const'
-import type { PlotPlaceholderContent } from './drawCanvasPlaceholder'
-import {
-  gradientBandHeight,
-  resolveCanvasFrame,
-  type CanvasSize,
-  type FrameAxes,
-  type FrameGutters,
-  type GradientLegendSlot,
-  type PlotFrame,
-} from './frame'
-import type { KitChrome } from './kit'
+import type { PlotPlaceholderContent } from './placeholderContent'
 import type { PlaybackSettings } from './playbackFields'
-import { drawStimulusBackground, mediaBackground, type StimulusBackground } from './stimulusBackground'
-import { linearTicksFor } from './ticks'
+import type { StimulusBackground } from './stimulusBackground'
 
-/** The settings a stimulus-space plot's shell and frame read. */
+/** The settings a stimulus-space plot's player reads. */
 export type StimulusSettings = PlaybackSettings & {
   background: StimulusBackground
   /** The one participant the plot is about (a scanpath panel): a rail hover marks it with the time. */
@@ -46,7 +28,14 @@ export function coveredPlay(spans: Float64Array, every: boolean, event: string |
   return { spans: finite, event }
 }
 
-/** What every stimulus-space input carries besides its data; the shell reads the player's part. */
+/** What the playback says when the stimulus's file cannot be decoded in this browser. */
+export function mediaNote(kind: 'image' | 'video'): string {
+  return kind === 'video'
+    ? "Video can't be decoded in this browser. Reattach it as MP4 (H.264) or WebM in Edit stimuli & selections."
+    : "Image can't be decoded in this browser. Reattach it as PNG, JPEG or WebP in Edit stimuli & selections."
+}
+
+/** What every stimulus-space input carries besides its data; the plot host's player reads it (`PlotView.stimulus`). */
 export interface StimulusInput {
   settings: StimulusSettings
   /**
@@ -83,161 +72,4 @@ export interface StimulusInput {
   medium: ShownMedium | null
   /** Trail length in ms; 0 = the whole range so far. */
   trailLength: number
-  /** The player's live state, merged in by the shell. */
-  player?: PlayerState
-}
-
-/** The player's live state as plain values: what the shell merges into the input. */
-export interface PlayerState {
-  /** The moment shown; null shows everything (an image's idle state). */
-  playTime: number | null
-  /** Trail length in ms (0 = all): the committed one, or the bar's draft while it is dragged. */
-  trail: number
-  isPlaying: boolean
-  /** The stimulus as drawn: the picture, or the video's frame at `playTime`; null while it decodes, when it fails, or without one. */
-  picture: CanvasImageSource | null
-}
-
-/** The input's player state; without a shell (a kit test), the saved moment with no media. */
-export function playerOf(input: StimulusInput): PlayerState {
-  return (
-    input.player ?? {
-      // Playback off shows everything, as parked.
-      playTime: input.playbackOff ? null : (input.settings.playTime ?? null),
-      trail: input.trailLength,
-      isPlaying: false,
-      picture: null,
-    }
-  )
-}
-
-/** Data rect width/height for `world`, held within 1:3..3:1 so a thin extent stays a usable plot. */
-function worldAspect(world: Rect): number {
-  const a = world.height > 0 ? world.width / world.height : 1
-  return clamp(a, 1 / 3, 3)
-}
-
-/** Equal-aspect view of `world` in a frame-relative box: the projection draw and hit-tests use. */
-function stimulusSpace(world: Rect, frameW: number, frameH: number) {
-  return { view: fitView(boundsOf(world), { width: Math.max(1, frameW), height: Math.max(1, frameH) }) }
-}
-
-/** The equal-aspect view of a world in a frame. */
-export type StimulusSpace = ReturnType<typeof stimulusSpace>
-
-/**
- * Axes over the gaze range the view shows, Extended Wilkinson for each axis's
- * real length. The chrome re-derives on every playback tick while the world
- * and frame hold still, so the last few are kept: a tick then costs no search.
- */
-const axesCache = new Map<string, FrameAxes>()
-const AXES_CACHE_SIZE = 16
-
-export function stimulusAxes(world: Rect, frameW: number, frameH: number): FrameAxes {
-  const key = `${world.x} ${world.y} ${world.width} ${world.height} ${frameW} ${frameH}`
-  const hit = axesCache.get(key)
-  if (hit) return hit
-  const w = Math.max(1, frameW)
-  const h = Math.max(1, frameH)
-  const { view } = stimulusSpace(world, w, h)
-  const minX = -view.x / view.zoom
-  const minY = -view.y / view.zoom
-  const axes: FrameAxes = {
-    bottom: { ticks: linearTicksFor(minX, minX + w / view.zoom, w), title: 'X' },
-    left: { ticks: linearTicksFor(minY, minY + h / view.zoom, h, 'vertical'), title: 'Y' },
-  }
-  if (axesCache.size >= AXES_CACHE_SIZE) axesCache.delete(axesCache.keys().next().value!)
-  axesCache.set(key, axes)
-  return axes
-}
-
-/** More passes than a frame ever needs: the gutters settle in two or three. */
-const MAX_FRAME_PASSES = 8
-
-export interface StimulusChrome extends KitChrome {
-  placeholder: PlotPlaceholderContent | null
-  axes: FrameAxes
-  gutters: FrameGutters
-  gradientLegend: GradientLegendSlot | null
-  /** The gaze rect the frame shows; null with a placeholder. */
-  world: Rect | null
-}
-
-/**
- * A stimulus-space kit's chrome: the input's placeholder, else the frame of
- * `world`. The data rect takes the world's shape, so the axes span exactly the
- * image (or extent), and the ticks cover the gaze range that rect shows. The
- * ticks size the gutters that size the rect, so this carves the rect with
- * `resolveCanvasFrame` (the frame the engine derives) and re-ticks until the
- * rect holds still, from an empty one.
- */
-export function stimulusChrome(
-  input: StimulusInput,
-  world: Rect | null,
-  size: CanvasSize,
-  gradientLegend: GradientLegendSlot | null = null
-): StimulusChrome {
-  const placeholder = input.unavailableMessage
-  if (placeholder || !world) return { placeholder, axes: {}, gutters: {}, gradientLegend: null, world: null }
-  const gutters: FrameGutters = { pad: { right: PLOT_BORDER_PX }, aspect: worldAspect(world) }
-  const band = gradientBandHeight(gradientLegend, size)
-  let width = 0
-  let height = 0
-  let axes = stimulusAxes(world, width, height)
-  for (let pass = 0; pass < MAX_FRAME_PASSES; pass++) {
-    const rect = resolveCanvasFrame(size, gutters, axes, band).rect
-    if (rect.width === width && rect.height === height) break
-    width = rect.width
-    height = rect.height
-    axes = stimulusAxes(world, width, height)
-  }
-  return { placeholder: null, axes, gutters, gradientLegend, world }
-}
-
-/** The scene part every stimulus-space kit shares: the projection, the player, and how the stimulus is drawn. */
-export interface StimulusScene {
-  /** The world's view in the resolved frame: the projection draw and hit-tests use. */
-  space: StimulusSpace | null
-  player: PlayerState
-  medium: ShownMedium | null
-  background: StimulusBackground
-}
-
-export function stimulusScene(input: StimulusInput, world: Rect | null, frame: PlotFrame): StimulusScene {
-  return {
-    space: world ? stimulusSpace(world, frame.width, frame.height) : null,
-    player: playerOf(input),
-    medium: input.medium,
-    background: input.settings.background ?? 'image',
-  }
-}
-
-// Eye-tracker y already grows downward, as does canvas y: no flip.
-export const stimulusX = (space: StimulusSpace, wx: number, frame: PlotFrame) =>
-  frame.x + wx * space.view.zoom + space.view.x
-export const stimulusY = (space: StimulusSpace, wy: number, frame: PlotFrame) =>
-  frame.y + wy * space.view.zoom + space.view.y
-
-/** A gaze rect in canvas px. */
-export function stimulusRect(space: StimulusSpace, rect: Rect, frame: PlotFrame): Rect {
-  const s = space.view.zoom
-  return {
-    x: stimulusX(space, rect.x, frame),
-    y: stimulusY(space, rect.y, frame),
-    width: rect.width * s,
-    height: rect.height * s,
-  }
-}
-
-/**
- * The stimulus at `rect` (gaze px) under the moment shown: the image or the
- * video's frame there in the chosen mode (see `mediaBackground`), else white
- * inside its outline.
- */
-export function drawStimulus(ctx: CanvasRenderingContext2D, scene: StimulusScene, frame: PlotFrame, rect: Rect): void {
-  const { space, player, medium } = scene
-  if (!space) return
-  const mode = mediaBackground(scene.background, { isVideo: medium?.kind === 'video', playTime: player.playTime })
-  const r = stimulusRect(space, rect, frame)
-  drawStimulusBackground(ctx, player.picture, r.x, r.y, r.width, r.height, mode)
 }

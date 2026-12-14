@@ -4,7 +4,7 @@ import { formatCompact } from '$lib/plots/shared/labels'
 import { typographicMinus } from '$lib/shared/format'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
+import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { getTransitionMatrixData } from './transformer'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { getLegendTitle, TRANSITION_MATRIX_DEFAULTS } from '../const'
@@ -33,7 +33,7 @@ export function deriveTransitionMatrixView(
     settings.hideNoAoi ?? false,
     settings.aoiSelectionId
   )
-  const { matrix, labels, labelIds, compactMarks } = transitionData
+  const { matrix, labels, labelIds } = transitionData
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
   const currentStimulusColorRange: [number, number] =
@@ -43,14 +43,14 @@ export function deriveTransitionMatrixView(
   ownDataMax = Math.ceil(ownDataMax)
 
   return plotView(
-    matrixKit,
+    matrixSceneKit,
     {
       matrix,
       labels,
       labelIds,
       xAxisTitle: TRANSITION_MATRIX_DEFAULTS.xLabel,
       yAxisTitle: TRANSITION_MATRIX_DEFAULTS.yLabel,
-      colorRamp: resolveScale(settings.colorScale, 'blues'),
+      colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
       colorValueRange: currentStimulusColorRange,
       autoMaxDecimals: 0,
       belowMinColor: settings.belowMinColor,
@@ -60,7 +60,6 @@ export function deriveTransitionMatrixView(
       nonFiniteColor: settings.belowMinColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
-      compactMarks,
       formatCellValue: formatCompact,
       hideZeroValues: true,
       legendTitle: getLegendTitle(resolvedInstance, transitionData.hidEntries, settings, transitionData.sample),
@@ -73,7 +72,6 @@ export function deriveTransitionMatrixView(
             }
           : null),
       fitSteps: ['Join some AOIs in Prepare'],
-      tooltipWidth: 150,
       getCellTooltip: (row, col) => {
         const value = matrix[row * labels.length + col] ?? Number.NaN
         // Six significant digits: no float noise, and a tiny probability never reads 0.

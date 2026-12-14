@@ -1,0 +1,307 @@
+// The Metric Timeline's input as typed arrays, once per input, and the overlay's fields. The
+// transformer hands over one object per window (EvolvingMetricsWindow); they are read here once
+// into parallel Float64Arrays, and nothing downstream touches the objects again.
+//
+// Nothing here depends on the plot's size: the heatmap is a value span field (exact window edges,
+// the time-weighted mean of a pixel through the scale), and the overlay's line density, band and
+// mean are laid out in data space at a fixed resolution the engine resamples.
+import { resolveScale } from '$lib/color/scale'
+import { percentileSorted } from '$lib/metrics/core/numeric'
+import { packValueSpans } from '$lib/render/kit/spans'
+import type { ValueSpanField } from '$lib/render/scene'
+import { timeTicks } from '$lib/render/chrome/axes'
+import { FACE } from '$lib/render/chrome/tokens'
+import type { NamesSpec } from '$lib/render/chrome/names'
+import { heatScale, type HeatScale } from '$lib/render/chrome/legend'
+import type { EvolvingMetricsInput } from './view'
+
+/**
+ * The overlay's lattice: time columns over the timeline and value rows over the value axis. Fine
+ * enough that a line's place is exact to a fraction of a pixel at usual sizes; the grid pools by
+ * the largest value past one cell per pixel, so no line vanishes in a small plot.
+ */
+export const OVERLAY_COLS = 2048
+export const OVERLAY_ROWS = 1024
+
+export interface Series {
+  /** Rows: participants in the transformer's order. */
+  readonly n: number
+  readonly ids: Int32Array
+  readonly labels: readonly string[]
+  /** Per row + 1: the windows of row p are [rowStart[p], rowStart[p + 1]). */
+  readonly rowStart: Uint32Array
+  /** Paint span, value and the window the value summarises, per window. */
+  readonly start: Float64Array
+  readonly end: Float64Array
+  readonly value: Float64Array
+  readonly windowStart: Float64Array
+  readonly windowEnd: Float64Array
+  /** The time axis: the timeline and the span mapped across the width (at least 1 ms). */
+  readonly tMin: number
+  readonly tMax: number
+  readonly duration: number
+  /** The time scale: its base (at or below every time drawn) and resolution. */
+  readonly tBase: number
+  readonly tTicks: number
+  /** The value range the transformer reports, for the colour scale. */
+  readonly valueMin: number
+  readonly valueMax: number
+  /** The overlay's value axis: 0 to the data max, extended below 0 when a value is negative. */
+  readonly vLo: number
+  readonly vHi: number
+  readonly vTicks: number
+  /** The heatmap's rows, names or indices. */
+  readonly names: NamesSpec
+}
+
+export interface Heat extends HeatScale {
+  /** One row per participant, every window with its value (NaN where the metric has none). */
+  readonly field: ValueSpanField
+}
+
+const seriesMemo = new WeakMap<object, Series>()
+const heatMemo = new WeakMap<object, Heat>()
+
+/** The windows of every participant as parallel arrays; memoised by the transformer's result. */
+export function seriesOf(input: EvolvingMetricsInput): Series {
+  const data = input.data
+  const known = seriesMemo.get(data)
+  if (known) return known
+  const n = data.participants.length
+  let total = 0
+  for (const p of data.participants) total += p.windows.length
+  const rowStart = new Uint32Array(n + 1)
+  const start = new Float64Array(total)
+  const end = new Float64Array(total)
+  const value = new Float64Array(total)
+  const windowStart = new Float64Array(total)
+  const windowEnd = new Float64Array(total)
+  const ids = new Int32Array(n)
+  const labels: string[] = []
+  const tMin = data.timeline.minValue
+  const tMax = data.timeline.maxValue
+  const duration = Math.max(1, tMax - tMin)
+  let lowest = tMin
+  let highest = tMin + duration
+  let k = 0
+  let vMin = Infinity
+  let vMax = -Infinity
+  for (let p = 0; p < n; p++) {
+    const participant = data.participants[p]
+    rowStart[p] = k
+    ids[p] = participant.id
+    labels.push(participant.label)
+    for (const w of participant.windows) {
+      start[k] = w.startMs
+      end[k] = w.endMs
+      value[k] = w.value
+      windowStart[k] = w.windowStartMs
+      windowEnd[k] = w.windowEndMs
+      lowest = Math.min(lowest, w.startMs, w.windowStartMs)
+      highest = Math.max(highest, w.endMs, w.windowEndMs)
+      if (Number.isFinite(w.value)) {
+        vMin = Math.min(vMin, w.value)
+        vMax = Math.max(vMax, w.value)
+      }
+      k++
+    }
+  }
+  rowStart[n] = k
+  const vLo = Math.min(0, Number.isFinite(vMin) ? vMin : 0)
+  // The old axis ran from 0 to the data max (timelineDomain(0, valueMax)).
+  const top = Math.max(data.valueMax, Number.isFinite(vMax) ? vMax : 0, 0)
+  const vHi = top > vLo ? top : vLo + 1
+  const series: Series = {
+    n, ids, labels, rowStart, start, end, value, windowStart, windowEnd,
+    tMin, tMax, duration,
+    tBase: lowest,
+    tTicks: timeTicks(highest - lowest),
+    valueMin: data.valueMin,
+    valueMax: data.valueMax,
+    vLo,
+    vHi,
+    // Under 2^31 ticks over the extent: a y offset from the window is a signed tick count.
+    vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
+    names: { side: 'left', labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
+  }
+  seriesMemo.set(data, series)
+  return series
+}
+
+/** The index of the window of row p that holds t (start inclusive, end exclusive), or -1. */
+export function windowAt(s: Series, p: number, t: number): number {
+  let lo = s.rowStart[p]
+  let hi = s.rowStart[p + 1] - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (!(t >= s.start[mid])) hi = mid - 1
+    else if (!(t < s.end[mid])) lo = mid + 1
+    else return mid
+  }
+  return -1
+}
+
+/**
+ * The heatmap: one value span row per participant, a segment per window at its exact paint span.
+ * A pixel shows the time-weighted mean of the values under it through the scale, over the inactive
+ * colour where no window is. Memoised by the input (the colour scale is a setting).
+ */
+export function heatOf(input: EvolvingMetricsInput): Heat {
+  const known = heatMemo.get(input)
+  if (known) return known
+  const s = seriesOf(input)
+  const value = new Float64Array(s.value.length)
+  for (let k = 0; k < value.length; k++) value[k] = Number.isFinite(s.value[k]) ? s.value[k] : NaN
+  const field = packValueSpans({ rowStart: s.rowStart, start: s.start, end: s.end, value, base: s.tBase, ticksPerUnit: s.tTicks })
+  const heat: Heat = { ...heatScale(resolveScale(input.settings.colorScale, 'ylorrd'), input.data.yAxisLabel, s.valueMin, 0, s.valueMax), field }
+  heatMemo.set(input, heat)
+  return heat
+}
+
+// ---------------------------------------------------------------------------------------------
+// The overlay, in data space: OVERLAY_COLS x OVERLAY_ROWS over the timeline and the value axis
+// ---------------------------------------------------------------------------------------------
+
+export interface Overlay {
+  /** Per cell, the opacity the participants' lines reach there: 1 - (1 - a)^n for n lines. */
+  readonly density: Float32Array
+  /** Lines that cross the most crowded cell. */
+  readonly maxCount: number
+  /** Samples of the mean, 25th and 75th percentile at the column centres. */
+  readonly mean: Float32Array
+  readonly p25: Float32Array
+  readonly p75: Float32Array
+  /** The interquartile band as a band field: points (x, 0 to 1) and its two lines (p75, then p25), 0 at the top. */
+  readonly bandXs: Float32Array
+  readonly bandYs: Float32Array
+}
+
+const overlayMemo = new WeakMap<object, Overlay>()
+
+/** The per-line opacity of the old overlay: 2 / sqrt(participants), within 0.04 to 0.5. */
+export function lineAlpha(n: number): number {
+  return Math.min(Math.max(2 / Math.sqrt(n), 0.04), 0.5)
+}
+
+/**
+ * Counts the step lines crossing each cell, a line at most once per cell (a stroke covers a pixel
+ * once however many of its segments cross it), over typed arrays.
+ */
+export function countLines(s: Series, cols: number, rows: number, counts: Int32Array): number {
+  const stamp = new Int32Array(cols * rows)
+  counts.fill(0)
+  const perMs = cols / s.duration
+  const perValue = 1 / (s.vHi - s.vLo)
+  let maxCount = 0
+  const touch = (k: number, id: number) => {
+    if (stamp[k] === id) return
+    stamp[k] = id
+    const c = ++counts[k]
+    if (c > maxCount) maxCount = c
+  }
+  for (let p = 0; p < s.n; p++) {
+    const id = p + 1
+    let prevY = -1
+    for (let k = s.rowStart[p]; k < s.rowStart[p + 1]; k++) {
+      const gap = k > s.rowStart[p] && Math.abs(s.start[k] - s.end[k - 1]) > 0.5
+      const x0 = (s.start[k] - s.tMin) * perMs
+      const x1 = (s.end[k] - s.tMin) * perMs
+      const yF = rows - (s.value[k] - s.vLo) * perValue * rows
+      const xi0 = x0 <= 0 ? 0 : x0 >= cols ? cols - 1 : Math.floor(x0)
+      const xi1 = x1 <= 0 ? 0 : x1 >= cols ? cols - 1 : Math.floor(x1)
+      // A NaN value lands on row 0 as in the old raster (NaN comparisons fall through to the floor).
+      const yi = yF <= 0 ? 0 : yF >= rows ? rows - 1 : Number.isNaN(yF) ? 0 : Math.floor(yF)
+      if (k > s.rowStart[p] && !gap && prevY >= 0) {
+        const a = Math.min(prevY, yi)
+        const b = Math.max(prevY, yi)
+        for (let y = a; y <= b; y++) touch(y * cols + xi0, id)
+      }
+      const xa = Math.min(xi0, xi1)
+      const xb = Math.max(xi0, xi1)
+      for (let x = xa; x <= xb; x++) touch(yi * cols + x, id)
+      prevY = yi
+    }
+  }
+  return maxCount
+}
+
+/** The cohort's mean and quartiles at `samples` instants, the centres of equal time columns. */
+export function aggregates(s: Series, samples: number): { mean: Float32Array; p25: Float32Array; p75: Float32Array } {
+  const mean = new Float32Array(samples).fill(NaN)
+  const p25 = new Float32Array(samples).fill(NaN)
+  const p75 = new Float32Array(samples).fill(NaN)
+  const pointers = new Uint32Array(s.n)
+  for (let p = 0; p < s.n; p++) pointers[p] = s.rowStart[p]
+  const temp = new Float64Array(s.n)
+  for (let i = 0; i < samples; i++) {
+    const t = s.tMin + ((i + 0.5) / samples) * s.duration
+    let m = 0
+    for (let p = 0; p < s.n; p++) {
+      let k = pointers[p]
+      const last = s.rowStart[p + 1]
+      while (k < last && s.end[k] <= t) k++
+      pointers[p] = k
+      if (k < last && s.start[k] <= t) temp[m++] = s.value[k]
+    }
+    if (m === 0) continue
+    let sum = 0
+    for (let j = 0; j < m; j++) sum += temp[j]
+    mean[i] = sum / m
+    // One contributor draws no band: a zero-height band reads as perfect agreement.
+    if (m < 2) continue
+    const sorted = temp.subarray(0, m).sort()
+    p25[i] = percentileSorted(sorted, 0.25)
+    p75[i] = percentileSorted(sorted, 0.75)
+  }
+  return { mean, p25, p75 }
+}
+
+/**
+ * The band's polygon as two lines over shared points: each run of samples with both quartiles is
+ * closed by a point of zero height at its first and last sample, so the band ends there as the old
+ * polygon did, and nothing spans a gap.
+ */
+function bandLines(s: Series, p25: Float32Array, p75: Float32Array): { xs: Float32Array; ys: Float32Array } {
+  const samples = p25.length
+  const xs = new Float32Array(samples * 3)
+  const top = new Float32Array(samples * 3)
+  const bottom = new Float32Array(samples * 3)
+  let n = 0
+  const point = (i: number, hi: number, lo: number) => {
+    xs[n] = (i + 0.5) / samples
+    top[n] = (s.vHi - hi) / (s.vHi - s.vLo)
+    bottom[n] = (s.vHi - lo) / (s.vHi - s.vLo)
+    n++
+  }
+  const valid = (i: number) => i >= 0 && i < samples && !Number.isNaN(p25[i]) && !Number.isNaN(p75[i])
+  for (let i = 0; i < samples; i++) {
+    if (!valid(i)) continue
+    const mid = (p25[i] + p75[i]) / 2
+    if (!valid(i - 1)) point(i, mid, mid)
+    point(i, p75[i], p25[i])
+    if (!valid(i + 1)) point(i, mid, mid)
+  }
+  const ys = new Float32Array(n * 2)
+  ys.set(top.subarray(0, n), 0)
+  ys.set(bottom.subarray(0, n), n)
+  return { xs: xs.slice(0, n), ys }
+}
+
+/** The overlay's density, band and mean; memoised per input, independent of the plot's size. */
+export function cohortOf(input: EvolvingMetricsInput): Overlay {
+  const known = overlayMemo.get(input.data)
+  if (known) return known
+  const s = seriesOf(input)
+  const counts = new Int32Array(OVERLAY_COLS * OVERLAY_ROWS)
+  const maxCount = countLines(s, OVERLAY_COLS, OVERLAY_ROWS, counts)
+  const density = new Float32Array(counts.length)
+  const alpha = lineAlpha(s.n)
+  const byCount = new Float32Array(maxCount + 1)
+  for (let c = 1; c <= maxCount; c++) byCount[c] = 1 - Math.pow(1 - alpha, c)
+  for (let k = 0; k < counts.length; k++) density[k] = byCount[counts[k]]
+  const { mean, p25, p75 } = aggregates(s, OVERLAY_COLS)
+  const band = bandLines(s, p25, p75)
+  const overlay: Overlay = { density, maxCount, mean, p25, p75, bandXs: band.xs, bandYs: band.ys }
+  overlayMemo.set(input.data, overlay)
+  return overlay
+}

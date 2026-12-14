@@ -1,18 +1,17 @@
-import type { ModalState, ModalStackEntry } from '$lib/modals/modalState.svelte'
-import type { LibraryModal } from './definitions'
 import type { LibraryUis } from './libraryUis.svelte'
 import type { StepLibrary, TakenStep } from '$lib/data/library/stepLog'
 
 /**
  * The data libraries, each opened from the Prepare menu or a plot pane's
- * Edit link into its own dialog, nearly full screen over the workspace.
- * Opening one from the workspace replaces the one open; a library opened
- * from another sits over it, and closing it returns there.
+ * Edit link in the workspace's own panel, as a plot's settings are, with its
+ * data on the grey surface over the board. Opening one from the workspace replaces the one
+ * open; a library opened from another sits over it, and closing it returns
+ * there.
  */
 export const LIBRARIES = ['stimuli', 'aois', 'participants', 'events', 'eyeMovements'] as const
 export type Library = (typeof LIBRARIES)[number]
 
-/** The names the menu, the dialog title, the pane links and the docs share. */
+/** The names the menu, the page title, the pane links and the docs share. */
 export const LIBRARY_LABELS: Record<Library, string> = {
   stimuli: 'Stimuli',
   aois: 'Areas of Interest',
@@ -34,62 +33,63 @@ const LIBRARY_OF: Record<StepLibrary, Library> = {
   aois: 'aois',
 }
 
-const isLibrary = (value: unknown): value is Library =>
-  LIBRARIES.some(library => library === value)
-
-const libraryOf = (entry: ModalStackEntry): Library | null => {
-  const library = entry.props.library
-  return entry.definition.size === 'fill' && isLibrary(library) ? library : null
+/** One library open in the stack: a library, and the stimulus it was opened on. `id` is a layer id (the history router places the page's scope by it). */
+export interface OpenLibrary {
+  readonly id: number
+  readonly library: Library
+  readonly stimulus: LibraryStimulus | null
 }
 
 export class LibraryPanelState {
   /** The stimulus last shown; null: the first. Kept across closes, so a
       library opened from the menu shows the last stimulus used. Each open
-      library keeps its own (LibraryDialog). */
+      library keeps its own (LibraryPage.svelte). */
   stimulus = $state<LibraryStimulus | null>(null)
 
-  /** What each library shows, its running task included: it outlives the dialog, so a reopen finds it as it was. */
+  /** What each library shows, its running task included: it outlives its page, so a reopen finds it as it was. */
   readonly uis: LibraryUis
 
-  readonly #modals: ModalState
-  readonly #dialogs: Record<Library, LibraryModal>
+  /** The libraries open, the front one last. Replaced whole on every change. */
+  stack = $state.raw<readonly OpenLibrary[]>([])
 
-  /** `dialogs`: each library's dialog (see prepare/definitions.ts). */
-  constructor(modals: ModalState, dialogs: Record<Library, LibraryModal>, uis: LibraryUis) {
-    this.#modals = modals
-    this.#dialogs = dialogs
+  readonly #newId: () => number
+
+  /** `newId`: the next layer id, shared with the dialogs so the front layer is told by its id. */
+  constructor(newId: () => number, uis: LibraryUis) {
+    this.#newId = newId
     this.uis = uis
   }
 
-  /** The front-most library open (under any dialog it opened); null while
-      none is. Read from the dialog stack, so it is right however the
-      dialog closed. */
+  /** The library in front; null while none is open. */
+  get front(): OpenLibrary | null {
+    return this.stack.at(-1) ?? null
+  }
+
   get current(): Library | null {
-    for (let i = this.#modals.stack.length - 1; i >= 0; i--) {
-      const library = libraryOf(this.#modals.stack[i])
-      if (library) return library
-    }
-    return null
+    return this.front?.library ?? null
   }
 
   get isOpen(): boolean {
-    return this.current !== null
+    return this.stack.length > 0
+  }
+
+  #entry(library: Library, stimulus: LibraryStimulus | null): OpenLibrary {
+    return { id: this.#newId(), library, stimulus }
   }
 
   /** Opens a library, on a stimulus for the stimulus-scoped ones, in place
-   *  of every dialog open; the one already in front stays as it is. Focus
-   *  returns to what had it when the dialog closes. */
+   *  of every library open; the one already in front stays as it is. */
   open(library: Library, stimulus: LibraryStimulus | null = this.stimulus): void {
     if (library === this.current) return
     this.stimulus = stimulus
-    void this.#modals.open(this.#dialogs[library], { library, stimulus })
+    this.stack = [this.#entry(library, stimulus)]
   }
 
-  /** Opens a library on a stimulus over the dialog in front (Stimuli from
+  /** Opens a library on a stimulus over the library in front (Stimuli from
    *  an AOI's page); closing it returns there as it was. */
   push(library: Library, stimulus: LibraryStimulus): void {
     this.stimulus = stimulus
-    void this.#modals.push(this.#dialogs[library], { library, stimulus })
+    this.stack = [...this.stack, this.#entry(library, stimulus)]
   }
 
   /** An Undo or Redo inside Prepare took a step another library made: that library opens, landed on the step. */
@@ -104,14 +104,11 @@ export class LibraryPanelState {
   }
 
   /**
-   * Closes the front dialog (a library's edits are kept already, and its
-   * running task waits in `uis`). `force` closes every library and what
-   * sits over them, for when the data is being replaced (a load).
+   * Closes the front library (a library's edits are kept already, and its
+   * running task waits in `uis`). `force` closes them all, for when the
+   * data is being replaced (a load).
    */
   close({ force = false }: { force?: boolean } = {}): void {
-    const first = this.#modals.stack.findIndex(entry => libraryOf(entry) !== null)
-    if (first < 0) return
-    if (force) this.#modals.closeAbove(first)
-    else this.#modals.close()
+    this.stack = force ? [] : this.stack.slice(0, -1)
   }
 }

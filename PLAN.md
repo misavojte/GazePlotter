@@ -36,16 +36,16 @@ As on main: brand on the left; on the right quiet icon and label buttons, a divi
 
 The menu lists the libraries by the names the rest of the app uses: **Stimuli**, **Areas of Interest**, **Participants**, **Events** (only when the data has events), **Eye movements**. Items that do not apply to the loaded data are hidden.
 
-### The library dialog
+### The library page
 
-- Every library opens in the same dialog, nearly full screen over the workspace (24 px margin, full screen on phones), under any dialog a library opens. The plots behind follow every edit, so closing shows the result. Changed from a half-width docked panel on 2026-12-04 (owner): the panel kept too much on screen and squeezed the AOI editor into its phone layout; the editor shows fixations and hit counts itself, so the plots need not stay visible.
-- One dialog at a time. Picking another library from the menu replaces it; nothing ever stacks, and no panel or dialog opens another dialog.
+- Every library opens in the workspace's own panel, as a plot's settings do (first line with the way back, the title, the stimulus picker under it; then the list, a page or a task; Undo and Redo in the panel's foot), and shows its data on the grey surface over the board. Changed from a nearly full screen dialog on 2026-12-13 (owner): Prepare reads as part of the same app, not a window over it. The panel's view under the library (the study or a plot's settings) and the board stay mounted and out of reach, so closing shows them as they were and the plots follow every edit. The panel drills with the plot settings' short slide (16 px, 200 ms; the M3 shared axis was tried on 2026-12-13 and the owner preferred the quieter slide); the data side comes in by a fade through.
+- Libraries stack only when one opens another (Stimuli from an AOI's page); Back names the library below. Picking another library from the menu replaces the one open. Layer ids are one count with the dialogs, which the history router uses to tell the front layer.
 - A plot pane's Edit link (Edit AOIs, Edit stimuli, Edit participants, Edit events) opens its library on that plot's stimulus. Opened from the menu, a library shows the last stimulus used.
-- Close (X), Escape, a click outside or Back closes it; focus returns to the link or menu it was opened from.
-- Escape first cancels what is in progress (an outline being drawn, a field being edited); only then does it close the dialog. A click outside closes it like any dialog; the edits are already kept.
-- Edits apply as they are made, one undo step each; closing keeps them. Undo and redo work while the dialog is open and after it closes. No Save, no Discard.
-- Browser Back and the phone back gesture close the open dialog instead of leaving the app.
-- The dialog title is the library's name, the same word as in the menu, the pane links and the docs.
+- The back arrow, Escape or Back closes it; focus returns to the link or menu it was opened from.
+- Escape first cancels what is in progress (an outline being drawn, a field being edited); only then does it close the page.
+- Edits apply as they are made, one undo step each; closing keeps them. Undo and redo work while the page is open and after it closes. No Save, no Discard.
+- Browser Back and the phone back gesture close the open page instead of leaving the app.
+- The title is the library's name, the same word as in the menu, the pane links and the docs.
 
 ### Inside the libraries
 
@@ -472,6 +472,69 @@ Decoded 2026-12-09 on the project the demo comes from (memory note `project_tobi
 8. **BeGaze samples, in 2.0.0** (owner, 2026-12-09): the Samples files decode (local spike, scripts kept in the git-excluded `.claude/scratch/begaze-samples/`, decoder `smp.py`); they join 2.0 once checked sample for sample against a BeGaze raw data export. **2026-12-10:** the owner provides a Raw Data Export of UrbanPlanner (2 to 3 participants, both eyes, all sample columns); check every sample (time, per-eye gaze, pupil, eye position, validity) against the decoded files, then build the reader into the BeGaze folder format with the geometry I-VT needs, or record why it cannot.
 
 7. Docs: Tobii page leads with the project folder; an I-VT page with the parameters and the methods text.
+
+## Plot engine, in 2.0.0
+
+Decided 2026-12-12 (owner): plots are drawn by one retained-scene engine, and it ships in 2.0.0. Three needs meet in it: zoom, resize and drag where nothing jumps (her rule: not by a tenth of a pixel, in motion or when motion stops; sharpness may give way); plots rendered without a browser (the CLI, for LLM-built dashboards and story maps); a plot as a component that can be embedded and driven. Today's drawing can do none of the three: positions are rounded and re-laid out in steps under a lens, export needs a mounted Svelte figure, text is measured through `document`, the CLI draws nothing and there is no SVG.
+
+Proven so far by a spike (`spike/engine/`, a standalone page, synthetic data, never imported by the app): with text drawn from glyph outlines, pixels follow the continuous position within 0.05 device px in slow zoom, pan and resize; 500 tiles and a scarf of ten million segments hold 60 Hz at 6x CPU throttle with under 1 ms of script per frame and one draw call for the board. The spike is evidence, not code to move over.
+
+### Model
+
+- A plot is data, not drawing code. A kit turns its input into a **scene**: typed arrays of primitives (marks, fields, text runs, images) with stable ids, in one binary format read by the screen, the export, Node and a worker.
+- Every position is `box origin + unit position * box size + offset * content scale`, where a box is a named rectangle of the plot. Per frame a kit only **places** its boxes: arithmetic, no allocation, no text measuring, no rounding.
+- Layout is a stateless function of the decision, size and content scale (content scale stays `clamp(zoom, 0.5, 1) ** 0.26`), continuous under one decision. Same size in, same layout out, so the export equals the screen. A new decision is reached by a short morph of the boxes (Placement under zoom); otherwise only opacity changes with time.
+- Nothing is snapped to the pixel grid. Edges are antialiased by exact coverage in the shader; text is drawn from Figtree's own outlines and measured from its own tables, never by the platform.
+- One WebGL2 canvas draws the whole board; an export or an embedded plot is a surface with one plot. Tilings (scarf rows, matrix cells, rasters) are fields evaluated per pixel, not abutting rects. Time is stored as integers and the window origin subtracted before it becomes a float.
+- Highlight, hover, playback time and colour scale are parameters of a scene, never a rebuild.
+- TypeScript and WebGL2, scene building in workers, as MapLibre GL JS does it. No WebAssembly in the engine unless a measurement asks for one kernel (the soft video decoder shows the way: a built `.wasm` committed with its build script). MapLibre is the reference for what works and for what to avoid; the notes are in `design-notes/maplibre-lessons-2026-12-12.md`.
+- The same scene renders to SVG (a serializer) and to PNG (a software painter with the shader's coverage formulas), in the browser and in Node. Node renders stills; a video frame is supplied as an image.
+
+### Kit contract
+
+`decide(input, size)` discrete choices at stepped sizes; `place(decision, size, contentScale, boxes)` every frame; `emit(input, decision, scene)` on a change of input or decision; `overlay` and `hit` in unit space. A kit may not round, measure text or allocate in `place`, nor emit abutting rects where a field exists; a test over emitted geometry enforces it.
+
+### Placement under zoom: the best frame per size, morphed between
+
+Decided 2026-12-13 (owner), after the zoom check (`npm run zoom`, demo board) showed the ink's centre up to 16 % of the plot area off the tile's centre (Metric Timeline, Stimulus Comparison, Eye-movement Comparison, Scarf Plot #2). A first rewrite in closed forms (smoothstep ramps, a band easing in over its own length) was built the same day and dropped by the owner: a continuous ramp always has sizes where a band is half given way and empty, so a still at such a zoom looks unfinished and off centre (a scarf at zoom 0.42 with no axis and no legend and a white band under the data).
+
+- The purpose: a plot looks finished at every zoom, standing still. At rest everything is whole or absent, never half faded, never half reserved.
+- **decide** picks the frame that stands at its stepped size (`fitFrame`, `chrome/frame.ts`): a band of names or its index ladder, and which bands give way to DATA's least size, each band whole or dropped (the legend first, then the colour bar, BOTTOM and TOP, the outermost first; LEFT with the spills for the least width; over an aspect-held DATA only the legend, and the colour bar from COLORBAR_FROM times its band). The legend stands at the height of the layout `decideLegend` chooses at that width. Bands are judged with the names at their reserve, and names are judged on that frame, which is the length the kit's `decideNames` reads (`frameBoxes`), so the two never disagree.
+- **place** puts that frame at the exact size by + - * / min max, and centres the group (DATA and its bands): DATA stands off the centre by half the difference of what stands on either side. Continuous under one decision; no ramps, no iteration.
+- **The surface morphs** between decisions (`board/surface.ts`): when the stepped size changes it places the old decision once more at the new size, and the difference to the new one decays over `MORPH_MS` (180 ms, (1 - t)^2). Measured at one size, the morph never holds back a zoom; restarted mid-way it starts from where it stood; reduced motion, a new input or a plot coming into view shows the new frame at once. Time now changes opacities and the morph, nothing else.
+- Kit rules: `place-continuous` judges a step only under one decision (a new decision may move a box); no bend law, no monotone law (reversals are fine, owner 2026-12-13). `still-centred` (61 zooms from 0.25 to 1, ink centre within 4 %) is the goal per size.
+- Axes: a horizontal axis judges its labels where they stand, an end label moved in over the data included, and `axisLeast` gives the least data length at which an axis reads (a kit's `minDataWidth` or `minDataHeight`). Over an aspect-held DATA the axis bands stand or go together. A value axis's rule, first label and joins fade with their band (`FADE.AXIS_BOTTOM`, `AXIS_LEFT`), so nothing of a dropped axis stays.
+- Done 2026-12-13: frame, surface, rules; fixation heatmap and scanpath meet every rule. 2026-12-14: recurrence plot meets every rule. Open: kits without a least DATA size (the chrome show kit) still collapse DATA under their bands at small zooms; the scanpath's thin extent held at 3:1 has its ink (one line) off the centre of its box, which is the data, not the layout; matrices (owner: wrong and ugly, next), aoi-stream, beeswarm, evolving metrics, scarf; the zoom check's margin goals for portrait pictures in landscape tiles; the motion check against the morph.
+
+### Gates before the app is touched
+
+The spike's second round must show: positions unchanged from the frame of the last input; zero reversals in the slow zoom; a scanpath over video in sync (frame and trail picked together from the app's own `VideoFrame` source) at 60 Hz; the page running in Safari and Firefox; text the owner accepts on her screen (plain outline coverage is the only method that held the 0.1 px rule; darkening and distance fields wobble). Also to measure: scene build for ten million segments and one PNG in Node in TypeScript, GPU time, Chrome with acceleration off.
+
+Second round, 2026-12-12 (tables in `spike/engine/measure/out/`): with stateless placement nothing moves after the last input (0.0000 px) and the slow zoom has zero reversals, deviation at most 0.032 px; a scanpath over video is exact with `VideoFrame` objects (0.00 ms) and within 0.33 ms with a `<video>` element, 12 videos playing hold 60 Hz; Firefox and WebKit render everything. Against the best Canvas 2D drawing of the same scene: canvas marks are as exact (0.005 to 0.016 px) and ordinary boards hold 60 Hz unthrottled, but canvas text cannot meet the rule (upright `fillText` snaps its baseline to whole pixels, 150 to 300 reversals in a slow zoom; glyph paths 0.75 px off), 50 tiles miss frames at 6x CPU, and ten million segments run at 30 Hz with stalls. So WebGL2 draws the screen, for text first and headroom second. Closing round (on battery, 60 Hz): a dragged tile's own edges follow within 0.004 px (the earlier 0.19 px was a neighbour's shadow crossing the measured title); Firefox uploads `VideoFrame`s at 30 a second in sync (the slow figure was the measurement's own readback), and its `requestVideoFrameCallback` is unreliable, so the element source is not used; after a simulated context loss positions are identical and recovery takes 22 to 76 ms; tables for ten million segments build in about 50 ms in a worker; on Chrome's software GL the page runs at 33 to 100 ms a frame. **Tile headers go on the canvas**: HTML headers glued to tiles were up to 0.58 px off during zoom in Chrome and moved in whole pixels and a frame late in Firefox. Not measured: WebKit at 60 Hz (the machine was in Low Power Mode), raw-buffer `VideoFrame`s (I420, I444, BGRX) from the soft decoder, a real GPU crash.
+
+Chosen from the measurements, 2026-12-12 (owner left the choice to the tests; she tried the page and said it feels good):
+
+- Screen: WebGL2, presenting on the main thread (a worker made nothing cheaper).
+- Text: plain outline coverage, no darkening, no distance field, never platform `fillText`.
+- Layout: stateless and monotone in `place`; time moves opacity only (120 ms).
+- Ticks: a nested ladder (each finer level contains the coarser), every level emitted once with its own fade.
+- Matrix: header depth fixed at the steepest name's depth; names turn continuously.
+- Scarf: cumulative dwell per AOI in tables, so dwell shares are exact at any density; mixed colours give way to stacked shares between about 1.5 and 5 segments per pixel.
+- Video: the app's own `VideoFrame` source, frame and trail time picked together; downscaled with a box filter over the pixel footprint (least shimmer on 1x; its cost against mipmaps still to confirm).
+- Render scale under load: 0.5 only if ever needed (0.75 shifted ink by 0.15 px); not planned.
+- Embedded plots on one page share one canvas (browsers cap WebGL contexts per page).
+
+### Slices
+
+0. **Checks.** `npm run motion` gains the rule per tracked edge (deviation from the continuous position under 0.1 device px, zero reversals, nothing after the last input) and loses the 1:1 bitmap test; a headless render test (Node PNG and SVG per plot type against goldens).
+1. **Text.** Font tables for Figtree 400 and 600 built by a script; every measuring call in plots moves to them; `src/lib/shared/textMeasure.ts`'s canvas path goes. Layout then runs in Node.
+2. **Engine, all kits, one board surface.** `src/lib/render/` (scene, surface, clock, WebGL2 backend, painter, SVG, hit); the nine kits behind the fourteen plots move to `decide`, `place`, `emit`, each tuned on its own (the scarf draws dwell shares in legend colours where several AOIs fall in one pixel, exact segments when zoomed in; matrix names turn continuously). Export and a CLI `plot` command use the same scene. Deleted: `usePlot.svelte.ts`, `plotStages.svelte.ts`, `renderScale.svelte.ts`, `plotShownSize`, the sizing, snapping, scheduler and raster-cache helpers of `canvasUtils.ts`, `registerCanvasExportSource`, `FigureRenderHost.svelte`, the draw halves of `plotArea.ts`, `legendRendering.ts`, `legendGradient.ts`, `matrixRenderer.ts`, the scarf renderer, the `.exact` and `--render-scale` CSS. Cannot be split by kit: kits lose `draw` together. Deletion done (2026-12-13): the old kits, their canvas renderers, layouts and helpers, the canvas plot components (`PlotCanvas`, `PlaybackFigure`, `PlotViewFigure`, `PlaybackBar`, `BasePlot`, `PlotPlaceholder`), `displayPixelRatio`, the tile edge and their tests are gone; `memoByRef` lives in `plots/shared/memoByRef.ts`.
+3. **Embedding API** on the same surface (create, set input, highlight, time, theme, hit, export), used by the board itself.
+4. **Docs**: export formats, the CLI `plot` command, what differs from 1.x pictures.
+
+### Costs accepted
+
+Text is a little softer than platform text at rest, most on 1x displays. Names outside Figtree's scripts need fallback font data (Greek, Cyrillic, CJK) and a shaper for Arabic, Indic and Thai; until then those runs are drawn unshaped and the product says so. Without WebGL2 the browser's software path is slower; with none at all plots show as stills from the painter.
 
 ## 2.1.0: Placing pictures on the screen
 

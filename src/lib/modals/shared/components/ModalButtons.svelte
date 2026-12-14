@@ -50,7 +50,7 @@
 <style>
   .modal-buttons {
     display: flex;
-    gap: 4px;
+    gap: 8px;
     align-items: center;
     margin-top: 32px;
   }

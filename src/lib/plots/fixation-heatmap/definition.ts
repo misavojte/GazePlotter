@@ -195,6 +195,6 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     // Old workspaces lack these keys; the item factory merges the defaults in.
     playbackSpeed: 1,
   }),
-  size: { min: { w: 12, h: 10 }, w: 16, h: 13 },
+  size: { min: { w: 12, h: 10 }, w: 16, h: 14 },
   requires: ['eyeMovements', 'gazePositions'],
 })

@@ -33,10 +33,10 @@
         type="button"
         class="reset"
         aria-label="Reset {label} to defaults"
-        use:tooltipAction={{ content: 'Reset to defaults', position: 'bottom' }}
+        use:tooltipAction={{ content: 'Reset to defaults', position: 'right', beside: '[data-pane]' }}
         onclick={resetAll}
       >
-        <RotateCcw size={14} />
+        <RotateCcw size={16} strokeWidth={1.75} />
       </button>
     {/if}
   </h2>
@@ -44,41 +44,39 @@
 </section>
 
 <style>
-  .stage {
-    padding-bottom: 16px;
-    border-top: 1px solid var(--c-border);
-  }
-
-  .stage.first {
-    border-top: 0;
-  }
-
+  /* No rules between stages: the heading and 8 px above it part them, as
+     the study's groups, and the panel stays one quiet column. The heading
+     is the study's group band: 32 px, its label on the icon column's left
+     edge. */
   .heading {
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 44px;
+    height: 40px;
     margin: 0;
-    padding: 4px var(--edge, 16px) 0;
+    padding: 8px var(--edge, 16px) 0;
     box-sizing: border-box;
   }
 
   .label {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-sm);
+    font-family: var(--font-small);
     font-weight: 600;
-    line-height: 20px;
-    color: var(--c-black);
+    line-height: 16px;
+    color: var(--c-darkgrey);
   }
 
+  /* The same 32 px icon button as a field's pencil, its glyph on the
+     content's right edge as the pencils'. */
   .reset {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    margin-right: -6px;
+    width: var(--field-height);
+    height: var(--field-height);
+    margin-right: calc(-1 * var(--icon-trail, 0px));
     padding: 0;
     border: 0;
     border-radius: var(--rounded-field);
@@ -88,7 +86,7 @@
   }
 
   .reset:hover {
-    background: var(--c-lightgrey);
+    background: var(--c-well);
     color: var(--c-black);
   }
 

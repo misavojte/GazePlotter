@@ -165,6 +165,7 @@
     min-height: 34px;
     padding: 6px 14px;
     font-size: var(--text-md);
+    font-family: var(--font-sans);
   }
 
   @media (pointer: coarse) {

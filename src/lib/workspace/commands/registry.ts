@@ -297,9 +297,8 @@ export function createWorkspaceCommandRegistry(
         // `redrawTimestamp` means "engine data changed, re-derive" — that is what
         // `triggerRedraw` uses it for, and the scarf data transform (normalized,
         // size-independent rect buckets) keys off it. A resize must repaint but
-        // NOT re-transform: the canvas already repaints reactively on its measured
-        // width/height (usePlot's width/height effect), and a move just
-        // repositions the existing canvas via CSS transform. Bumping here forced
+        // NOT re-transform: the board already repaints a plot at its tile's new
+        // size, and a move only places the same plot elsewhere. Bumping here forced
         // every resized plot to rebuild all rect buckets (the dominant scarf
         // manipulation cost) for output that doesn't depend on size.
         gridStore.updateLayout(itemId, layout)

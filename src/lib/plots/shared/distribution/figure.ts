@@ -1,8 +1,8 @@
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { resolvePickedInstance, type MetricResolutionEngine } from '$lib/plots/shared/metricResolver'
-import { beeswarmKit, type BeeswarmInput } from './beeswarm/kit'
-import { buildBeeswarmInput, type BeeswarmViewSettings } from './beeswarm/input'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { buildBeeswarmInput, type BeeswarmInput, type BeeswarmViewSettings } from './beeswarm/input'
+import { beeswarmSceneKit } from './beeswarm/sceneKit'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { DistributionResult, DistributionViewMeta } from './types'
 
 /**
@@ -35,7 +35,7 @@ export function deriveDistributionFigure(
 ): DistributionView {
   const instance = resolvePickedInstance(engine, settings.metricInstanceIds)
   return plotView(
-    beeswarmKit,
+    beeswarmSceneKit,
     buildBeeswarmInput(result, instance, settings, disclosures),
     { meta: { syncKey: instance?.id ?? null, dataMax: result.dataMax } }
   )

@@ -1,15 +1,16 @@
 <script lang="ts">
   import { getGazePlotterSession } from '$lib/session'
   import type { AllGridTypes } from '$lib/workspace/grid'
-  import { deriveItemView, itemExportProps, itemPlayback } from './view'
-  import PlotViewFigure from '$lib/plots/shared/components/PlotViewFigure.svelte'
+  import { deriveItemView, itemExportProps, itemHighlights } from './view'
+  import Plot from '$lib/plots/shared/host/Plot.svelte'
+  import { INERT_HOST, type PlotHost } from '$lib/plots/shared/plotHost.svelte'
 
   /**
-   * One figure exactly as it will export, scaled to fit its box: the
-   * figure's workspace-derived size with the export margin carved out, on a
-   * white sheet. Rendered at device pixel ratio (DPI only scales output
-   * pixel density, not layout, so this is layout-faithful) and CSS-scaled
-   * down to fit the box's width and `maxHeight`.
+   * One figure exactly as it will export, scaled to fit its box: the plot's
+   * sheet on a white page with the export margin around it. Drawn on its own
+   * canvas at the device pixel ratio (DPI only scales output pixel density,
+   * not layout, so this is layout-faithful) and CSS-scaled down to fit the
+   * box's width and `maxHeight`.
    */
   interface Props {
     item: AllGridTypes
@@ -21,20 +22,30 @@
   const { engine, grid } = getGazePlotterSession()
 
   const view = $derived(deriveItemView(engine, item))
-  const exportProps = $derived(itemExportProps(item, grid, null, margin))
+  const page = $derived(itemExportProps(item, grid, margin))
+  const plot = $derived({ x: 0, y: 0, width: page.width - 2 * page.margin, height: page.height - 2 * page.margin })
+
+  // The highlights the file carries; nothing else of the workspace reaches the preview.
+  const host = $derived<PlotHost>({ ...INERT_HOST, highlights: () => itemHighlights(item) })
 
   let boxWidth = $state(0)
-  const scale = $derived(Math.min(1, boxWidth > 0 ? boxWidth / exportProps.width : 1, maxHeight / exportProps.height))
+  const scale = $derived(Math.min(1, boxWidth > 0 ? boxWidth / page.width : 1, maxHeight / page.height))
 </script>
 
 <!-- Unpadded measure target, so the scaled figure never overflows. -->
 <div class="box" bind:clientWidth={boxWidth}>
   {#if view}
     {#if boxWidth > 0}
-      <div class="sheet" style:width="{exportProps.width * scale}px" style:height="{exportProps.height * scale}px">
-        <div class="figure" style:width="{exportProps.width}px" style:height="{exportProps.height}px" style:transform="scale({scale})">
+      <div class="sheet" style:width="{page.width * scale}px" style:height="{page.height * scale}px">
+        <div
+          class="figure"
+          style:width="{page.width}px"
+          style:height="{page.height}px"
+          style:padding="{page.margin}px"
+          style:transform="scale({scale})"
+        >
           <svelte:boundary>
-            <PlotViewFigure {view} playback={itemPlayback(item)} width={exportProps.width} height={exportProps.height} margin={exportProps.margin} />
+            <Plot {view} rect={plot} {host} />
             {#snippet failed()}
               <p class="message">This figure could not be drawn.</p>
             {/snippet}
@@ -63,6 +74,7 @@
       0 1px 3px color-mix(in srgb, var(--c-black) 10%, transparent);
   }
   .figure {
+    box-sizing: border-box;
     transform-origin: top left;
     background: var(--c-white);
     pointer-events: none;

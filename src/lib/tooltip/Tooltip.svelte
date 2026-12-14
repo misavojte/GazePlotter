@@ -48,21 +48,26 @@
     use:portal={'gp-tooltip-portal-host'}
     animate:tooltipMove
     transition:fade={{ duration: TOOLTIP_TRANSITION_DURATION }}
-    style="left: {current.x}px; top: {current.y}px; width: {current.width}px;"
+    style="left: {current.x}px; top: {current.y}px; width: {current.width}px; transform: translateY({-(current.rise ?? 0) * 100}%);"
   >
     {#each current.content as item}
       <div class="tooltip-item">
         {#if item.key !== ''}
           <div class="tooltip-item-title">{item.key}</div>
         {/if}
-        <div class="tooltip-item-value">{item.value}</div>
+        <div class="tooltip-item-value">
+          {item.value}
+        </div>
       </div>
     {/each}
   </aside>
 {/each}
 
 <style>
+  /* Border-box: the width placed is the width drawn, so the box centres
+     on its control (the estimate counts the border and the padding). */
   aside {
+    box-sizing: border-box;
     position: fixed;
     font-size: var(--text-xs);
     font-family: var(--font-small);

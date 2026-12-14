@@ -11,14 +11,16 @@
     lead?: Snippet
     /** A tool at the right end (a ⋯ menu); it never shrinks. */
     end?: Snippet
+    /** The title in the middle, as a sheet's is. */
+    centered?: boolean
   }
 
-  const { title, onClose, lead, end }: Props = $props()
+  const { title, onClose, lead, end, centered = false }: Props = $props()
 
   const tooltipAction = useTooltipAction()
 </script>
 
-<div class="pane-header" class:centered={!onClose && !lead && !end}>
+<div class="pane-header" class:centered>
   <!-- The plot's name alone: the pane is obviously its settings, and the
        aria-label on the pane says so for screen readers. -->
   {#if lead}
@@ -33,7 +35,7 @@
       class="close"
       onclick={onClose}
       aria-label="Close settings"
-      use:tooltipAction={{ content: 'Close (Esc)', position: 'bottom' }}
+      use:tooltipAction={{ content: 'Hide settings', position: 'bottom', horizontalAlign: 'end' }}
     >
       <X size={16} />
     </button>
@@ -88,6 +90,10 @@
     display: flex;
     flex: none;
     gap: 2px;
+  }
+
+  /* Before the close button: a hairline keeps the verbs apart from it. */
+  .end:not(:last-child) {
     margin-right: 4px;
     padding-right: 6px;
     border-right: 1px solid var(--c-border);

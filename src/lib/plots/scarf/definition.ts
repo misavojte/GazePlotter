@@ -72,10 +72,6 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
   ],
   view: {
     deriveView: deriveScarfView,
-    viewOnly: {
-      settings: ['highlights'],
-      input: s => ({ highlights: s.highlights ?? [] }),
-    },
   },
   cursor: { time: absoluteTimeScope, stimulus: s => s.stimulusId },
   // Same-width scarfs of one timeline mode compare: they share their timeline
