@@ -43,8 +43,12 @@
     /** "Edit…" beside the trigger, opening the library this select picks from.
      *  `label` names what it edits, for its tooltip and accessible name. */
     editAction?: { label: string; onclick: () => void }
+    /** One sentence defining the label's concept, on its hover. */
+    definition?: string
     /** A CSS background shown as a small swatch before the label (a colour scale). */
     swatch?: string
+    /** Placeholder of the menu's search box ("Search events"); unset, no box. */
+    search?: string
     onchange?: (event: CustomEvent<string | string[]>) => void
   }
 
@@ -61,13 +65,14 @@
     emptyMessage,
     mixed = false,
     editAction,
+    definition,
     swatch,
+    search,
     onchange = () => {},
   }: Props = $props()
 
-  // The app's tooltip names what the pencil edits. Resolved only for a
-  // select that has one: plain selects also render outside the session.
-  const tooltipAction = untrack(() => editAction) ? useTooltipAction() : undefined
+  // The app's tooltip: the whole value when the trigger cuts it off, and what the pencil edits.
+  const tooltipAction = useTooltipAction()
 
   let isOpen = $state(false)
   let wrapperEl = $state<HTMLDivElement | null>(null)
@@ -105,7 +110,7 @@
 
   const triggerLabel = $derived(
     mixed
-      ? (placeholder ?? 'Mixed (varies)')
+      ? (placeholder ?? 'Mixed')
       : getSelectLabel(currentSelection, options, placeholder)
   )
 
@@ -193,6 +198,7 @@
     horizontalAlign: 'start' as const,
     offset: 4,
     selectionMode: (multiple ? 'checkbox' : 'radio') as 'radio' | 'checkbox',
+    search,
     // Options with a swatch need room for it beside the name.
     width: options.some(o => 'thumbnail' in o && o.thumbnail)
       ? Math.max(rowSpan ?? wrapperWidth ?? 0, 248)
@@ -224,7 +230,7 @@
     >
       <span class="trigger-content">
         {#if swatch}<span class="swatch" style:background={swatch} aria-hidden="true"></span>{/if}
-        <span class="label" class:placeholder={showPlaceholder} title={triggerLabel}>{triggerLabel}</span>
+        <span class="label" class:placeholder={showPlaceholder} use:tooltipAction={{ content: triggerLabel, whenClipped: true }}>{triggerLabel}</span>
         <div class="svg-wrap" class:open={isOpen}>
           {#if compact}
             <!-- The pane's one caret: a 12px chevron, the same stroke as every pane arrow. -->
@@ -241,8 +247,8 @@
   </div>
 {/snippet}
 
-<InputScaffold {label} id={triggerId} compact={compact} showLabel={!!label}>
-  {#if editAction && tooltipAction}
+<InputScaffold {label} id={triggerId} compact={compact} showLabel={!!label} {definition}>
+  {#if editAction}
     <div class="with-edit">
       {@render trigger()}
       <button
@@ -400,9 +406,12 @@
     width: 12px;
   }
 
+  /* The pencil sits inside the field's right end, as Figma puts a field's
+     own action: every control in the column then ends on one edge. The
+     caret steps left to make room. */
   .with-edit {
+    position: relative;
     display: flex;
-    gap: 4px;
     min-width: 0;
   }
 
@@ -411,52 +420,52 @@
     min-width: 0;
   }
 
-  /* The pencil opens the library the select picks from: a 28px square in the
-     fields' well (same height, radius, fill and hairline), so the row ends
-     on the same right edge as every control. Named by the app tooltip. */
+  .with-edit .trigger {
+    padding-right: 52px;
+  }
+
+  .with-edit .svg-wrap {
+    right: 34px;
+  }
+
   .edit {
-    position: relative;
-    flex: 0 0 28px;
+    position: absolute;
+    top: 2px;
+    right: 2px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
-    border-radius: var(--rounded-field);
-    background: var(--c-well);
-    box-shadow: inset 0 0 0 1px var(--c-well-edge);
+    border-radius: 4px;
+    background: none;
     color: var(--c-darkgrey);
     cursor: pointer;
     transition:
-      box-shadow var(--transition-fast) var(--ease-standard),
+      background-color var(--transition-fast) var(--ease-standard),
       color var(--transition-fast) var(--ease-standard);
+  }
+
+  .edit::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 5px;
+    bottom: 5px;
+    width: 1px;
+    background: var(--c-border);
   }
 
   .edit:hover {
     color: var(--c-black);
-    box-shadow: inset 0 0 0 1px var(--c-well-edge-hover);
-  }
-
-  .edit::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: var(--c-black);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--transition-fast) var(--ease-standard);
-  }
-
-  .edit:active::after {
-    opacity: var(--state-pressed);
+    background: color-mix(in srgb, var(--c-black) 7%, transparent);
   }
 
   .edit:focus-visible {
     outline: 2px solid var(--c-info);
-    outline-offset: 1px;
+    outline-offset: 0;
   }
 
   .svg-wrap {
@@ -491,9 +500,8 @@
     font-family: var(--font-small);
     line-height: var(--leading-tight);
     letter-spacing: 0.01em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* Wraps: the line is read whole, never cut. */
+    overflow-wrap: anywhere;
     padding-left: 2px;
     box-sizing: border-box;
   }

@@ -3,6 +3,8 @@
  * apart from the runtime module so plot definitions import no clock code.
  */
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { plotMedium } from './stimulusBackground'
+import type { ParticipantScope } from '$lib/data/types'
 import type { SectionField } from '$lib/plots/definePlot'
 
 /** Trail length (ms) on a video when none is set: a moving frame needs a short window. */
@@ -24,12 +26,11 @@ export type PlaybackSettings = {
 
 /** Trail length in ms: the set value, else a short one on a video and all on an image. */
 export function trailLengthOf(
-  settings: Partial<Pick<PlaybackSettings, 'stimulusId' | 'trailLength'>>,
+  settings: Partial<Pick<PlaybackSettings, 'stimulusId' | 'trailLength'>> & { participantId?: number } & ParticipantScope,
   engine: DataEngine
 ): number {
   if (settings.trailLength !== undefined) return settings.trailLength
-  const media = engine.metadata?.stimuliMedia?.[settings.stimulusId ?? 0]
-  return media?.kind === 'video' ? VIDEO_TRAIL_MS : 0
+  return plotMedium(engine, settings)?.kind === 'video' ? VIDEO_TRAIL_MS : 0
 }
 
 /** The playback pane rows: trail length and speed. */

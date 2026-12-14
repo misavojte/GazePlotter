@@ -7,9 +7,8 @@ import { formatPlaybackTime } from '$lib/shared/format'
 import { clamp } from '$lib/shared/math'
 import { getColorForValue, mixOklab } from '$lib/color'
 import { resolveScale } from '$lib/color/scale'
-import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
 import type { Rect } from '$lib/data/media/mediaAlignment'
-import type { StimulusMedia } from '$lib/data/types'
+import { pictureRegion } from '$lib/data/media/table'
 import { AXIS_CONFIG } from '$lib/plots/shared/axisUtils'
 import { markCrosshairNode } from '$lib/plots/shared/canvasUtils'
 import type { CursorRead } from '$lib/plots/shared/cursorMarks'
@@ -36,14 +35,13 @@ import type { ScanpathInput } from './view'
 type ScanpathHit = { fixationIndex: number | null }
 
 /**
- * Gaze rect the plot frames: the media, grown to any fixation off it, else the
+ * Gaze rect the plot frames: the shown stimulus, grown to any fixation off it, else the
  * padded fixation extent. Gaze coordinates are stimulus pixels, so fixations
  * land exactly on the image.
  */
-function worldOf(data: ScanpathData, media: StimulusMedia | null): Rect {
+function worldOf(data: ScanpathData, r: Rect | null): Rect {
   const { minX, maxX, minY, maxY } = data.bbox
-  if (media) {
-    const r = mediaRegionOf(media)
+  if (r) {
     const x = Math.min(r.x, minX)
     const y = Math.min(r.y, minY)
     return { x, y, width: Math.max(r.x + r.width, maxX) - x, height: Math.max(r.y + r.height, maxY) - y }
@@ -87,7 +85,7 @@ const densityScaleOf = (n: number) =>
   n <= L.densityThreshold ? 1 : Math.max(0.5, Math.sqrt(L.densityThreshold / n))
 
 const scanpathChrome = (input: ScanpathInput, size: CanvasSize) =>
-  stimulusChrome(input, input.data && worldOf(input.data, input.media), size)
+  stimulusChrome(input, input.data && worldOf(input.data, pictureRegion(input.medium)), size)
 
 function scanpathScene(
   input: ScanpathInput,
@@ -227,7 +225,7 @@ function drawTimeLegend(ctx: CanvasRenderingContext2D, scene: Scene, frame: Plot
 }
 
 /** One path when nothing fades (joints never double the alpha), else
-    per segment at the newer end's age. */
+    per segment at the newer end's age. No line joins two spans of the window. */
 function drawOrderLine(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -251,7 +249,9 @@ function drawOrderLine(
     ctx.beginPath()
     ctx.moveTo(stimulusX(space, fixations[0].x, frame), stimulusY(space, fixations[0].y, frame))
     for (let i = 1; i < fixations.length; i++) {
-      ctx.lineTo(stimulusX(space, fixations[i].x, frame), stimulusY(space, fixations[i].y, frame))
+      // No saccade between two occurrences: the path starts again in each.
+      const to = fixations[i].span === fixations[i - 1].span ? ctx.lineTo : ctx.moveTo
+      to.call(ctx, stimulusX(space, fixations[i].x, frame), stimulusY(space, fixations[i].y, frame))
     }
     ctx.globalAlpha = L.polylineAlpha
     strokeBoth()
@@ -259,6 +259,7 @@ function drawOrderLine(
     for (let i = 1; i < fixations.length; i++) {
       const a = fixations[i - 1]
       const b = fixations[i]
+      if (a.span !== b.span) continue
       ctx.beginPath()
       ctx.moveTo(stimulusX(space, a.x, frame), stimulusY(space, a.y, frame))
       ctx.lineTo(stimulusX(space, b.x, frame), stimulusY(space, b.y, frame))
@@ -323,9 +324,10 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
   scene: scanpathScene,
 
   draw: (ctx, scene, frame) => {
-    const { space, fixations, media } = scene
+    const { space, fixations, medium } = scene
     if (!scene.data || !space) return
-    if (media) drawStimulus(ctx, scene, frame, mediaRegionOf(media))
+    const region = pictureRegion(medium)
+    if (region) drawStimulus(ctx, scene, frame, region)
 
     // Order line (under the circles), on a white halo so the path stays
     // readable across busy reference imagery.
@@ -405,7 +407,7 @@ export const scanpathKit = defineKit<ScanpathInput, ScanpathHit>()({
     if (!hit) return act.publish(null)
     const index = hit.fixationIndex
     act.publish({
-      participants: () => (act.input().data ? [act.input().settings.participantId] : []),
+      participants: () => (act.input().data ? [act.input().participant] : []),
       times:
         index === null
           ? undefined

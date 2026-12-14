@@ -1,13 +1,15 @@
 import { scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView } from '$lib/plots/definePlot'
-import { formatGaze, formatQuantity, withQualifiers } from '$lib/plots/shared/labels'
+import { formatGaze, formatQuantity, sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
 import { countText } from '$lib/shared/format'
-import { hasEventBound, noWindowPlaceholder, rangeQualifierOf, timeRangeOf } from '$lib/plots/shared/timeRange'
-import { resolveWindows } from '$lib/data/engine/timeWindow'
-import { getParticipantsIds } from '$lib/data/engine'
+import { hasEventBound, lockEventOf, noRangePlaceholder, rangeQualifierOf, takesEvery, timeRangeOf } from '$lib/plots/shared/timeRange'
+import { resolveRanges, type Ranges } from '$lib/data/engine/timeRange'
+import { getParticipantsIds, mediumOfCell, shownMedium } from '$lib/data/engine'
+import { NONE } from '$lib/data/parts/table'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
+import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
 import { fixationHeatmapKit } from './kit'
 import { getFixationHeatmapData } from './transformer'
 import { FIXATION_HEATMAP_LAYOUT as L } from '../const'
@@ -44,7 +46,7 @@ const PLACEHOLDERS: Record<Exclude<FixationHeatmapUnavailableReason, 'no-window'
 /** Why the map has nothing to draw; a missing time window names its reason. */
 function placeholderOf(result: Extract<FixationHeatmapTransformResult, { kind: 'unavailable' }>): PlotPlaceholderContent {
   return result.reason === 'no-window'
-    ? noWindowPlaceholder(result.leftOut?.reason ?? 'no window')
+    ? noRangePlaceholder(result.leftOut?.reason ?? 'no range')
     : PLACEHOLDERS[result.reason]
 }
 
@@ -54,25 +56,39 @@ function placeholderOf(result: Extract<FixationHeatmapTransformResult, { kind: '
  * plots in recording time, so no one playhead is right for every participant.
  * Shown among the map's notes; the play bar is not shown at all.
  */
-export const EVENT_RANGE_PLAYBACK_OFF = 'No playback: the windows start at different moments'
+export const EVENT_RANGE_PLAYBACK_OFF = 'No playback: the time ranges start at different moments'
 
 /**
- * The span playback covers over an event range: the windows, when they all
- * start at one moment (the events come from the stimulus's own timeline, as
- * with a video), else null. Within 1 ms counts as one moment.
+ * The span playback covers over an event range, on the stimulus's recording
+ * time: from the first start to the latest end of the windows, when every
+ * participant's spans agree (the same count, each bound within 1 ms but the
+ * last end, which may differ: the events come from the stimulus's own
+ * timeline, as with a video), else null. Over every occurrence the play
+ * rail runs over the spans only (`coveredPlay`).
  */
-function sharedWindowSpan(engine: DataEngine, settings: FixationHeatmapPlotSettings, lastEnd: number) {
-  const { windows } = resolveWindows(
-    engine,
-    settings.stimulusId,
-    getParticipantsIds(engine, settings, settings.stimulusId),
-    timeRangeOf(settings)
-  )
-  if (windows.length === 0) return null
-  const starts = windows.map(w => w.timeStart)
-  if (Math.max(...starts) - Math.min(...starts) > 1) return null
-  const ends = windows.map(w => (w.timeEnd > 0 ? w.timeEnd : lastEnd))
-  return { start: Math.min(...starts), end: Math.max(...ends) }
+export function sharedSpans(windows: Ranges, lastEnd: number): { start: number; end: number; spans: Float64Array } | null {
+  const count = windows.participantIds.length
+  if (count === 0) return null
+  const { offsets, spans } = windows
+  const pairs = offsets[1] - offsets[0]
+  for (let p = 1; p < count; p++) {
+    if (offsets[p + 1] - offsets[p] !== pairs) return null
+    for (let k = 0; k < pairs * 2 - 1; k++) {
+      const a = spans[offsets[0] * 2 + k]
+      const b = spans[offsets[p] * 2 + k]
+      // An open end agrees with another open end; a start before 0 is 0.
+      if (a !== b && !(Math.abs(Math.max(0, a) - Math.max(0, b)) <= 1)) return null
+    }
+  }
+  let end = 0
+  for (let p = 0; p < count; p++) {
+    const own = spans[offsets[p + 1] * 2 - 1]
+    end = Math.max(end, own < Infinity ? own : lastEnd)
+  }
+  // The first participant's spans stand for all, closed at the latest end.
+  const shared = spans.slice(offsets[0] * 2, offsets[1] * 2)
+  shared[shared.length - 1] = end
+  return { start: Math.max(0, spans[0]), end, spans: shared }
 }
 
 
@@ -89,14 +105,14 @@ export function niceCeil(v: number): number {
   return Number((Math.ceil(v / step - 1e-9) * step).toPrecision(12))
 }
 
-/** Colorbar title parts without its time qualifier: the quantity, then R and N in math notation. */
+/** Colorbar title parts without its time qualifier: the quantity, then R and N in math notation (N says whom the time range left out). */
 export function heatmapLegendTitleParts(settings: FixationHeatmapPlotSettings, data: FixationHeatmapData): string[] {
   const quantity = settings.accumulate === 'duration' ? 'Fixation duration' : 'Fixation count'
   const share = settings.normalization === 'share'
   return [
     formatQuantity(share ? `${quantity} share` : quantity, heatmapUnit(settings)),
     `R = ${formatGaze(data.radius)}`,
-    `N = ${data.participants.length}`,
+    sampleQualifier([{ used: data.participants.length, leftOut: data.leftOut?.count ?? 0 }]),
   ]
 }
 
@@ -114,10 +130,11 @@ export function heatmapLegendTitle(settings: FixationHeatmapPlotSettings, data: 
  * draws only at a shown moment, the resolution limit, and the fixations it
  * could not place.
  */
-export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean): string[] {
+export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean, ownScreens = false): string[] {
   const s = data.summary
   const notes = [
     isVideo && 'Video frame drawn only under a map of its moment',
+    ownScreens && 'Each participant saw their own video',
     data.coarse && 'R below grid resolution, peaks read low',
     s.outside > 0 && `${countText(s.outside, 'fixation')} outside the ${data.clip ? 'media' : 'view'}`,
     s.withoutCoordinates > 0 && `${countText(s.withoutCoordinates, 'fixation')} without coordinates`,
@@ -131,13 +148,21 @@ export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean): strin
 export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatmapPlotSettings) {
   const result = getFixationHeatmapData(engine, settings)
   const data = result.kind === 'ok' ? result.data : null
-  const media = engine.metadata?.stimuliMedia?.[settings.stimulusId] ?? null
+  // The one screen the selected participants saw; none when they saw different ones.
+  const selected = getParticipantsIds(engine, settings, settings.stimulusId)
+  const medium = shownMedium(engine, settings.stimulusId, selected)
+  // Pooled over participants who each saw their own video: an empty screen, said in a note.
+  const videos = new Set(selected.map(p => mediumOfCell(engine, settings.stimulusId, p)).filter(m => m?.timed).map(m => m?.medium))
+  const ownScreens = !medium && videos.size > 1
   // An image lies under the parked map. A video's frame is drawn only under a
   // map of the moment it shows (the playhead, or the moment saved for export):
   // a whole-range map over one arbitrary frame of a moving scene would mislead.
-  const drawn = media && settings.background !== 'none' ? media : null
+  const drawn = medium && medium.file !== NONE && settings.background !== 'none' ? medium : null
   const autoTop = niceCeil((data?.max ?? 0) * (settings.view === 'opacity' ? L.maskAutoTopShare : 1))
-  const eventSpan = data && hasEventBound(settings) ? sharedWindowSpan(engine, settings, data.lastEnd) : null
+  const eventSpan =
+    data && hasEventBound(settings)
+      ? sharedSpans(resolveRanges(engine, settings.stimulusId, selected, timeRangeOf(settings)), data.lastEnd)
+      : null
   const playbackOff = data && hasEventBound(settings) && !eventSpan ? EVENT_RANGE_PLAYBACK_OFF : null
   return {
     settings,
@@ -145,10 +170,11 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
     data,
     dataEnd: data?.lastEnd ?? null,
     // Over an event range, playback spans the windows when they start together.
-    span: eventSpan ?? { start: settings.timelineStart ?? 0, end: settings.timelineEnd ?? 0 },
+    span: eventSpan ? { start: eventSpan.start, end: eventSpan.end } : { start: settings.timelineStart ?? 0, end: settings.timelineEnd ?? 0 },
     playbackOff,
+    covered: eventSpan ? coveredPlay(eventSpan.spans, takesEvery(settings), lockEventOf(settings), eventSpan.end) : null,
     unavailableMessage: result.kind === 'ok' ? null : placeholderOf(result),
-    media: drawn,
+    medium: drawn,
     trailLength: trailLengthOf(settings, engine),
     /** Value at the top colour: a set Scale max, else the rounded peak (the color sync may raise it). */
     scaleTop: settings.scaleMax > 0 ? settings.scaleMax : autoTop,
@@ -156,7 +182,7 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
     /** The title's parts without its time qualifier; a playback frame adds its window's. */
     legendTitleParts: data ? heatmapLegendTitleParts(settings, data) : [],
     /** What the map leaves out; shown on hovering the legend title. */
-    notes: data ? [...(playbackOff ? [playbackOff] : []), ...heatmapNotes(data, drawn?.kind === 'video')] : [],
+    notes: data ? [...(playbackOff ? [playbackOff] : []), ...heatmapNotes(data, drawn?.kind === 'video', ownScreens)] : [],
   }
 }
 

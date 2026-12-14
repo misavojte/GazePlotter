@@ -4,11 +4,8 @@ import {
   defineDistributionPlot,
   type DistributionPlotSettings,
 } from '$lib/plots/shared/distribution/plot'
-import { prefixedHighlights } from '$lib/plots/shared/highlightLink'
-import { reconcileStimulusScopedHighlights } from '$lib/plots/shared/highlightReconcile'
-
-/** No AOI's highlight id, as in the AOI Timeline and Transition Matrix. */
-const NO_AOI_ID = '-1'
+import { aoiLayerHighlights, reconcileHighlights } from '$lib/plots/shared/highlightReconcile'
+import { buildAoiSlots, nonAoiEntries } from '$lib/metrics/core/aoiSlots'
 
 export type AoiComparisonSettings = DistributionPlotSettings<'aoi'> & {
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
@@ -16,7 +13,8 @@ export type AoiComparisonSettings = DistributionPlotSettings<'aoi'> & {
   hideNoAoi?: boolean
 }
 
-/** One distribution per AOI of the plot's AOI SELECTION, plus the No-AOI slot. */
+
+/** One distribution per AOI of the plot's AOI SELECTION, plus No AOI and Outside the stimulus. */
 export const aoiComparisonDefinition = defineDistributionPlot<
   'aoiComparison',
   AoiComparisonSettings
@@ -32,34 +30,27 @@ export const aoiComparisonDefinition = defineDistributionPlot<
   categoryOrder: { label: 'AOI order', value: 'aoi' },
   selectionSection: 'aoi',
   defaults: { metricInstanceIds: ['absoluteTime'], hideNoAoi: false },
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   syncValueAxis: true,
-  // Highlights are bare AOI ids, as in the AOI Timeline.
-  highlights: prefixedHighlights({ aoi: '', noAoi: NO_AOI_ID }),
-  onCommand: reconcileStimulusScopedHighlights<AoiComparisonSettings>(
-    () => true,
-    (engine, s) => [...getAois(engine, s.stimulusId).map(a => String(a.id)), NO_AOI_ID]
-  ),
-  disclosures: {
+  highlights: ['aoi'],
+  onCommand: reconcileHighlights<AoiComparisonSettings>((engine, s) => aoiLayerHighlights(engine, s.stimulusId)),
+  disclosures: () => ({
     itemTooltipKey: 'AOI',
-    cannotFitHints: ['Merge some AOIs in Plot Settings > Areas of Interest'],
+    cannotFitHints: ['Join some AOIs in Prepare'],
     emptyPlaceholder: {
       message: 'No AOIs to show on this stimulus.',
       steps: ['Pick another Stimulus or a selection in Areas of Interest'],
     },
     ariaLabel: 'AOI metrics visualization',
-  },
-  // Slot indices are the vector indices, so the No-AOI slot is always
-  // `aois.length`, never a renumbering.
+  }),
+  // Slot indices are the vector indices (the metric's slot layout), never a renumbering.
   axis: (engine, settings) => {
     const meta = engine.metadata
     if (!meta) throw new Error('No metadata found')
     const aois = getAois(engine, settings.stimulusId, settings.aoiSelectionId)
-    const slots = entitySlots(aois.map((aoi, slot) => ({ ...aoi, slot })))
-    if (!settings.hideNoAoi) {
-      const { displayedName: label, color } = meta.noAoiTreatment
-      slots.push({ slot: aois.length, id: NO_AOI_ID, label, color })
-    }
+    const layout = buildAoiSlots(engine, settings.stimulusId, settings.aoiSelectionId)
+    const entries = layout ? nonAoiEntries(meta, layout, settings.hideNoAoi ?? false) : []
+    const slots = entitySlots('aoi', [...aois.map((aoi, slot) => ({ ...aoi, slot })), ...entries])
     return { slots, ...distributionParticipants(engine, settings) }
   },
 })

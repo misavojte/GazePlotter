@@ -1,4 +1,4 @@
-import type { DecimalSeparator } from '$lib/data/export'
+import type { DecimalSeparator } from '$lib/data/export/encoders/csv'
 import type { ExportFileType } from '$lib/plots/shared/figureExport'
 import { DEFAULT_CANVAS_EXPORT_MARGIN } from './helpers'
 

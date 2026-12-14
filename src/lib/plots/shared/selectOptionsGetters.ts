@@ -12,7 +12,7 @@ export function getStimuliOptions(engine: DataEngine) {
   if (!engine.metadata) return []
 
   return getStimuli(engine).map(s => ({
-    label: s.displayedName,
+    label: s.name,
     value: s.id.toString(),
   }))
 }
@@ -25,7 +25,7 @@ export function getParticipantOptions(engine: DataEngine) {
   if (!engine.metadata) return []
 
   return getAllParticipants(engine).map(p => ({
-    label: p.displayedName,
+    label: p.name,
     value: p.id.toString(),
   }))
 }

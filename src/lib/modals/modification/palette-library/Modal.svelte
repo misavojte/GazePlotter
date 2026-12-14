@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useTooltipAction } from '$lib/tooltip'
   /**
    * The Color Palette Library: the built-in palettes and the workspace's own,
    * and an editor for making new ones, after QGIS's gradient ramp editor.
@@ -46,6 +47,7 @@
   }
 
   let { initial, startNew = false, onUse }: Props = $props()
+  const tooltipAction = useTooltipAction()
 
   const { engine, workspace, modalState } = getGazePlotterSession()
 
@@ -261,7 +263,7 @@
           class="bar"
           bind:this={bar}
           style:background={cssGradient(preview)}
-          title="Click to add a colour. Drag a marker off the bar to remove it."
+          use:tooltipAction={{ content: 'Click to add a colour. Drag a marker off the bar to remove it.' }}
           onpointerdown={addAt}
         ></div>
         {#each stops as stop, i (i)}

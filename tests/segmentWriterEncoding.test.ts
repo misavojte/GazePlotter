@@ -1,3 +1,4 @@
+import { stimulusRows } from './helpers/evidenceFixtures'
 import { describe, it, expect } from 'vitest'
 import { SegmentWriter } from '$lib/data/ingest/kernel/segmentWriter'
 import { encodeString, decodeBytes } from '$lib/data/ingest/utils/byteUtils'
@@ -42,9 +43,9 @@ describe('SegmentWriter — name decoding is per-file, not last-file', () => {
     ])
 
     const data = w.buildFinalData()
-    expect(data.stimuli.data).toEqual([['Obrázek č. 1']])
-    expect(data.participants.data).toEqual([['Účastník']])
-    expect(data.aois.data[0][0].slice(0, 2)).toEqual(['Tvář', 'Tvář'])
+    expect(data.stimuli.partName).toEqual(['Obrázek č. 1'])
+    expect(data.participants.partName).toEqual(['Účastník'])
+    expect(stimulusRows(data, 0)[0]).toEqual(['Tvář', 'Tvář'])
     // Worker contract: the writer never seeds metric instances — starter
     // seeding happens on the main thread (IngestService.handleDone), so the
     // worker bundle stays free of the metric registry.
@@ -68,9 +69,9 @@ describe('SegmentWriter — name decoding is per-file, not last-file', () => {
     ])
 
     const data = w.buildFinalData()
-    expect(data.stimuli.data).toEqual([['Scéna A'], ['Scéna B']])
-    expect(data.participants.data).toEqual([['Účastník 1'], ['Účastník 2']])
-    expect(data.aois.data[0][0][0]).toBe('Oblast Ú')
-    expect(data.aois.data[1][0][0]).toBe('Oblast B')
+    expect(data.stimuli.partName).toEqual(['Scéna A', 'Scéna B'])
+    expect(data.participants.partName).toEqual(['Účastník 1', 'Účastník 2'])
+    expect(stimulusRows(data, 0)[0][0]).toBe('Oblast Ú')
+    expect(stimulusRows(data, 1)[0][0]).toBe('Oblast B')
   })
 })

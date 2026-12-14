@@ -372,20 +372,14 @@
       duplicateCondition.set(true)
     }
 
-    // Check for AOI customization - detect when, within ONE stimulus, the two
-    // target AOIs share a displayed name (i.e. were merged). The command carries
-    // one entry per stimulus; the same displayed name across two stimuli is
-    // not a merge, so the check runs per entry.
-    if (command.type === 'updateAois') {
-      const merged = command.updates.some(({ aois }) => {
-        const aoi1 = aois.find(aoi => aoi.originalName === 'T2-DataPAQ-OsayY')
-        const aoi2 = aois.find(aoi => aoi.originalName === 'T2-DataPAQ-OsaX')
-        // Normalize names by trimming; both must be non-empty and equal.
-        const name1 = (aoi1?.displayedName || '').trim()
-        const name2 = (aoi2?.displayedName || '').trim()
-        return !!aoi1 && !!aoi2 && name1 !== '' && name2 !== '' && name1 === name2
-      })
-      if (merged) aoiCustomizationCondition.set(true)
+    // Check for AOI customization: the two target AOIs combined into one, a
+    // join: one of them goes while its parts move into the other. The
+    // survey's dataset is a fresh import, so each AOI is named after its label.
+    if (command.type === 'applyAxisEdits' && command.axis === 'aoi') {
+      const pair = ['T2-DataPAQ-OsayY', 'T2-DataPAQ-OsaX']
+      const removed = command.steps.flatMap(step => (step.type === 'aoi.put' ? step.remove.map(n => n.trim()) : []))
+      const into = command.steps.flatMap(step => (step.type === 'part.put' ? step.moves.map(m => m.aoi?.trim() ?? '') : []))
+      if (pair.some((name, i) => removed.includes(name) && into.includes(pair[1 - i]))) aoiCustomizationCondition.set(true)
     }
 
     fire([

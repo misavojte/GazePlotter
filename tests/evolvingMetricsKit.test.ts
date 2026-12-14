@@ -98,7 +98,7 @@ function actsOf(scene: () => Scene, frame: PlotFrame) {
     frame: () => frame,
     settings: () => ({}),
     publish: vi.fn(),
-    toggle: vi.fn(),
+    toggleHighlight: vi.fn(),
     draft: vi.fn(),
     commit: vi.fn(),
   } satisfies PlotActions<EvolvingMetricsInput, Scene, Record<string, unknown>>
@@ -106,7 +106,7 @@ function actsOf(scene: () => Scene, frame: PlotFrame) {
 
 describe('metric timeline kit', () => {
   it('shows the missing-metric placeholder through the chrome', () => {
-    const empty = input({ data: { ...result({ participants: [] }), noMetric: true } })
+    const empty = input({ data: { ...result({ participants: [] }), refusal: METRIC_MISSING_MESSAGE } })
     const chrome = kit.chrome!(empty, { width: 400, height: 300, margin: 0 })
     expect(chrome.placeholder).toBe(METRIC_MISSING_MESSAGE)
     // The empty shell's timeline is fabricated: no axes are drawn over it.
@@ -200,7 +200,7 @@ describe('metric timeline kit', () => {
     expect(hit?.data?.t).toBeCloseTo(700)
     expect(hit?.content).toEqual([
       { key: 'Participant', value: 'Ben' },
-      { key: 'Window', value: '450 to 1050 ms' },
+      { key: 'Bin', value: '450 to 1050 ms' },
       { key: 'Average fixation duration / ms', value: '8.00' },
     ])
     // A row without a window at that instant still names the time.

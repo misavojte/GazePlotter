@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ALL_CAPS } from './helpers/testEngine'
+import { ALL_BITS } from './helpers/testEngine'
 import { resolveMetric } from '../src/lib/plots/shared/metricResolver'
 import {
   createDefaultMetricInstances,
@@ -9,7 +9,7 @@ import {
 
 const instances = createDefaultMetricInstances()
 
-const engine = { metadata: { metricInstances: instances }, capabilities: ALL_CAPS }
+const engine = { metadata: { metricInstances: instances }, studyBits: ALL_BITS }
 
 function findStarter(id: string): MetricInstance {
   const inst = instances.find(i => i.id === id)
@@ -62,7 +62,7 @@ describe('resolveMetric', () => {
 
   it('rejects when the engine has no metric library', () => {
     const result = resolveMetric({
-      engine: { metadata: null, capabilities: ALL_CAPS },
+      engine: { metadata: null, studyBits: ALL_BITS },
       id: 'absoluteTime',
       contract: aoiVectorContract,
     })

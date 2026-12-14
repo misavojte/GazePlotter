@@ -1,6 +1,4 @@
 import {
-  SEGMENT_STRIDE,
-  SegmentField,
   FIXATION_CATEGORY_ID,
 } from '$lib/data/binary/schema'
 import type { ScarfGazeSource } from '../types'
@@ -29,48 +27,49 @@ export function findGazeSegmentAt(
   xNorm: number
 ): GazeSegmentHit | null {
   if (rowIndex < 0 || rowIndex >= gs.participantIds.length) return null
-  const segBuf = gs.reader.segmentBufferRaw
-  const clipMin = gs.projClipMin[rowIndex]
-  const clipMax = gs.projClipMax[rowIndex]
+  const segStartMs = gs.reader.startMs
+  const segEndMs = gs.reader.endMs
+  const segCategory = gs.reader.category
   const pScale = gs.projScale[rowIndex]
   const pid = gs.participantIds[rowIndex]
-  const { startIndex, endIndex } = gs.reader.getSegmentRange(gs.stimulusId, pid)
+  const { startIndex, endIndex } = gs.reader.range(gs.stimulusId, pid)
 
   let hit: GazeSegmentHit | null = null
-  for (let i = startIndex; i < endIndex; i++) {
-    const localId = i - startIndex
-    const segBase = i * SEGMENT_STRIDE
-    const categoryId = segBuf[segBase + SegmentField.CATEGORY_ID] | 0
-    let start = gs.isOrdinal ? localId : segBuf[segBase + SegmentField.START_TIME]
-    let end = gs.isOrdinal ? localId + 1 : segBuf[segBase + SegmentField.END_TIME]
-    if (end <= clipMin) continue
-    // Time-ordered per participant: nothing later can intersect the clip.
-    if (start >= clipMax) break
-    start = Math.max(clipMin, start)
-    end = Math.min(clipMax, end)
-    const xN = (start - clipMin) * pScale
-    const wN = (end - start) * pScale
-    if (xNorm < xN || xNorm > xN + wN) continue
+  // Each piece of the row's window (one, or its spans on covered time).
+  for (let piece = gs.projOffsets[rowIndex] * 3; piece < gs.projOffsets[rowIndex + 1] * 3; piece += 3) {
+    const clipMin = gs.projPieces[piece]
+    const clipMax = gs.projPieces[piece + 1]
+    const pieceX = gs.projPieces[piece + 2]
+    for (let i = startIndex; i < endIndex; i++) {
+      const localId = i - startIndex
+      const categoryId = segCategory[i]
+      let start = gs.isOrdinal ? localId : segStartMs[i]
+      let end = gs.isOrdinal ? localId + 1 : segEndMs[i]
+      if (end <= clipMin) continue
+      // Time-ordered per participant: nothing later can intersect the clip.
+      if (start >= clipMax) break
+      start = Math.max(clipMin, start)
+      end = Math.min(clipMax, end)
+      const xN = pieceX + (start - clipMin) * pScale
+      const wN = (end - start) * pScale
+      if (xNorm < xN || xNorm > xN + wN) continue
 
-    if (categoryId !== FIXATION_CATEGORY_ID) {
-      // -1 covers narrowed-away categories too: not drawn, so not hoverable.
-      const sIdx =
-        categoryId >= 0 && categoryId < gs.categoryStyleIdxMap.length
-          ? gs.categoryStyleIdxMap[categoryId]
-          : -1
-      if (sIdx === -1) continue
-      hit = { x: xN, width: wN, orderId: localId, styleIdx: sIdx }
-    } else {
-      // The transformer's precomputed VISIBLE slices (buildResolvedSlices),
-      // the same data the composite and highlight painters read, so hover
-      // identity always matches the rendered bands.
-      const slot = gs.resolvedSlotBase[rowIndex] + localId
-      const s0 = gs.resolvedSliceStart[slot]
-      const resolved = gs.resolvedSliceStart[slot + 1] - s0
-      if (resolved === 0) {
-        if (gs.noAoiStyleIdx < 0) continue
-        hit = { x: xN, width: wN, orderId: localId, styleIdx: gs.noAoiStyleIdx }
+      if (categoryId !== FIXATION_CATEGORY_ID) {
+        // -1 covers narrowed-away categories too: not drawn, so not hoverable.
+        const sIdx =
+          categoryId >= 0 && categoryId < gs.categoryStyleIdxMap.length
+            ? gs.categoryStyleIdxMap[categoryId]
+            : -1
+        if (sIdx === -1) continue
+        hit = { x: xN, width: wN, orderId: localId, styleIdx: sIdx }
       } else {
+        // The transformer's precomputed VISIBLE slices (buildResolvedSlices),
+        // the same data the composite and highlight painters read, so hover
+        // identity always matches the rendered bands.
+        const slot = gs.resolvedSlotBase[rowIndex] + localId
+        const s0 = gs.resolvedSliceStart[slot]
+        const resolved = gs.resolvedSliceStart[slot + 1] - s0
+        if (resolved === 0) continue
         hit = {
           x: xN,
           width: wN,

@@ -27,10 +27,11 @@ import {
   type MetricInstance,
 } from '../src/lib/metrics'
 import { collectFixations } from '../src/lib/plots/recurrence/core/collector'
-import {
-  collectScanpath,
-  collectAllScanpaths,
-} from '../src/lib/metrics/core/scanpathEncoding'
+import { collectAllScanpaths } from '../src/lib/metrics/core/scanpathEncoding'
+import { buildAoiSlots } from '../src/lib/metrics/core/aoiSlots'
+import { wholeRecording } from '../src/lib/data/engine/timeRange'
+import { span } from './helpers/testEngine'
+import { sharedRanges } from '../src/lib/data/engine/timeRange'
 
 const STIM = 1
 
@@ -41,7 +42,7 @@ const STIM = 1
  * encoder can run.
  */
 function makeEngine(perParticipantSegments: number[][][]) {
-  return makeTestEngine([[], perParticipantSegments], { aoiMapping: 'group' })
+  return makeTestEngine([[], perParticipantSegments])
 }
 
 function inst(baseId: string, params: Record<string, unknown> = {}): MetricInstance {
@@ -62,7 +63,7 @@ describe('recurrence collectFixations — boundary rule B (start ∈ [timeStart,
   ])
 
   it('keeps onset-at-timeStart (lower edge inclusive)', () => {
-    const fixations = collectFixations(engine, STIM, 0, false, 100, 200)
+    const fixations = collectFixations(engine, STIM, 0, 'keep', span(100, 200))
     expect(fixations).not.toBeNull()
     expect(fixations!.length).toBe(1)
     expect(fixations![0].duration).toBe(50)
@@ -71,27 +72,27 @@ describe('recurrence collectFixations — boundary rule B (start ∈ [timeStart,
   it('excludes onset-at-timeEnd (upper edge exclusive)', () => {
     // Same engine, widen the window so the third fixation's onset is the
     // upper boundary value. It must NOT be included.
-    const fixations = collectFixations(engine, STIM, 0, false, 0, 200)
+    const fixations = collectFixations(engine, STIM, 0, 'keep', span(0, 200))
     expect(fixations).not.toBeNull()
     expect(fixations!.length).toBe(2) // onsets 0 and 100 — not 200
   })
 
   it('timeEnd <= 0 is unbounded above', () => {
-    const fixations = collectFixations(engine, STIM, 0, false, 100, 0)
+    const fixations = collectFixations(engine, STIM, 0, 'keep', span(100))
     expect(fixations!.length).toBe(2) // onsets 100 and 200
   })
 
   it('default args (0, 0) return all fixations', () => {
-    const fixations = collectFixations(engine, STIM, 0, false)
+    const fixations = collectFixations(engine, STIM, 0, 'keep', wholeRecording())
     expect(fixations!.length).toBe(3)
   })
 })
 
-// ───────────────────────── scanpath-similarity: collectScanpath ─────────────
+// ───────────────────────── scanpath-similarity: collectAllScanpaths ─────────
 
-describe('collectScanpath — boundary rule B (start ∈ [timeStart, timeEnd))', () => {
-  // Same three-fixation participant as above. AOI letters are assigned in
-  // order of the stimulus's visible AOIs: raw id 1 → 'A', raw id 2 → 'B'.
+describe('collectAllScanpaths — boundary rule B (start ∈ [timeStart, timeEnd))', () => {
+  // Same three-fixation participant as above. AOI letters follow the
+  // stimulus's AOI list: raw id 1 points at AOI 1 → 'A', raw id 2 at AOI 2 → 'B'.
   const engine = makeEngine([
     [
       [0, 50, 0, 1],     // 'A' — onset 0
@@ -99,42 +100,23 @@ describe('collectScanpath — boundary rule B (start ∈ [timeStart, timeEnd))',
       [200, 250, 0, 2],  // 'B' — onset 200
     ],
   ])
-  const aois = [
-    { id: 1, displayedName: 'AOI 1', originalName: 'AOI 1', color: 'red' },
-    { id: 2, displayedName: 'AOI 2', originalName: 'AOI 2', color: 'blue' },
-  ] as any
+  const scanpath = (timeStart: number, timeEnd: number) =>
+    collectAllScanpaths(engine, buildAoiSlots(engine, STIM), [0], { collapsed: false, noAoi: 'keep' }, () => span(timeStart, timeEnd > 0 ? timeEnd : Infinity))[0].scanpath
 
   it('window [100, 200) keeps only the middle fixation (onset 100)', () => {
-    const sp = collectScanpath(engine, STIM, 0, aois, false, 100, 200)
-    expect(sp).toBe('A')
+    expect(scanpath(100, 200)).toBe('A')
   })
 
   it('window [0, 200) excludes the onset-at-200 fixation', () => {
-    const sp = collectScanpath(engine, STIM, 0, aois, false, 0, 200)
-    expect(sp).toBe('AA')
+    expect(scanpath(0, 200)).toBe('AA')
   })
 
   it('window [100, 0) (unbounded upper) keeps onsets 100 and 200', () => {
-    const sp = collectScanpath(engine, STIM, 0, aois, false, 100, 0)
-    expect(sp).toBe('AB')
+    expect(scanpath(100, 0)).toBe('AB')
   })
 
-  it('collectAllScanpaths forwards the window per-participant', () => {
-    const entries = collectAllScanpaths(
-      engine,
-      STIM,
-      [0],
-      aois,
-      false,
-      () => ({ timeStart: 100, timeEnd: 200 }),
-    )
-    expect(entries).toHaveLength(1)
-    expect(entries[0].scanpath).toBe('A')
-  })
-
-  it('default args (0, 0) preserve the full scanpath', () => {
-    const sp = collectScanpath(engine, STIM, 0, aois, false)
-    expect(sp).toBe('AAB')
+  it('the default window (0, 0) keeps the full scanpath', () => {
+    expect(collectAllScanpaths(engine, buildAoiSlots(engine, STIM), [0], { collapsed: false, noAoi: 'keep' }, () => wholeRecording())[0].scanpath).toBe('AAB')
   })
 })
 
@@ -163,7 +145,7 @@ describe('queryGroup(transitionCount) — GroupScope.timeStart/timeEnd narrow th
     const m = matrixOf({
       engine: engine,
       stimulusId: STIM,
-      participantIds: [0],
+      ranges: sharedRanges([0]), range: {},
     })
     // size = 3 (AOI1, AOI2, outside). Indices [from*3 + to].
     expect(m[0 * 3 + 0]).toBe(1) // AOI1 → AOI1
@@ -174,9 +156,7 @@ describe('queryGroup(transitionCount) — GroupScope.timeStart/timeEnd narrow th
     const m = matrixOf({
       engine: engine,
       stimulusId: STIM,
-      participantIds: [0],
-      timeStart: 80,  // excludes fixation at onset 0
-      timeEnd: 0,
+      ranges: sharedRanges([0], 80), range: {}, // excludes fixation at onset 0
     })
     expect(m[0 * 3 + 0]).toBe(0) // AOI1 → AOI1 no longer present
     expect(m[0 * 3 + 1]).toBe(1) // AOI1 → AOI2 survives
@@ -186,9 +166,7 @@ describe('queryGroup(transitionCount) — GroupScope.timeStart/timeEnd narrow th
     const m = matrixOf({
       engine: engine,
       stimulusId: STIM,
-      participantIds: [0],
-      timeStart: 0,
-      timeEnd: 180,   // excludes fixation at onset 200
+      ranges: sharedRanges([0], 0, 180), range: {}, // excludes fixation at onset 200
     })
     expect(m[0 * 3 + 0]).toBe(1) // AOI1 → AOI1 retained
     expect(m[0 * 3 + 1]).toBe(0) // AOI1 → AOI2 dropped (target excluded)

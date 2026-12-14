@@ -30,12 +30,14 @@ GazePlotter parses raw data exports from the following eye-tracking platforms:
 
 | Software | Vendor |
 | --- | --- |
-| Tobii Pro Lab | Tobii |
-| SMI BeGaze | SensoMotoric Instruments |
+| Tobii Pro Lab | Tobii AB |
+| SMI BeGaze (export or experiment folder) | SensoMotoric Instruments |
 | Pupil Cloud | Pupil Labs |
 | GazePoint Analysis | GazePoint |
 | OGAMA | |
 | Varjo XR | Varjo |
+
+How the Tobii Pro Lab and SMI BeGaze results compare with the vendor software, and how to check that on your own data: [Validation](https://gazeplotter.com/docs/advanced/validation) and [scripts/validation](scripts/validation/README.md).
 
 ## Use as a Svelte component
 
@@ -55,7 +57,7 @@ Requires Svelte 5 and a Vite build. See [Embedding GazePlotter](https://gazeplot
 
 ## Use from scripts and pipelines
 
-Ask for metrics by name, or configure a study once (in the app, or in a few lines of operations) and replay it on every new recording. Requires Node 20 or later.
+Ask for metrics by name, or configure a study once (in the app, or in a few lines of operations) and replay it on every new recording. Requires Node 20.12 or later.
 
 ```bash
 npx gazeplotter set      study.gazeplotter recordings/*.tsv   # parse once; the study comes first
@@ -111,3 +113,9 @@ Vojtechovska, M. & Popelka, S. (2026). GazePlotter: An open-source solution for 
 ## License
 
 [GPL-3.0](LICENSE).
+
+The software video decoder for MPEG-4 Part 2 and the TechSmith screen codecs (`src/lib/media/decode/softdec.wasm`) is FFmpeg's libavcodec under the LGPL 2.1 or later, with zlib under the zlib license; its sources, versions and build are in [scripts/soft-decoder](scripts/soft-decoder/README.md).
+
+## Trademarks
+
+Tobii and Tobii Pro Lab are trademarks of Tobii AB. SMI and BeGaze are trademarks of their respective owners. GazePlotter is independent and not affiliated with, endorsed by or supported by them.

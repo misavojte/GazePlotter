@@ -100,7 +100,7 @@ export function usePlot<I, C extends KitChrome, S, H, St>(
     frame: () => stages.layout.frame,
     settings: () => sources.host().settings() as St,
     publish: at => sources.host().publish(at),
-    toggle: (key, value) => sources.host().toggle(key, value),
+    toggleHighlight: ref => sources.host().toggleHighlight(ref),
     draft: patch => sources.host().draft(patch as Record<string, unknown>),
     commit: patch => sources.host().commit(patch as Record<string, unknown> | undefined),
   }
@@ -277,15 +277,15 @@ export function usePlot<I, C extends KitChrome, S, H, St>(
   const pointer = kit.pointer?.(act)
 
   // Updates the hover state, fires the deduped `hover` side effect, and reports
-  // whether the overlay needs a repaint (hits are fresh objects, so effectively
-  // per move while hovering, and only when the kit has an overlay).
+  // whether the overlay needs a repaint. Both follow the kit's `hoverKey`: a move
+  // within one cell repaints nothing. A kit without a key compares the hit
+  // payloads, which are fresh objects, so its overlay repaints per move.
   function applyHover(hit: FrameHit<H> | null): boolean {
     const next = hit?.data ?? null
     const keyChanged = hoverKeyChanged(hoverData, next, kit.hoverKey)
-    const changed = kit.overlay ? !Object.is(next, hoverData) : false
     hoverData = next
     if (keyChanged) kit.hover?.(next, act)
-    return changed
+    return keyChanged && !!kit.overlay
   }
 
   function onHover(x: number | null, y: number | null, isOver: boolean) {

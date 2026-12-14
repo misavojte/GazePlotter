@@ -1,6 +1,6 @@
 import type { ParamDef, ParamsOf } from './params'
 import { reduceNumeric } from './numeric'
-import type { Metric, MetricMeta, MetricRecipe } from './dsl'
+import { maskSlots, type Metric, type MetricMeta, type MetricRecipe } from './dsl'
 
 // On globalThis so it survives the module-graph re-evaluations Vite dev mode
 // performs across SSR / client / HMR passes — otherwise a definition file runs
@@ -23,7 +23,7 @@ export function defineMetric<
   const Params extends readonly ParamDef<any>[],
   Acc,
 >(recipe: MetricRecipe<ParamsOf<Params>, Acc> & { params?: Params }): Metric {
-  const stored = withDerivedFinalize(recipe as MetricRecipe<any, any>)
+  const stored = withKeptEntries(withDerivedFinalize(recipe as MetricRecipe<any, any>))
   assertShapeLifecycleInvariant(stored)
   // Idempotent on the id: an HMR re-evaluation swaps in the fresh closure but
   // keeps registration order.
@@ -46,6 +46,25 @@ function withDerivedFinalize(r: MetricRecipe<any, any>): MetricRecipe<any, any> 
     finalize: (acc, slots, ctx) => {
       flush?.(acc, slots)
       return individuals(acc).map(sample => reduceNumeric(sample, ctx.summaryStatistic))
+    },
+  }
+}
+
+/**
+ * The runtime half of {@link MetricRecipe.keptEntries}: every `finalize`
+ * output loses the non-AOI entries the instance does not keep (NaN), so each
+ * scan path (plain, batched, windowed) and each finalizer reads one rule.
+ */
+function withKeptEntries(r: MetricRecipe<Record<string, unknown>, unknown>): MetricRecipe<Record<string, unknown>, unknown> {
+  const { keptEntries, finalize } = r
+  if (!keptEntries || !finalize) return r
+  return {
+    ...r,
+    finalize: (acc, slots, ctx) => {
+      const raw = finalize(acc, slots, ctx)
+      const kept = keptEntries(ctx.params, slots)
+      maskSlots(r.rawShape, raw, slots.entries.filter(slot => !kept.includes(slot)))
+      return raw
     },
   }
 }
@@ -160,6 +179,35 @@ function assertShapeLifecycleInvariant(r: MetricRecipe<any, any>): void {
       `[metrics] recipe "${r.id}" declares a 'statistic' param — the summary choice lives on the SUMMARY projection (declare sampleSummary + individuals), never on the recipe`,
     )
   }
+  // Known visibility is cut to one scope per scan; windows share one ctx.
+  const needsVisibility = (r.needs ?? []).includes('known-visibility') || (r.params ?? []).some(p => p.whenOn?.needs?.includes('known-visibility'))
+  if (needsVisibility && r.supportsWindowing !== false) {
+    throw new Error(
+      `[metrics] recipe "${r.id}" can need known visibility, which is read per scope; declare supportsWindowing: false`,
+    )
+  }
+  if (r.keptEntries && ((r.rawShape !== 'aoi-vector' && r.rawShape !== 'aoi-pair-matrix') || r.accumulation !== 'stateful')) {
+    throw new Error(
+      `[metrics] recipe "${r.id}" declares keptEntries, which only a by-slot shape finalized by its own scan has; use rawShape 'aoi-vector' or 'aoi-pair-matrix' with accumulation 'stateful'`,
+    )
+  }
+  for (const p of r.params ?? []) {
+    if (p.options && p.type !== 'enum') {
+      throw new Error(`[metrics] recipe "${r.id}" declares options on param '${p.id}', which is not an enum`)
+    }
+    for (const o of p.options ?? []) {
+      // An option offered only where a fact holds acts as an offered one elsewhere.
+      const actsAs = p.options?.find(other => other.value === o.worksAs)
+      if (o.onlyWith ? !actsAs || actsAs.onlyWith : o.worksAs !== undefined) {
+        throw new Error(
+          `[metrics] recipe "${r.id}" param '${p.id}' option '${o.value}': an option with onlyWith names worksAs, an option offered everywhere; only such an option names worksAs`,
+        )
+      }
+    }
+  }
+  if (r.params?.some(p => p.whenOn && p.type !== 'boolean')) {
+    throw new Error(`[metrics] recipe "${r.id}" declares whenOn on a param that is not boolean`)
+  }
   if (r.sampleSummary) {
     if (typeof r.individuals !== 'function') {
       throw new Error(
@@ -192,7 +240,7 @@ export function listMetrics(): Metric[] {
  * The public `Metric` view, built ONCE per recipe object (a recipe is
  * immutable after registration, so its meta is too). Memoized for IDENTITY
  * rather than allocation: `getMetric(id) === getMetric(id)` holds, so a
- * `$derived` over a metric no longer re-runs on a rebuilt wrapper.
+ * `$derived` over a metric never re-runs on a rebuilt wrapper.
  *
  * Keyed on the recipe OBJECT, so an HMR re-registration misses and rebuilds.
  */
@@ -222,9 +270,12 @@ function toMeta(r: MetricRecipe<any, any>): MetricMeta {
     measurementClass: r.measurementClass,
     defaultReduction: r.defaultReduction ?? 'mean',
     supportsWindowing: r.supportsWindowing ?? true,
+    firstSpanOnly: r.firstSpanOnly ?? false,
+    oneSpan: r.oneSpan ?? false,
     providesAnyFixation: r.providesAnyFixation ?? false,
     aoiAggregate: r.aoiAggregate,
     sampleSummary: r.sampleSummary ?? false,
     emptyWhen: r.emptyWhen,
+    needs: r.needs ?? [],
   }
 }

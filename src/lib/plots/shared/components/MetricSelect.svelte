@@ -7,22 +7,23 @@
   import {
     instanceDetailLine,
     instanceMatchesContract,
-    type MetricInstance,
+    instanceQualifiers,
+    joinQualifiers,
     type PlotMetricContract,
   } from '$lib/metrics'
-  import type { CreateInstanceHandler } from '$lib/plots/shared/metricInstanceHandlers'
+  import { metricHandlers } from '$lib/plots/shared/metricInstanceHandlers'
+  import type { DataEngine } from '$lib/data/engine'
 
   interface Props {
-    /** Raw instance library. MetricSelect filters by `contract` internally. */
-    instances: readonly MetricInstance[]
-    selectedIds: string[]
-    onchange: (ids: string[]) => void
-    onrenameInstance?: (id: string, label: string) => void
-    oncreateInstance?: CreateInstanceHandler
-    ondeleteInstance?: (id: string) => void
-    /** Descriptor of which leaves/windowing this consumer accepts and whether
-     *  selection is multi- or single-valued. */
+    /** Data engine; provides the metric library and its mutations. */
+    engine: DataEngine
+    /** Plot contract, normally `definition.consumesMetrics`: filters the
+     *  library and decides single- or multi-select. */
     contract: PlotMetricContract
+    /** The plot's selection: length 0 or 1 for single-select, N for multi. */
+    metricInstanceIds: string[]
+    /** Called with the full new selection. */
+    onMetricsChange: (ids: string[]) => void
     label?: string
     /** Multi-selection "Mixed": the bound plots disagree on the metric. */
     mixed?: boolean
@@ -31,23 +32,24 @@
   }
 
   let {
-    instances,
-    selectedIds,
-    onchange,
-    onrenameInstance,
-    oncreateInstance,
-    ondeleteInstance,
+    engine,
     contract,
-    label,
+    metricInstanceIds: selectedIds,
+    onMetricsChange,
+    label = 'Metric',
     mixed = false,
     editAction,
   }: Props = $props()
 
-  const { engine, modalState } = getGazePlotterSession()
+  const { modalState, workspace } = getGazePlotterSession()
+
+  const handlers = $derived(
+    metricHandlers(engine, workspace, !!contract.multiSelect, () => selectedIds, onMetricsChange)
+  )
 
   /** Instances filtered by the contract descriptor and the dataset's capabilities. */
   const visibleInstances = $derived(
-    instances.filter(i => instanceMatchesContract(i, contract, engine.capabilities))
+    (engine.metadata?.metricInstances ?? []).filter(i => instanceMatchesContract(i, contract, engine.studyBits))
   )
 
   const options = $derived<SelectOption[]>(
@@ -73,8 +75,8 @@
     if (!isSingleSelect) return undefined
     const sel = visibleInstances.find(i => selectedIds.includes(i.id))
     if (!sel) return undefined
-    const detail = instanceDetailLine(sel)
-    return detail ? `Parameters: ${detail}` : undefined
+    const qualifiers = joinQualifiers(instanceQualifiers(sel))
+    return qualifiers ? `Parameters: ${qualifiers}` : undefined
   })
 
   const placeholder = $derived(
@@ -83,19 +85,15 @@
 
   function handleChange(e: CustomEvent<string | string[]>) {
     const detail = e.detail
-    if (Array.isArray(detail)) {
-      onchange(detail)
-    } else {
-      onchange(detail ? [detail] : [])
-    }
+    handlers.onchange(Array.isArray(detail) ? detail : detail ? [detail] : [])
   }
 
   function openLibraryEditing(metricId: string) {
     modalState.open(configureMetricModal, {
       contract,
       editMetricId: metricId,
-      oncreateInstance,
-      onrenameInstance,
+      oncreateInstance: handlers.oncreateInstance,
+      onrenameInstance: handlers.onrenameInstance,
     })
   }
 </script>

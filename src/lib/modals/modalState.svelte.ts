@@ -8,13 +8,26 @@ export type ModalStackEntry = {
   definition: AnyModalDefinition
   props: Record<string, unknown>
   resolve: (value: unknown | null) => void
+  /** The content's first claim on Escape (`ModalEntryControls.setEscape`): true when it used the key. */
+  escape: ((target: EventTarget | null) => boolean) | null
 }
 
 export class ModalState {
-  stack = $state<ModalStackEntry[]>([])
+  // Replaced whole on every change, never edited in place: no deep proxy over dialogs and their props.
+  stack = $state.raw<ModalStackEntry[]>([])
   activeModal = $derived(this.stack.at(-1) ?? null)
   private nextEntryId = 0
 
+  /** Undo, redo and save are the workspace's: no dialog in front, or one
+   *  that keeps them (a library). */
+  get blocksShortcuts(): boolean {
+    return this.activeModal !== null && !this.activeModal.definition.keepsShortcuts
+  }
+
+  /**
+   * A dialog of its own: it replaces every dialog open, each of which
+   * resolves null. For what a person opens from the workspace.
+   */
   open<TDefinition extends ModalDefinition<Component<any>, any>>(
     definition: TDefinition,
     props: ModalProps<TDefinition>
@@ -33,6 +46,10 @@ export class ModalState {
     })
   }
 
+  /**
+   * A dialog over the one in front (a question asked mid-way, a library
+   * opened from another): closing it returns to that dialog as it was.
+   */
   push<TDefinition extends ModalDefinition<Component<any>, any>>(
     definition: TDefinition,
     props: ModalProps<TDefinition>
@@ -54,14 +71,16 @@ export class ModalState {
     activeModal.resolve(value)
   }
 
+  /** Closes the front dialog (Close, Esc, Back): it resolves null. Nothing keeps a dialog open. */
   close(): void {
     this.finish(null)
   }
 
-  closeToRoot(): void {
-    if (this.stack.length <= 1) return
-    const popped = this.stack.slice(1)
-    this.stack = [this.stack[0]]
+  /** Keeps the first `depth` dialogs and closes the rest, front first; each resolves null. */
+  closeAbove(depth: number): void {
+    const popped = this.stack.slice(Math.max(0, depth)).reverse()
+    if (popped.length === 0) return
+    this.stack = this.stack.slice(0, Math.max(0, depth))
     for (const entry of popped) {
       entry.resolve(null)
     }
@@ -77,6 +96,7 @@ export class ModalState {
       definition: definition as AnyModalDefinition,
       props: props as Record<string, unknown>,
       resolve,
+      escape: null,
     }
   }
 }

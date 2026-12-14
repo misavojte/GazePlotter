@@ -1,4 +1,4 @@
-import { sanitizeFileName } from '$lib/data/export'
+import { sanitizeFileName } from '$lib/data/export/controller'
 import type { ExportFileType } from '$lib/plots/shared/figureExport'
 
 /**

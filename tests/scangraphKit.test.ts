@@ -16,6 +16,9 @@ import {
   type PlotPlaceholderContent,
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { recordingContext } from './helpers/canvasRecorder'
+import { highlightRef } from '$lib/data/highlightRef'
+
+const participant = (id: number) => highlightRef('participant', id)
 
 /** Four participants: a triangle 0-1-2 and an isolated 3. */
 function graph(): ScangraphData {
@@ -39,7 +42,7 @@ function input(over: Partial<ScangraphInput> = {}): ScangraphInput {
     settings: { threshold: 0.5 } as ScanpathSimilaritySettings,
     threshold: 0.5,
     data: graph(),
-    noMetric: false,
+    refusal: null,
     cliqueMembers: [],
     participantIds: [10, 20, 30, 40],
     ...over,
@@ -88,7 +91,7 @@ function actOf(i: ScangraphInput) {
     input: () => i,
     frame: () => ctx.frame,
     publish,
-    toggle,
+    toggleHighlight: toggle,
   } as unknown as Parameters<NonNullable<typeof scangraphKit.hover>>[1]
   return { act, publish, toggle }
 }
@@ -100,7 +103,7 @@ describe('scangraph kit', () => {
     expect(chrome.axes).toBeNull()
     expect('gutters' in chrome).toBe(false)
     expect(chrome.placeholder).toBeNull()
-    expect(scangraphKit.chrome!(input({ noMetric: true }), size).placeholder).toBe(
+    expect(scangraphKit.chrome!(input({ refusal: METRIC_MISSING_MESSAGE }), size).placeholder).toBe(
       METRIC_MISSING_MESSAGE
     )
     expect(
@@ -136,7 +139,7 @@ describe('scangraph kit', () => {
 
   it('resolves the highlight neighbourhood and the clique as node sets', () => {
     // Highlights are participant ids; one outside the graph marks nothing.
-    const { scene } = sceneOf(input({ highlightedParticipants: [10, 99], cliqueMembers: [1, 2] }))
+    const { scene } = sceneOf(input({ highlights: [participant(10), participant(99)], cliqueMembers: [1, 2] }))
     expect([...scene.highlightSet]).toEqual([0])
     expect([...scene.connectedToHighlight].sort()).toEqual([1, 2])
     expect([...scene.cliqueSet]).toEqual([1, 2])
@@ -169,7 +172,7 @@ describe('scangraph kit', () => {
       { key: '', value: 'Click to highlight' },
     ])
     // Highlighted: the hint flips.
-    const highlighted = sceneOf(input({ highlightedParticipants: [10] })).scene
+    const highlighted = sceneOf(input({ highlights: [participant(10)] })).scene
     expect(
       scangraphKit.hit!(highlighted, node.x, node.y, ctx.frame, i)?.content.at(-1)?.value
     ).toBe('Click to remove highlight')
@@ -230,14 +233,14 @@ describe('scangraph kit', () => {
     scangraphKit.click!({ kind: 'edge', source: 0, target: 1, value: 0.9 }, act)
     expect(toggle).not.toHaveBeenCalled()
     scangraphKit.click!({ kind: 'node', node: scene.nodes[2] }, act)
-    expect(toggle).toHaveBeenCalledWith('highlightedParticipants', 10)
+    expect(toggle).toHaveBeenCalledWith(participant(10))
     // A node the ids no longer cover toggles nothing.
     scangraphKit.click!({ kind: 'node', node: { ...scene.nodes[3], id: 9 } }, act)
     expect(toggle).toHaveBeenCalledTimes(1)
   })
 
   it('draws every link and node, the labels, and the marks', () => {
-    const i = input({ highlightedParticipants: [40], cliqueMembers: [0, 1] })
+    const i = input({ highlights: [participant(40)], cliqueMembers: [0, 1] })
     const { scene, ctx } = sceneOf(i)
     const rec = recordingContext()
     scangraphKit.draw(rec.ctx, scene, ctx.frame)

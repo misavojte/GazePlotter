@@ -2,6 +2,7 @@ import {
   getMetric,
   instanceReadout,
   formatProjectionReadout,
+  joinQualifiers,
   type Metric,
   type MetricInstance,
   type ProjectionLabelPart,
@@ -32,9 +33,6 @@ import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
  * plot's real semantics (a time-series plot puts its binning window on the
  * time axis; an aggregate plot puts the metric's projection in the quantity).
  */
-
-/** Between qualifiers inside the parenthetical. */
-const QUALIFIER_SEPARATOR = '; '
 
 /**
  * IUPAC quantity/unit: `"<quantity> / <unit>"`, or just `"<quantity>"` when the
@@ -82,14 +80,8 @@ export function withQualifiers(
   primary: string,
   ...qualifiers: Array<string | null | undefined | false>
 ): string {
-  // A metrics-layer readout joins its own parts with a mid-dot ("AOI · 500 ms
-  // window"); in a figure label each part is a qualifier of its own.
-  const present = qualifiers
-    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
-    .flatMap(q => q.split(' · '))
-  return present.length
-    ? `${primary} (${present.join(QUALIFIER_SEPARATOR)})`
-    : primary
+  const joined = joinQualifiers(qualifiers)
+  return joined ? `${primary} (${joined})` : primary
 }
 
 /**
@@ -203,6 +195,50 @@ export function timeRangeQualifier(start = 0, end = 0): string | null {
   return rangeQualifier('t', start, end, 'ms')
 }
 
+/**
+ * The recordings a figure, or one of its columns, rests on: those it uses, and
+ * those of the selection its time range left out (no range in them).
+ */
+export interface Sample {
+  used: number
+  leftOut: number
+}
+
+/** `28`, or `28 to 30` when the bounds differ ("to": a dash beside a number reads as a minus). */
+const countSpan = (lo: number, hi: number) => (lo === hi ? String(lo) : `${lo} to ${hi}`)
+
+/**
+ * The figure's N in the label grammar: `N = 30`; `N = 28 of 30` when the time
+ * range left 2 of the 30 selected recordings out. Over columns whose samples
+ * differ (Metric Matrix, Stimulus Comparison), the smallest and largest of
+ * each: `N = 28 to 30 of 30`, so the weakest column is never hidden behind a
+ * total. A column nobody was recorded on has no sample and is not counted;
+ * with none left, `N = 0`.
+ */
+export function sampleQualifier(samples: readonly Sample[]): string {
+  let usedLo = Infinity
+  let usedHi = 0
+  let ofLo = Infinity
+  let ofHi = 0
+  let leftOut = false
+  for (const { used, leftOut: out } of samples) {
+    if (used + out === 0) continue
+    usedLo = Math.min(usedLo, used)
+    usedHi = Math.max(usedHi, used)
+    ofLo = Math.min(ofLo, used + out)
+    ofHi = Math.max(ofHi, used + out)
+    if (out > 0) leftOut = true
+  }
+  // No-break spaces: a wrapped label never splits the sample over two lines.
+  if (ofHi === 0) return 'N\u00a0=\u00a00'
+  const n = `N = ${countSpan(usedLo, usedHi)}`
+  return (leftOut ? `${n} of ${countSpan(ofLo, ofHi)}` : n).replaceAll(' ', '\u00a0')
+}
+
+/** {@link sampleQualifier} for a figure without its own N: said only when the time range left someone out. */
+export const leftOutQualifier = (samples: readonly Sample[]): string | null =>
+  samples.some(s => s.leftOut > 0) ? sampleQualifier(samples) : null
+
 /** Gaze units: whole numbers at pixel scale, three significant digits for normalized data. */
 export const formatGaze = (v: number) =>
   typographicMinus(Math.abs(v) >= 10 ? String(roundHalfAway(v)) : String(Number(v.toPrecision(3))))
@@ -230,9 +266,9 @@ export const timeSpanRows = (start: number, end: number): TooltipRow[] => [
   { key: 'Duration', value: msText(end - start) },
 ]
 
-/** The sliding-window tooltip row; "to" separates because a dash next to a negative bound reads as a minus sign. */
-export const windowRow = (start: number, end: number): TooltipRow => ({
-  key: 'Window',
+/** The time bin tooltip row; "to" separates because a dash next to a negative bound reads as a minus sign. */
+export const binRow = (start: number, end: number): TooltipRow => ({
+  key: 'Bin',
   value: `${typographicMinus(String(roundHalfAway(start)))} to ${typographicMinus(String(roundHalfAway(end)))} ms`,
 })
 

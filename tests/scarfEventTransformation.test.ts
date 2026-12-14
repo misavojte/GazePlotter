@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { assignOverlayLanes, type OverlayEvent } from '$lib/plots/scarf'
-import { groupByDisplayedName } from '$lib/data/engine/utils/grouping'
+import { assignOverlayLanes, type OverlayEvent } from '$lib/plots/scarf/core/transformer'
 
 describe('assignOverlayLanes (combined-mode greedy packing)', () => {
   test('empty input', () => {
@@ -86,18 +85,4 @@ describe('assignOverlayLanes (combined-mode greedy packing)', () => {
     ])
     expect(a.laneCount).toBe(1) // all sequential
   })
-})
-
-test('Event channels are grouped by displayed name for overlay rendering', () => {
-  const grouped = groupByDisplayedName([
-    { id: 10, originalName: 'Hit_A', displayedName: 'Hit', color: '#ff0000' },
-    { id: 11, originalName: 'Miss', displayedName: '', color: '#00ff00' },
-    { id: 12, originalName: 'Hit_B', displayedName: 'Hit', color: '#0000ff' },
-  ])
-
-  expect(grouped.map(g => g.id)).toEqual([10, 11])
-  expect(grouped[0].memberIds).toEqual([10, 12])
-  expect(grouped[0].displayedName).toBe('Hit')
-  expect(grouped[0].color).toBe('#ff0000')
-  expect(grouped[1].memberIds).toEqual([11])
 })

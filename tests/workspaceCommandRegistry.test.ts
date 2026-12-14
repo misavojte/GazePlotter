@@ -11,23 +11,26 @@ import { createCommandHandler } from '$lib/workspace/commands/handler'
 import { UndoRedoStateStore } from '$lib/workspace/commands/undoRedoState.svelte'
 import type { WorkspaceCommandChain } from '$lib/workspace/commands'
 import type { GridState } from '$lib/workspace/grid'
+import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
+
+const aoi = (id: number) => highlightRef('aoi', id)
+const category = (id: number) => highlightRef('category', id)
+const event = (id: number) => highlightRef('event', id)
 
 const engineMocks = vi.hoisted(() => ({
-  updateMultipleParticipants: vi.fn(),
-  updateMultipleStimuli: vi.fn(),
   getAois: vi.fn(),
   getEventChannels: vi.fn(),
 }))
 
 // Partial mock: keep the real module surface (modal configs evaluate engine
-// getters at import time) and override only the updaters the handlers call.
+// getters at import time) and override only the readers the plot hooks call.
 vi.mock('$lib/data/engine', async importOriginal => ({
   ...(await importOriginal<object>()),
   ...engineMocks,
 }))
 
 /** The highlight-cleanup command the registry dispatches for one item. */
-const highlightCleanup = (itemId: number, highlights: string[], chainId = 42) => ({
+const highlightCleanup = (itemId: number, highlights: HighlightRef[], chainId = 42) => ({
   type: 'updateSettings',
   updates: [{ itemId, settings: { highlights } }],
   source: 'plot.onCommand',
@@ -49,7 +52,6 @@ function withHistory(gridStore: GridState) {
   const undo = () => {
     const undoCommands = history.undo()
     for (const cmd of undoCommands ?? []) handleCommand(cmd)
-    history.endUndoRedo()
     return undoCommands
   }
   return { history, handleCommand, undo }
@@ -82,7 +84,7 @@ describe('workspaceCommandRegistry', () => {
         settings: {
           stimulusId: 1,
           participantSelectionId: 1,
-          highlights: ['a0', 'a1', 'ac7', 'e2'],
+          highlights: [aoi(0), aoi(1), category(7), event(2)],
         },
       }),
     ])
@@ -97,18 +99,18 @@ describe('workspaceCommandRegistry', () => {
     const dispatch = executeOnce(gridStore, command)
 
     // AOI and event-channel ids are per stimulus; categories are global.
-    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, ['ac7']))
+    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, [category(7)]))
   })
 
   it('applies a multi-item (bulk) updateSettings to every item and reconciles each scarf', () => {
     const gridStore = createMockGridStore([
       createScarfGridItem({
         id: 11,
-        settings: { stimulusId: 1, highlights: ['a0', 'ac7'] },
+        settings: { stimulusId: 1, highlights: [aoi(0), category(7)] },
       }),
       createScarfGridItem({
         id: 12,
-        settings: { stimulusId: 1, highlights: ['a1', 'e2'] },
+        settings: { stimulusId: 1, highlights: [aoi(1), event(2)] },
       }),
     ])
     const command = createChainedCommand({
@@ -130,7 +132,7 @@ describe('workspaceCommandRegistry', () => {
 
     // Each scarf's stale AOI highlights are cleared for its own id, sharing
     // the command's chain (so the whole bulk is one atomic undo step).
-    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, ['ac7'], 7))
+    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, [category(7)], 7))
     expect(dispatch).toHaveBeenCalledWith(highlightCleanup(12, [], 7))
   })
 
@@ -141,7 +143,7 @@ describe('workspaceCommandRegistry', () => {
         settings: {
           stimulusId: 1,
           participantSelectionId: 1,
-          highlights: ['ac7'], // only global (category) highlights
+          highlights: [category(7)], // only global (category) highlights
         },
       }),
     ])
@@ -162,7 +164,7 @@ describe('workspaceCommandRegistry', () => {
     const gridStore = createMockGridStore([
       createAoiStreamGridItem({
         id: 21,
-        settings: { stimulusId: 1, highlights: ['0', '1'] },
+        settings: { stimulusId: 1, highlights: [aoi(0), aoi(1)] },
       }),
     ])
     const command = createChainedCommand({
@@ -178,49 +180,50 @@ describe('workspaceCommandRegistry', () => {
     expect(dispatch).toHaveBeenCalledWith(highlightCleanup(21, []))
   })
 
-  it('prunes AOI Timeline highlights of AOIs merged away by an updateAois', () => {
+  it('moves AOI Timeline highlights with an AOI that joins another, listed once', () => {
     const gridStore = createMockGridStore([
       createAoiStreamGridItem({
         id: 21,
-        settings: { stimulusId: 1, highlights: ['0', '1'] },
+        settings: { stimulusId: 1, highlights: [aoi(0), aoi(1)] },
       }),
     ])
+    // AOI 1 (slot 0) is joined into AOI 2 (slot 1) and goes: one AOI, at slot 0 now.
     engineMocks.getAois.mockImplementation((engine, stimulusId) =>
       stimulusId === 1
-        ? [{ id: 1, originalName: 'AOI 1', displayedName: 'AOI 1', color: '#00ff00' }]
+        ? [{ id: 0, originalName: 'AOI 2', displayedName: 'AOI 2', color: '#00ff00' }]
         : []
     )
 
     const dispatch = executeOnce(
       gridStore,
       createChainedCommand({
-        type: 'updateAois',
-        updates: [{ stimulusId: 1, aois: [] }],
+        type: 'aoi.put',
+        put: [],
+        remove: ['AOI 1'],
       }, {
         source: 'aoiStreamPlot.21.modal',
         chainId: 42,
       })
     )
 
-    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(21, ['1']))
+    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(21, [aoi(0)]))
   })
 
   it('prunes Scarf event highlights no channel backs after an event-channel edit', () => {
     const gridStore = createMockGridStore([
       createScarfGridItem({
         id: 11,
-        settings: { stimulusId: 1, highlights: ['a0', 'e2', 'e9', 'ac7'] },
+        settings: { stimulusId: 1, highlights: [aoi(0), event(2), event(9), category(7)] },
       }),
     ])
     const engine = createMockEngine()
-    Object.assign(engine, { updateEventChannelsBatch: vi.fn() })
 
     const dispatch = executeOnce(
       gridStore,
       createChainedCommand({
-        type: 'updateEventChannels',
-        stimulusId: 1,
-        channels: [],
+        type: 'library.put',
+        library: 'channels',
+        patch: {},
       }, {
         source: 'scarf.11.modal',
         chainId: 42,
@@ -228,75 +231,61 @@ describe('workspaceCommandRegistry', () => {
       engine
     )
 
-    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, ['a0', 'e2', 'ac7']))
+    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, [aoi(0), event(2), category(7)]))
   })
 
-  it('applies every stimulus of an updateAois set in ONE engine batch and one redraw', () => {
+  it('applies an AOI command as ONE engine edit and one redraw', () => {
     const gridStore = createMockGridStore([])
     const engine = createMockEngine()
-    const updates = [
-      {
-        stimulusId: 0,
-        aois: [{ id: 0, originalName: 'A', displayedName: 'A', color: '#00ff00' }],
-      },
-      {
-        stimulusId: 1,
-        aois: [
-          { id: 0, originalName: 'AOI 0', displayedName: 'AOI 0', color: '#00ff00' },
-          { id: 1, originalName: 'AOI 1', displayedName: 'AOI 1', color: '#00ff00' },
-        ],
-      },
-    ]
     executeOnce(
       gridStore,
       createChainedCommand(
-        { type: 'updateAois', updates },
+        {
+          type: 'aoi.put',
+          put: [
+            { name: 'Face', color: '#FF0000', countBy: 'given', was: 'AOI 1' },
+            { name: 'Hand', color: '#00FF00', countBy: 'given', was: 'AOI 2' },
+          ],
+          remove: [],
+        },
         { source: 'aoi.modal', chainId: 7 }
       ),
       engine
     )
 
-    expect(engine.updateAoisBatch).toHaveBeenCalledTimes(1)
-    expect(engine.updateAoisBatch).toHaveBeenCalledWith(updates)
+    expect(engine.applyAoiEdit).toHaveBeenCalledTimes(1)
+    expect(engine.metadata?.aois.list.map(e => e.name)).toEqual(['Face', 'Hand'])
+    // The names in the file are evidence: they keep theirs and count for the renamed AOIs.
+    expect(engine.metadata?.aois.parts.partName).toEqual(['AOI1', 'AOI2'])
+    expect(Array.from(engine.metadata?.aois.parts.partItem ?? [])).toEqual([0, 1])
     expect(gridStore.triggerRedraw).toHaveBeenCalledTimes(1)
   })
 
-  it('clears stale AOI highlights when grouping changes on active stimulus', () => {
+  it('drops the highlight of a deleted AOI and moves the others with their AOIs', () => {
     const gridStore = createMockGridStore([
       createScarfGridItem({
         id: 11,
         settings: {
           stimulusId: 1,
           participantSelectionId: 1,
-          highlights: ['a0', 'a1', 'ac7'],
+          highlights: [aoi(0), aoi(1), category(7)],
         },
       }),
     ])
     const command = createChainedCommand({
-      type: 'updateAois',
-      updates: [
-        {
-          stimulusId: 1,
-          aois: [
-            {
-              id: 0,
-              originalName: 'AOI 0',
-              displayedName: 'AOI 1', // causes grouping/merge under ID 1
-              color: '#ff0000',
-            },
-          ],
-        },
-      ],
+      type: 'aoi.put',
+      put: [],
+      remove: ['AOI 1'],
     }, {
       source: 'scarf.11.modal',
       chainId: 42,
     })
 
-    // Simulate the engine's getAois return post-grouping (AOI 0 is merged/gone, only AOI 1 remains)
+    // After the delete only AOI 2 is left, at slot 0.
     engineMocks.getAois.mockImplementation((engine, stimulusId) => {
       if (stimulusId === 1) {
         return [
-          { id: 1, originalName: 'AOI 1', displayedName: 'AOI 1', color: '#00ff00' },
+          { id: 0, originalName: 'AOI 2', displayedName: 'AOI 2', color: '#00ff00' },
         ]
       }
       return []
@@ -304,8 +293,8 @@ describe('workspaceCommandRegistry', () => {
 
     const dispatch = executeOnce(gridStore, command)
 
-    // a0 is removed
-    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, ['a1', 'ac7']))
+    // a0 (AOI 1) goes; a1 (AOI 2) is a0 now.
+    expect(dispatch).toHaveBeenCalledWith(highlightCleanup(11, [aoi(0), category(7)]))
   })
 
   it('does NOT clear AOI highlights on cosmetic rename (no grouping change)', () => {
@@ -315,25 +304,14 @@ describe('workspaceCommandRegistry', () => {
         settings: {
           stimulusId: 1,
           participantSelectionId: 1,
-          highlights: ['a0', 'a1', 'ac7'],
+          highlights: [aoi(0), aoi(1), category(7)],
         },
       }),
     ])
     const command = createChainedCommand({
-      type: 'updateAois',
-      updates: [
-        {
-          stimulusId: 1,
-          aois: [
-            {
-              id: 0,
-              originalName: 'AOI 0',
-              displayedName: 'Renamed AOI 0', // cosmetic rename
-              color: '#ff0000',
-            },
-          ],
-        },
-      ],
+      type: 'aoi.put',
+      put: [{ name: 'Renamed AOI 1', color: '#FF0000', countBy: 'given', was: 'AOI 1' }], // every slot stays
+      remove: [],
     }, {
       source: 'scarf.11.modal',
       chainId: 42,
@@ -343,8 +321,8 @@ describe('workspaceCommandRegistry', () => {
     engineMocks.getAois.mockImplementation((engine, stimulusId) => {
       if (stimulusId === 1) {
         return [
-          { id: 0, originalName: 'AOI 0', displayedName: 'Renamed AOI 0', color: '#ff0000' },
-          { id: 1, originalName: 'AOI 1', displayedName: 'AOI 1', color: '#00ff00' },
+          { id: 0, originalName: 'Renamed AOI 1', displayedName: 'Renamed AOI 1', color: '#ff0000' },
+          { id: 1, originalName: 'AOI 2', displayedName: 'AOI 2', color: '#00ff00' },
         ]
       }
       return []
@@ -362,7 +340,7 @@ describe('workspaceCommandRegistry', () => {
         settings: {
           stimulusId: 1,
           participantSelectionId: 1,
-          highlights: ['a0'],
+          highlights: [aoi(0)],
         },
       }),
     ])
@@ -372,8 +350,9 @@ describe('workspaceCommandRegistry', () => {
     // 1. Undo-redo operation
     registry.execute(
       createChainedCommand({
-        type: 'updateAois',
-        updates: [{ stimulusId: 1, aois: [] }],
+        type: 'aoi.put',
+        put: [],
+        remove: ['AOI 1'],
       }, {
         source: 'undo.scarf.11.modal',
         chainId: 43,
@@ -387,8 +366,9 @@ describe('workspaceCommandRegistry', () => {
     // 2. Non-root command
     registry.execute(
       createChainedCommand({
-        type: 'updateAois',
-        updates: [{ stimulusId: 1, aois: [] }],
+        type: 'aoi.put',
+        put: [],
+        remove: ['AOI 2'],
       }, {
         source: 'scarf.11.modal',
         chainId: 44,
@@ -409,7 +389,7 @@ describe('workspaceCommandRegistry', () => {
       settings: {
         stimulusId: 1,
         participantSelectionId: 1,
-        highlights: ['a0', 'ac7'],
+        highlights: [aoi(0), category(7)],
       },
     })
     
@@ -438,14 +418,14 @@ describe('workspaceCommandRegistry', () => {
 
     // Stimulus changed to 2, highlights cleared of a0
     expect(items[0].settings.stimulusId).toBe(2)
-    expect(items[0].settings.highlights).toEqual(['ac7'])
+    expect(items[0].settings.highlights).toEqual([category(7)])
 
     // Execute undo
     expect(undo()).not.toBeNull()
 
-    // Restored back to stimulus 1 and highlights ['a0', 'ac7']
+    // Restored back to stimulus 1 and highlights [aoi(0), category(7)]
     expect(items[0].settings.stimulusId).toBe(1)
-    expect(items[0].settings.highlights).toEqual(['a0', 'ac7'])
+    expect(items[0].settings.highlights).toEqual([aoi(0), category(7)])
   })
 
   it('undo of a bulk stimulus change restores each item to its OWN prior value in one step', () => {

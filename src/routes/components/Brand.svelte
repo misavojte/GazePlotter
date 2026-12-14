@@ -1,26 +1,9 @@
 <script lang="ts">
-  import type { Action } from 'svelte/action'
-  import type { TooltipActionOptions } from '$lib'
-
   /**
    * The GazePlotter mark and name, linking home, followed by the running
-   * version and its release month, linking to its changelog entry. One
-   * markup for the app and the docs bar, so both read as the same product.
+   * version and its release month, linking to its changelog entry: the
+   * docs bar's lockup.
    */
-  interface Props {
-    /** The app page has no other heading, so its brand is the h1. */
-    heading?: boolean
-    /** The app's tooltip; without it (the docs) the version keeps a native one. */
-    tooltip?: Action<HTMLElement, TooltipActionOptions>
-  }
-
-  let { heading = false, tooltip }: Props = $props()
-
-  const versionTooltip: Action<HTMLElement, TooltipActionOptions> = (
-    node,
-    options
-  ) => tooltip?.(node, options)
-
   const version = __APP_VERSION__
   const changelogHref = `/docs/changelog#${version.replace(/\./g, '')}`
   const versionHint = `See what changed in version ${version}`
@@ -33,15 +16,12 @@
 <div class="lockup">
   <a class="brand" href="/" aria-label="GazePlotter app">
     <img src="/logos/gazeplotter.svg" width="22" height="22" alt="" />
-    <svelte:element this={heading ? 'h1' : 'span'} class="brand-name"
-      >GazePlotter</svelte:element
-    >
+    <span class="brand-name">GazePlotter</span>
   </a>
   <a
     class="version"
     href={changelogHref}
-    title={tooltip ? undefined : versionHint}
-    use:versionTooltip={{ content: versionHint, position: 'bottom' }}
+    title={versionHint}
     ><span class="version-text">v{version}, {released}</span></a
   >
 </div>
@@ -116,10 +96,22 @@
     color: var(--c-black);
   }
 
-  /* Narrow screens keep the mark and name, dropping the edition. */
+  /* Narrow screens keep the mark and name, dropping the edition; phones keep
+     the mark alone, which still leads home. */
   @media (max-width: 640px) {
     .version {
       display: none;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .brand-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
     }
   }
 </style>

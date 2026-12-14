@@ -46,7 +46,9 @@ describe('metric words: every projection of every metric survives print and pars
       const param = meta.params.find(p => p.type === 'boolean' || p.type === 'enum')
       if (param) {
         const other = param.type === 'boolean' ? !param.default : param.options!.find(o => o.value !== param.default)!.value
-        variants.push([`${name} ${param.id}=${other}`, make({ params: { [param.id]: other } })])
+        // Only where the switched param still takes the scope (a switch may rule one out: `ParamDef.whenOn`).
+        if (!projection || recipeSupports(recipe, projection, { [param.id]: other }) === true)
+          variants.push([`${name} ${param.id}=${other}`, make({ params: { [param.id]: other } })])
       }
       const leaf = projection && (projection.kind === 'windowed' ? projection.inner : projection)
       if (meta.sampleSummary && leaf && isSummaryLeafKind(leaf.kind) && projection)
@@ -77,7 +79,7 @@ describe('metric words: reading', () => {
       'metric m = fixationDuration of any fixation stat median across mean'
     )
     expect(entryOf('metric s = transitionCount mode=visit of total sum excluding self-transitions across sum').normal).toBe(
-      'metric s = transitionCount mode=visit skip_no_aoi=false of total sum excluding self-transitions across sum'
+      'metric s = transitionCount mode=visit no_aoi=keep of total sum excluding self-transitions across sum'
     )
     expect(entryOf('metric w = fixationCount of any fixation window 1000 ms').normal).toContain('window 1000ms step 1000ms across')
     expect(entryOf('metric d=fixationDuration of aoi Logo').normal).toBe('metric d = fixationDuration of aoi Logo stat mean across mean')
@@ -102,7 +104,7 @@ describe('metric words: reading', () => {
     expect(errorOf('metric m = fixationDuration of aoi window')).toContain("window is a keyword: write the name in quotes, aoi 'window'")
     expect(errorOf('metric m = fixationDuration of aoi')).toContain("aoi needs an AOI's name")
     // A position is refused: a merge or a replay would point it at another AOI, and say nothing.
-    expect(errorOf('metric m = fixationDuration of aoi #3')).toContain('#3 is a position, and positions change when AOIs are merged or files are replayed: name the AOI')
+    expect(errorOf('metric m = fixationDuration of aoi #3')).toContain('#3 is a position, and positions change when AOIs are joined or files are replayed: name the AOI')
     expect(entryOf('metric m = transitionCount of from A to B').entry.projection).toMatchObject({ kind: 'matrix-cell', fromAoi: { name: 'A' }, toAoi: { name: 'B' } })
     expect(entryOf('metric m = transitionCount of from A').entry.projection).toMatchObject({ kind: 'matrix-row' })
     expect(entryOf('metric m = transitionCount of to A').entry.projection).toMatchObject({ kind: 'matrix-col' })
@@ -164,13 +166,33 @@ describe('metric words: what the reviewers found', () => {
   })
 
   it('takes a parameter as a value of its type, or says what it is', () => {
-    expect(errorOf('metric a = transitionCount skip_no_aoi=yes')).toBe('skip_no_aoi is true or false, not yes')
+    expect(errorOf('metric a = transitionCount no_aoi=true')).toBe('no_aoi is one of keep, skip_outside, skip, not true')
     expect(errorOf('metric a = transitionCount mode=banana')).toBe('mode is one of fixation, visit, not banana')
     expect(errorOf('metric a = transitionProbability step=abc')).toBe('step is a whole number from 1 to 10, not abc')
     expect(errorOf('metric a = transitionProbability step=20')).toBe('step is a whole number from 1 to 10, not 20')
     expect(errorOf('metric a = transitionProbability step=1.5')).toBe('step is a whole number from 1 to 10, not 1.5')
-    expect(errorOf('metric a = transitionCount stepp=2')).toBe('no parameter stepp (it has mode, skip_no_aoi)')
-    expect(entryOf('metric a = transitionCount skip_no_aoi=true mode=visit').normal).toContain('mode=visit skip_no_aoi=true')
+    expect(errorOf('metric a = transitionCount stepp=2')).toBe('no parameter stepp (it has mode, no_aoi)')
+    expect(entryOf('metric a = transitionCount no_aoi=skip mode=visit').normal).toContain('mode=visit no_aoi=skip')
+    // Accepted on every study; where Outside cannot occur it acts as keep.
+    expect(entryOf('metric a = rqaRec no_aoi=skip_outside').normal).toContain('no_aoi=skip_outside')
+  })
+
+  it('refuses a retired parameter, naming the form that replaced it', () => {
+    expect(errorOf('metric r = rqaRec include_no_aoi=true')).toBe('include_no_aoi=true is now written no_aoi=keep')
+    expect(errorOf('metric r = rqaRec include_no_aoi=false')).toBe('include_no_aoi=false is now written no_aoi=skip')
+    expect(errorOf('metric t = transitionCount skip_no_aoi=true')).toBe('skip_no_aoi=true is now written no_aoi=skip')
+    expect(errorOf('metric t = transitionCount skip_no_aoi=false')).toBe('skip_no_aoi=false is now written no_aoi=keep')
+    expect(errorOf('metric t = transitionCount skip_no_aoi=yes')).toBe('skip_no_aoi is now written no_aoi (one of keep, skip_outside, skip)')
+    // A metric without the new parameter never had the old one.
+    expect(errorOf('metric f = fixationDuration skip_no_aoi=true')).toBe('no parameter skip_no_aoi (it has none)')
+  })
+
+  it("a fresh default instance's line replays JSON-equal", () => {
+    for (const baseId of ['rqaRec', 'transitionCount', 'scanpathLevenshteinSimilarity', 'transitionSimilarity']) {
+      const inst = createMetricInstance({ id: 'x', baseId, label: 'x' })!
+      const back = createMetricInstance({ ...entryOf(printMetric(inst)).entry, id: 'x', label: 'x' })!
+      expect(JSON.stringify(back.params), baseId).toBe(JSON.stringify(inst.params))
+    }
   })
 
   it('needs an id, and takes any word as one, written back so that it reads again', () => {

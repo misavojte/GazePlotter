@@ -1,3 +1,4 @@
+import { joinAois, setGroups } from './helpers/aoiTable'
 /**
  * Formula-level verification for every registered metric. Each test uses a
  * small synthetic dataset and asserts the metric's output against a hand-
@@ -23,6 +24,7 @@ import {
   type GroupScope,
 } from '../src/lib/metrics'
 import { reduceNumeric } from '../src/lib/metrics/core/numeric'
+import { sharedRanges } from '../src/lib/data/engine/timeRange'
 
 const STIM = 1
 const PID = 0
@@ -44,7 +46,7 @@ const ABAB_SEQUENCE = [
   [300, 400, 0, 2],
 ]
 
-// Slot layout (2 AOIs): 0=AOI1, 1=AOI2, 2=noAoi, 3=anyFixation
+// Slot layout (2 AOIs): 0=AOI1, 1=AOI2, 2=noAoi, 3=outside, 4=anyFixation
 
 /**
  * Engine factory for high-AOI-cardinality stress tests. Generates `n` AOIs
@@ -101,7 +103,7 @@ describe('absoluteTime — Σ of fixation durations on the AOI', () => {
     expect(result[0]).toBe(200)
     expect(result[1]).toBe(200)
     expect(result[2]).toBe(0)
-    expect(result[3]).toBe(300)
+    expect(result[4]).toBe(300)
   })
 })
 
@@ -121,7 +123,7 @@ describe('relativeTime — (absolute / total fixation time) × 100', () => {
     expect(result[0]).toBeCloseTo(100 / 3, 6)
     expect(result[1]).toBeCloseTo(100 / 3, 6)
     expect(result[2]).toBeCloseTo(100 / 3, 6)
-    expect(result[3]).toBe(100)
+    expect(result[4]).toBe(100)
     expect(result[0] + result[1] + result[2]).toBeCloseTo(100, 6)
   })
 
@@ -134,7 +136,7 @@ describe('relativeTime — (absolute / total fixation time) × 100', () => {
     expect(result[0]).toBe(100)
     expect(result[1]).toBe(100)
     expect(result[2]).toBe(0)
-    expect(result[3]).toBe(100)
+    expect(result[4]).toBe(100)
   })
 
   it('zero fixations → NaN (0/0 is undefined, not a real 0%)', () => {
@@ -143,7 +145,7 @@ describe('relativeTime — (absolute / total fixation time) × 100', () => {
     const engine = makeSingleParticipantEngine([])
     const result = values(query(inst('relativeTime'), makeScope(engine)))
     expect(result[0]).toBeNaN()
-    expect(result[3]).toBeNaN()
+    expect(result[4]).toBeNaN()
   })
 })
 
@@ -163,7 +165,7 @@ describe('fixationCount — count of fixations landing in AOI', () => {
     expect(result[0]).toBe(2)
     expect(result[1]).toBe(2)
     expect(result[2]).toBe(1)
-    expect(result[3]).toBe(4)
+    expect(result[4]).toBe(4)
   })
 })
 
@@ -183,7 +185,7 @@ describe('fixationDuration — mean of per-fixation durations on AOI', () => {
     expect(result[0]).toBe(200)
     expect(result[1]).toBe(200)
     expect(Number.isNaN(result[2])).toBe(true)
-    expect(result[3]).toBe(200)
+    expect(result[4]).toBe(200)
   })
 })
 
@@ -355,7 +357,7 @@ describe('visitDuration — mean sum-of-durations per visit', () => {
       const engine = makeSingleParticipantEngine(segments)
       const samples = queryIndividualsAllSlots(inst('visitDuration'), makeScope(engine))!
       const anyFixation = samples[samples.length - 1]
-      const totalFixationTime = values(query(inst('absoluteTime'), makeScope(engine)))[3]
+      const totalFixationTime = values(query(inst('absoluteTime'), makeScope(engine)))[4]
       expect(
         anyFixation.reduce((a, b) => a + b, 0),
         `any-fixation visits did not tile the scan on "${name}"`
@@ -370,7 +372,7 @@ describe('visitDuration — mean sum-of-durations per visit', () => {
     const engine = makeSingleParticipantEngine([[100, 100, 0, 1]])
     const result = values(query(inst('visitDuration'), makeScope(engine)))
     expect(result[0]).toBe(0) // AOI1 visit dwell = 0 (recorded)
-    expect(result[3]).toBe(0) // anyFixation = 0 (counted), not NaN
+    expect(result[4]).toBe(0) // anyFixation = 0 (counted), not NaN
   })
 })
 
@@ -388,7 +390,7 @@ describe('timeToFirstFixation — segment start of first fixation on AOI', () =>
     expect(result[0]).toBe(50)
     expect(Number.isNaN(result[1])).toBe(true)
     expect(result[2]).toBe(0)
-    expect(result[3]).toBe(0)
+    expect(result[4]).toBe(0)
   })
 })
 
@@ -473,18 +475,18 @@ describe('rqaLam — LAM% = 100 × (HL + VL) / (2R); for symmetric matrix equals
 describe('transitionCount — count of AOI transitions (fixation pairs or visit changes)', () => {
   it('fixation mode: every consecutive pair counts', () => {
     // Fixations: AOI1, AOI1, AOI2. 2 consecutive pairs: AOI1→AOI1, AOI1→AOI2.
-    // Matrix size = 3 (2 AOIs + outside). Row-major [from × size + to].
-    //   AOI1→AOI1 (0→0): matrix[0*3+0] = 1
-    //   AOI1→AOI2 (0→1): matrix[0*3+1] = 1
+    // Matrix size = 4 (2 AOIs, No AOI, Outside): index = slot. Row-major [from × size + to].
+    //   AOI1→AOI1 (0→0): matrix[0*4+0] = 1
+    //   AOI1→AOI2 (0→1): matrix[0*4+1] = 1
     const engine = makeSingleParticipantEngine([
       [0, 100, 0, 1],
       [100, 200, 0, 1],
       [200, 300, 0, 2],
     ])
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    expect(result[0 * 3 + 0]).toBe(1) // AOI1 → AOI1 (consecutive same)
-    expect(result[0 * 3 + 1]).toBe(1) // AOI1 → AOI2
-    expect(result[1 * 3 + 0]).toBe(0) // AOI2 → AOI1 (didn't happen)
+    expect(result[0 * 4 + 0]).toBe(1) // AOI1 → AOI1 (consecutive same)
+    expect(result[0 * 4 + 1]).toBe(1) // AOI1 → AOI2
+    expect(result[1 * 4 + 0]).toBe(0) // AOI2 → AOI1 (didn't happen)
   })
 
   it('visit mode: AOI-stable consecutive pairs are skipped', () => {
@@ -496,8 +498,8 @@ describe('transitionCount — count of AOI transitions (fixation pairs or visit 
       [200, 300, 0, 2],
     ])
     const result = values(query(inst('transitionCount', { mode: 'visit' }), makeScope(engine)))
-    expect(result[0 * 3 + 0]).toBe(0) // no self-transition in visit mode
-    expect(result[0 * 3 + 1]).toBe(1) // AOI1 → AOI2 (the real transition)
+    expect(result[0 * 4 + 0]).toBe(0) // no self-transition in visit mode
+    expect(result[0 * 4 + 1]).toBe(1) // AOI1 → AOI2 (the real transition)
   })
 
   it('reduction sum (the extensive default for counts) — queryGroup adds per-participant counts', () => {
@@ -512,12 +514,12 @@ describe('transitionCount — count of AOI transitions (fixation pairs or visit 
     const groupScope: GroupScope = {
       engine: engine,
       stimulusId: STIM,
-      participantIds: [0, 1],
+      ranges: sharedRanges([0, 1]), range: {},
     }
     const result = queryGroup(inst('transitionCount', { mode: 'fixation' }), groupScope)
     expect(result.shape).toBe('aoi-pair-matrix')
     if (result.shape !== 'aoi-pair-matrix') throw new Error('expected pair matrix')
-    expect(result.matrix[0 * 3 + 1]).toBe(2)
+    expect(result.matrix[0 * 4 + 1]).toBe(2)
   })
 })
 
@@ -530,7 +532,7 @@ describe('queryGroup — aggregate-aoi reduces each participant\'s own extreme',
     [[0, 100, 0, 1], [100, 200, 0, 1], [200, 300, 0, 1], [300, 400, 0, 2]],
     [[0, 100, 0, 2], [100, 200, 0, 2], [200, 300, 0, 2], [300, 400, 0, 1]],
   ])
-  const groupScope: GroupScope = { engine, stimulusId: STIM, participantIds: [0, 1] }
+  const groupScope: GroupScope = { engine, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} }
   const mostFixated = (over: Partial<MetricInstance> = {}) =>
     testInstance('fixationCount', { kind: 'aggregate-aoi', reducer: 'max' }, over)
 
@@ -552,19 +554,19 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
   it('fixation mode: cascading A→B→C…→AOI130 produces 129 unique-pair transitions, each count 1', () => {
     // 130 unique AOIs, 130 fixations: fixation i lands in raw AOI (i+1).
     // raw id i+1 → slot i (aoiLookup), so transitions: 0→1, 1→2, …, 128→129.
-    // Matrix size = 131 (130 AOIs + outside).
+    // Matrix size = 132 (130 AOIs, No AOI, Outside): index = slot.
     const N = 130
     const segs: number[][] = []
     for (let i = 0; i < N; i++) segs.push([i * 100, (i + 1) * 100, 0, i + 1])
     const engine = createWideEngine(N, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     for (let i = 0; i < N - 1; i++) {
       expect(result[i * size + (i + 1)]).toBe(1)
     }
     // No self-transitions, no reverse transitions.
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(N - 1)
   })
 
@@ -581,7 +583,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     segs.push([600, 700, 0, 2])
     const engine = createWideEngine(N, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N // outsideSlot index
     expect(result[0 * size + outside]).toBe(1)            // AOI1 → outside
     expect(result[outside * size + outside]).toBe(4)      // outside → outside  (CRITICAL)
@@ -609,7 +611,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     }
     const engine = createWideEngine(N, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N
 
     // (outside, outside) self-transitions = N - 1
@@ -636,13 +638,13 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
 
     // Total transitions: (N-1) AOI→outside + (N-1) outside→outside + (N-1) outside→AOI = 3(N-1)
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(3 * (N - 1))
   })
 
   it('fixation mode: AOI grouping by shared display name — 130 raw AOIs grouped into 65 reps', () => {
-    // 130 raw AOIs, paired so raw (2k-1) and raw (2k) share display name → both map to rep (2k-1).
-    // 65 unique reps total. We fire ONE fixation per raw AOI (all 130), alternating
+    // 130 raw AOIs, paired so raw (2k-1) and raw (2k) point at one AOI → both map to its slot k-1.
+    // 65 AOIs total. We fire ONE fixation per raw AOI (all 130), alternating
     // pair members (raw 1, then raw 2, then raw 3, raw 4, …). Both members of a pair
     // resolve to the same slot (k-1), so consecutive same-slot fixation pairs produce
     // a slot self-transition (k-1 → k-1). Pair transitions then jump to the next rep.
@@ -663,21 +665,14 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     for (let i = 1; i <= totalRaw; i++) {
       segs.push([(i - 1) * 100, i * 100, 0, i])
     }
-    // Object.assign keeps the DataEngine type while overriding the mapping.
-    const engine = Object.assign(
-      makeTestEngine([[], [segs]], {
-        aoiData: [[], aoiData],
-        aoiOrderVector: [[], order],
-      }),
-      {
-        // Simulate AoiGroupReader: each pair's first raw id is the rep.
-        // raw 1,2 → 1 ;  raw 3,4 → 3 ;  …  raw (2k-1), 2k → (2k-1).
-        getAoiMapping: (_s: number, rawId: number) =>
-          Math.floor((rawId - 1) / groupSize) * groupSize + 1,
-      }
-    )
+    // The fixture maps each raw id to the slot of the AOI its row points at:
+    // raw 1,2 → 0 ;  raw 3,4 → 1 ;  …  raw (2k-1), 2k → k-1.
+    const engine = makeTestEngine([[], [segs]], {
+      aoiData: [[], aoiData],
+      aoiOrderVector: [[], order],
+    })
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = numGroups + 1 // 66
+    const size = numGroups + 2 // 67
 
     // Self-transitions on the diagonal: every adjacent pair-member fires one
     for (let k = 0; k < numGroups; k++) {
@@ -688,7 +683,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
       expect(result[k * size + (k + 1)]).toBe(1)
     }
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(numGroups + (numGroups - 1)) // 65 + 64 = 129
   })
 
@@ -699,12 +694,12 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     for (let i = 0; i < N; i++) segs.push([i * 100, (i + 1) * 100, 0, i + 1])
     const engine = makeGroupedAoiEngine(names, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     for (let i = 0; i < N - 1; i++) {
       expect(result[i * size + (i + 1)]).toBe(1)
     }
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(N - 1)
   })
 
@@ -724,7 +719,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     }
     const engine = makeGroupedAoiEngine(names, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N
 
     // CRITICAL: the cell the user reports as zero in AdVolution
@@ -757,7 +752,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
 
     const engine = makeGroupedAoiEngine(names, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = numGroups + 1
+    const size = numGroups + 2
 
     for (let k = 0; k < numGroups; k++) {
       expect(result[k * size + k]).toBe(1)              // diagonal: pair self-transition
@@ -766,7 +761,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
       expect(result[k * size + (k + 1)]).toBe(1)        // forward jump to next rep
     }
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(numGroups + (numGroups - 1))
   })
 
@@ -788,7 +783,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
       [400, 500, 0, 25],
     ]
     const engine = makeGroupedAoiEngine(names, segs)
-    engine.metadata!.aois.selections = [{ id: 7, name: 'Keep', names: keptNames }]
+    setGroups(engine, [{ id: 7, name: 'Keep', members: keptNames }])
     const result = values(
       query(inst('transitionCount', { mode: 'fixation' }), {
         ...makeScope(engine),
@@ -798,7 +793,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
 
     // Selected AOI count = 40 - 11 (dropped) = 29; outside = 29.
     const selectedCount = keptNames.length
-    const size = selectedCount + 1
+    const size = selectedCount + 2
     const outside = selectedCount
 
     // Slots follow the narrowed order (raws 1..9, 21..40):
@@ -814,7 +809,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     expect(result[slot5 * size + slot25]).toBe(0)
 
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(4) // 1 + 2 + 1
   })
 
@@ -848,7 +843,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     }
     const engine = makeGroupedAoiEngine(names, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N
     expect(result[outside * size + outside]).toBe(expectedOutsideSelf)
     let aoiToOutSum = 0
@@ -885,13 +880,13 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     segs[1][3] = 1
     const engine = makeGroupedAoiEngine(names, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N
     expect(result[0 * size + 0]).toBe(1)            // AOI1 → AOI1
     expect(result[0 * size + outside]).toBe(1)      // AOI1 → outside
     expect(result[outside * size + outside]).toBe(1) // outside → outside
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(3)
   })
 
@@ -918,27 +913,25 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
 
     // Phase 1: three distinct AOIs.
     const before = values(query(fixCount, makeScope(engine)))
-    // slots 0..2 = AOIs, 3 = noAoi, 4 = anyFixation. Counts: [2, 1, 1, 0, 4].
+    // slots 0..2 = AOIs, 3 = noAoi, 4 = outside, 5 = anyFixation. Counts: [2, 1, 1, 0, 0, 4].
     expect(before[0]).toBe(2)
     expect(before[1]).toBe(1)
     expect(before[2]).toBe(1)
     expect(before[3]).toBe(0)
 
-    // Phase 2: rename 'AOI 2' to 'AOI 1' (displayed-name merge into raw 1's
-    // group). In production, the modal commit mutates metadata then calls
-    // _aoiGroupReader.updateMap(metadata). We mimic that here directly.
-    ;(engine.metadata!.aois.data[STIM][2] as string[])[1] = 'AOI 1'
-    engine.getAoiGroupReader()!.updateMap(engine.metadata as any)
+    // Phase 2: join 'AOI 2' into 'AOI 1' through the engine's AOI edit, as
+    // the join command does: raw 2 labels AOI 1, and AOI 2 leaves the catalog.
+    joinAois(engine, ['AOI 2'], 'AOI 1')
 
     const after = values(query(fixCount, makeScope(engine)))
     // AOI 2's fixation now counts into the merged 'AOI 1' group; the
-    // (now-2-group) layout is slots 0..1 = AOI 1 group, AOI 3; slot 2 = noAoi;
-    // slot 3 = anyFixation. Counts: [3, 1, 0, 4]. Length 4 (was 5).
-    expect(after.length).toBe(4)
-    expect(after[0]).toBe(3)            // AOI 1 group absorbs AOI 2's fixation
+    // (now-2-AOI) layout is slots 0..1 = AOI 1, AOI 3; slot 2 = noAoi;
+    // slot 3 = outside; slot 4 = anyFixation. Counts: [3, 1, 0, 0, 4]. Length 5 (was 6).
+    expect(after.length).toBe(5)
+    expect(after[0]).toBe(3)            // AOI 1 absorbs AOI 2's fixation
     expect(after[1]).toBe(1)            // AOI 3 (moved from slot 2 to slot 1)
     expect(after[2]).toBe(0)            // noAoi
-    expect(after[3]).toBe(4)            // anyFixation
+    expect(after[4]).toBe(4)            // anyFixation
   })
 
   it('STALE-CACHE REPRO: demo-loaded-first → AdVolution serves stale demo matrix', () => {
@@ -954,7 +947,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     // entry under that params key.
 
     // --- Phase 1: "demo" — 2 AOIs, view fixation transitions (NOT visit) ---
-    const engine: any = makeGroupedAoiEngine(
+    const engine = makeGroupedAoiEngine(
       ['AOI 1', 'AOI 2'],
       [
         [0, 100, 0, 1],
@@ -965,7 +958,7 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     const visInst = inst('transitionCount', { mode: 'visit' })
 
     const demoFix = values(query(fixInst, makeScope(engine)))
-    expect(demoFix.length).toBe(9) // 2 AOIs → 3×3
+    expect(demoFix.length).toBe(16) // 2 AOIs → 4×4 (AOIs, No AOI, Outside)
 
     // --- Phase 2: "AdVolution" — mutate the SAME engine object ---
     const advNames = Array.from({ length: 40 }, (_, i) => `AOI ${i + 1}`)
@@ -979,18 +972,17 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
       }
     }
     const advReplacement = makeGroupedAoiEngine(advNames, advSegs)
-    engine.metadata = advReplacement.metadata
-    engine.getReader = advReplacement.getReader
-    engine.getAoiGroupReader = advReplacement.getAoiGroupReader
-    engine.getAoiMapping = advReplacement.getAoiMapping
+    const advData = advReplacement.toDataType()
+    if (!advData) throw new Error('the replacement engine holds no data')
+    engine.loadDataset(advData)
 
     // Visit mode: NOT cached during phase 1 → fresh compute on AdVolution → correct.
     const advVis = values(query(visInst, makeScope(engine)))
-    expect(advVis.length, 'visit matrix is fresh').toBe(1681)
+    expect(advVis.length, 'visit matrix is fresh').toBe(1764)
 
     // Fixation mode: CACHED during phase 1 → returns stale demo matrix.
     const advFix = values(query(fixInst, makeScope(engine)))
-    expect(advFix.length, 'fixation matrix is stale (demo cached)').toBe(1681)
+    expect(advFix.length, 'fixation matrix is stale (demo cached)').toBe(1764)
   })
 
   it('fixation mode: pure No-AOI run produces N-1 outside self-transitions', () => {
@@ -1000,11 +992,11 @@ describe('transitionCount — 130-AOI cascade (high cardinality stress)', () => 
     for (let i = 0; i < 10; i++) segs.push([i * 100, (i + 1) * 100, 0])
     const engine = createWideEngine(N, segs)
     const result = values(query(inst('transitionCount', { mode: 'fixation' }), makeScope(engine)))
-    const size = N + 1
+    const size = N + 2
     const outside = N
     expect(result[outside * size + outside]).toBe(9)
     let total = 0
-    for (let i = 0; i < size * size; i++) total += result[i]
+    for (let i = 0; i < size * size; i++) if (Number.isFinite(result[i])) total += result[i]
     expect(total).toBe(9)
   })
 })
@@ -1018,12 +1010,12 @@ describe('fixationCount — 130-AOI cascade (high cardinality stress)', () => {
     for (let i = 0; i < N; i++) segs.push([i * 100, (i + 1) * 100, 0, i + 1])
     const engine = createWideEngine(N, segs)
     const result = values(query(inst('fixationCount'), makeScope(engine)))
-    // slots: 0..129 = AOIs, 130 = noAoi, 131 = anyFixation
+    // slots: 0..129 = AOIs, 130 = noAoi, 131 = outside, 132 = anyFixation
     for (let i = 0; i < N; i++) {
       expect(result[i]).toBe(1)
     }
     expect(result[N]).toBe(0)         // noAoi
-    expect(result[N + 1]).toBe(N)     // anyFixation
+    expect(result[N + 2]).toBe(N)     // anyFixation
   })
 
   it('counts N fixations into one AOI at slot index ≥ 32 (boundary for any 32-bit-shift assumption)', () => {
@@ -1037,7 +1029,7 @@ describe('fixationCount — 130-AOI cascade (high cardinality stress)', () => {
     const result = values(query(inst('fixationCount'), makeScope(engine)))
     expect(result[40]).toBe(20)
     expect(result[8]).toBe(0) // would be non-zero if (1 << 40) collapsed to (1 << 8)
-    expect(result[N + 1]).toBe(20)
+    expect(result[N + 2]).toBe(20)
   })
 })
 
@@ -1055,10 +1047,10 @@ describe('transitionDwellSum — Σ of pre-transition durations per AOI pair', (
       [300, 600, 0, 2],
     ])
     const result = values(query(inst('transitionDwellSum', { mode: 'fixation' }), makeScope(engine)))
-    expect(result[0 * 3 + 0]).toBe(100) // AOI1 → AOI1 (dur of first fixation)
-    expect(result[0 * 3 + 1]).toBe(200) // AOI1 → AOI2 (dur of second fixation)
-    expect(result[1 * 3 + 0]).toBe(0)
-    expect(result[1 * 3 + 1]).toBe(0)
+    expect(result[0 * 4 + 0]).toBe(100) // AOI1 → AOI1 (dur of first fixation)
+    expect(result[0 * 4 + 1]).toBe(200) // AOI1 → AOI2 (dur of second fixation)
+    expect(result[1 * 4 + 0]).toBe(0)
+    expect(result[1 * 4 + 1]).toBe(0)
   })
 
   it('visit mode: sums the whole preceding visit duration (merged consecutive same-AOI)', () => {
@@ -1073,8 +1065,8 @@ describe('transitionDwellSum — Σ of pre-transition durations per AOI pair', (
       [300, 600, 0, 2],
     ])
     const result = values(query(inst('transitionDwellSum', { mode: 'visit' }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBe(300)
-    expect(result[0 * 3 + 0]).toBe(0) // no AOI1→AOI1 visit-transition
+    expect(result[0 * 4 + 1]).toBe(300)
+    expect(result[0 * 4 + 0]).toBe(0) // no AOI1→AOI1 visit-transition
   })
 })
 
@@ -1088,12 +1080,12 @@ describe('transitionRelativeFrequency — per-cell share of participant total, i
     //   matrix[1,0] = 1/3 × 100 = 33.33
     const engine = makeSingleParticipantEngine(ABAB_SEQUENCE)
     const result = values(query(inst('transitionRelativeFrequency', { mode: 'fixation' }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBeCloseTo(66.6666, 3)
-    expect(result[1 * 3 + 0]).toBeCloseTo(33.3333, 3)
-    expect(result[0 * 3 + 0]).toBe(0)
-    expect(result[1 * 3 + 1]).toBe(0)
-    // All cells together must sum to 100%.
-    const sum = result.reduce((a, b) => a + b, 0)
+    expect(result[0 * 4 + 1]).toBeCloseTo(66.6666, 3)
+    expect(result[1 * 4 + 0]).toBeCloseTo(33.3333, 3)
+    expect(result[0 * 4 + 0]).toBe(0)
+    expect(result[1 * 4 + 1]).toBe(0)
+    // All cells that hold a value together sum to 100% (Outside has none without a picture).
+    const sum = result.filter(Number.isFinite).reduce((a, b) => a + b, 0)
     expect(sum).toBeCloseTo(100, 3)
   })
 
@@ -1114,21 +1106,21 @@ describe('transitionProbability — row-normalised Markov transition matrix, in 
     //   Row 1 (from AOI2, 1 out-transition, to AOI1):        matrix[1,0] = 100%.
     const engine = makeSingleParticipantEngine(ABAB_SEQUENCE)
     const result = values(query(inst('transitionProbability', { mode: 'fixation', step: 1 }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBe(100)
-    expect(result[1 * 3 + 0]).toBe(100)
-    expect(result[0 * 3 + 0]).toBe(0)
+    expect(result[0 * 4 + 1]).toBe(100)
+    expect(result[1 * 4 + 0]).toBe(100)
+    expect(result[0 * 4 + 0]).toBe(0)
   })
 
   it('step=2: returns P² (arrive at column after 2 transitions)', () => {
-    // P = [[0, 1, 0], [1, 0, 0], [0, 0, 0]].
-    // P² = [[1, 0, 0], [0, 1, 0], [0, 0, 0]].  (×100 for percent output)
+    // P = [[0, 1, 0, 0], [1, 0, 0, 0], …] (the rest has no out-transition).
+    // P² = [[1, 0, 0, 0], [0, 1, 0, 0], …].  (×100 for percent output)
     //   From AOI1 after 2 transitions → back at AOI1 with 100%.
     //   From AOI2 after 2 transitions → back at AOI2 with 100%.
     const engine = makeSingleParticipantEngine(ABAB_SEQUENCE)
     const result = values(query(inst('transitionProbability', { mode: 'fixation', step: 2 }), makeScope(engine)))
-    expect(result[0 * 3 + 0]).toBe(100)
-    expect(result[1 * 3 + 1]).toBe(100)
-    expect(result[0 * 3 + 1]).toBe(0)
+    expect(result[0 * 4 + 0]).toBe(100)
+    expect(result[1 * 4 + 1]).toBe(100)
+    expect(result[0 * 4 + 1]).toBe(0)
   })
 
   it('emits NaN when no transitions exist at all', () => {
@@ -1146,10 +1138,10 @@ describe('transitionProbability — row-normalised Markov transition matrix, in 
       [100, 200, 0, 2],
     ])
     const result = values(query(inst('transitionProbability', { mode: 'fixation', step: 1 }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBe(100) // from AOI1 → AOI2 (real)
-    expect(result[1 * 3 + 0]).toBeNaN() // from AOI2: no out-transition
-    expect(result[1 * 3 + 1]).toBeNaN()
-    expect(result[1 * 3 + 2]).toBeNaN()
+    expect(result[0 * 4 + 1]).toBe(100) // from AOI1 → AOI2 (real)
+    expect(result[1 * 4 + 0]).toBeNaN() // from AOI2: no out-transition
+    expect(result[1 * 4 + 1]).toBeNaN()
+    expect(result[1 * 4 + 2]).toBeNaN()
   })
 })
 
@@ -1172,10 +1164,10 @@ describe('transitionDwellMean — per-cell mean of pre-transition dwell times', 
       [400, 600, 0, 1],
     ])
     const result = values(query(inst('transitionDwellMean', { mode: 'fixation' }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBe(100)
-    expect(result[1 * 3 + 0]).toBe(300)
-    expect(Number.isNaN(result[0 * 3 + 0])).toBe(true)
-    expect(Number.isNaN(result[1 * 3 + 1])).toBe(true)
+    expect(result[0 * 4 + 1]).toBe(100)
+    expect(result[1 * 4 + 0]).toBe(300)
+    expect(Number.isNaN(result[0 * 4 + 0])).toBe(true)
+    expect(Number.isNaN(result[1 * 4 + 1])).toBe(true)
   })
 
   it('averages across multiple transitions into the same cell', () => {
@@ -1189,7 +1181,7 @@ describe('transitionDwellMean — per-cell mean of pre-transition dwell times', 
       [300, 300, 0, 2],
     ])
     const result = values(query(inst('transitionDwellMean', { mode: 'fixation' }), makeScope(engine)))
-    expect(result[0 * 3 + 1]).toBe(150)
+    expect(result[0 * 4 + 1]).toBe(150)
   })
 })
 
@@ -1228,26 +1220,28 @@ describe('sampleSummary: the vector equals its own individuals, collapsed', () =
     // fixationDuration: one dot per fixation. visitDuration: one dot per
     // visit; abutting same-AOI fixations merge (0-400), and the any-fixation
     // slot's visits break at AOI-composition changes, tiling the whole scan
-    // (400 + 100 + 600 + 100 = 1200).
+    // (400 + 100 + 600 + 100 = 1200). Outside holds nothing: no medium.
     expect(queryIndividualsAllSlots(inst('fixationDuration'), makeScope(aoiEngine))).toEqual([
       [100, 300, 600],
       [100],
       [100],
+      [],
       [100, 300, 100, 600, 100],
     ])
     expect(queryIndividualsAllSlots(inst('visitDuration'), makeScope(aoiEngine))).toEqual([
       [400, 600],
       [100],
       [100],
+      [],
       [400, 100, 600, 100],
     ])
   })
 
   const STATS = ['mean', 'median', 'max', 'min'] as const
-  // Slot layout is [AOI1, AOI2, noAoi, anyFixation]; `pick-aoi` addresses only
+  // Slot layout is [AOI1, AOI2, noAoi, outside, anyFixation]; `pick-aoi` addresses only
   // the real AOIs, and the whole-stimulus slot has its own leaf (below).
   const AOI_SLOTS = 2
-  const ANY_FIXATION_SLOT = 3
+  const ANY_FIXATION_SLOT = 4
 
   const anyPick = (baseId: string, statistic: typeof STATS[number]) =>
     testInstance(baseId, { kind: 'pick-any-fixation', statistic })

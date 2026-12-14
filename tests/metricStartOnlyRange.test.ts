@@ -10,6 +10,8 @@ import { makeTestEngine } from './helpers/testEngine'
 import { query, queryBatch, type MetricInstance, type Scope } from '../src/lib/metrics'
 import { fillWindowFrame, type WindowFrame } from '../src/lib/metrics/core/dsl'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { wholeRecording } from '../src/lib/data/engine/timeRange'
+import { span } from './helpers/testEngine'
 
 const STIM = 1
 const START = 150
@@ -34,7 +36,6 @@ function engine(): DataEngine {
       ['Saccade', 'Saccade', '#111111'],
     ],
     eventData: [[], [['Music', 'Music', '#101010']]],
-    eventOrderVector: [[], [0]],
     // Music [120, 220] straddles Start.
     events: [[], [[[120, 100]]]],
   })
@@ -43,31 +44,31 @@ function engine(): DataEngine {
 const inst = (id: string, baseId: string, kind: string): MetricInstance =>
   ({ id, baseId, params: {}, label: '', projection: { kind } }) as MetricInstance
 
-function valuesOf(e: DataEngine, i: MetricInstance, scope: Partial<Scope>): number[] {
-  const r = query(i, { engine: e, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 0, ...scope })
-  return (r as { values: number[] }).values
+function valuesOf(e: DataEngine, i: MetricInstance, scope: Partial<Scope>): readonly number[] {
+  const r = query(i, { engine: e, stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
+  return (r as { values: readonly number[] }).values
 }
 
 describe('fillWindowFrame: Start-only range', () => {
   const frame = {} as WindowFrame
 
   it('clips a fixation straddling Start and reports its midpoint membership', () => {
-    expect(fillWindowFrame(frame, 100, 300, START, 0)).toBe(true)
+    expect(fillWindowFrame(frame, 100, 300, START, Infinity, 0)).toBe(true)
     expect(frame).toMatchObject({ windowStart: START, windowEnd: Infinity, start: START, end: 300, duration: 150 })
     // Midpoint 140 precedes Start: clipped in, but not a member.
-    expect(fillWindowFrame(frame, 100, 180, START, 0)).toBe(false)
+    expect(fillWindowFrame(frame, 100, 180, START, Infinity, 0)).toBe(false)
     expect(frame.duration).toBe(30)
   })
 
   it('leaves an unbounded scope untouched', () => {
-    expect(fillWindowFrame(frame, 100, 300, 0, 0)).toBe(true)
-    expect(frame).toMatchObject({ windowStart: 0, windowEnd: Infinity, start: 100, end: 300, duration: 200 })
+    expect(fillWindowFrame(frame, 100, 300, -Infinity, Infinity, 0)).toBe(true)
+    expect(frame).toMatchObject({ windowStart: -Infinity, windowEnd: Infinity, start: 100, end: 300, duration: 200 })
   })
 })
 
 describe('Start-only scope equals the bounded scope ending at the recording end', () => {
-  const startOnly = { timeStart: START, timeEnd: 0 }
-  const bounded = { timeStart: START, timeEnd: RECORDING_END }
+  const startOnly = { spans: span(START) }
+  const bounded = { spans: span(START, RECORDING_END) }
 
   it('fixation scan: counts by midpoint, clips dwell', () => {
     const e = engine()
@@ -123,44 +124,44 @@ describe('zero-length segments on range edges', () => {
   const count = (segs: number[][], baseId: string, kind: string, scope: Partial<Scope>) =>
     valuesOf(one(segs), inst(baseId, baseId, kind), scope)
   const scalarOf = (segs: number[][], baseId: string, scope: Partial<Scope>) =>
-    (query(inst(baseId, baseId, 'identity-scalar'), { engine: one(segs), stimulusId: STIM, participantId: 0, ...scope }) as { value: number }).value
-  const windowed = (segs: number[][], baseId: string, scope: Partial<Scope>): number[][] => {
+    (query(inst(baseId, baseId, 'identity-scalar'), { engine: one(segs), stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope }) as { value: number }).value
+  const windowed = (segs: number[][], baseId: string, scope: Partial<Scope>): readonly (readonly number[])[] => {
     const i = {
       ...inst(baseId, baseId, 'windowed'),
       projection: { kind: 'windowed', window: { windowSize: 540, stepSize: 540 }, inner: { kind: 'identity-aoi-vector' } },
     } as MetricInstance
-    const r = query(i, { engine: one(segs), stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 0, ...scope })
-    return (r as { vectors: number[][] }).vectors
+    const r = query(i, { engine: one(segs), stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
+    return (r as { vectors: readonly (readonly number[])[] }).vectors
   }
 
   it('an instant at the recording end belongs to a..R exactly like to a..0 (RQA)', () => {
     // Two fixations on AOI 1; the second is a zero-length one at the recording end 6827.
     const segs = [[6204, 6827, 0, 1], [6827, 6827, 0, 1]]
     for (const baseId of ['rqaDet', 'rqaLam']) {
-      expect(scalarOf(segs, baseId, { timeStart: 6287, timeEnd: 0 }), baseId).toBe(0)
-      expect(scalarOf(segs, baseId, { timeStart: 6287, timeEnd: 6827 }), baseId).toBe(0)
+      expect(scalarOf(segs, baseId, { spans: span(6287) }), baseId).toBe(0)
+      expect(scalarOf(segs, baseId, { spans: span(6287, 6827) }), baseId).toBe(0)
     }
   })
 
   it('a lone zero-length segment at 0 is counted by the whole-recording scope', () => {
-    // Slots: AOI1, AOI2, noAoi, anyFixation; categories: Fixation, Saccade.
-    expect(count([[0, 0, 0]], 'fixationCount', 'identity-aoi-vector', {})).toEqual([0, 0, 1, 1])
+    // Slots: AOI1, AOI2, noAoi, outside (absent without a picture), anyFixation; categories: Fixation, Saccade.
+    expect(count([[0, 0, 0]], 'fixationCount', 'identity-aoi-vector', {})).toEqual([0, 0, 1, Number.NaN, 1])
     expect(count([[0, 0, 0]], 'movementCount', 'identity-category-vector', {})).toEqual([1, 0])
     expect(count([[0, 0, 1]], 'movementCount', 'identity-category-vector', {})).toEqual([0, 1])
   })
 
   it('a one-instant recording is held by the range from its own start, wherever the clock starts', () => {
     // The same recording shifted to 5000: the range from its start still holds it.
-    expect(count([[5000, 5000, 0]], 'fixationCount', 'identity-aoi-vector', { timeStart: 5000 })).toEqual([0, 0, 1, 1])
-    expect(count([[5000, 5000, 0]], 'fixationCount', 'identity-aoi-vector', {})).toEqual([0, 0, 1, 1])
+    expect(count([[5000, 5000, 0]], 'fixationCount', 'identity-aoi-vector', { spans: span(5000) })).toEqual([0, 0, 1, Number.NaN, 1])
+    expect(count([[5000, 5000, 0]], 'fixationCount', 'identity-aoi-vector', {})).toEqual([0, 0, 1, Number.NaN, 1])
   })
 
   it('an instant on a cut is counted by exactly one half (window additivity)', () => {
     const fc = (segs: number[][], scope: Partial<Scope>) =>
       count(segs, 'fixationCount', 'identity-aoi-vector', scope).at(-1)
-    const whole = { timeStart: 6287, timeEnd: 11955 }
-    const left = { timeStart: 6287, timeEnd: 6827 }
-    const right = { timeStart: 6827, timeEnd: 11955 }
+    const whole = { spans: span(6287, 11955) }
+    const left = { spans: span(6287, 6827) }
+    const right = { spans: span(6827, 11955) }
     // At the recording end 6827 the instant goes to the half reaching it, not to the half starting there.
     const atEnd = [[6300, 6400, 0], [6827, 6827, 0]]
     expect([fc(atEnd, whole), fc(atEnd, left), fc(atEnd, right)]).toEqual([2, 2, 0])

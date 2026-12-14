@@ -4,7 +4,9 @@ import { PLOT_GROUPS } from '$lib/plots/groups'
 import { PLOT_GLYPHS } from '$lib/plots/glyphs'
 import { plotRegistry } from '$lib/plots/registry'
 import type { PlotType } from '$lib/workspace/grid/types'
-import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { buildDataTypeFromCsvEvents } from '$lib/data/ingest/formats/csvEvent'
+import { makeDataType } from './helpers/dataTypeFixtures'
 import { addablePlots } from '$lib/workspace/controls/addPlot'
 
 const allVisualizations = (): ControlVisualization[] =>
@@ -61,7 +63,7 @@ describe('add-visualization menu', () => {
     const added: string[] = []
     const actions = addVisualizationActions(
       [
-        { id: 'eventComparison', label: 'Event Comparison', detail: 'A metric per event channel', group: 'metric', unavailable: 'Needs event data' },
+        { id: 'eventComparison', label: 'Event Comparison', detail: 'A metric per event', group: 'metric', unavailable: 'Needs events.' },
         { id: 'scarf', label: 'Scarf Plot', detail: 'AOI sequence', group: 'sequence', keywords: 'sequence chart' },
       ],
       id => added.push(id)
@@ -70,7 +72,7 @@ describe('add-visualization menu', () => {
 
     const event = actions.find(a => a.label === 'Event Comparison')!
     expect(event.disabled).toBe(true)
-    expect(event.disabledReason).toBe('Needs event data')
+    expect(event.disabledReason).toBe('Needs events.')
 
     const scarf = actions.find(a => a.label === 'Scarf Plot')!
     expect(scarf.disabled).toBe(false)
@@ -79,17 +81,24 @@ describe('add-visualization menu', () => {
     expect(added).toEqual(['scarf'])
   })
 
-  it('marks Scanpath and Fixation Heatmap unavailable without fixation coordinates', () => {
-    const engine = {
-      hasCapabilities: (reqs: unknown[] = []) =>
-        reqs.every(r => (Array.isArray(r) ? r : [r]).some(k => k === 'segmented')),
-    } as unknown as DataEngine
+  it('marks the plots no trial can feed unavailable, with what they need and the way to get it', () => {
+    // Fixations without gaze points, no events.
+    const engine = new DataEngine()
+    engine.loadDataset(makeDataType([[[[0, 100, 0]]]]))
     const unavailable = addablePlots(engine).filter(v => v.unavailable).map(v => [v.id, v.unavailable])
     expect(unavailable).toEqual([
-      ['fixationHeatmap', 'Needs fixation coordinates'],
-      ['scanpath', 'Needs fixation coordinates'],
-      ['eventComparison', 'Needs event data'],
+      ['fixationHeatmap', 'Needs gaze positions.'],
+      ['scanpath', 'Needs gaze positions.'],
+      ['eventComparison', 'Needs events. Import the event files in Prepare, Events.'],
     ])
+  })
+
+  it('names eye movements, and the Classification page only when there are gaze samples to classify', () => {
+    const engine = new DataEngine()
+    engine.loadDataset(buildDataTypeFromCsvEvents([{ stimulus: 'S', participant: 'P', channel: 'Click', start: 10, duration: 0 }]).data)
+    const scarf = addablePlots(engine).find(v => v.id === 'scarf')
+    expect(scarf?.unavailable).toBe('Needs eye movements.')
+    expect(addablePlots(engine).find(v => v.id === 'eventComparison')?.unavailable).toBeUndefined()
   })
 
   it('gives every registered plot a group and a thumbnail', () => {

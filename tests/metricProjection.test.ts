@@ -73,65 +73,80 @@ describe('identityFor', () => {
   })
 })
 
+// Three AOIs: [Nav, CTA, Hero, No AOI, Outside, Any fixation].
+const SLOTS = { totalSlots: 6, noAoiSlot: 3, outsideSlot: 4, anyFixationSlot: 5, entries: [3, 4] }
+const ctx = (rawValues: number[]) => ({ aoiNames: AOIS, slots: SLOTS, rawValues })
+
 describe('applyProjection on aoi-vector', () => {
-  const raw = [10, 20, 30, 5, 65] // [AOI0, AOI1, AOI2, noAoi, anyFix]
+  const raw = [10, 20, 30, 5, 2, 67] // [AOI0, AOI1, AOI2, noAoi, outside, anyFix]
 
   it('pick-aoi by name', () => {
     const p: Projection = { kind: 'pick-aoi', aoiRef: { by: 'name', name: 'CTA' } }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
+    const out = applyProjection(p, ctx(raw))
     expect(out.values).toEqual([20])
     expect(out.refMissing).toBe(false)
   })
 
   it('pick-aoi missing name → NaN + refMissing flag', () => {
     const p: Projection = { kind: 'pick-aoi', aoiRef: { by: 'name', name: 'Nope' } }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
+    const out = applyProjection(p, ctx(raw))
     expect(Number.isNaN(out.values[0])).toBe(true)
     expect(out.refMissing).toBe(true)
   })
 
-  it('aggregate-aoi mean ignores noAoi + anyFixation slots', () => {
+  it('pick-any-fixation reads the layout\'s Any fixation slot', () => {
+    const out = applyProjection({ kind: 'pick-any-fixation' }, ctx(raw))
+    expect(out.values).toEqual([67])
+  })
+
+  it('aggregate-aoi mean ignores noAoi, outside + anyFixation slots', () => {
     const p: Projection = { kind: 'aggregate-aoi', reducer: 'mean' }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
+    const out = applyProjection(p, ctx(raw))
     expect(out.values).toEqual([20])
   })
 
   it('aggregate-aoi median', () => {
     const p: Projection = { kind: 'aggregate-aoi', reducer: 'median' }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: [1, 2, 100, 0, 103] })
+    const out = applyProjection(p, ctx([1, 2, 100, 0, 0, 103]))
     expect(out.values).toEqual([2])
   })
 })
 
 describe('applyProjection on aoi-pair-matrix', () => {
-  // side = 4 (AOIs.length + 1 outside). Flat row-major 0..15
-  const raw = Array.from({ length: 16 }, (_, i) => i)
+  // Index = slot: side 5 (3 AOIs, No AOI, Outside). Flat row-major 0..24.
+  const raw = Array.from({ length: 25 }, (_, i) => i)
 
-  it('diagonal yields aoi-vector', () => {
+  it('diagonal yields aoi-vector over every slot, Any fixation NaN', () => {
     const p: Projection = { kind: 'matrix-diagonal' }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    expect(out.values.slice(0, 3)).toEqual([0, 5, 10])
-    expect(out.values[3]).toBe(15)
+    const out = applyProjection(p, ctx(raw))
+    expect(out.values.slice(0, 5)).toEqual([0, 6, 12, 18, 24])
+    expect(out.values).toHaveLength(6)
+    expect(Number.isNaN(out.values[5])).toBe(true)
   })
 
   it('matrix-row by name', () => {
     const p: Projection = { kind: 'matrix-row', aoiRef: { by: 'name', name: 'CTA' } }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    expect(out.values.slice(0, 3)).toEqual([4, 5, 6])
-    expect(out.values[3]).toBe(7)
+    const out = applyProjection(p, ctx(raw))
+    expect(out.values.slice(0, 5)).toEqual([5, 6, 7, 8, 9])
   })
 
   it('matrix-col by slot', () => {
     const p: Projection = { kind: 'matrix-col', aoiRef: { by: 'slot', slot: 2 } }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    expect(out.values.slice(0, 3)).toEqual([2, 6, 10])
-    expect(out.values[3]).toBe(14)
+    const out = applyProjection(p, ctx(raw))
+    expect(out.values.slice(0, 5)).toEqual([2, 7, 12, 17, 22])
   })
 
   it('matrix-aggregate mean including diagonal', () => {
     const p: Projection = { kind: 'matrix-aggregate', reducer: 'mean' }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    expect(out.values[0]).toBeCloseTo(7.5)
+    const out = applyProjection(p, ctx(raw))
+    expect(out.values[0]).toBeCloseTo(12)
+  })
+
+  it('matrix-aggregate leaves absent rows and columns out', () => {
+    // Outside absent (NaN row and column): the mean is over the 4 × 4 cells.
+    const masked = raw.map((v, i) => (Math.floor(i / 5) === 4 || i % 5 === 4 ? Number.NaN : v))
+    const out = applyProjection({ kind: 'matrix-aggregate', reducer: 'mean' }, ctx(masked))
+    expect(out.values[0]).toBeCloseTo(9)
   })
 
   it('matrix-cell picks a single (from → to) cell', () => {
@@ -140,8 +155,8 @@ describe('applyProjection on aoi-pair-matrix', () => {
       fromAoi: { by: 'name', name: 'Nav' },
       toAoi:   { by: 'name', name: 'Hero' },
     }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    // row=0 (Nav), col=2 (Hero), side=4 → raw[0*4 + 2] = 2
+    const out = applyProjection(p, ctx(raw))
+    // row=0 (Nav), col=2 (Hero), side=5 → raw[0*5 + 2] = 2
     expect(out.values).toEqual([2])
     expect(out.refMissing).toBe(false)
   })
@@ -152,15 +167,15 @@ describe('applyProjection on aoi-pair-matrix', () => {
       fromAoi: { by: 'name', name: 'Nav' },
       toAoi:   { by: 'name', name: 'Nope' },
     }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
+    const out = applyProjection(p, ctx(raw))
     expect(Number.isNaN(out.values[0])).toBe(true)
     expect(out.refMissing).toBe(true)
   })
 
   it('matrix-aggregate sum excluding diagonal', () => {
     const p: Projection = { kind: 'matrix-aggregate', reducer: 'sum', exclude: 'diagonal' }
-    const out = applyProjection(p, { aoiNames: AOIS, rawValues: raw })
-    expect(out.values[0]).toBe(90) // 120 total − 30 diag
+    const out = applyProjection(p, ctx(raw))
+    expect(out.values[0]).toBe(240) // 300 total − 60 diag
   })
 })
 
@@ -171,7 +186,7 @@ describe('wrapper: applyProjection delegates to inner leaf', () => {
       window: { windowSize: 100, stepSize: 100 },
       inner: { kind: 'aggregate-aoi', reducer: 'mean' },
     }
-    const out = applyProjection(windowed, { aoiNames: AOIS, rawValues: [10, 20, 30, 5, 65] })
+    const out = applyProjection(windowed, ctx([10, 20, 30, 5, 0, 65]))
     expect(out.values).toEqual([20]) // mean of 10,20,30
   })
 })
@@ -200,7 +215,7 @@ describe('projectionToLabel', () => {
       window: { windowSize: 500, stepSize: 500 },
       inner: { kind: 'identity-scalar' },
     }
-    expect(projectionToLabel(p, 'ms')).toBe('500 ms window')
+    expect(projectionToLabel(p, 'ms')).toBe('500 ms bins')
   })
   it('sliding window: "<N> ms window, <S> ms step" (comma, not slash — / is for units)', () => {
     const p: Projection = {
@@ -208,7 +223,7 @@ describe('projectionToLabel', () => {
       window: { windowSize: 1000, stepSize: 100 },
       inner: { kind: 'identity-scalar' },
     }
-    expect(projectionToLabel(p, 'ms')).toBe('1000 ms window, 100 ms step')
+    expect(projectionToLabel(p, 'ms')).toBe('1000 ms bins, 100 ms step')
   })
   it('fixation-windowed RQA renders unit as "fix"', () => {
     const p: Projection = {
@@ -216,7 +231,7 @@ describe('projectionToLabel', () => {
       window: { windowSize: 20, stepSize: 1 },
       inner: { kind: 'identity-scalar' },
     }
-    expect(projectionToLabel(p, 'fixations')).toBe('20 fix window, 1 fix step')
+    expect(projectionToLabel(p, 'fixations')).toBe('20 fix bins, 1 fix step')
   })
   it('inner-leaf label joined with the window via "·"', () => {
     const p: Projection = {
@@ -224,9 +239,9 @@ describe('projectionToLabel', () => {
       window: { windowSize: 500, stepSize: 500 },
       inner: { kind: 'aggregate-aoi', reducer: 'max' },
     }
-    expect(projectionToLabel(p, 'ms')).toMatch(/max across AOIs · 500 ms window/)
+    expect(projectionToLabel(p, 'ms')).toMatch(/max across AOIs · 500 ms bins/)
     expect(projectionToLabel(p, 'ms', { aoiAggregate: { max: 'most-dwelled AOI' } }))
-      .toBe('most-dwelled AOI · 500 ms window')
+      .toBe('most-dwelled AOI · 500 ms bins')
   })
 })
 

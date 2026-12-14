@@ -1,6 +1,12 @@
 import type { SelectionsAxis, WorkspaceCommand } from './types'
+import { classifierLabel } from '$lib/data/eyeMovements/methods'
+import type { LibraryKey } from '$lib/data/libraries'
 import { shortcutLabel } from '../keys'
 import { defaultInstanceLabel, type MetricInstance } from '$lib/metrics'
+import { mediaLabel, type MediaVerb } from '$lib/data/media/mediaChange'
+import { mediaKindOf } from '$lib/data/media/stimulusMedia'
+import { NONE } from '$lib/data/parts/table'
+import { mediaWord, plural } from '$lib/data/library/format'
 
 /** Removal has no confirmation, so its toast names the way back. */
 const UNDO_HINT = `(${shortcutLabel('undo')} to undo)`
@@ -33,14 +39,28 @@ const SELECTIONS_LABELS: Record<SelectionsAxis, CommandLabels> = {
   stimulus: selectionsLabels('Stimulus'),
   category: selectionsLabels('Eye-movement'),
   event: selectionsLabels('Event'),
-  aoi: selectionsLabels('AOI', 'AOI'),
 }
 
-/** The participants and stimuli dialogs apply through one command, named per axis. */
-const RECONCILE_LABELS: Record<'stimulus' | 'participant', CommandLabels> = {
+/** Several edits of one library applied as one command, named per axis. */
+const AXIS_LABELS: Record<'stimulus' | 'participant' | 'aoi' | 'event' | 'category', CommandLabels> = {
   participant: { action: 'participants update', default: 'Participants updated' },
   stimulus: { action: 'stimuli update', default: 'Stimuli updated' },
+  aoi: { action: 'AOI update', default: 'AOIs updated' },
+  event: { action: 'events update', default: 'Events updated' },
+  category: { action: 'eye-movement types update', default: 'Eye-movement types updated' },
 }
+
+/** A library change is labelled by its library. */
+const LIBRARY_LABELS: Record<LibraryKey, CommandLabels> = {
+  participants: AXIS_LABELS.participant,
+  stimuli: AXIS_LABELS.stimulus,
+  categories: AXIS_LABELS.category,
+  channels: AXIS_LABELS.event,
+}
+
+/** An import adds an entry holding occurrences; a Delete adds only emptied cells. */
+const eventsPutLabels = (command: Extract<WorkspaceCommand, { type: 'events.put' }>): CommandLabels =>
+  command.add.every(entry => entry.occurrences.length === 0) ? { action: 'event deletion', default: 'Events deleted' } : { action: 'event import', default: 'Events added' }
 
 /** A settings edit that only switched stimuli (Alt+Up/Down, the Stimulus picker). */
 const STIMULUS_CHANGE_LABELS: CommandLabels = {
@@ -57,52 +77,26 @@ const isStimulusSwitch = (command: WorkspaceCommand): boolean =>
 
 /**
  * Registry mapping workspace command types to their human-readable labels.
- * `updateSelections` and `reconcileMerges` labels are per-axis (above).
+ * `updateSelections`, `applyAxisEdits` and `library.put` labels are per axis (above).
  */
 const WORKSPACE_COMMAND_LABELS: Record<
   Exclude<
     WorkspaceCommand['type'],
-    'updateSelections' | 'reconcileMerges' | 'applyAxisEdits' | 'removeGridItems' | 'duplicateGridItems'
+    'updateSelections' | 'library.put' | 'applyAxisEdits' | 'removeGridItems' | 'duplicateGridItems' | 'aoi.put' | 'events.put' | 'media.put' | 'classification.put'
   >,
   CommandLabels
 > = {
   // Data change commands
-  updateAois: { action: 'AOI update', default: 'AOIs updated' },
+  'aoi.order': { action: 'AOI reorder', default: 'AOIs reordered' },
+  'part.put': { action: 'AOI move', default: 'AOI names moved' },
+  'aoi.restore': { action: 'AOI update', default: 'AOIs updated' },
 
-  // Entity merge/update commands only ever run as children of `reconcileMerges`,
-  // whose (root) label is what the toast and undo/redo tooltips show — these
-  // never surface, so one generic entry per type suffices.
-  updateEntities: { action: 'update', default: 'Updated' },
-
-  updateEventData: { action: 'event data update', default: 'Event data updated' },
-
-  importEventData: { action: 'event import', default: 'Events added' },
-
-  updateEventChannels: {
-    action: 'event channels update',
-    default: 'Event channels updated',
-  },
-
-  updateStimulusMedia: {
-    action: 'reference media update',
-    default: 'Stimulus reference media updated',
-  },
-
-  updateNoAoiTreatment: {
-    action: 'No AOI treatment update',
-    default: 'No AOI treatment updated',
-  },
-
-  mergeEntities: { action: 'merge', default: 'Merged' },
-
-  unmergeEntities: { action: 'un-merge', default: 'Un-merged' },
+  'track.put': { action: 'AOI outline edit', default: 'AOI outlines updated' },
+  'track.edit': { action: 'AOI outline edit', default: 'AOI outline updated' },
+  'group.put': selectionsLabels('AOI', 'AOI'),
+  'noAoi.put': { action: 'No AOI update', default: 'No AOI updated' },
 
   noop: { action: '', default: '' },
-
-  updateCategories: {
-    action: 'eye-movement types update',
-    default: 'Eye-movement types updated',
-  },
 
   updateMetricInstances: {
     action: 'metric library update',
@@ -139,6 +133,42 @@ const WORKSPACE_COMMAND_LABELS: Record<
   },
 }
 
+/**
+ * A media change named by what it does and how many stimuli it reaches
+ * ("Undo attach pictures to 3 stimuli"): files it brings are attached, a
+ * mapping alone places, media left without a file remove it, else the start
+ * moved. Only the count is known here; Prepare's steps name the stimulus.
+ */
+function mediaPutLabels(command: Extract<WorkspaceCommand, { type: 'media.put' }>): CommandLabels {
+  const kinds = (command.files ?? []).flatMap(({ row }) => {
+    const kind = row ? mediaKindOf({ type: row.mime, name: row.name }) : null
+    return kind ? [kind] : []
+  })
+  const verb: MediaVerb =
+    kinds.length > 0
+      ? 'attach'
+      : command.mappings && !command.media
+        ? 'place'
+        : (command.media ?? []).every(({ row }) => row === null || row.file === NONE)
+          ? 'remove'
+          : 'start'
+  const label = mediaLabel(verb, kinds.length > 0 ? mediaWord(kinds) : 'picture or video', plural(command.stimuli, 'stimulus', 'stimuli'))
+  return { action: label.charAt(0).toLowerCase() + label.slice(1), default: label }
+}
+
+/** Named by the row picked: "Classification by I-VT, Fixation preset", "Classification by the files". */
+function classificationPutLabels(command: Extract<WorkspaceCommand, { type: 'classification.put' }>): CommandLabels {
+  const label = `Classification by ${classifierLabel(command.classification)}`
+  return { action: label.charAt(0).toLowerCase() + label.slice(1), default: label }
+}
+
+/** A put that only deletes says so; anything else it does is an update. */
+function aoiPutLabels(command: Extract<WorkspaceCommand, { type: 'aoi.put' }>): CommandLabels {
+  if (command.put.length > 0 || command.remove.length === 0) return { action: 'AOI update', default: 'AOIs updated' }
+  const noun = command.remove.length === 1 ? 'AOI' : 'AOIs'
+  return { action: `${noun} deletion`, default: `${noun} deleted` }
+}
+
 /** Removal and duplication act on a set of plots; the noun follows its size. */
 function gridSetLabels(
   command: Extract<WorkspaceCommand, { type: 'removeGridItems' | 'duplicateGridItems' }>
@@ -171,13 +201,23 @@ export function getCommandLabel(
   const labels =
     command.type === 'updateSelections'
       ? SELECTIONS_LABELS[command.axis]
-      : command.type === 'reconcileMerges' || command.type === 'applyAxisEdits'
-        ? RECONCILE_LABELS[command.axis]
+      : command.type === 'applyAxisEdits'
+        ? AXIS_LABELS[command.axis]
+        : command.type === 'library.put'
+          ? LIBRARY_LABELS[command.library]
         : isStimulusSwitch(command)
           ? STIMULUS_CHANGE_LABELS
           : command.type === 'removeGridItems' || command.type === 'duplicateGridItems'
             ? gridSetLabels(command)
-            : WORKSPACE_COMMAND_LABELS[command.type]
+            : command.type === 'aoi.put'
+              ? aoiPutLabels(command)
+              : command.type === 'events.put'
+                ? eventsPutLabels(command)
+                : command.type === 'media.put'
+                  ? mediaPutLabels(command)
+                  : command.type === 'classification.put'
+                    ? classificationPutLabels(command)
+                    : WORKSPACE_COMMAND_LABELS[command.type]
 
   if (!history) return labels.default
   if (!labels.action) return ''

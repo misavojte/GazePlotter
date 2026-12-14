@@ -6,6 +6,8 @@ import type {
 } from '$lib/workspace/commands'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands/utils'
 import type { GridConfig, GridItemPosition } from './types'
+import type { GridState } from './gridState.svelte'
+import { generateUniqueId } from '$lib/shared/uniqueId'
 
 // Narrowed by COMMAND: `apply` accepts the whole union, so naming the members
 // here is what still stops this layer reaching for the rest of it. A full
@@ -130,4 +132,22 @@ export function commitGridItemsDuplication(
     duplicateIds: live.map(commit => commit.duplicateId),
     source: getGridItemCommandSource(findGridItem(items, live[0].id)!),
   })
+}
+
+/**
+ * Duplicate a set (one plot or the selection) in one step; the copies become
+ * the selection. The copies land next to the originals, in one free area
+ * keeping their arrangement; a lone copy also opens its pane where the pane
+ * opens on selection (`openPane`).
+ */
+export function duplicateGridItems(
+  workspace: WorkspaceGridCommands,
+  grid: GridState,
+  ids: number[],
+  openPane: boolean
+): void {
+  const commits = ids.map(id => ({ id, duplicateId: generateUniqueId() }))
+  if (!commitGridItemsDuplication(workspace, grid.items, commits)) return
+  grid.setSelection(commits.map(commit => commit.duplicateId))
+  if (commits.length === 1 && openPane) grid.openPane(commits[0].duplicateId)
 }

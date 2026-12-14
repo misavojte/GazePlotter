@@ -1,19 +1,23 @@
 /**
- * The single validation entry point: a recipe plus a projection gives `true`
- * or a human-readable rejection reason. Layers, in order — raw-shape
- * compatibility, the windowing wrapper, slot refs, the reducer gates below,
- * then the author's own `rejects` hook.
+ * The single validation entry point: a recipe plus a projection (and, for an
+ * instance, its params) gives `true` or a human-readable rejection reason.
+ * Layers, in order: raw-shape compatibility, the windowing wrapper, slot
+ * refs, the reducer gates below, the leaves a boolean param rules out when on
+ * (`ParamDef.whenOn`), then the author's own `rejects` hook.
  *
  * Invalid combinations are hidden outright, with no warning copy.
  */
 import type { MetricRecipe } from './dsl'
 import {
   PROJECTION_LEAVES,
+  leafAoiRefs,
   leafOf,
   leafSummaryStatistic,
+  type LeafKind,
   type Projection,
 } from './projection'
 import { supportedMatrixReducers } from './measurement'
+import { paramIsOn, type ParamDef } from './params'
 
 export type ValidationResult = true | string
 
@@ -53,14 +57,7 @@ function checkReducer(
 
 /** Negative slot-index refs are never valid (bounds handled at apply time). */
 function checkSlotRefs(p: Projection): string | null {
-  const leaf = leafOf(p)
-  const refs =
-    leaf.kind === 'pick-aoi'    ? [leaf.aoiRef] :
-    leaf.kind === 'matrix-row'  ? [leaf.aoiRef] :
-    leaf.kind === 'matrix-col'  ? [leaf.aoiRef] :
-    leaf.kind === 'matrix-cell' ? [leaf.fromAoi, leaf.toAoi] :
-    []
-  for (const ref of refs) {
+  for (const ref of leafAoiRefs(leafOf(p))) {
     if (ref.by === 'slot' && ref.slot < 0) {
       return 'AOI slot reference must be non-negative.'
     }
@@ -68,9 +65,20 @@ function checkSlotRefs(p: Projection): string | null {
   return null
 }
 
+/** The boolean param among `defs` that is on under `params` and rules out leaf `kind` (`ParamDef.whenOn`); unset params read as their defaults. */
+export function leafRuledOutBy(
+  defs: readonly Pick<ParamDef<unknown>, 'id' | 'label' | 'type' | 'default' | 'whenOn'>[] | undefined,
+  kind: LeafKind,
+  params: Record<string, unknown> | undefined,
+): { id: string; label: string } | undefined {
+  return defs?.find(def => def.whenOn?.refusesLeaves?.includes(kind) && paramIsOn(def, params))
+}
+
 export function recipeSupports(
   recipe: MetricRecipe<any, any>,
   projection: Projection,
+  /** An instance's params; omitted, every param is at its default. */
+  params?: Record<string, unknown>,
 ): ValidationResult {
   const leaf = leafOf(projection)
   const def = PROJECTION_LEAVES[leaf.kind]
@@ -95,6 +103,9 @@ export function recipeSupports(
 
   const reducerReason = checkReducer(recipe, projection)
   if (reducerReason) return reducerReason
+
+  const ruledOutBy = leafRuledOutBy(recipe.params, leaf.kind, params)
+  if (ruledOutBy) return `Projection "${leaf.kind}" does not apply to "${recipe.id}" with "${ruledOutBy.label}" on.`
 
   const authorReason = recipe.rejects?.(projection)
   if (authorReason) return authorReason

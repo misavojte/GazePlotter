@@ -1,4 +1,4 @@
-import type { AoiAggregateLabels, OutputShape, WindowUnit } from './dsl'
+import type { AoiAggregateLabels, AoiSlotInfo, OutputShape, WindowUnit } from './dsl'
 import { reduceNumeric, type AoiReducer } from './numeric'
 import type { SummaryStatistic } from './params'
 
@@ -14,7 +14,7 @@ import type { SummaryStatistic } from './params'
  *   windowed × aoi-vector-leaf  → 'aoi-vector-timeseries'
  */
 
-type AoiRef =
+export type AoiRef =
   | { by: 'name'; name: string }
   | { by: 'slot'; slot: number }
 
@@ -114,10 +114,101 @@ export function inWindow(leaf: LeafProjection, window?: WindowSpec | null): Proj
   return window ? { kind: 'windowed', window, inner: leaf } : leaf
 }
 
+/** The fields of leaf type `L` that pick an AOI. */
+type AoiRefFields<L> = { [P in keyof L]-?: L[P] extends AoiRef ? P : never }[keyof L]
+
+/**
+ * Every leaf kind with the fields that pick an AOI. Typed so that a leaf, or
+ * a field on one, that picks an AOI fails to compile until it is listed: the
+ * AOI name registry renames these, and the slot checks read them.
+ */
+const LEAF_AOI_REFS: {
+  [K in LeafKind]: { [P in AoiRefFields<Extract<LeafProjection, { kind: K }>>]-?: true }
+} = {
+  'identity-scalar': {},
+  'identity-aoi-vector': {},
+  'identity-category-vector': {},
+  'identity-event-vector': {},
+  'identity-aoi-pair-matrix': {},
+  'identity-participant-pair-matrix': {},
+  'pick-aoi': { aoiRef: true },
+  'pick-category': {},
+  'pick-event': {},
+  'pick-any-fixation': {},
+  'aggregate-aoi': {},
+  'matrix-diagonal': {},
+  'matrix-row': { aoiRef: true },
+  'matrix-col': { aoiRef: true },
+  'matrix-cell': { fromAoi: true, toAoi: true },
+  'matrix-aggregate': {},
+}
+
+const isAoiRef = (value: unknown): value is AoiRef =>
+  typeof value === 'object' &&
+  value !== null &&
+  'by' in value &&
+  ((value.by === 'name' && 'name' in value && typeof value.name === 'string') ||
+    (value.by === 'slot' && 'slot' in value && typeof value.slot === 'number'))
+
+/** The AOIs a leaf picks, in field order. */
+export function leafAoiRefs(leaf: LeafProjection): AoiRef[] {
+  const refs: AoiRef[] = []
+  for (const field of Object.keys(LEAF_AOI_REFS[leaf.kind])) {
+    const ref: unknown = Reflect.get(leaf, field)
+    if (isAoiRef(ref)) refs.push(ref)
+  }
+  return refs
+}
+
+/** `projection` with every AOI it picks passed through `map`; the projection itself when none changes. */
+export function mapProjectionAoiRefs(projection: Projection, map: (ref: AoiRef) => AoiRef): Projection {
+  const leaf = leafOf(projection)
+  let next: LeafProjection = leaf
+  for (const field of Object.keys(LEAF_AOI_REFS[leaf.kind])) {
+    const ref: unknown = Reflect.get(leaf, field)
+    if (!isAoiRef(ref)) continue
+    const mapped = map(ref)
+    if (mapped !== ref) next = Object.assign({}, next, { [field]: mapped })
+  }
+  if (next === leaf) return projection
+  return projection.kind === 'windowed' ? { ...projection, inner: next } : next
+}
+
+/**
+ * `projection` with the eye-movement type or event channel it picks passed
+ * through `rename` (undefined: unchanged); the projection itself when none
+ * changes. Picks hold names, so a library rename or join rewrites them.
+ */
+export function mapProjectionPick(projection: Projection, axis: 'category' | 'event', rename: (name: string) => string | undefined): Projection {
+  const leaf = leafOf(projection)
+  let next: LeafProjection = leaf
+  if (axis === 'category' && leaf.kind === 'pick-category') {
+    const to = rename(leaf.categoryName)
+    if (to !== undefined && to !== leaf.categoryName) next = { ...leaf, categoryName: to }
+  } else if (axis === 'event' && leaf.kind === 'pick-event') {
+    const to = rename(leaf.eventName)
+    if (to !== undefined && to !== leaf.eventName) next = { ...leaf, eventName: to }
+  }
+  if (next === leaf) return projection
+  return projection.kind === 'windowed' ? { ...projection, inner: next } : next
+}
+
+/** `instances` with each projection passed through `map`, or null when none changes. */
+export function mapMetricProjections<T extends { projection: Projection }>(instances: readonly T[], map: (projection: Projection) => Projection): T[] | null {
+  let changed = false
+  const next = instances.map(instance => {
+    const projection = map(instance.projection)
+    if (projection === instance.projection) return instance
+    changed = true
+    return { ...instance, projection }
+  })
+  return changed ? next : null
+}
+
 /** The AOIs (by name), eye-movement type and event channel a projection names, as written, in that order. */
 export function namedReferences(p: Projection): { what: 'AOI' | 'eye-movement type' | 'event channel'; name: string }[] {
   const leaf = leafOf(p)
-  const aois = 'aoiRef' in leaf ? [leaf.aoiRef] : 'fromAoi' in leaf ? [leaf.fromAoi, leaf.toAoi] : []
+  const aois = leafAoiRefs(leaf)
   return [
     ...aois.flatMap(ref => (ref.by === 'name' ? [{ what: 'AOI' as const, name: ref.name }] : [])),
     ...('categoryName' in leaf ? [{ what: 'eye-movement type' as const, name: leaf.categoryName }] : []),
@@ -128,8 +219,10 @@ export function namedReferences(p: Projection): { what: 'AOI' | 'eye-movement ty
 // ─── Apply context + result ─────────────────────────────────────────────────
 
 export interface ApplyContext {
-  /** AOI display names in slot order. length = aoiCount (excluding outside/anyFixation). */
+  /** AOI display names in slot order. length = aoiCount (excluding No AOI, Outside and Any fixation). */
   aoiNames: readonly string[]
+  /** The slot layout the raw values are by: a vector has `totalSlots` values, a matrix a row and a column per slot before Any fixation. */
+  slots: AoiSlotInfo
   /** Raw finalize output for the current window. */
   rawValues: readonly number[]
   /**
@@ -216,7 +309,7 @@ export const PROJECTION_LEAVES: { [K in LeafKind]: LeafKindDef<K> } = {
   'identity-category-vector': identityLeaf('category-vector', 'id:cv',
     'Per eye-movement type', 'one value for each eye-movement type'),
   'identity-event-vector': identityLeaf('event-vector', 'id:ev',
-    'Per event channel', 'one value for each event channel'),
+    'Per event', 'one value for each event'),
   'identity-aoi-pair-matrix': identityLeaf('aoi-pair-matrix', 'id:m',
     'AOI matrix', 'every AOI-to-AOI pair'),
   'identity-participant-pair-matrix': identityLeaf('participant-pair-matrix', 'id:pm',
@@ -242,8 +335,8 @@ export const PROJECTION_LEAVES: { [K in LeafKind]: LeafKindDef<K> } = {
   'pick-event': {
     outputShape: 'scalar',
     rawShapes: ['event-vector'],
-    title: 'One channel',
-    hint: 'the value at one chosen event channel',
+    title: 'One event',
+    hint: 'the value at one chosen event',
     label:    (p) => `channel "${p.eventName}"`,
     cacheKey: (p) => `pickev:n=${p.eventName}${statisticKey(p.statistic)}`,
     apply:    (p, c) => pickAxisName(p.eventName, c),
@@ -392,8 +485,8 @@ export function projectionOutputShape(projection: Projection): OutputShape {
  * `'full'` adds HOW it is cut over time.
  *
  * Time-axis plots draw the window on the x axis and so ask for `'leaf'`.
- * Printing nothing at all used to drop the slice too, leaving two plots of
- * different AOIs wearing identical axis labels.
+ * There is no part that prints nothing: the slice always shows, so two plots
+ * of different AOIs never wear identical axis labels.
  */
 export type ProjectionLabelPart = 'leaf' | 'full'
 
@@ -421,16 +514,16 @@ export function projectionCacheKey(projection: Projection): string {
 // ─── Window label / key ─────────────────────────────────────────────────────
 
 /**
- * `"500 ms window"` when non-overlapping, `"1000 ms window, 100 ms step"` when
+ * `"500 ms bins"` when non-overlapping, `"1000 ms bins, 100 ms step"` when
  * sliding. Comma-separated, never slash: `/` is the IUPAC quantity/unit
  * separator in axis labels.
  */
 export function windowLabel(w: WindowSpec, unit: WindowUnit): string {
   const u = unit === 'fixations' ? 'fix' : 'ms'
   if (w.stepSize === w.windowSize) {
-    return `${w.windowSize} ${u} window`
+    return `${w.windowSize} ${u} bins`
   }
-  return `${w.windowSize} ${u} window, ${w.stepSize} ${u} step`
+  return `${w.windowSize} ${u} bins, ${w.stepSize} ${u} step`
 }
 
 export function windowKey(w: WindowSpec): string {
@@ -449,7 +542,7 @@ function pickAoi(ref: AoiRef, c: ApplyContext): ApplyResult {
 // One resolver for every name-picking leaf (pick-category, pick-event): the
 // leaf kinds differ in vocabulary and cache key, never in resolution.
 // Trimmed compare, the canonical displayed-name matching rule
-// (groupByDisplayedName), so a ref never misses on stray whitespace.
+// (as names are stored), so a ref never misses on stray whitespace.
 function pickAxisName(name: string, c: ApplyContext): ApplyResult {
   const wanted = name.trim()
   const slot = (c.axisNames ?? []).findIndex(n => n.trim() === wanted)
@@ -458,9 +551,7 @@ function pickAxisName(name: string, c: ApplyContext): ApplyResult {
 }
 
 function pickAnyFixation(c: ApplyContext): ApplyResult {
-  // Layout is [aoi_0 … aoi_{n-1}, noAoi, anyFixation].
-  const idx = c.aoiNames.length + 1
-  const v = c.rawValues[idx]
+  const v = c.rawValues[c.slots.anyFixationSlot]
   return { values: [Number.isFinite(v) ? v : Number.NaN], refMissing: false }
 }
 
@@ -469,28 +560,23 @@ function aggregateAoi(reducer: AoiReducer, c: ApplyContext): ApplyResult {
   return { values: [reduceNumeric(c.rawValues.slice(0, n), reducer)], refMissing: false }
 }
 
+// A matrix's row and column index is the slot, so a row, a column or the
+// diagonal is an AOI vector as it stands: every slot the matrix has, Any
+// fixation (which it has not) NaN.
 function matrixDiagonal(c: ApplyContext): ApplyResult {
   const side = Math.round(Math.sqrt(c.rawValues.length))
-  const aoiCount = c.aoiNames.length
-  const out = new Array<number>(aoiCount + 2).fill(Number.NaN)
-  for (let i = 0; i < aoiCount && i < side; i++) out[i] = c.rawValues[i * side + i]
-  if (side > aoiCount) out[aoiCount] = c.rawValues[aoiCount * side + aoiCount]
+  const out = new Array<number>(c.slots.totalSlots).fill(Number.NaN)
+  for (let i = 0; i < side && i < out.length; i++) out[i] = c.rawValues[i * side + i]
   return { values: out, refMissing: false }
 }
 
 function matrixRowOrCol(ref: AoiRef, c: ApplyContext, axis: 'row' | 'col'): ApplyResult {
   const side = Math.round(Math.sqrt(c.rawValues.length))
-  const aoiCount = c.aoiNames.length
-  const out = new Array<number>(aoiCount + 2).fill(Number.NaN)
+  const out = new Array<number>(c.slots.totalSlots).fill(Number.NaN)
   const slot = resolveAoiRef(ref, c.aoiNames)
-  if (slot < 0 || slot >= aoiCount) return { values: out, refMissing: true }
-  for (let i = 0; i < aoiCount && i < side; i++) {
+  if (slot < 0 || slot >= c.aoiNames.length || slot >= side) return { values: out, refMissing: true }
+  for (let i = 0; i < side && i < out.length; i++) {
     out[i] = axis === 'row' ? c.rawValues[slot * side + i] : c.rawValues[i * side + slot]
-  }
-  if (side > aoiCount) {
-    out[aoiCount] = axis === 'row'
-      ? c.rawValues[slot * side + aoiCount]
-      : c.rawValues[aoiCount * side + slot]
   }
   return { values: out, refMissing: false }
 }

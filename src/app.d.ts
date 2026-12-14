@@ -5,7 +5,11 @@ declare global {
     // interface Error {}
     // interface Locals {}
     // interface PageData {}
-    // interface PageState {}
+    interface PageState {
+      /** How many layers (library panel, dialogs) this history entry has open
+       *  (src/routes/+page.svelte), so Back closes the frontmost one. */
+      layers?: number
+    }
     // interface Platform {}
   }
 

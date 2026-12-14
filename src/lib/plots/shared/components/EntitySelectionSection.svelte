@@ -1,8 +1,8 @@
 <script lang="ts" module>
-  import type { Component } from 'svelte'
   import type { DataEngine } from '$lib/data/engine'
-  import type { DataCapabilityRequirements } from '$lib/data/types'
-  import type { ModalDefinition } from '$lib/modals/defineModal'
+  import { maskOf, type Requirement } from '$lib/data/capabilities'
+  import type { Library } from '$lib/prepare/panelState.svelte'
+  import type { PaneSectionItem } from '../../definePlot'
 
   /**
    * Everything that distinguishes one entity axis's section from another's.
@@ -10,9 +10,9 @@
    * are this ONE component with different configs bound in `SHARED_SECTIONS`.
    */
   export interface EntitySectionConfig {
-    /** Section header, e.g. "Areas of Interest". */
+    /** The picker's label, the axis's name, e.g. "Areas of Interest". */
     title: string
-    /** One sentence defining the entity, on the title's hover. */
+    /** One sentence defining the entity, on the label's hover. */
     definition: string
     /** The plot-settings key holding the picked selection id. */
     settingsKey: string
@@ -20,22 +20,21 @@
     getSelections: (
       engine: DataEngine
     ) => readonly { id: number; name: string }[]
-    /** The entity modal the edit link opens. */
-    modal: ModalDefinition<Component<any>, any>
+    /** The Prepare tab the edit link opens. */
+    library: Library
     /** What "Edit…" beside the select opens, e.g. "Edit AOIs & selections"
      *  (its tooltip and accessible name). */
     editLabel: string
-    /** Open the modal on the representative's stimulus (stimulus-scoped
-     *  modal surfaces: AOIs, events). */
+    /** Open the tab on the representative's stimulus (the stimulus-scoped
+     *  tabs: AOIs, events). */
     passSelectedStimulus?: boolean
-    /** A boolean setting beneath the picker, shown only when an edit target has
-     *  `key`; `summary` names the deviation in the collapsed header. */
-    toggle?: { key: string; label: string; summary: string }
-    /** Dataset capabilities the section needs — the plot definitions'
-     *  `requireCapabilities` vocabulary, evaluated by `hasCapabilities`.
-     *  Only the event axis sets this (events are a dataset-level capability);
-     *  the other axes always exist. Absent = always shown. */
-    requireCapabilities?: DataCapabilityRequirements
+    /** A boolean setting beneath the picker, shown only when an edit target has `key`. */
+    toggle?: { key: string; label: string }
+    /** What some trial must have for the section to show (`$lib/data/capabilities`):
+     *  only the event axis sets it; the other axes always exist. Absent: always shown. */
+    requires?: Requirement
+    /** One read-only fact under the picker ("Classified by"), or null where the plot has none. */
+    fact?: (engine: DataEngine, item: PaneSectionItem) => { label: string; lines: string[] } | null
   }
 </script>
 
@@ -44,26 +43,24 @@
    * THE entity-axis pane section — one config per selection-bearing axis
    * (participants, AOIs, stimuli, events, eye-movement types): picks which named
    * SELECTION the plot narrows that axis to, plus the single edit link into the axis's
-   * modal (names, colors, merges, selections — one surface). Selections are
+   * Prepare tab (names, colors, merges, selections: one surface). Selections are
    * global, so the option list is stimulus-independent —
    * `config.getSelections(engine)` plus a leading "All" (unset / id 0 = no
    * narrowing; self-healing on unknown ids). "All" is the only built-in — the
    * layer-off narrowings are seeded rows inside the lists themselves.
    *
    * A bespoke component (not a schema section) because the `Select` +
-   * edit-link pair and the "0 = All" summary don't fit the schema field
+   * edit-link pair and the "0 = All" option don't fit the schema field
    * layout; it mirrors `TimelineRangeSection`'s shape and reuses
    * `createBulkContext` for the same "Mixed"-aware single/bulk editing every
    * pane section gets.
    */
   import { Select, InputCheck } from '$lib/shared/components'
   import { PaneSection } from '$lib/workspace/pane'
+  import PaneFactRow from '$lib/workspace/pane/PaneFactRow.svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { ALL_SELECTION_LABEL } from '$lib/data/types'
-  import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
   import { createBulkContext } from './sections/common'
-  import { INCLUDED_LABEL } from './sections/labels'
-  import type { PaneSectionItem } from '../../definePlot'
 
   interface Props {
     item: PaneSectionItem
@@ -72,11 +69,11 @@
 
   let { item, config }: Props = $props()
 
-  const { engine, modalState } = getGazePlotterSession()
-  const source = $derived(createCommandSourcePlotPattern(item, 'pane'))
+  const { engine, prepare } = getGazePlotterSession()
   const bulk = createBulkContext<Record<string, unknown>>(() => item)
 
   const selections = $derived(config.getSelections(engine))
+  const fact = $derived(config.fact?.(engine, item) ?? null)
   const options = $derived([
     { value: '0', label: ALL_SELECTION_LABEL },
     ...selections.map(s => ({ value: String(s.id), label: s.name })),
@@ -98,23 +95,10 @@
     return { ...t, state: bulk.common(s => (s[t.key] as boolean | undefined) ?? false) }
   })
 
-  const summary = $derived.by(() => {
-    if (state.mixed) return 'Mixed'
-    const baseName = !state.value
-      ? ALL_SELECTION_LABEL
-      : (selections.find(s => s.id === state.value)?.name ?? ALL_SELECTION_LABEL)
-    // Only deviations from the default surface in the summary.
-    if (toggle?.state.mixed) return `${baseName} (mixed ${toggle.summary})`
-    if (toggle?.state.value) return `${baseName} - ${toggle.summary}`
-    return baseName
-  })
 </script>
 
-{#if engine.hasCapabilities(config.requireCapabilities)}
+{#if engine.capable(maskOf(config.requires ?? []))}
 <PaneSection
-  title={config.title}
-  definition={config.definition}
-  {summary}
   onReset={(!state.mixed && !!state.value) || (toggle && !toggle.state.mixed && toggle.state.value)
     ? () =>
         bulk.updateEach(s => ({
@@ -125,19 +109,18 @@
 >
   <Select
     {options}
-    label={INCLUDED_LABEL}
+    label={config.title}
+    definition={config.definition}
     compact
     value={String(state.value ?? 0)}
     mixed={state.mixed}
     editAction={{
       label: config.editLabel,
       onclick: () =>
-        void modalState.open(config.modal, {
-          source,
-          ...(config.passSelectedStimulus
-            ? { selectedStimulus: String(item.settings.stimulusId ?? 0) }
-            : {}),
-        }),
+        prepare.open(
+          config.library,
+          config.passSelectedStimulus ? Number(item.settings.stimulusId ?? 0) : undefined
+        ),
     }}
     onchange={e => bulk.update({ [config.settingsKey]: Number(e.detail) })}
   />
@@ -149,6 +132,9 @@
       mixed={toggle.state.mixed}
       onchange={e => bulk.updateEach(s => (toggle.key in s ? { [toggle.key]: (e as CustomEvent<boolean>).detail } : null))}
     />
+  {/if}
+  {#if fact}
+    <PaneFactRow label={fact.label} lines={fact.lines} />
   {/if}
 </PaneSection>
 {/if}

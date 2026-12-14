@@ -9,24 +9,23 @@
   import PlotContainer from '$lib/plots/shared/components/PlotContainer.svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { getDebugMessage } from '$lib/errors'
-  import { generateUniqueId } from '$lib/shared/uniqueId'
   import { getStimuliOptions } from '$lib/plots/shared'
+  import { stimulusItemOf } from '$lib/data/engine'
   import type { AllGridTypes } from '..'
   import type { GridConfig } from './types'
   import {
     commitGridItemGroupMove,
-    commitGridItemsDuplication,
     commitGridItemsRemoval,
     commitGridItemResize,
     getGridItemCommandSource,
+    duplicateGridItems,
   } from './itemCommands'
-  import ActionChip from './ActionChip.svelte'
   import {
     GridInteractionOverlay,
     type GridInteractionController,
   } from './interaction'
   import { responsive } from '../responsive.svelte'
-  import { generateSelectionPath, selectionPathCorner } from './selectionPath'
+  import { generateSelectionPath } from './selectionPath'
   import { useContextMenu, useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { exportFiguresModal } from '$lib/modals/definitions'
   import Copy from 'lucide-svelte/icons/copy'
@@ -38,7 +37,7 @@
   import ArrowUp from 'lucide-svelte/icons/arrow-up'
   import Scan from 'lucide-svelte/icons/scan'
   import { gridBoundsOf } from './pixels'
-  import type { WorkspaceCamera } from '../camera.svelte'
+  import type { Camera } from '$lib/shared/camera/camera.svelte'
   import { plotDataExport } from '../pane/dataExport'
   import ClipboardCopy from 'lucide-svelte/icons/clipboard-copy'
   import type { PlotView } from '$lib/plots/definePlot'
@@ -171,7 +170,7 @@
     gridWidth: number
     gridIsEmpty: boolean
     interaction: GridInteractionController
-    camera: WorkspaceCamera
+    camera: Camera
   }
 
   const {
@@ -206,7 +205,7 @@
   })
 
   // The contour drawn around a multi-selection: how far outside the plots it
-  // runs, and how round its corners are. The chip hangs off the same numbers.
+  // runs, and how round its corners are.
   const SELECTION_CONTOUR_MARGIN = 6
   const SELECTION_CONTOUR_RADIUS = 26
 
@@ -219,23 +218,6 @@
     )
   )
 
-  // Where the group's chip hangs: the contour's top-left corner, so the chip
-  // floats above the outline with their left edges on one line.
-  const groupChipAnchor = $derived(
-    selectionPathCorner(
-      grid.selectedItems,
-      gridConfig,
-      SELECTION_CONTOUR_MARGIN
-    )
-  )
-
-  // The group's verbs show when the group's outline does, and never while a
-  // selection rectangle is still gathering plots (see GridItem's isSettled).
-  const showsGroupActions = $derived(
-    grid.selectedCount > 1 &&
-      !interaction.isTransforming &&
-      interaction.mode !== 'selecting'
-  )
 
   // Each selected plot moves to its own next stimulus in the picker's order,
   // wrapping at the ends; plots without a stimulus (Metric Matrix) stay put.
@@ -252,7 +234,7 @@
       settings => {
         const current = (settings as { stimulusId?: number }).stimulusId
         if (current === undefined) return null
-        const index = order.indexOf(current)
+        const index = order.indexOf(stimulusItemOf(engine, current))
         const next = (index + direction + order.length) % order.length
         return { stimulusId: order[index === -1 ? 0 : next] }
       },
@@ -260,16 +242,7 @@
     )
   }
 
-  // A set (one plot or the selection) duplicates in one step and the copies
-  // become the selection. The copies land next to the originals, in one free
-  // area keeping their arrangement; a lone copy also opens its pane.
-  function duplicatePlots(ids: number[]): void {
-    const commits = ids.map(id => ({ id, duplicateId: generateUniqueId() }))
-    if (!commitGridItemsDuplication(workspace, gridItems, commits)) return
-    grid.setSelection(commits.map(commit => commit.duplicateId))
-    if (commits.length === 1 && !responsive.isMobile) grid.openPane(commits[0].duplicateId)
-  }
-
+  const duplicatePlots = (ids: number[]) => duplicateGridItems(workspace, grid, ids, !responsive.isMobile)
 
   // Copy as image: the figure export's off-screen render at twice screen
   // resolution, onto the clipboard.
@@ -355,7 +328,7 @@
       divider,
       {
         label: `Duplicate ${noun}`,
-        shortcut: hint(shortcutLabel('duplicate')),
+        aside: hint(shortcutLabel('duplicate')),
         icon: Copy,
         onAction: () => duplicatePlots(ids),
       },
@@ -363,13 +336,13 @@
         ? [
             {
               label: 'Next stimulus',
-              shortcut: hint(shortcutLabel('next-stimulus')),
+              aside: hint(shortcutLabel('next-stimulus')),
               icon: ArrowDown,
               onAction: () => stepStimulus(1, targets()),
             },
             {
               label: 'Previous stimulus',
-              shortcut: hint(shortcutLabel('previous-stimulus')),
+              aside: hint(shortcutLabel('previous-stimulus')),
               icon: ArrowUp,
               onAction: () => stepStimulus(-1, targets()),
             },
@@ -382,7 +355,7 @@
             {
               label: 'Copy as image',
               detail: 'To the clipboard',
-              shortcut: hint(shortcutLabel('copy-image')),
+              aside: hint(shortcutLabel('copy-image')),
               icon: ClipboardCopy,
               onAction: () => copyPlot(item),
             },
@@ -399,7 +372,7 @@
       divider,
       {
         label: `Remove ${noun}`,
-        shortcut: hint(DELETE_KEY_LABEL),
+        aside: hint(DELETE_KEY_LABEL),
         icon: X,
         onAction: () => commitGridItemsRemoval(workspace, gridItems, ids),
       },
@@ -461,8 +434,6 @@
           onmove={event => commitGridItemGroupMove(workspace, gridItems, event)}
           onresize={event =>
             commitGridItemResize(workspace, gridItems, gridConfig, event)}
-          onremove={event => commitGridItemsRemoval(workspace, gridItems, [event.id])}
-          onduplicate={event => duplicatePlots([event.id])}
           menuItems={plotMenuItems(item.id)}
         >
           {#snippet body()}
@@ -498,28 +469,11 @@
   {/if}
 
   {#if grid.selectedItemIds.length > 1 && !interaction.isTransforming && selectionPath}
-    <svg class="group-selection-svg" aria-hidden="true">
+    <svg class="group-selection-svg" aria-hidden="true" data-overlay>
       <path d={selectionPath} class="group-selection-path" />
     </svg>
   {/if}
 
-  {#if showsGroupActions && groupChipAnchor}
-    <div
-      class="group-chip-anchor"
-      style:left="{groupChipAnchor.x}px"
-      style:top="{groupChipAnchor.y}px"
-      use:contextMenuAction={{
-        trigger: 'pointer',
-        items: plotMenuItems(grid.selectedItemIds[0]),
-      }}
-    >
-      <ActionChip
-        scope="{grid.selectedCount} plots"
-        onDuplicate={() => duplicatePlots([...grid.selectedItemIds])}
-        onRemove={() => commitGridItemsRemoval(workspace, gridItems, [...grid.selectedItemIds])}
-      />
-    </div>
-  {/if}
 
   <GridInteractionOverlay
     previews={interaction.previewRects}
@@ -562,11 +516,6 @@
     position: relative;
   }
 
-  /* Where the group's action chip hangs, on the contour's top edge. */
-  .group-chip-anchor {
-    position: absolute;
-    z-index: 7;
-  }
 
   /* The selection rectangle being dragged across the desk. Grid-space, like
      every other overlay here: it is anchored to the plots it is drawn

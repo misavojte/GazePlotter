@@ -1,5 +1,27 @@
 import { describe, it, expect } from 'vitest'
-import { formatAmount, formatCompact, formatGaze } from '../src/lib/plots/shared/labels'
+import { formatAmount, formatCompact, formatGaze, leftOutQualifier, sampleQualifier } from '../src/lib/plots/shared/labels'
+
+describe('the figure N', () => {
+  it('says how many of the selected recordings the time range left', () => {
+    expect(sampleQualifier([{ used: 30, leftOut: 0 }])).toBe('N\u00a0=\u00a030')
+    expect(sampleQualifier([{ used: 28, leftOut: 2 }])).toBe('N\u00a0=\u00a028\u00a0of\u00a030')
+    expect(sampleQualifier([])).toBe('N\u00a0=\u00a00')
+  })
+
+  it('gives the bounds over columns, so the weakest is never hidden', () => {
+    expect(sampleQualifier([{ used: 30, leftOut: 0 }, { used: 28, leftOut: 2 }])).toBe('N\u00a0=\u00a028\u00a0to\u00a030\u00a0of\u00a030')
+    expect(sampleQualifier([{ used: 12, leftOut: 1 }, { used: 12, leftOut: 2 }])).toBe('N\u00a0=\u00a012\u00a0of\u00a013\u00a0to\u00a014')
+    expect(sampleQualifier([{ used: 30, leftOut: 0 }, { used: 25, leftOut: 0 }])).toBe('N\u00a0=\u00a025\u00a0to\u00a030')
+    // A column nobody was recorded on has no sample.
+    expect(sampleQualifier([{ used: 0, leftOut: 0 }, { used: 2, leftOut: 1 }])).toBe('N\u00a0=\u00a02\u00a0of\u00a03')
+    expect(sampleQualifier([{ used: 0, leftOut: 0 }])).toBe('N\u00a0=\u00a00')
+  })
+
+  it('is said on a figure without its own N only when someone is left out', () => {
+    expect(leftOutQualifier([{ used: 30, leftOut: 0 }])).toBeNull()
+    expect(leftOutQualifier([{ used: 30, leftOut: 0 }, { used: 29, leftOut: 1 }])).toBe('N\u00a0=\u00a029\u00a0to\u00a030\u00a0of\u00a030')
+  })
+})
 
 describe('shared label formatters', () => {
   it('formats amounts in plain digits, never grouping thousands', () => {

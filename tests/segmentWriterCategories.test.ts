@@ -21,7 +21,7 @@ describe('SegmentWriter — data-derived categories', () => {
     w.addSegmentBytes(0, 100, fix, enc('S1'), enc('P1'), null)
     w.addSegmentBytes(100, 200, fix, enc('S1'), enc('P1'), null)
 
-    expect(w.buildFinalData().categories.data).toEqual([['Fixation']])
+    expect(w.buildFinalData().categories.partName).toEqual(['Fixation'])
   })
 
   it('seeds the layer-off selections a fresh dataset can actually use', () => {
@@ -58,12 +58,7 @@ describe('SegmentWriter — data-derived categories', () => {
     w.addSegmentBytes(110, 120, unc, enc('S1'), enc('P1'), null)
     w.addSegmentBytes(120, 130, enf, enc('S1'), enc('P1'), null)
 
-    expect(w.buildFinalData().categories.data).toEqual([
-      ['Fixation'],
-      ['Saccade'],
-      ['Unclassified'],
-      ['EyesNotFound'],
-    ])
+    expect(w.buildFinalData().categories.partName).toEqual(['Fixation', 'Saccade', 'Unclassified', 'EyesNotFound'])
   })
 
   it('labels a non-fixation type by its real name (GazePoint Blink, not Saccade)', () => {
@@ -73,10 +68,7 @@ describe('SegmentWriter — data-derived categories', () => {
     w.addSegmentBytes(0, 100, fix, enc('S1'), enc('P1'), null)
     w.addSegmentBytes(100, 140, blink, enc('S1'), enc('P1'), null)
 
-    expect(w.buildFinalData().categories.data).toEqual([
-      ['Fixation'],
-      ['Blink'],
-    ])
+    expect(w.buildFinalData().categories.partName).toEqual(['Fixation', 'Blink'])
   })
 
   it('reserves Fixation at id 0 even when it is interned after another type', () => {
@@ -89,10 +81,7 @@ describe('SegmentWriter — data-derived categories', () => {
 
     expect(fix).toBe(0)
     expect(sac).toBe(1)
-    expect(w.buildFinalData().categories.data).toEqual([
-      ['Fixation'],
-      ['Saccade'],
-    ])
+    expect(w.buildFinalData().categories.partName).toEqual(['Fixation', 'Saccade'])
   })
 
   it('coalesces a type name regardless of source encoding (interner keyed by string)', () => {
@@ -109,6 +98,6 @@ describe('SegmentWriter — data-derived categories', () => {
     expect(fixA).toBe(0)
     expect(fixB).toBe(0)
     w.addSegmentBytes(0, 100, fixB, enc('S1'), enc('P1'), null)
-    expect(w.buildFinalData().categories.data).toEqual([['Fixation']])
+    expect(w.buildFinalData().categories.partName).toEqual(['Fixation'])
   })
 })

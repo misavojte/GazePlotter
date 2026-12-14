@@ -7,7 +7,7 @@
     isDarkColor,
     rgbToHex,
     rgbToHsv,
-    hexToRgb,
+    colorToRgb,
   } from '$lib/color'
   import { CATEGORICAL_PALETTE } from '$lib/color/palettes'
   import { clamp } from '$lib/shared/math'
@@ -53,8 +53,7 @@
     const format = detectColorFormat(hexColor)
     if (format === 'invalid') return
 
-    const actualHex = convertToHex(hexColor)
-    const rgb = hexToRgb(actualHex)
+    const rgb = colorToRgb(hexColor)
     const hsvValues = rgbToHsv(rgb.r, rgb.g, rgb.b)
 
     hue = hsvValues.h

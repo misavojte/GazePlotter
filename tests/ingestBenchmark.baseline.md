@@ -44,7 +44,8 @@ lookup; the per-row hot path is unchanged. A first noisy sample showed a
 Workloads are defined in `tests/ingestPipeline.bench.ts`:
 - **csv**: synthetic 4 stimuli × 25 participants × 1200 rows, generic
   compiled row parser + byte dictionaries.
-- **tobii**: the real `TobiiRowParser.test.data` body repeated ×200,
+- **tobii**: the real `TobiiRowParser.test.data` body repeated ×200, each
+  copy its own recording (a recording's clock never runs back),
   interval-based media parsing (keyed-JSON stimulus suffixes), AOI-hit
   columns.
 
@@ -55,3 +56,11 @@ Paired bench: tobii mean 15.28 -> 9.18 ms; csv 86.45 -> 85.78 ms
 (writer-bound). In Chrome, the 8.4 GB / 704-column Tobii export went from
 ~37 s to ~12 s (reading alone takes ~11.4 s); UTF-16 imports ~2x faster.
 Every sample format kept a byte-identical dataset.
+
+Device-clock recordings (2026-12-09, macOS, vitest 4.1.5): each Tobii
+recording is written once on its own clock with stimuli as sections; the
+provisional-group gate above is gone (an unpaired interval gets no
+section). The workload now names each of its 200 copies a recording of its
+own: before, the copies shared one recording whose clock ran back, which
+the interval pairing rightly refuses. tobii mean 13.31 ms (min 10.76 ms,
+rme ±1.6 %); no paired pre-change figure, the workload changed with it.

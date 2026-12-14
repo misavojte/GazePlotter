@@ -3,8 +3,8 @@
  * does this instance match, could this recipe instantiate into it, which
  * instances apply — always against what the DATASET can feed it.
  */
-import type { DataCapabilities } from '$lib/data/types'
-import type { Metric, MetricMeta, OutputShape } from './core/dsl'
+import { maskOf, meets, type Requirement } from '$lib/data/capabilities'
+import type { Metric, MetricMeta, MetricNeed, OutputShape } from './core/dsl'
 import type { MetricInstance } from './instances'
 import { getRecipe } from './core/defineMetric'
 import {
@@ -16,6 +16,7 @@ import {
   type Projection,
 } from './core/projection'
 import { recipeSupports } from './core/validation'
+import { paramIsOn } from './core/params'
 import {
   soundReductions,
   distributionStatistics,
@@ -103,62 +104,89 @@ function representativeLeaf(meta: MetricMeta, kind: LeafKind): LeafProjection {
  * second enumerator; the one that existed re-encoded three of those gates and
  * drifted.
  */
-export function metricLeafKindsInContract(m: Metric, c: PlotMetricContract): LeafKind[] {
+export function metricLeafKindsInContract(
+  m: Metric,
+  c: PlotMetricContract,
+  /** The params being configured; omitted, every param is at its default. */
+  params?: Record<string, unknown>,
+): LeafKind[] {
   const recipe = getRecipe(m.meta.id)
   if (!recipe) return []
   const windowed = c.windowing === 'required'
   return contractLeafKinds(c).filter(kind => {
     const leaf = representativeLeaf(m.meta, kind)
     const projection = inWindow(leaf, windowed ? { windowSize: 500, stepSize: 500 } : undefined)
-    return recipeSupports(recipe, projection) === true
+    return recipeSupports(recipe, projection, params) === true
   })
 }
 
+const requirements = new Map<string, { keys: Requirement; mask: number }>()
+
 /**
- * The dataset capability a metric consumes: event-vector recipes scan event
- * occurrence buffers, every other shape scans gaze segments (shape ⟺ scan
- * source is a registration invariant), and a recipe reading fixation x/y
- * also needs coordinates.
- * Without its capability a metric is hidden EVERYWHERE — library, pickers,
- * plots, exports — the same picker/compute parity the correlation gate pins.
+ * What a metric asks of a trial's data (`$lib/data/capabilities`):
+ * event-vector recipes scan event occurrences, every other shape scans eye
+ * movements (shape and scan source are a registration invariant), and a
+ * recipe reading fixation x/y also needs gaze positions. Memoized by id.
+ * Without it in the study a metric is hidden EVERYWHERE (library, pickers,
+ * plots, exports): the same picker/compute parity the correlation gate pins.
  */
-export function metricRequiredCapability(
-  m: { rawShape: OutputShape; needsCoordinates?: boolean },
-): keyof DataCapabilities {
-  return m.rawShape === 'event-vector' ? 'event' : m.needsCoordinates ? 'spatial' : 'segmented'
+export function metricRequires(m: { id: string; rawShape: OutputShape; needsCoordinates?: boolean }): { keys: Requirement; mask: number } {
+  let known = requirements.get(m.id)
+  if (!known) {
+    const keys: Requirement = m.rawShape === 'event-vector' ? ['events'] : m.needsCoordinates ? ['eyeMovements', 'gazePositions'] : ['eyeMovements']
+    known = { keys, mask: maskOf(keys) }
+    requirements.set(m.id, known)
+  }
+  return known
 }
 
-/** The capability half of {@link instanceMatchesContract} alone — for lists
+/** The data half of {@link instanceMatchesContract} alone, against the study's bits (`DataEngine.studyBits`): for lists
  *  that still SHOW contract-mismatched rows (disabled, with a reason) but
- *  never capability-missing ones, e.g. the metric-export picker. */
+ *  never ones the data cannot feed, e.g. the metric-export picker. */
 export function datasetCanFeed(
   inst: MetricInstance,
-  caps: DataCapabilities,
+  bits: number,
 ): boolean {
   const recipe = getRecipe(inst.baseId)
-  return !!recipe && caps[metricRequiredCapability(recipe)]
+  return !!recipe && meets(bits, metricRequires(recipe).mask)
 }
 
 export function instanceMatchesContract(
   inst: MetricInstance,
   c: PlotMetricContract,
-  caps: DataCapabilities,
+  bits: number,
 ): boolean {
   const p = inst.projection
   const windowed = p.kind === 'windowed'
   if (c.windowing === (windowed ? 'forbidden' : 'required')) return false
   if (!contractLeafKinds(c).includes(leafOf(p).kind)) return false
-  if (!datasetCanFeed(inst, caps)) return false
+  if (!datasetCanFeed(inst, bits)) return false
   const recipe = getRecipe(inst.baseId)
-  return !!recipe && recipeSupports(recipe, p) === true
+  return !!recipe && recipeSupports(recipe, p, inst.params) === true
+}
+
+/**
+ * What the instance asks of the shown AOIs on a stimulus: its recipe's
+ * declared needs, then those of its boolean params that are on, each once.
+ * Pure data, so the gate (`unmetNeed` in aoiSlots.ts), describe and valid
+ * read one answer.
+ */
+export function instanceNeeds(inst: MetricInstance): MetricNeed[] {
+  const recipe = getRecipe(inst.baseId)
+  if (!recipe) return []
+  const out = new Set<MetricNeed>(recipe.needs ?? [])
+  for (const def of recipe.params ?? []) {
+    if (def.whenOn?.needs && paramIsOn(def, inst.params)) for (const need of def.whenOn.needs) out.add(need)
+  }
+  return [...out]
 }
 
 export function metricIsCreatableInContract(
   m: Metric,
   c: PlotMetricContract,
-  caps: DataCapabilities,
+  bits: number,
 ): boolean {
-  if (!caps[metricRequiredCapability(m.meta)]) return false
+  if (!meets(bits, metricRequires(m.meta).mask)) return false
   if (c.windowing === 'required' && m.meta.supportsWindowing === false) return false
   return contractLeafKinds(c).some(leaf =>
     PROJECTION_LEAVES[leaf].rawShapes.includes(m.meta.rawShape),

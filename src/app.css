@@ -38,6 +38,19 @@ body > div {
 
 /* Design tokens live in $lib/DesignTokens.svelte. */
 
+/* Heard by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Slim scrollbar for floating panels (menus): a rounded thumb inset from the
    edge, no track, no arrow buttons. Chrome ignores the ::-webkit-scrollbar
    rules once scrollbar-width/-color are set, so those standard properties

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useTooltipAction } from '$lib/tooltip'
   import Check from 'lucide-svelte/icons/check'
   import CircleAlert from 'lucide-svelte/icons/circle-alert'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
@@ -39,6 +40,7 @@
     selectionMode = undefined,
     list = $bindable(null),
   }: Props = $props()
+  const tooltipAction = useTooltipAction()
 
   const contextMenuState = useContextMenu()
 
@@ -95,8 +97,10 @@
       {@const flyout = isMenuFlyoutItem(it) ? it : null}
       {@const isOpen = flyout !== null && open !== null && open.label === it.label}
       <li class:has-secondary={!!it.secondaryAction}>
+        <!-- data-label: what type-ahead matches, the label alone (never the detail or the aside). -->
         <button
           role="menuitem"
+          data-label={it.label}
           aria-haspopup={flyout ? 'true' : undefined}
           aria-expanded={flyout ? isOpen : undefined}
           class:active={isOpen}
@@ -129,21 +133,21 @@
           {/if}
           {#if it.disabled && it.disabledReason}
             <span class="item-body">
-              <span class="item-label" title={it.label}>{it.label}</span>
+              <span class="item-label" use:tooltipAction={{ content: it.label ?? '', whenClipped: true }}>{it.label}</span>
               <span class="item-detail reason">
                 <CircleAlert size={11} strokeWidth={2} aria-hidden="true" />{it.disabledReason}
               </span>
             </span>
           {:else if it.detail}
             <span class="item-body">
-              <span class="item-label" title={it.label}>{it.label}</span>
-              <span class="item-detail" title={it.detail}>{it.detail}</span>
+              <span class="item-label" use:tooltipAction={{ content: it.label ?? '', whenClipped: true }}>{it.label}</span>
+              <span class="item-detail" use:tooltipAction={{ content: it.detail, whenClipped: true }}>{it.detail}</span>
             </span>
           {:else}
             {it.label}
           {/if}
-          {#if it.shortcut}
-            <span class="item-shortcut">{it.shortcut}</span>
+          {#if it.aside}
+            <span class="item-aside">{it.aside}</span>
           {/if}
           {#if flyout}
             <ChevronRight class="arrow" size={14} strokeWidth={2} aria-hidden="true" />
@@ -179,7 +183,7 @@
             type="button"
             class="secondary-action"
             aria-label={it.secondaryAction.label}
-            title={it.secondaryAction.label}
+            use:tooltipAction={{ content: it.secondaryAction.label }}
             onclick={ev => {
               ev.stopPropagation()
               it.secondaryAction!.onAction()
@@ -376,7 +380,7 @@
     padding: 8px 12px;
   }
 
-  .item-shortcut {
+  .item-aside {
     margin-left: auto;
     padding-left: 12px;
     font-size: var(--text-2xs);

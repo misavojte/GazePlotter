@@ -1,71 +1,71 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { resolveAoiSelectionVisibleIds } from '$lib/data/engine'
+import { getAois } from '$lib/data/engine'
 import type { RecurrenceData, RecurrenceMethod, RecurrencePlotSettings, FixationRecord } from '../types'
-import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
-import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { buildAoiSlots, CellHitReader, nonAoiEntries } from '$lib/metrics/core/aoiSlots'
+import { inSequence, type NoAoiHandling } from '$lib/metrics/core/noAoi'
+import { makeScanCursor } from '$lib/metrics/core/runtime'
 import { intervalAt } from '$lib/plots/shared/timelineUtils'
+import { maskOf } from '$lib/data/capabilities'
 
 /**
- * Collect fixation records for a single participant on a stimulus.
- * Returns null if spatial data is unavailable.
+ * Collect fixation records for a single participant on a stimulus, each with
+ * its label over the whole fixation ({@link CellHitReader.read}).
+ * `noAoi` null: a spatial method, every fixation with a gaze position; null
+ * is returned without spatial data. Otherwise the AOI method: the sequence
+ * RQA reads, without fixations an outline cannot judge (Missing) and those
+ * `noAoi` takes out ({@link inSequence}).
  *
- * Time window: a fixation is kept when its onset falls in `[timeStart, timeEnd)`.
- * `timeEnd <= 0` means "unbounded above"; `timeStart <= 0` means "unbounded below".
+ * Time window: a fixation is kept when its onset falls in one of the
+ * window's `[start, end)` spans (see `RecordingRange`).
  */
 export function collectFixations(
   engine: DataEngine,
   stimulusId: number,
   participantId: number,
-  requireSpatial: boolean = true,
-  timeStart: number = 0,
-  timeEnd: number = 0,
-  /** Per-plot AOI selection: mapped/logical AOI ids outside the selection are
-   *  dropped from each fixation's aoiIds, so AOI-mode recurrence +
-   *  per-fixation colors honor the reduced alphabet. */
+  noAoi: NoAoiHandling | null,
+  spans: Float64Array,
+  /** Per-plot AOI selection: hits are read under the plot's own slot map,
+   *  so the AOIs and the label range over the reduced alphabet. */
   aoiSelectionId?: number,
 ): FixationRecord[] | null {
-  const reader = engine.getReader()
-  const meta = engine.metadata
-  if (!reader || !meta) return null
-  if (requireSpatial && !reader.hasSpatialData) return null
+  const slots = buildAoiSlots(engine, stimulusId, aoiSelectionId)
+  if (!slots) return null
+  const { cells, noAoiSlot } = slots
+  if (noAoi === null && !cells.hasSpatialData) return null
 
-  const { startIndex, endIndex } = reader.getSegmentRange(
-    stimulusId,
-    participantId
-  )
+  const { startIndex, endIndex } = cells.fixationRange(stimulusId, participantId)
   const fixations: FixationRecord[] = []
 
-  // null = no selection → keep every mapped AOI (byte-identical).
-  const visibleSet = resolveAoiSelectionVisibleIds(engine, stimulusId, aoiSelectionId)
-  const hasUpperBound = timeEnd > 0
+  const hitSlots: number[] = []
+  const hitMs: number[] = []
+  const { fixEvent } = makeScanCursor(hitSlots, hitMs)
+  const reader = new CellHitReader(slots, stimulusId, participantId, hitSlots, hitMs)
 
-  for (let segIdx = startIndex; segIdx < endIndex; segIdx++) {
-    if (reader.getSegmentCategory(segIdx) !== FIXATION_CATEGORY_ID) continue
+  // Onsets ascend, so the span holding them only moves forward.
+  let span = 0
+  for (let k = startIndex; k < endIndex; k++) {
+    const row = cells.fixationIndex[k]
+    const segStart = cells.startMs[row]
+    while (span < spans.length && segStart >= spans[span + 1]) span += 2
+    if (span >= spans.length) break
+    if (segStart < spans[span]) continue
 
-    const segStart = reader.getSegmentStart(segIdx)
-    if (segStart < timeStart) continue
-    if (hasUpperBound && segStart >= timeEnd) break
+    const spatial = cells.point(row)
+    if (noAoi === null && !spatial) continue
 
-    const spatial = reader.getSegmentSpatial(segIdx)
-    if (requireSpatial && !spatial) continue
-
-    const duration = reader.getSegmentEnd(segIdx) - segStart
-
-    // Collect AOI IDs for this fixation
-    const rawAois = reader.getRawAois(segIdx)
-    const aoiIds: number[] = []
-    for (let i = 0; i < rawAois.length; i++) {
-      const mappedId = engine.getAoiMapping(stimulusId, rawAois[i])
-      if (visibleSet && !visibleSet.has(mappedId)) continue
-      aoiIds.push(mappedId)
-    }
+    const segEnd = cells.endMs[row]
+    if (!reader.read(fixEvent, row, segStart, segEnd)) continue
+    if (noAoi !== null && !inSequence(noAoi, fixEvent.label, noAoiSlot)) continue
 
     fixations.push({
       x: spatial?.x ?? 0,
       y: spatial?.y ?? 0,
       start: segStart,
-      duration,
-      aoiIds,
+      duration: segEnd - segStart,
+      // Every shown AOI its hit interval is not empty in; the reader also lists the outside slot.
+      aoiIds: hitSlots.filter(slot => slot < noAoiSlot),
+      label: fixEvent.label,
+      span: span / 2,
     })
   }
 
@@ -99,29 +99,41 @@ export function fixationMidpoint(data: RecurrenceData, index: number): number {
   return (data.fixationStarts[index] + data.fixationEnds[index]) / 2
 }
 
-/** The stored method, coerced to 'aoi' when the dataset has no spatial data. */
+const GAZE_POSITIONS = maskOf(['gazePositions'])
+
+/** Whether some trial on the stimulus has gaze positions: the gaze distance methods are offered there. */
+export const gazeOn = (engine: DataEngine, stimulusId: number): boolean => engine.count(GAZE_POSITIONS, stimulusId).trials > 0
+
+/** The stored method, coerced to 'aoi' where no trial on the plot's stimulus has gaze positions. */
 export const effectiveMethod = (settings: Record<string, unknown>, engine: DataEngine) =>
-  engine.capabilities.spatial ? (settings.recurrenceMethod as RecurrenceMethod) : 'aoi'
+  typeof settings.stimulusId === 'number' && gazeOn(engine, settings.stimulusId) ? (settings.recurrenceMethod as RecurrenceMethod) : 'aoi'
+
+/** The method the plot computes with: 'aoi' also when the cells hold no gaze points. */
+export const computedMethod = (settings: RecurrencePlotSettings, engine: DataEngine): RecurrenceMethod =>
+  engine.cells?.hasSpatialData ? effectiveMethod(settings, engine) : 'aoi'
 
 /**
  * Build the NxN recurrence matrix (plus optional duration weighting and
  * per-fixation AOI colors) for a participant's fixation sequence within their
- * time window (`resolveTimeWindow`: an event range is the trial's own).
+ * time window (`resolveRange`: an event range is the trial's own).
+ * `partition`: the shown AOIs share no fixation on the stimulus. Only then
+ * does a fixation's label stand for it: the AOI method needs it, and dots
+ * take the label's colour; otherwise they stay neutral.
  */
 export function collectRecurrenceData(
   engine: DataEngine,
   settings: RecurrencePlotSettings,
-  window: { timeStart: number; timeEnd: number }
+  spans: Float64Array,
+  partition: boolean
 ): RecurrenceData | null {
   const { stimulusId, radius, gridSize, showDuration } = settings
-  const method = engine.getReader()?.hasSpatialData ? effectiveMethod(settings, engine) : 'aoi'
+  const method = computedMethod(settings, engine)
   const fixations = collectFixations(
     engine,
     stimulusId,
     settings.participantId,
-    method !== 'aoi',
-    window.timeStart,
-    window.timeEnd,
+    method === 'aoi' ? settings.noAoi : null,
+    spans,
     settings.aoiSelectionId,
   )
   if (!fixations || fixations.length < 2) return null
@@ -140,6 +152,7 @@ export function collectRecurrenceData(
       buildAoiMatrix(fixations, matrix, N)
       break
   }
+  const joins = cutAtJoins(fixations, matrix, N)
 
   // Build duration matrix if requested
   let durationMatrix: Float32Array | null = null
@@ -156,30 +169,32 @@ export function collectRecurrenceData(
     }
   }
 
-  // Build per-fixation AOI colors for AOI highlight mode
+  // The plot's AOIs by plot slot, then the non-AOI entries by theirs, read
+  // once: the loops below run per fixation.
+  const list = getAois(engine, stimulusId, settings.aoiSelectionId)
+  const names = list.map(entry => entry.name)
+  const colours = list.map(entry => entry.color)
+  const slots = buildAoiSlots(engine, stimulusId, settings.aoiSelectionId)
   const meta = engine.metadata
-  const aoiData = meta?.aois?.data?.[stimulusId] ?? []
+  if (slots && meta) for (const entry of nonAoiEntries(meta, slots, false)) names[entry.slot] = entry.name
+  const noAoiSlot = list.length
+  const hasAois = (engine.hits?.slotsOn(stimulusId).length ?? 0) > 0
   const fixationAoiColors: (string | null)[] = new Array(N)
-  const aoiName = (id: number) => aoiData[id]?.[1] ?? String(id)
-  const fixationAois = aoiData.length > 0 ? fixations.map(f => f.aoiIds.map(aoiName).join(', ')) : null
+  const aoiName = (slot: number) => names[slot] ?? String(slot)
+  // The tooltip names every shown AOI the fixation hits, else the entry it is in.
+  const fixationAois = hasAois
+    ? fixations.map(f => (f.aoiIds.length > 0 ? f.aoiIds.map(aoiName).join(', ') : aoiName(f.label)))
+    : null
   // Onsets and ends, so a shared TIME can be resolved to the fixation it lands in.
   const fixationStarts = new Float64Array(N)
   const fixationEnds = new Float64Array(N)
   for (let i = 0; i < N; i++) {
-    const aoiIds = fixations[i].aoiIds
-    if (aoiIds.length > 0 && aoiData[aoiIds[0]]?.[2]) {
-      fixationAoiColors[i] = aoiData[aoiIds[0]][2]
-    } else {
-      fixationAoiColors[i] = null
-    }
+    const label = fixations[i].label
+    // No AOI and Outside dots stay uncoloured.
+    fixationAoiColors[i] = partition && label < noAoiSlot ? (colours[label] ?? null) : null
     fixationStarts[i] = fixations[i].start
     fixationEnds[i] = fixations[i].start + fixations[i].duration
   }
-
-  const aoisInEveryFixation =
-    method === 'aoi'
-      ? [...new Set(aoiIdsInEveryFixation(fixations).map(aoiName))]
-      : []
 
   return {
     matrix,
@@ -189,46 +204,27 @@ export function collectRecurrenceData(
     fixationAois,
     fixationStarts,
     fixationEnds,
-    aoisInEveryFixation,
+    joins,
   }
 }
 
 /**
- * Mapped AOI ids that every fixation hits while overlapping other AOIs: a
- * whole-stimulus "All" AOI. A scanpath that simply stayed on one AOI (no other
- * AOI hit anywhere) is a real, fully recurrent result and returns [].
+ * Over several spans, a pair of fixations in two spans recurs in nothing (the
+ * rule RQA follows over every occurrence): the matrix keeps the within-span
+ * blocks only. Returns the fixation indices where a new span begins.
  */
-export function aoiIdsInEveryFixation(fixations: FixationRecord[]): number[] {
-  if (fixations.length === 0) return []
-  let shared = fixations[0].aoiIds
-  for (let i = 1; i < fixations.length && shared.length > 0; i++) {
-    const ids = fixations[i].aoiIds
-    shared = shared.filter(id => ids.includes(id))
-  }
-  const overlapsOthers = fixations.some(f => f.aoiIds.some(id => !shared.includes(id)))
-  return overlapsOthers ? [...new Set(shared)] : []
-}
-
-/**
- * In AOI mode an AOI that every fixation hits makes every pair recurrent, so
- * the matrix says nothing. Name it and say how to leave it out; the method
- * step is offered only when the spatial methods exist.
- */
-export function aoiInEveryFixationPlaceholder(
-  names: string[],
-  spatial: boolean
-): PlotPlaceholderContent | null {
-  if (names.length === 0) return null
-  const quoted = names.map(n => `"${n}"`)
-  const list =
-    quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`
-  const subject = names.length === 1 ? `AOI ${list} contains` : `AOIs ${list} contain`
-  const steps = [`Choose an AOI selection without ${list} in Plot Settings > Areas of Interest`]
-  if (spatial) steps.push('Switch Method to Fixed distance or Fixed grid')
-  return {
-    message: `${subject} every fixation, so every pair is recurrent.${steps.length > 1 ? ' Either:' : ''}`,
-    steps,
-  }
+function cutAtJoins(fixations: readonly FixationRecord[], matrix: Uint8Array, N: number): Uint32Array {
+  const joins: number[] = []
+  for (let i = 1; i < N; i++) if (fixations[i].span !== fixations[i - 1].span) joins.push(i)
+  if (joins.length === 0) return new Uint32Array(0)
+  const bounds = [0, ...joins, N]
+  for (let b = 0; b + 1 < bounds.length; b++)
+    for (let i = bounds[b]; i < bounds[b + 1]; i++) {
+      const row = i * N
+      matrix.fill(0, row, row + bounds[b])
+      matrix.fill(0, row + bounds[b + 1], row + N)
+    }
+  return Uint32Array.from(joins)
 }
 
 function buildFixedDistanceMatrix(
@@ -304,81 +300,25 @@ function buildFixedGridMatrix(
 }
 
 /**
- * Two fixations recur in AOI mode when they share at least one AOI. This
- * all-AOIs / shares-any policy is ONE of three deliberately different
- * multi-AOI readings of "the AOI sequence" — the RQA metrics keep only
- * single-AOI fixations (`metrics/core/fixations.ts`) and the scanpath encoder
- * keeps the first visible AOI (`metrics/core/scanpathEncoding.ts`). The
- * plot's line highlights therefore need not match the rqaDet/rqaLam numbers
- * on multi-AOI data; do not unify the policies.
- *
- * Testing recurrence
- * with `aoiIds.some(a => other.includes(a))` is a nested scan inside the
- * O(N^2) pair loop and dominates the build on long scanpaths (~69 ms at
- * N=1000). Instead encode each fixation's membership as a bitmask -- one bit
- * per AOI id -- so the shared test collapses to a single bitwise AND. Mapped
- * AOI ids are small non-negative indices into the stimulus AOI list; ids beyond
- * 31 spill into additional 32-bit words, so any AOI count is handled, with a
- * tight single-word fast path for the common case (<= 32 AOIs).
+ * Two fixations recur in AOI mode when they carry the same label: the AOI
+ * held longest in each. The plot computes this method only where the shown
+ * AOIs share no fixation, so the label is the fixation's one AOI, or a
+ * split's longest piece. No AOI and Outside the stimulus, where the setting
+ * keeps them, are states like an AOI, as in RQA.
  */
 export function buildAoiMatrix(
   fixations: FixationRecord[],
   matrix: Uint8Array,
   N: number
 ): void {
-  // The diagonal always recurs, independent of AOI membership.
-  for (let i = 0; i < N; i++) matrix[i * N + i] = 1
-
-  let maxId = -1
+  const labels = new Int32Array(N)
+  for (let i = 0; i < N; i++) labels[i] = fixations[i].label
   for (let i = 0; i < N; i++) {
-    const ids = fixations[i].aoiIds
-    for (let k = 0; k < ids.length; k++) {
-      if (ids[k] > maxId) maxId = ids[k]
-    }
-  }
-  if (maxId < 0) return // no AOIs anywhere -> only the diagonal recurs
-
-  const words = (maxId >> 5) + 1 // 32-bit words needed to hold ids 0..maxId
-  const masks = new Int32Array(N * words)
-  for (let i = 0; i < N; i++) {
-    const ids = fixations[i].aoiIds
-    const base = i * words
-    for (let k = 0; k < ids.length; k++) {
-      const id = ids[k]
-      masks[base + (id >> 5)] |= 1 << (id & 31)
-    }
-  }
-
-  if (words === 1) {
-    // Fast path: every fixation's membership fits in one 32-bit word.
-    for (let i = 0; i < N; i++) {
-      const mi = masks[i]
-      if (mi === 0) continue // a fixation with no AOIs never shares
-      const rowOffset = i * N
-      for (let j = i + 1; j < N; j++) {
-        if ((mi & masks[j]) !== 0) {
-          matrix[rowOffset + j] = 1
-          matrix[j * N + i] = 1
-        }
-      }
-    }
-    return
-  }
-
-  // General path: AOI ids span multiple 32-bit words.
-  for (let i = 0; i < N; i++) {
-    const baseI = i * words
+    matrix[i * N + i] = 1
+    const li = labels[i]
     const rowOffset = i * N
     for (let j = i + 1; j < N; j++) {
-      const baseJ = j * words
-      let shared = false
-      for (let w = 0; w < words; w++) {
-        if ((masks[baseI + w] & masks[baseJ + w]) !== 0) {
-          shared = true
-          break
-        }
-      }
-      if (shared) {
+      if (labels[j] === li) {
         matrix[rowOffset + j] = 1
         matrix[j * N + i] = 1
       }

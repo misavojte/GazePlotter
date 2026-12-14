@@ -3,6 +3,7 @@ import {
   useTooltip,
   type TooltipRow,
   type TooltipState,
+  type TooltipStateType,
 } from './tooltipState.svelte'
 import { TOOLTIP_DEFAULT_OFFSET, WIDTH_ESTIMATION } from './const'
 import type { Action } from 'svelte/action'
@@ -11,7 +12,7 @@ import {
   SYSTEM_SANS_SERIF_SMALL_STACK,
 } from '$lib/shared/textMeasure'
 import { placeInViewport } from '$lib/shared/placement'
-import type { Position, Alignment, Dimensions } from '$lib/shared/placement'
+import type { Position, Alignment } from '$lib/shared/placement'
 import type { GazePlotterSession } from '$lib/session/session'
 
 export interface TooltipActionOptions {
@@ -22,6 +23,9 @@ export interface TooltipActionOptions {
   horizontalAlign?: Alignment
   verticalAlign?: Alignment
   disabled?: boolean
+  /** Only while the node's own text is cut off (an ellipsed name): the
+   *  tooltip then shows the whole of it. */
+  whenClipped?: boolean
 }
 
 const normalizeContent = (content: TooltipActionOptions['content']) =>
@@ -78,43 +82,54 @@ export function hostTooltipAction(
   return (node, options) => tooltipAction(resolve, node, options)
 }
 
+/** Where the tooltip for `anchor` stands, as the action places it: for a
+ *  hover target that is a region of an element (a cell drawn on a canvas)
+ *  rather than an element of its own. */
+export const placeTooltip = (
+  anchor: DOMRect,
+  options: TooltipActionOptions
+): TooltipStateType => {
+  const content = normalizeContent(options.content)
+  const width = options.width ?? estimateTooltipWidth(content)
+  const { left, top } = placeInViewport(
+    anchor,
+    { width, height: estimateTooltipHeight(content, width) },
+    {
+      position: options.position ?? 'top',
+      offset: options.offset ?? TOOLTIP_DEFAULT_OFFSET,
+      hAlign: options.horizontalAlign ?? 'center',
+      vAlign: options.verticalAlign ?? 'center',
+    }
+  )
+  return { content, x: left, y: top, width }
+}
+
+/** The node's text is cut off: wider than its own box. */
+const isClipped = (node: HTMLElement) => node.scrollWidth > node.clientWidth
+
 const tooltipAction = (
   tooltip: () => TooltipState | undefined,
   node: HTMLElement,
-  options: TooltipActionOptions
+  initial: TooltipActionOptions
 ) => {
   let isHovering = false
+  let options = initial
 
-  const getResolvedOptions = (opts: TooltipActionOptions) => {
-    const content = normalizeContent(opts.content)
-    return {
-      content,
-      position: opts.position ?? 'top',
-      width: opts.width ?? estimateTooltipWidth(content),
-      offset: opts.offset ?? TOOLTIP_DEFAULT_OFFSET,
-      hAlign: opts.horizontalAlign ?? 'center',
-      vAlign: opts.verticalAlign ?? 'center',
-      disabled: opts.disabled ?? false,
-    }
+  /** The node says what its tooltip reads, as a title would (the layout lint looks for it). */
+  const mark = () => {
+    node.dataset.tooltip = normalizeContent(options.content)
+      .map(r => (r.key ? `${r.key}: ${r.value}` : r.value))
+      .join(', ')
   }
-
-  let state = getResolvedOptions(options)
+  mark()
 
   const show = () => {
-    if (state.disabled) return
     isHovering = true
-    const rect = node.getBoundingClientRect()
-    const floatingSize: Dimensions = {
-      width: state.width,
-      height: estimateTooltipHeight(state.content, state.width),
+    if (options.disabled || (options.whenClipped && !isClipped(node))) {
+      tooltip()?.update(null)
+      return
     }
-    const { left, top } = placeInViewport(rect, floatingSize, state)
-    tooltip()?.update({
-      content: state.content,
-      x: left,
-      y: top,
-      width: state.width,
-    })
+    tooltip()?.update(placeTooltip(node.getBoundingClientRect(), options))
   }
 
   const hide = () => {
@@ -127,25 +142,21 @@ const tooltipAction = (
     tooltip()?.update(null, 0)
   }
 
-  const refresh = () => {
-    if (isHovering) {
-      state.disabled ? hide() : show()
-    }
-  }
-
   node.addEventListener('mouseenter', show)
   node.addEventListener('mouseleave', hide)
   node.addEventListener('pointerdown', hideImmediate)
 
   return {
-    update(newOptions: TooltipActionOptions) {
-      state = getResolvedOptions(newOptions)
-      refresh()
+    update(next: TooltipActionOptions) {
+      options = next
+      mark()
+      if (isHovering) show()
     },
     destroy() {
       node.removeEventListener('mouseenter', show)
       node.removeEventListener('mouseleave', hide)
       node.removeEventListener('pointerdown', hideImmediate)
+      delete node.dataset.tooltip
       if (isHovering) hide()
     },
   }

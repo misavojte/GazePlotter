@@ -28,7 +28,7 @@ Interpretation of line structures in a recurrence plot depends on the axis conve
 - **Main diagonal**: runs from **bottom-left to top-right** (i = j), drawn as a light guide line.
 - **Visual upper triangle** (above diagonal): points where i &gt; j.
 - **Visual lower triangle** (below diagonal): points where i &lt; j.
-- **Dots**: each takes the color of fixation j's AOI, or the default dot color when that fixation is outside every AOI. With **Duration weighting**, size and opacity grow with the two fixations' combined duration.
+- **Dots**: each takes the color of the AOI fixation j stayed in longest, or the default dot color when it is a fixation in no AOI. When shown AOIs share fixations on the stimulus, every dot takes the default color. With **Duration weighting**, size and opacity grow with the two fixations' combined duration.
 
 Fixation 1 sits on the axes, so the bottom-left corner is the pair (1, 1), labeled once with **1**, and fixation N sits on the top and right edges. Ticks mark round fixation numbers on all four edges. All directional terms on this page refer to this visual layout.
 
@@ -54,14 +54,20 @@ Select which participant's fixation sequence to analyze. The recurrence plot ope
 
 ### Method
 Configure the criteria used to decide whether two fixations are recurrent. The method decides which further control appears; it is listed under the method that reveals it. Without spatial data, only *AOI* is offered.
-- **Recurrence method**: Rule that determines when two fixations count as recurrent.
+- **Recurrence**: Rule that determines when two fixations count as recurrent.
   - *Fixed distance* (default): Two fixations i and j are recurrent if their Euclidean distance on the stimulus plane is ≤ the radius.
     - **Radius [gaze units]**: Maximum distance between two fixation centroids, in the data's gaze coordinates (pixels for most trackers), for them to count as recurrent. Default 50.
   - *Fixed grid*: The stimulus plane is partitioned into a uniform grid; two fixations are recurrent if they fall within the same cell.
     - **Cells per axis**: Number of grid divisions along each axis (10 creates a 10×10 grid).
-  - *AOI*: Two fixations are recurrent if they share at least one Area of Interest. Fixations not assigned to any AOI are never recurrent with any other fixation under this criterion. When one AOI contains every fixation, every pair is recurrent; the plot then says so and suggests another AOI selection or method.
+  - *AOI*: Two fixations are recurrent if they stayed longest in the same Area of Interest. The axes hold the sequence the [RQA metrics](/docs/metrics/rqa) read: fixations without a gaze position where an AOI outline needs one are left out. When shown AOIs share even one fixation on the stimulus, the plot names them and the number of fixations instead of a matrix, and suggests an AOI selection without the overlap.
+    - **Fixations in no AOI**: what the axes do with [No AOI and Outside the stimulus](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position), as in RQA; its help text sits underneath.
+      - *Keep*: they stay on the axes, each a state like an AOI, so two No AOI fixations recur.
+      - *Skip Outside the stimulus*: fixations off the picture or video leave the axes; No AOI stays. Offered only where the recording can have Outside the stimulus. A plot that holds it on a recording without a picture or video of known size says that it works as Keep there.
+      - *Skip* (default): every fixation in no AOI leaves the axes, and the fixations are numbered without them.
 - **Duration weighting**: When checked, each recurrent dot's radius and opacity scale with the combined duration of the two fixations (t_i + t_j). Larger, more opaque dots indicate pairs of longer-duration fixations.
 - **Min line length**: Minimum run length (in consecutive recurrent points) required for a line structure to be recognized in highlight mode (from 2 to 20).
+
+Before 2.0, the *AOI* method kept fixations in no AOI on the axes, each recurring only with itself. A Recurrence Plot saved then opens with *Skip*: its axes hold fewer fixations and the fixation numbers shift. Choose *Keep* to have them back as states that recur with each other.
 
 ### Visualization
 Configure highlights and masking options.
@@ -78,15 +84,13 @@ Configure highlights and masking options.
 > **Symmetry note**: Because the recurrence matrix is symmetric (R[i,j] = R[j,i]), horizontal structures in the visual lower triangle are reflected as vertical structures in the visual upper triangle, and vice versa. The highlight is mirrored accordingly.
 
 ### Time range
-Filter the temporal range of fixations.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- When the participant's trial lacks the event, there is no window and the plot says so, for example *No participant has a time window here: no Task start*.
+Filter the fixations the plot is built from.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
 
 ### Areas of Interest
 Filters which Areas of Interest (AOIs) are active when using the *AOI* recurrence method.
-- **AOI selection**: A dropdown containing *All* and saved AOI selections; AOIs outside the picked selection count as no-AOI in this plot.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, merges, and selections.
+- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
+- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
 
 ### Export
 Located at the bottom of the Pane:
@@ -95,7 +99,7 @@ Located at the bottom of the Pane:
 
 ## Interactivity
 
-- **Pair details**: Hovering a point shows the pair in a tooltip and marks fixation i's row and fixation j's column with dashed lines.
+- **Pair details**: Hovering a point shows the pair in a tooltip (the two fixations, their AOIs or No AOI or Outside the stimulus, whether they recur, and their combined duration) and marks fixation i's row and fixation j's column with dashed lines.
 - **Linked hovering**: When another plot points at a moment of this participant's recording, the fixation held at that moment is marked the same way, along both its row and its column. See [Linked Hovering Across Plots](/docs/visualizations/#linked-hovering-across-plots).
 
 ## Interpreting Patterns

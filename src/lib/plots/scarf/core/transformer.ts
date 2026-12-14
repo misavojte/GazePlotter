@@ -1,3 +1,4 @@
+import { coveredLength, spansAt } from '$lib/data/engine/timeRange'
 /**
  * ScarfPlot Data Transformation Utilities
  */
@@ -10,23 +11,26 @@ import {
   getSelectedEventChannels,
   getEventBuffer,
   getAllCategories,
-  applyCategorySelection,
+  resolveCategorySelectionMemberIds,
   fixationLayerVisible,
 } from '$lib/data/engine'
-import { UI_COLORS } from '$lib/color'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { groupByDisplayedName } from '$lib/data/engine/utils/grouping'
 import {
   FIXATION_CATEGORY_ID,
-  type ExtendedInterpretedDataType,
+  type ColouredItemView,
 } from '$lib/data/types'
-import { SEGMENT_STRIDE, SegmentField } from '$lib/data/binary/schema'
+import type { CellView } from '$lib/data/engine/cellView'
+import type { HitIndex } from '$lib/data/hits/hitIndex'
+import { RowHits, type ItemSlots } from '$lib/data/hits/rowHits'
+import { aoiVisibility, buildAoiSlots, nonAoiEntries, partlyShownSlots, type NonAoiEntry } from '$lib/metrics/core/aoiSlots'
+import { NONE } from '$lib/data/parts/table'
 import {
   eventLockedDomain,
   timelineDomain,
   type TimelineDomain,
 } from '$lib/plots/shared/timelineUtils'
-import { OVERLAY_EVENT_STRIDE, SCARF_IDENTIFIERS } from '../const'
+import { OVERLAY_EVENT_STRIDE } from '../const'
+import { highlightRef, type HighlightKind, type HighlightRef } from '$lib/data/highlightRef'
 import type {
   ScarfData,
   ScarfGazeSource,
@@ -38,8 +42,6 @@ import type {
   ScarfPlotSettings,
   ScarfStyleItem,
   ScarfStyling,
-  ScarfRectStyle,
-  ScarfEventStyle,
 } from '../types'
 import type { LegendGroup } from '$lib/plots/shared/legendRendering'
 import { memoByRef } from '$lib/plots/shared/kit'
@@ -53,9 +55,47 @@ interface ResolvedSlices {
   occSlot: Uint32Array
 }
 
-/** Resolved-slice caches per AoiGroupReader (see buildResolvedSlices): a new
- *  dataset replaces the group reader, so its caches drop with it. */
-const resolvedSliceCacheOf = memoByRef((_groupReader: object) => new Map<number, ResolvedSlices>())
+/**
+ * Whether some row draws style `style` inside one of its pieces, the extents
+ * the renderer paints. Occurrences are time-ordered and disjoint: binary search.
+ */
+function styleDrawn(
+  slices: ResolvedSlices,
+  reader: CellView,
+  stimulusId: number,
+  participantIds: readonly number[],
+  style: number,
+  isOrdinal: boolean,
+  projOffsets: Uint32Array,
+  projPieces: Float64Array
+): boolean {
+  const P = participantIds.length
+  const { occStart, occSlot, slotBase } = slices
+  for (let p = 0; p < P; p++) {
+    const b = style * P + p
+    const last = occStart[b + 1]
+    let lo = occStart[b]
+    if (lo === last) continue
+    const { startIndex } = reader.range(stimulusId, participantIds[p])
+    const local = (k: number) => occSlot[k] - slotBase[p]
+    const endOf = (k: number) => (isOrdinal ? local(k) + 1 : reader.endMs[startIndex + local(k)])
+    for (let piece = projOffsets[p] * 3; piece < projOffsets[p + 1] * 3; piece += 3) {
+      let at = lo
+      let hi = last
+      while (at < hi) {
+        const mid = (at + hi) >>> 1
+        if (endOf(mid) <= projPieces[piece]) at = mid + 1
+        else hi = mid
+      }
+      if (at < last && (isOrdinal ? local(at) : reader.startMs[startIndex + local(at)]) < projPieces[piece + 1]) return true
+    }
+  }
+  return false
+}
+
+/** Resolved-slice caches per hit index (see buildResolvedSlices): a new
+ *  dataset replaces the hit index, so its caches drop with it. */
+const resolvedSliceCacheOf = memoByRef((_hits: object) => new Map<number, ResolvedSlices>())
 
 class Float32GrowBuffer {
   private buffer: Float32Array
@@ -156,8 +196,9 @@ export function scarfDataMax(
  */
 function lockedRowEnds(engine: DataEngine, stimulusId: number, locked: LockedRows): number[] {
   return locked.participantIds.map((pid, i) => {
-    const end = locked.windows[i].timeEnd
-    return end > 0 ? end : getParticipantEndTime(engine, stimulusId, pid)
+    const spans = spansAt(locked.windows, i)
+    const end = spans[spans.length - 1]
+    return end < Infinity ? end : getParticipantEndTime(engine, stimulusId, pid)
   })
 }
 
@@ -173,6 +214,14 @@ function calculateTimelineRange(
 ): TimelineDomain {
   if (settings.timeline === 'relative') {
     return { minValue: 0, maxValue: 100 }
+  }
+  if (locked?.covered) {
+    // Covered time: each row's spans end to end, from 0 to the longest row.
+    let maxValue = 1
+    locked.participantIds.forEach((pid, i) => {
+      maxValue = Math.max(maxValue, coveredLength(spansAt(locked.windows, i), getParticipantEndTime(engine, stimulusId, pid)))
+    })
+    return { minValue: 0, maxValue }
   }
   if (locked) {
     // Time from each row's anchor: from the start (an offset from the event, or
@@ -219,7 +268,7 @@ function createScarfPlotAxis(
 
   if (settings.timeline === 'relative') {
     return timelineDomain(0, 100)
-  } else if (locked) {
+  } else if (locked && !locked.covered) {
     return eventLockedDomain(minValue, maxValue)
   } else if (settings.timeline === 'ordinal') {
     return timelineDomain(minValue, maxValue)
@@ -228,43 +277,38 @@ function createScarfPlotAxis(
   }
 }
 
-/** One style item per entity, identified as `prefix + id`. */
+/** One style item per entity, identified by its highlight ref. */
 const styleItems = (
-  prefix: string,
-  items: readonly ExtendedInterpretedDataType[]
+  kind: HighlightKind,
+  items: readonly ColouredItemView[]
 ): ScarfStyleItem[] =>
-  items.map(i => ({ identifier: `${prefix}${i.id}`, name: i.displayedName, color: i.color }))
+  items.map(i => ({ identifier: highlightRef(kind, i.id), name: i.name, color: i.color }))
 
 /**
- * Creates styling information for scarf plot segments.
+ * Creates styling information for scarf plot segments: the AOIs, then the
+ * non-AOI entries (No AOI, Outside the stimulus).
  * Data-only: no sizing properties (heights computed in presentation layer).
  */
 function createStylingAndLegend(
-  aoiData: readonly ExtendedInterpretedDataType[],
-  noAoiTreatment: { displayedName: string; color: string },
-  eventChannelData: readonly ExtendedInterpretedDataType[] = [],
-  // Pre-grouped non-fixation categories (grouped ONCE by the caller and reused for
-  // the style-index map), so this O(n^2) grouping + filter runs a single time.
-  groupedCategories: readonly ExtendedInterpretedDataType[] = [],
-  hideNoAoi = false
+  aoiData: readonly ColouredItemView[],
+  entries: readonly NonAoiEntry[],
+  eventChannelData: readonly ColouredItemView[],
+  // The shown non-fixation types (also the caller's style-index map order).
+  shownCategories: readonly ColouredItemView[],
+  // The AOIs with a strip of when they are shown.
+  shownAois: readonly ColouredItemView[]
 ): ScarfStyling {
-  const aoi = styleItems(SCARF_IDENTIFIERS.AOI, aoiData)
-  if (!hideNoAoi) {
-    aoi.push({
-      identifier: `${SCARF_IDENTIFIERS.AOI}${SCARF_IDENTIFIERS.NOT_DEFINED}`,
-      name: noAoiTreatment.displayedName,
-      color: noAoiTreatment.color,
-    })
-  }
   return {
-    aoi,
-    category: styleItems(SCARF_IDENTIFIERS.CATEGORY, groupedCategories),
-    event: styleItems(SCARF_IDENTIFIERS.EVENT, eventChannelData),
+    aoi: [...styleItems('aoi', aoiData), ...styleItems('aoi', entries)],
+    category: styleItems('category', shownCategories),
+    event: styleItems('event', eventChannelData),
+    shown: styleItems('aoi', shownAois),
   }
 }
 
 /**
- * Creates group-aware legend data from styling information.
+ * Every item the legend can list, by group; `ScarfData.listed` says which it
+ * lists.
  */
 function createScarfLegendData(
   styling: ScarfStyling,
@@ -294,8 +338,9 @@ function createScarfLegendData(
 
   // Overlaid events render as thin strips hanging under the bar; their swatch says so.
   if (showEvents) {
-    addGroup('Event channels', styling.event, 'event')
+    addGroup('Events', styling.event, 'event')
   }
+  addGroup('Shown', styling.shown, 'event')
 
   return { groups }
 }
@@ -371,7 +416,6 @@ export function transformDataToScarfPlot(
   stimulusId: number,
   participantIds: number[],
   settings: ScarfPlotSettings,
-  noAoiTreatment: { displayedName: string; color: string },
   locked?: LockedRows
 ): ScarfData {
   if (locked) participantIds = locked.participantIds
@@ -395,105 +439,114 @@ export function transformDataToScarfPlot(
   const visibleEventChannels = stimulusHasEvents
     ? getSelectedEventChannels(engine, stimulusId, settings.eventSelectionId)
     : []
-  const groupedEventChannels = groupByDisplayedName(visibleEventChannels)
   const showEventStripMarkers =
-    showEventOverlay && groupedEventChannels.length > 0
-  const categoryData = getAllCategories(engine)
-  // Group the non-fixation categories ONCE — shared by the styling below and the
-  // category→style-index map further down (was grouped twice + filtered twice).
-  // The per-plot eye-movement-type SELECTION is the ONLY narrowing (global
-  // category visibility is retired); the map below is built from the KEPT groups
-  // only, so narrowed-away members resolve to -1 and the paint loop skips them.
-  const { kept: groupedCategories } = applyCategorySelection(
-    engine,
-    groupByDisplayedName(categoryData.filter(c => c.id !== FIXATION_CATEGORY_ID)),
-    settings.categorySelectionId
-  )
+    showEventOverlay && visibleEventChannels.length > 0
+  // The non-fixation types the plot shows, shared by the styling below and the
+  // part to style-index map further down. The per-plot eye-movement-type
+  // SELECTION is the ONLY narrowing; the map is built from the shown types
+  // only, so the parts of a narrowed-away type resolve to -1 and the paint
+  // loop skips them.
+  const heldCategories = resolveCategorySelectionMemberIds(engine, settings.categorySelectionId)
+  const shownCategories = getAllCategories(engine).filter(c => c.id !== FIXATION_CATEGORY_ID && (heldCategories === null || heldCategories.has(c.id)))
   // Fixation-layer gate: the SELECTION covers the fixation baseline too, so a
   // row without id 0 hides it. All-or-nothing and cold-path: the gate empties
-  // the resolved slices and the no-AOI sentinel below, which paint, hover,
-  // and highlight already honor.
+  // the resolved slices below, which paint, hover, and highlight already honor.
   const fixationsVisible = fixationLayerVisible(
     engine,
     settings.categorySelectionId
   )
 
-  // Hoisted settings read (deep $state proxy); shapes both the legend (the
-  // No-AOI entry is omitted) and the gaze source's noAoiStyleIdx sentinel.
-  const hideNoAoi = settings.hideNoAoi ?? false
+  // --- Gaze segments + optional event overlay ---
+  const reader = engine.cells
+  if (!reader) throw new Error('Data engine cells not initialized')
+  const hitIndex = engine.hits
+  if (!hitIndex) throw new Error('Hit index not initialized')
+  // The metric slot layout: a plot slot is its AOI's style index, and the
+  // label reads No AOI, Outside or Missing as every measure does.
+  const layout = buildAoiSlots(engine, stimulusId, settings.aoiSelectionId)
+  if (!layout || !engine.metadata) throw new Error('AOI slots not available')
+  const entries = nonAoiEntries(engine.metadata, layout, settings.hideNoAoi ?? false)
+
+  // When each AOI is shown, from its outlines on each participant's video
+  // (the visibility measures read): a strip row for every AOI hidden for part
+  // of some participant's video.
+  const shownSlots = settings.timeline === 'ordinal' ? [] : partlyShownSlots(layout, participantIds)
 
   const stylingAndLegend = createStylingAndLegend(
     aoiData,
-    noAoiTreatment,
-    showEventStripMarkers ? groupedEventChannels : [],
-    groupedCategories,
-    hideNoAoi
+    entries,
+    showEventStripMarkers ? visibleEventChannels : [],
+    shownCategories,
+    shownSlots.map(a => aoiData[a])
   )
-
-  // --- Gaze segments + optional event overlay ---
-  const reader = engine.getReader()
-  if (!reader) throw new Error('Data engine reader not initialized')
-  const aoiGroupReader = engine.getAoiGroupReader()
-  if (!aoiGroupReader) throw new Error('AOI reader not initialized')
-
-  type SegmentReader = typeof reader
-  type GroupReader = typeof aoiGroupReader
+  const showStrips = showEventStripMarkers || shownSlots.length > 0
 
   /**
    * Frame-invariant AOI resolution, hoisted out of the render loop: resolved
    * VISIBLE style slices per segment, in CSR form over the exact iteration
    * order the renderer walks (participants in `participantIds` order, segments
    * in range order; a segment's slot is `slotBase[pIndex] + localId`).
-   * Values are byte-identical to the inline resolution this replaces — the
-   * builder runs the same `getSegmentAoisUniqueDirect` + `aoiOrderMap` walk
-   * the render loops used to run per frame; it is the SINGLE definition of the
-   * resolution policy (composite, highlight rings, and hover hit-test all read
-   * its output).
+   * A fixation's AOIs are those its hit interval is not empty in (the
+   * hit index, through the plot's slot table, whose slot is the style index);
+   * a fixation in none of them is one slice of its entry by its label (No
+   * AOI, Outside the stimulus), a Missing one or one whose entry is hidden
+   * none. This is the SINGLE definition of the resolution policy (composite,
+   * highlight rings, and hover hit-test all read its output).
    *
    * Alongside the slices it builds their TRANSPOSE for the ring painter: per
    * (style, participant) the contributing segment slots in time order —
    * bucket b = styleIdx * pIds.length + pIndex spans
    * occSlot[occStart[b] .. occStart[b+1]). A fixation contributes one
-   * occurrence per visible slice, a no-visible-AOI fixation one occurrence
-   * under `noAoiIdx`, a kept non-fixation one under its category style. The
+   * occurrence per visible slice, a kept non-fixation one under its category style. The
    * ring pass thus iterates ONLY the highlighted style's occurrences instead
    * of every segment.
    */
   function buildResolvedSlices(
-    segReader: SegmentReader,
-    groupReader: GroupReader,
+    segReader: CellView,
+    hits: HitIndex,
     pIds: number[],
     sId: number,
-    orderMap: Int16Array,
+    itemToSlot: ItemSlots,
     catMap: Int16Array,
-    noAoiIdx: number,
+    labelStyle: Int16Array,
     styleCount: number,
     fixVisible: boolean
   ): ResolvedSlices {
-    const segBuf = segReader.segmentBufferRaw
+    const segCategory = segReader.category
+    const rowHits = new RowHits()
+    const entryScratch = new Int16Array(1)
     const slotBase = new Int32Array(pIds.length)
     let totalSegs = 0
     for (let p = 0; p < pIds.length; p++) {
       slotBase[p] = totalSegs
-      const { startIndex, endIndex } = segReader.getSegmentRange(sId, pIds[p])
+      const { startIndex, endIndex } = segReader.range(sId, pIds[p])
       totalSegs += endIndex - startIndex
     }
     const sliceStart = new Uint32Array(totalSegs + 1)
     let sliceStyles = new Int16Array(totalSegs + 16)
-    const overlap = new Uint16Array(Math.max(64, orderMap.length))
     let n = 0
     let slot = 0
     for (let p = 0; p < pIds.length; p++) {
-      const { startIndex, endIndex } = segReader.getSegmentRange(sId, pIds[p])
+      const { startIndex, endIndex } = segReader.range(sId, pIds[p])
+      const block = hits.block(sId, pIds[p])
       for (let i = startIndex; i < endIndex; i++) {
         sliceStart[slot++] = n
-        const categoryId = segBuf[i * SEGMENT_STRIDE + SegmentField.CATEGORY_ID] | 0
-        // Gated fixations resolve to zero slices; with noAoiIdx also -1 they
-        // vanish from paint, hover, and the occ transpose alike.
+        const categoryId = segCategory[i]
+        // Gated fixations resolve to zero slices: they vanish from paint,
+        // hover, and the occ transpose alike.
         if (categoryId !== FIXATION_CATEGORY_ID || !fixVisible) continue
-        const count = groupReader.getSegmentAoisUniqueDirect(i, sId, overlap)
-        for (let idx = 0; idx < count; idx++) {
-          const styleIdx = orderMap[overlap[idx]]
+        const t0 = segReader.startMs[i]
+        const t1 = segReader.endMs[i]
+        rowHits.resolve(block, i - startIndex, itemToSlot, t0, t1, t0, t1)
+        // Plot slots ascending, as the style order expects; a fixation in no
+        // shown AOI takes its label's style (`labelStyle`).
+        const count = rowHits.count
+        if (count > 1) rowHits.slots.sort((a, b) => a - b)
+        if (count === 0) entryScratch[0] = labelStyle[-1 - rowHits.label]
+        const styles: ArrayLike<number> = count === 0 ? entryScratch : rowHits.slots
+        const sliceCount = count === 0 ? 1 : count
+        for (let idx = 0; idx < sliceCount; idx++) {
+          const styleIdx = styles[idx]
           if (styleIdx < 0) continue
           if (n === sliceStyles.length) {
             const grown = new Int16Array(sliceStyles.length * 2)
@@ -511,21 +564,21 @@ export function transformDataToScarfPlot(
     const P = pIds.length
     const buckets = styleCount * P
     const occStart = new Uint32Array(buckets + 1)
-    const styleOfSlot = (s: number, categoryId: number): number => {
+    const styleOfSlot = (categoryId: number): number => {
       if (categoryId !== FIXATION_CATEGORY_ID) {
         return categoryId >= 0 && categoryId < catMap.length ? catMap[categoryId] : -1
       }
-      return sliceStart[s + 1] - sliceStart[s] === 0 ? noAoiIdx : -2 // -2 = slices
+      return -2 // -2 = slices
     }
     let occCursor = new Uint32Array(0)
     let occSlotFill = new Uint32Array(0)
     for (let pass = 0; pass < 2; pass++) {
       slot = 0
       for (let p = 0; p < P; p++) {
-        const { startIndex, endIndex } = segReader.getSegmentRange(sId, pIds[p])
+        const { startIndex, endIndex } = segReader.range(sId, pIds[p])
         for (let i = startIndex; i < endIndex; i++, slot++) {
-          const categoryId = segBuf[i * SEGMENT_STRIDE + SegmentField.CATEGORY_ID] | 0
-          const sIdx = styleOfSlot(slot, categoryId)
+          const categoryId = segCategory[i]
+          const sIdx = styleOfSlot(categoryId)
           if (sIdx === -1) continue
           if (sIdx !== -2) {
             const b = sIdx * P + p
@@ -553,65 +606,57 @@ export function transformDataToScarfPlot(
   // Style mapping: pre-calculate indices for the hot loop.
   const aoiStyleCount = stylingAndLegend.aoi.length
 
-  // stylingAndLegend.category[i] is built 1:1 (same order) from groupedCategories[i],
-  // so map each group's member category ids straight to `aoiStyleCount + i` — no
-  // per-item parseInt of the identifier and no O(categories^2) `.find`.
-  const categoryStyleIdxMap = new Int16Array(categoryData.length).fill(-1)
-  for (let i = 0; i < groupedCategories.length; i++) {
-    const memberIds = groupedCategories[i].memberIds
-    for (let m = 0; m < memberIds.length; m++) {
-      const memberId = memberIds[m]
-      if (memberId >= 0 && memberId < categoryStyleIdxMap.length) {
-        categoryStyleIdxMap[memberId] = aoiStyleCount + i
-      }
+  // stylingAndLegend.category[i] is built 1:1 (same order) from shownCategories[i],
+  // so each category part (a segment's category) maps to its type's
+  // `aoiStyleCount + i`.
+  const categoryTable = engine.metadata?.categories
+  const shownIndex = new Map(shownCategories.map((c, i) => [c.id, i] as const))
+  const categoryStyleIdxMap = new Int16Array(categoryTable?.partIds ?? 0).fill(-1)
+  if (categoryTable) {
+    const partItem = categoryTable.partItem
+    for (let part = 0; part < categoryStyleIdxMap.length; part++) {
+      const i = shownIndex.get(partItem[part])
+      if (i !== undefined) categoryStyleIdxMap[part] = aoiStyleCount + i
     }
   }
 
   const eventStripBaseStyleIdx =
     aoiStyleCount + stylingAndLegend.category.length
 
-  const stimulusAoiCount = engine.metadata?.aois.data[stimulusId]?.length ?? 0
-  const maxAoiIdInMeta = Math.max(...aoiData.map(a => a.id), 0)
-  const aoiBufferSize = Math.max(stimulusAoiCount, maxAoiIdInMeta + 1)
-  const aoiOrderMap = new Int16Array(aoiBufferSize).fill(-1)
-  for (let i = 0; i < aoiData.length; i++) aoiOrderMap[aoiData[i].id] = i
-
-  // -1 turns the No-AOI fallback off: under hideNoAoi the style itself is
-  // omitted (category styles occupy index aoiData.length); under a gated
-  // fixation layer the styles stay (indices must not shift) but no fixation
-  // paints. Shared verbatim by the slice builder and gazeSource.noAoiStyleIdx.
-  const sliceNoAoiStyleIdx =
-    hideNoAoi || !fixationsVisible ? -1 : aoiData.length
+  // Style index per label of a fixation in no shown AOI, at `-1 - label`:
+  // No AOI, Outside the stimulus, Missing (never drawn). -1 where the entry
+  // is hidden ("AOIs only") or not on this stimulus.
+  const labelStyle = new Int16Array(3).fill(-1)
+  entries.forEach((e, k) => (labelStyle[e.slot - layout.noAoiSlot] = aoiData.length + k))
   const sliceStyleCount =
     aoiStyleCount +
     stylingAndLegend.category.length +
-    stylingAndLegend.event.length
+    stylingAndLegend.event.length +
+    stylingAndLegend.shown.length
 
   // FNV-1a signature over everything the slice resolution + its transpose
   // depend on. Dataset identity rides on the WeakMap key (a new dataset builds
-  // a new group reader); zoom/time-range changes deliberately do NOT enter the
+  // a new hit index); zoom/time-range changes deliberately do NOT enter the
   // signature.
   let sliceSig = 0x811c9dc5
   const mix = (v: number) => {
     sliceSig = Math.imul(sliceSig ^ v, 0x01000193)
   }
   mix(stimulusId)
-  mix(aoiGroupReader.version)
-  mix(sliceNoAoiStyleIdx + 2)
+  mix(hitIndex.versionOf(stimulusId))
+  for (let i = 0; i < labelStyle.length; i++) mix(labelStyle[i] + 2)
   mix(sliceStyleCount)
-  // hideNoAoi=true and a gated fixation layer share sliceNoAoiStyleIdx=-1 but
-  // build DIFFERENT slices (tagged fixations resolve under the former only).
   mix(fixationsVisible ? 1 : 0)
-  for (let i = 0; i < aoiOrderMap.length; i++) mix(aoiOrderMap[i] + 2)
+  for (let i = 0; i < aoiData.length; i++) mix(aoiData[i].id + 2)
   for (let i = 0; i < categoryStyleIdxMap.length; i++) mix(categoryStyleIdxMap[i] + 2)
   for (let i = 0; i < participantIds.length; i++) mix(participantIds[i] + 1)
 
-  const perReader = resolvedSliceCacheOf(aoiGroupReader)
+  const perReader = resolvedSliceCacheOf(hitIndex)
   let resolvedSlices = perReader.get(sliceSig)
   if (!resolvedSlices) {
     resolvedSlices = buildResolvedSlices(
-      reader, aoiGroupReader, participantIds, stimulusId, aoiOrderMap,
-      categoryStyleIdxMap, sliceNoAoiStyleIdx, sliceStyleCount, fixationsVisible
+      reader, hitIndex, participantIds, stimulusId, layout.itemToSlot,
+      categoryStyleIdxMap, labelStyle, sliceStyleCount, fixationsVisible
     )
     // Small cap: several plots with distinct selections/groups on one dataset
     // each keep their entry; beyond that the oldest goes.
@@ -621,10 +666,8 @@ export function transformDataToScarfPlot(
     perReader.set(sliceSig, resolvedSlices)
   }
 
-  const totalStyleCount =
-    aoiStyleCount +
-    stylingAndLegend.category.length +
-    stylingAndLegend.event.length
+  const shownBaseStyleIdx = eventStripBaseStyleIdx + stylingAndLegend.event.length
+  const totalStyleCount = shownBaseStyleIdx + stylingAndLegend.shown.length
   // Event overlay buckets only (small — one strip per merged event). There are no
   // gaze rect buckets: the renderer composites the gaze rects straight from the
   // binary segment store via `gazeSource` (see below).
@@ -641,14 +684,13 @@ export function transformDataToScarfPlot(
   const relTimelineStart = settings.timelineStart
   const relTimelineEnd = settings.timelineEnd
   const participants: ScarfParticipant[] = new Array(participantIds.length)
-  // Snapshot the participant-label table once (a single proxy traversal) instead
-  // of calling getParticipant() — which re-reads `engine.metadata.participants.data`
-  // through the deep $state proxy — for every row inside the loop below.
-  const participantData = engine.metadata?.participants.data
+  // The participant table read once (a single proxy read) instead of calling
+  // getParticipant() for every row inside the loop below.
+  const participantTable = engine.metadata?.participants
   // Per-participant-row projection (raw start/end → normalized x). Consumed by the
   // fused gaze render (via gazeSource) and the event overlay below.
-  const projClipMin = new Float32Array(participantIds.length)
-  const projClipMax = new Float32Array(participantIds.length)
+  const projOffsets = new Uint32Array(participantIds.length + 1)
+  const pieces: number[] = []
   const projScale = new Float32Array(participantIds.length)
   // Observed (not theoretical) max simultaneous events across all participants.
   // Sizes the event band uniformly so the AOI seam is at a constant y.
@@ -666,7 +708,7 @@ export function transformDataToScarfPlot(
       // The row's own window; absolute x is measured from its anchor.
       clipMax = lockedEnds[pIndex]
       if (isRelative) {
-        clipMin = locked.windows[pIndex].timeStart
+        clipMin = Math.max(0, spansAt(locked.windows, pIndex)[0])
         if (clipMax <= clipMin) clipMax = clipMin + 1
         scale = 1 / (clipMax - clipMin)
       } else {
@@ -687,12 +729,26 @@ export function transformDataToScarfPlot(
       scale = 1 / (clipMax - clipMin)
     }
 
+    // The row's pieces: its one clip window, or over every occurrence its spans
+    // laid end to end (covered time), each at the x its covered start reaches.
+    const firstPiece = pieces.length
+    if (locked?.covered) {
+      const spans = spansAt(locked.windows, pIndex)
+      if (isRelative) scale = 1 / (coveredLength(spans, sessionDuration) || 1)
+      let covered = 0
+      for (let i = 0; i < spans.length; i += 2) {
+        const a = Math.max(0, spans[i])
+        const b = spans[i + 1] < Infinity ? spans[i + 1] : sessionDuration
+        if (b <= a) continue
+        pieces.push(a, b, covered * scale)
+        covered += b - a
+      }
+    } else pieces.push(clipMin, clipMax, 0)
     // Consumed by the fused gaze render (via gazeSource) and the event overlay below.
-    projClipMin[pIndex] = clipMin
-    projClipMax[pIndex] = clipMax
+    projOffsets[pIndex + 1] = pieces.length / 3
     projScale[pIndex] = scale
 
-    if (showEventStripMarkers) {
+    if (showStrips) {
       // Merge this participant's events across ALL visible channels, pack them
       // into shared lanes (greedy, type-order tiebreak), then push each as a
       // strip into its channel bucket so the renderer can colour it by type.
@@ -702,53 +758,76 @@ export function transformDataToScarfPlot(
       const mW: number[] = []
       const mPoint: number[] = []
 
-      for (let chIdx = 0; chIdx < groupedEventChannels.length; chIdx++) {
-        const group = groupedEventChannels[chIdx]
-        const styleIdx = eventStripBaseStyleIdx + chIdx
-        const chEvents: { start: number; end: number; isPoint: boolean }[] = []
-        for (let mIdx = 0; mIdx < group.memberIds.length; mIdx++) {
-          const buf = getEventBuffer(engine, stimulusId, group.memberIds[mIdx], pid)
-          if (!buf || buf.length < 2) continue
-          for (let i = 0; i + 1 < buf.length; i += 2) {
-            const start = buf[i]
-            const duration = buf[i + 1]
-            if (duration === 0) {
-              if (start < clipMin || start >= clipMax) continue
-              chEvents.push({ start, end: start, isPoint: true })
-            } else {
-              const end = start + duration
-              if (end <= clipMin || start >= clipMax) continue
-              chEvents.push({ start: Math.max(clipMin, start), end: Math.min(clipMax, end), isPoint: false })
+      const medium = reader.mediumOf(stimulusId, pid)
+      const vis = shownSlots.length > 0 && layout.media.shown(medium, NONE)?.timed ? aoiVisibility(layout, medium) : null
+      for (let piece = firstPiece; piece < pieces.length; piece += 3) {
+        const pieceMin = pieces[piece]
+        const pieceMax = pieces[piece + 1]
+        const x0 = pieces[piece + 2]
+        for (let chIdx = 0; showEventStripMarkers && chIdx < visibleEventChannels.length; chIdx++) {
+          const channel = visibleEventChannels[chIdx]
+          const styleIdx = eventStripBaseStyleIdx + chIdx
+          const chEvents: { start: number; end: number; isPoint: boolean }[] = []
+          // A channel item's occurrences on the row, gathered over its parts.
+          const buf = getEventBuffer(engine, stimulusId, channel.id, pid)
+          if (buf && buf.length >= 2) {
+            for (let i = 0; i + 1 < buf.length; i += 2) {
+              const start = buf[i]
+              const duration = buf[i + 1]
+              if (duration === 0) {
+                if (start < pieceMin || start >= pieceMax) continue
+                chEvents.push({ start, end: start, isPoint: true })
+              } else {
+                const end = start + duration
+                if (end <= pieceMin || start >= pieceMax) continue
+                chEvents.push({ start: Math.max(pieceMin, start), end: Math.min(pieceMax, end), isPoint: false })
+              }
+            }
+          }
+
+          if (chEvents.length > 0) {
+            chEvents.sort((a, b) => a.start - b.start)
+            const mergedCh: typeof chEvents = []
+            let curr = chEvents[0]
+            for (let k = 1; k < chEvents.length; k++) {
+              const next = chEvents[k]
+              if (next.start <= curr.end) {
+                curr.end = Math.max(curr.end, next.end)
+                if (!next.isPoint) curr.isPoint = false
+              } else {
+                mergedCh.push(curr)
+                curr = next
+              }
+            }
+            mergedCh.push(curr)
+
+            for (const ev of mergedCh) {
+              // The row's own scale, as the gaze bars: on an event-locked axis the
+              // row's clip span is not the axis span.
+              const w = ev.isPoint ? 0 : (ev.end - ev.start) * scale
+              if (!ev.isPoint && w <= 0) continue
+              merged.push({ start: ev.start, end: ev.end, order: chIdx })
+              mStyleIdx.push(styleIdx)
+              mX.push(x0 + (ev.start - pieceMin) * scale)
+              mW.push(w)
+              mPoint.push(ev.isPoint ? 1 : 0)
             }
           }
         }
 
-        if (chEvents.length > 0) {
-          chEvents.sort((a, b) => a.start - b.start)
-          const mergedCh: typeof chEvents = []
-          let curr = chEvents[0]
-          for (let k = 1; k < chEvents.length; k++) {
-            const next = chEvents[k]
-            if (next.start <= curr.end) {
-              curr.end = Math.max(curr.end, next.end)
-              if (!next.isPoint) curr.isPoint = false
-            } else {
-              mergedCh.push(curr)
-              curr = next
-            }
-          }
-          mergedCh.push(curr)
-
-          for (const ev of mergedCh) {
-            // The row's own scale, as the gaze bars: on an event-locked axis the
-            // row's clip span is not the axis span.
-            const w = ev.isPoint ? 0 : (ev.end - ev.start) * scale
-            if (!ev.isPoint && w <= 0) continue
-            merged.push({ start: ev.start, end: ev.end, order: chIdx })
-            mStyleIdx.push(styleIdx)
-            mX.push((ev.start - clipMin) * scale)
-            mW.push(w)
-            mPoint.push(ev.isPoint ? 1 : 0)
+        // When each AOI with a row is shown on this participant's video, packed in the same lanes as the events.
+        for (let k = 0; vis && k < shownSlots.length; k++) {
+          const a = shownSlots[k]
+          const { ms, offsets } = vis.spans
+          for (let i = offsets[a]; i < offsets[a + 1]; i += 2) {
+            const start = Math.max(pieceMin, ms[i])
+            const end = Math.min(pieceMax, ms[i + 1])
+            if (end <= start) continue
+            merged.push({ start, end, order: visibleEventChannels.length + k })
+            mStyleIdx.push(shownBaseStyleIdx + k)
+            mX.push(x0 + (start - pieceMin) * scale)
+            mW.push((end - start) * scale)
+            mPoint.push(0)
           }
         }
       }
@@ -768,15 +847,28 @@ export function transformDataToScarfPlot(
       }
     }
 
-    const prow = participantData?.[pid]
     participants[pIndex] = {
       id: pid,
-      label: (prow?.[1] ?? prow?.[0]) ?? '',
+      label: participantTable ? (participantTable.itemName[participantTable.partItem[pid] ?? pid] ?? '') : '',
       width: 0,
     }
   }
 
   const visualEventBuckets = eventBuckets.map(b => b.finalize())
+  const projPieces = Float64Array.from(pieces)
+
+  // `ScarfData.listed`. Style indices stay whole; only the list shrinks.
+  const styleItemsInOrder = [...stylingAndLegend.aoi, ...stylingAndLegend.category, ...stylingAndLegend.event, ...stylingAndLegend.shown]
+  const listed = new Set<HighlightRef>()
+  if (fixationsVisible) for (let style = 0; style < aoiData.length; style++) listed.add(styleItemsInOrder[style].identifier)
+  for (let style = aoiData.length; style < eventStripBaseStyleIdx; style++) {
+    if (styleDrawn(resolvedSlices, reader, stimulusId, participantIds, style, isOrdinal, projOffsets, projPieces)) {
+      listed.add(styleItemsInOrder[style].identifier)
+    }
+  }
+  for (let style = eventStripBaseStyleIdx; style < totalStyleCount; style++) {
+    if (visualEventBuckets[style].length > 0) listed.add(styleItemsInOrder[style].identifier)
+  }
 
   // Fused gaze source: everything the renderer/hover/highlight need to composite
   // the gaze rects straight from the binary store — refs + the already-computed
@@ -786,12 +878,10 @@ export function transformDataToScarfPlot(
     participantIds,
     stimulusId,
     isOrdinal,
-    projClipMin,
-    projClipMax,
+    projOffsets,
+    projPieces,
     projScale,
     categoryStyleIdxMap,
-    // The slice builder's sentinel verbatim — paint and slices must agree.
-    noAoiStyleIdx: sliceNoAoiStyleIdx,
     resolvedSlotBase: resolvedSlices.slotBase,
     resolvedSliceStart: resolvedSlices.sliceStart,
     resolvedSliceStyles: resolvedSlices.sliceStyles,
@@ -810,83 +900,44 @@ export function transformDataToScarfPlot(
       showEventStripMarkers,
       fixationsVisible
     ),
+    listed,
     visualEventBuckets,
     gazeSource,
-    isOverlay: showEventStripMarkers,
+    isOverlay: showStrips,
     eventZoneConcurrency: observedMaxConcurrency,
     ...(locked?.leftOut ? { leftOut: locked.leftOut } : {}),
   }
 }
 
 /**
- * Maps raw legend data to LegendGroup array.
+ * The legend's groups: the items of `legendData` the plot lists (`listed`),
+ * a group with none of them left out.
  */
-export function mapDataToLegendGroups(
-  groups: ScarfLegendGroup[]
-): LegendGroup[] {
-  return groups.map(group => ({
-    title: group.title,
-    items: group.items.map(({ identifier, name, color, styleType }) => ({
-      identifier,
-      name,
-      color,
-      type: styleType,
-    })),
-  }))
+export function listedLegendGroups(data: Pick<ScarfData, 'legendData' | 'listed'>): LegendGroup[] {
+  return data.legendData.groups.flatMap(group => {
+    const items = group.items.filter(i => data.listed.has(i.identifier))
+    return items.length === 0
+      ? []
+      : [{ title: group.title, items: items.map(({ identifier, name, color, styleType }) => ({ identifier, name, color, type: styleType })) }]
+  })
 }
 
 /**
- * Computes the highlight mask based on used highlights. Null when none of them
- * is drawn here (an AOI outside the plot's selection): nothing dims then.
+ * Which styles are highlighted, by style index (the order of `items`). Null
+ * when none of the highlights is drawn here (an AOI outside the plot's
+ * selection): nothing dims then.
  */
 export function calculateHighlightMask(
-  usedHighlights: readonly string[],
-  identifierSystem: { idToIndex: Map<string, number>; totalIdentifiers: number }
+  highlights: readonly HighlightRef[],
+  items: readonly ScarfStyleItem[]
 ): Uint8Array | null {
-  if (!usedHighlights || usedHighlights.length === 0) return null
-  const total = identifierSystem.totalIdentifiers
-  if (!total) return null
-
-  const mask = new Uint8Array(total)
-  const { idToIndex } = identifierSystem
+  if (highlights.length === 0) return null
+  const mask = new Uint8Array(items.length)
   let any = false
-  for (let i = 0; i < usedHighlights.length; i++) {
-    const idx = idToIndex.get(usedHighlights[i])
-    if (idx != null) mask[idx] = 1
-    any ||= idx != null
+  for (let i = 0; i < items.length; i++) {
+    if (!highlights.includes(items[i].identifier)) continue
+    mask[i] = 1
+    any = true
   }
   return any ? mask : null
-}
-
-/**
- * Creates dense style arrays for rectangles and events for O(1) access during render.
- */
-export function createStyleArrays(
-  identifierSystem: { indexToId: Map<number, string> },
-  rectStyleMap: Map<string, ScarfRectStyle>,
-  eventStyleMap: Map<string, ScarfEventStyle>,
-  rectBucketCount: number,
-  eventBucketCount: number
-) {
-  const { indexToId } = identifierSystem
-  const rectFallback = { normal: { fill: UI_COLORS.FALLBACK_MARK } }
-  const eventFallback = { normal: { stroke: UI_COLORS.FALLBACK_MARK, strokeWidth: 1 } }
-
-  const rectStyles = new Array(rectBucketCount)
-  for (let i = 0; i < rectBucketCount; i++) {
-    const id = indexToId.get(i)
-    rectStyles[i] =
-      id !== undefined ? (rectStyleMap.get(id) ?? rectFallback) : rectFallback
-  }
-
-  const eventStyles = new Array(eventBucketCount)
-  for (let i = 0; i < eventBucketCount; i++) {
-    const id = indexToId.get(i)
-    eventStyles[i] =
-      id !== undefined
-        ? (eventStyleMap.get(id) ?? eventFallback)
-        : eventFallback
-  }
-
-  return { rectStyles, eventStyles }
 }

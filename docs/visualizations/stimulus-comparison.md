@@ -19,7 +19,7 @@ Stimulus Comparison puts one metric side by side for every stimulus: one row per
 
 ## Reading the Plot
 
-- **Rows**: one per stimulus (columns in *Vertical* orientation), in the order of the [Stimuli Library](/docs/workspace/stimuli-library/) by default. A stimulus on which no participant has a value has no row, for example one without the AOI the metric is about.
+- **Rows**: one per stimulus (columns in *Vertical* orientation), in the order of the [Stimuli Library](/docs/workspace/stimuli-library/) by default. A stimulus on which no participant has a value has no row, for example one without the AOI the metric is about. A transition, scanpath or AOI recurrence metric has no row on a stimulus where two AOIs share fixations; the plot's subtitle lists those stimuli under **Left out where AOIs share fixations**. Likewise, Visible time and Time to first fixation counted from when the AOI is visible have no row on a video stimulus where a shown AOI is counted by the marks in your file, listed under **Left out where AOI visibility is not known**. See [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed).
 - **Dots**: one per participant, the metric's value for that participant on that stimulus. A participant with no fixation on a stimulus was not shown it and has no dot there, so rows can differ in their number of dots.
 - **Overlay**: the black tick is the mean across participants, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
 - **Value axis**: the metric and its unit, followed by the statistic of the overlay.
@@ -38,13 +38,24 @@ To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/wo
 
 Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
 
-### Participants
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on a stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
-
 ### Stimuli
-- **Stimulus selection**: *All* or a saved [stimulus selection](/docs/workspace/stimuli-library/#stimulus-selections). The rows are its members.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/).
+- **Columns**: *Stimuli* (default) or *Events*.
+  - *Stimuli*: one row per stimulus, each over the plot's **Time range**.
+    - **Included**: *All* or a saved [stimulus selection](/docs/workspace/stimuli-library/#stimulus-selections). The rows are its members.
+    - **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/).
+  - *Events*: one row per event that lasts on one stimulus (*Task 3*), each over the time during it; instants are never rows. The **Time range** section hides.
+    - **Only**: the stimulus whose events are the rows.
+    - **Included**: *All* (every event that lasts on the stimulus) or a saved [event selection](/docs/workspace/event-library/).
+    - **Occurrence**: *Every* (default; the time between occurrences left out), *1st*, *2nd* and so on, or *Last*. A scanpath similarity metric compares one stretch of gaze, so it takes the *1st* instead of *Every*.
+    - A participant without the event has no dot on its row; the value axis title then gives the N, for example *N = 28 to 30 of 30*.
+
+### Time range
+The part of each recording every stimulus row uses, as in any plot: see [Time range](/docs/visualizations/#time-range). Hidden while **Columns** is *Events*.
+
+### Participants
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out, in each stimulus's row, participants with no recording on that stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 - **Select metric**: The metric instances in the library that give one number per participant and stimulus (the `scalar` shape) and are not windowed. A metric that gives a value per AOI or a matrix becomes one number through its projection: one AOI (`pick-aoi`), all fixations (`pick-any-fixation`), or a matrix summed (`matrix-aggregate`). Set that in the Metric Library.
@@ -56,8 +67,6 @@ Select the card to open its settings in the **Pane** (a bottom sheet on mobile).
 - **Order by**: *Value* or *Stimulus order* (the library's order, default).
 - **Direction**: *Ascending* or *Descending*.
 - **Scale range**: The value axis minimum and maximum (*0 = Auto*).
-
-The plot has no time range of its own: stimuli differ in length, so one range would cut them differently.
 
 ### Export
 - **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog.

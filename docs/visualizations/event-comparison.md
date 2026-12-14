@@ -1,12 +1,12 @@
 # Event Comparison
 
-Event Comparison puts one metric side by side for every event channel on a stimulus: dynamic AOI visibility periods, task markers, derived interval channels, or whatever the uploaded [event data](/docs/upload-data/events/) carries. It answers questions about what happened around the gaze ("how long was this dynamic AOI on screen, per participant?") rather than questions about the gaze itself, which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) and [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) answer.
+Event Comparison puts one metric side by side for every event on a stimulus: task markers, responses, clicks, events made by pairing start and end events, or whatever the uploaded [event data](/docs/upload-data/events/) carries. It answers questions about what happened around the gaze ("how long did the task take, per participant?") rather than questions about the gaze itself, which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) and [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) answer.
 
 | | |
 | --- | --- |
 | **Scope** | One stimulus, any participant selection |
 | **Input** | One per-channel metric over the stimulus's [event data](/docs/upload-data/events/), computed over the selected time range |
-| **Metric Library** | Used: any per-channel (`event-vector`) metric that is not windowed; *Event duration* by default |
+| **Metric Library** | Used: any per-event (`event-vector`) metric that is not windowed; *Event duration* by default |
 
 The plot is offered only when the loaded dataset contains event data, since without it there is no axis to draw.
 
@@ -15,7 +15,7 @@ The plot is offered only when the loaded dataset contains event data, since with
 - **Profile the stimulus timeline**: Read how long each dynamic AOI was visible, or how often each marker fired, per participant.
 - **Check event coverage**: A channel whose time share sits far below expectation, or whose count varies wildly across participants, usually signals a mapping or recording problem rather than behaviour.
 - **Compare cohorts**: Put two plots side by side with different participant selections to contrast their event exposure.
-- **Watch for overlap**: A time share above 100 means occurrences on that channel overlap (often channels merged under one name) or an occurrence lasts longer than the gaze recording; the reading is honest, not an error.
+- **Watch for overlap**: A time share above 100 means occurrences on that channel overlap (often a channel joined from several) or an occurrence lasts longer than the gaze recording; the reading is honest, not an error.
 
 ## Reading the Plot
 
@@ -42,12 +42,13 @@ Choose the stimulus to analyze. Event channels are defined per stimulus, so this
 
 ### Participants
 Filter the eye-tracking data by group or individual participant.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 Configure the quantitative metric displayed on the value axis. For how these values are calculated, see [Event Metrics](/docs/metrics/events/).
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the `event-vector` shape contract (one value per event channel) and are not windowed (one aggregate over the selected time range). Individual values are pooled per channel rather than reduced to one number. The library ships five, all documented in [Event Metrics](/docs/metrics/events/):
+- **Select metric**: A dropdown of all metric instances in the library that satisfy the `event-vector` shape contract (one value per event) and are not windowed (one aggregate over the selected time range). Individual values are pooled per event rather than reduced to one number. The library ships five, all documented in [Event Metrics](/docs/metrics/events/):
   - *Event time* (`eventTime`): Total time each channel is active (ms).
   - *Event time share* (`eventTimeShare`): Share of the recording or bounded range each channel is active (%).
   - *Event duration* (`eventDuration`): Length of the individual occurrences on each channel (ms). This is the default.
@@ -65,20 +66,19 @@ Configure the layout and the statistical summary.
   - *Mean ± SD*: The mean with whiskers for one standard deviation.
   - *Boxplot*: The median, a box from the first to the third quartile, and whiskers to the furthest values within 1.5 × IQR.
 - **Orientation**: Select *Horizontal* (default) or *Vertical* layout.
-- **Order by**: Sort slots by *Value* or by *Channel order* (the library's order, default).
+- **Order by**: Sort slots by *Value* or by *Event order* (the library's order, default).
 - **Direction**: Sort *Ascending* or *Descending*.
 - **Scale range**: Explicitly set the value axis minimum and maximum (*0 = Auto*).
 
 ### Time range
-Filter the temporal range from which occurrences are fetched.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+Filter the part of each recording occurrences are read from.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- Latency metrics (time to first fixation, eye movement, or event) count from Start.
 
 ### Events
 Filters which event channels are drawn.
-- **Event selection**: A dropdown containing *All* and the saved event selections, including the shipped *No events*.
-- **Edit events & selections**: Opens the [Event Library](/docs/workspace/event-library/) to rename, recolor, merge, derive interval channels, and build selections.
+- **Included**: A dropdown containing *All* and the saved event selections, including the shipped *No events*.
+- **Edit events & selections**: Opens the [Event Library](/docs/workspace/event-library/) to rename, recolor, join, pair start and end events into events that last, and build selections.
 
 ### Export
 Located at the bottom of the Pane:
@@ -95,7 +95,7 @@ Located at the bottom of the Pane:
 
 Slots come from the [Event Library](/docs/workspace/event-library/) in the selected stimulus's channel order, one slot per displayed name. Two consequences follow from that:
 
-- Channels merged under one displayed name are measured as one slot, not summed after the fact.
+- A channel joined from several is measured as one slot, not summed after the fact.
 - Channels are defined per stimulus, so switching the stimulus can change the axis. A channel present on one stimulus and absent on another simply has no slot there.
 
 The plot's **Events** selection narrows which slots are drawn. The library ships a *No events* selection, which holds no channels and empties the plot; event selections are name-keyed, so they are portable across stimuli.

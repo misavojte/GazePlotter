@@ -1,10 +1,13 @@
+import { fileRows } from '$lib/data/aois/catalog'
+import { planAoi, relabelRows } from '$lib/data/aois/plan'
+import { rowsOf, setRows } from './helpers/aoiTable'
 import { describe, expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import {
   applyAnalysis,
-  survivor,
   exportAnalysis,
+  partRows,
   inspect,
   metricInstances,
   metricCatalog,
@@ -14,12 +17,30 @@ import { applyOperation } from '$lib/data/analysis/operations'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { exportMetrics } from '$lib/data/export/mappers/metrics'
 import { ingest } from '$lib/data/ingest/ingest'
-import { generateWorkspaceJson } from '$lib/data/export/mappers/workspace'
-import { unfoldMerges } from '$lib/data/merge/applyMerges'
-import { mergeParticipants } from '$lib/data/merge/mergeParticipants'
-import { mergeStimuli } from '$lib/data/merge/mergeStimuli'
+import { workspaceFile } from './helpers/workspaceFile'
+import { joinPatch, renamePatch } from '$lib/data/parts/library'
+import type { PartTable } from '$lib/data/parts/table'
+import { CellView } from '$lib/data/engine/cellView'
+import { detectJoinOverlap } from '$lib/data/library/overlap'
+import type { DataType } from '$lib/data/types'
 import { PROJECTION_LEAVES } from '$lib/metrics/core/projection'
 import { makeDataType } from './helpers/dataTypeFixtures'
+import { tableOfNames, tableOfRows } from './helpers/libraryTables'
+import { mediaTable } from './helpers/media'
+
+/** `ids` joined into `into` on one axis, as the app's Join does it. */
+const join = (data: DataType, key: 'participants' | 'stimuli', into: number, ids: number[]): DataType => ({
+  ...data,
+  [key]: data[key].apply(joinPatch(data[key], ids, into, 'lead')),
+})
+/** An item renamed, as the app's Rename does it. */
+const renamed = (data: DataType, key: 'participants' | 'stimuli', item: number, to: string): DataType => ({
+  ...data,
+  [key]: data[key].apply(renamePatch(data[key], item, to)),
+})
+const order = (table: PartTable) => Array.from(table.order)
+/** The name each row shows: the name of the item it counts for. */
+const shownNames = (table: PartTable) => partRows(table).map(row => row && row[1])
 
 // The headless core runs in this Node environment, which has no DOM: every
 // test here is also proof that the path needs none.
@@ -50,10 +71,7 @@ const segments = [
 ]
 const named = () =>
   makeDataType(segments, {
-    participants: {
-      data: [['p01', 'Alice'], ['p02', 'Bob'], ['p03', 'Cara']],
-      orderVector: [0, 1, 2],
-    },
+    participants: tableOfRows([['p01', 'Alice'], ['p02', 'Bob'], ['p03', 'Cara']]),
   })
 
 describe('ingest', () => {
@@ -61,46 +79,56 @@ describe('ingest', () => {
     const { engine, kind, warnings } = await ingest([file('rec.csv', GAZE)])
     expect(kind).toBe('dataset')
     expect(warnings).toEqual([])
-    const seen = inspect(engine)
+    const seen = await inspect(engine)
     expect(seen.participants).toEqual(['P1', 'P2'])
     expect(seen.stimuli.map(s => s.name)).toEqual(['Map_A', 'Map_B'])
     expect(seen.aois).toEqual(['Region_1', 'Region_2'])
     expect(seen.stimuli[1].missing).toEqual(['P2'])
+    // No picture or video: no stimulus tells Outside the stimulus apart.
+    expect(seen.stimuli.some(s => 'outside' in s)).toBe(false)
     // Nothing these files cannot feed: no event metric without events.
     const instances = metricInstances(engine)
     expect(instances.map(m => m.baseId)).not.toContain('eventCount')
     expect(instances.length).toBeGreaterThan(0)
   })
 
+  it('says which stimuli tell Outside the stimulus apart', async () => {
+    // A video of known size on the first stimulus; the recordings have no gaze positions, so a picture would not.
+    const engine = new DataEngine()
+    engine.loadDataset({ ...named(), media: mediaTable([{ stimulus: 0, kind: 'video', width: 1920, height: 1080 }, { stimulus: 1, width: 1920, height: 1080 }]) })
+    expect((await inspect(engine)).stimuli.map(s => s.outside)).toEqual([true, undefined])
+  })
+
   it('annotates the recording with a CSV event file', async () => {
     const { engine } = await ingest([file('rec.csv', GAZE), file('events.csv', EVENTS)])
-    const seen = inspect(engine)
-    expect(seen.capabilities.event).toBe(true)
+    const seen = await inspect(engine)
+    expect(seen.capabilities.keys.find(k => k.key === 'events')).toMatchObject({ trials: seen.capabilities.of.trials })
     expect(seen.stimuli[0].events).toEqual(['click'])
   })
 
-  it('keeps the events the gaze files bring when event files come with them', async () => {
+  it('keeps the events the gaze files bring, a newer file superseding per recording and channel', async () => {
     // A saved workspace that carries its own 'click' channel stands for any
     // gaze file with events (Tobii's Event column, for one).
     const first = await ingest([file('rec.csv', GAZE), file('events.csv', EVENTS)])
-    const json = generateWorkspaceJson(first.engine.toDataType()!, [], null)
+    const saved = first.engine.toDataType()
+    if (!saved) throw new Error('no data')
     const { engine } = await ingest([
-      file('study.json', json),
+      await workspaceFile(saved),
       file('more.csv', 'stimulus,participant,eventName,start,duration\nMap_A,P1,click,2,0\nMap_A,P2,task,4,2\n'),
     ])
-    expect(inspect(engine).stimuli[0].events).toEqual(['click', 'task'])
-    const [click, task] = engine.getEventReader().getStimulusJson(0)
-    expect(click).toEqual([[1, 0, 2, 0], [4.5, 0.5]])
+    expect((await inspect(engine)).stimuli[0].events).toEqual(['click', 'task'])
+    const [[, click], [, task]] = engine.getEventReader().stimulusJson(0)
+    // P1's clicks are the newer file's; P2's stay as the workspace had them.
+    expect(click).toEqual([[2, 0], [4.5, 0.5]])
     expect(task).toEqual([[], [4, 2]])
   })
 
-  it('folds a saved workspace\'s merges, as the app does', async () => {
-    // The file is original-on-disk: pristine rows plus the merge log.
-    const merged = mergeParticipants(named(), 0, [2], 1)
-    const json = generateWorkspaceJson(unfoldMerges(merged), [], null)
-    const { engine, kind } = await ingest([file('study.json', json)])
+  it('opens a saved workspace with its joins, as the app does', async () => {
+    // The file stores which item each row counts for.
+    const merged = join(named(), 'participants', 0, [2])
+    const { engine, kind } = await ingest([await workspaceFile(merged)])
     expect(kind).toBe('workspace')
-    expect(inspect(engine).participants).toEqual(['Alice', 'Bob'])
+    expect((await inspect(engine)).participants).toEqual(['Alice', 'Bob'])
   })
 
   it('exports the metrics table the app exports', async () => {
@@ -156,14 +184,13 @@ describe('ingest', () => {
 })
 
 describe('analysis', () => {
-  it('round-trips renames and selections by displayed name: those of one name are one', () => {
+  it('round-trips renames and selections by displayed name: those of one name are one', async () => {
     let source = named()
-    source.aois.data[0] = [['A', 'Face', '#ff0000']]
-    // As the app merges: Cara is given Alice's name, and the two are one.
-    source.participants.data[2][1] = 'Alice'
-    source = mergeParticipants(source, 0, [2], 1)
-    source.participantsSelections = [{ id: 7, name: 'Pair', participantsIds: [0, 1] }]
-    source.stimuliSelections = [{ id: 3, name: 'First', memberIds: [0] }]
+    setRows(source, rowsOf(source).map((rows, s) => (s === 0 ? [['A', 'Face', '#ff0000']] : rows)))
+    // As the app joins: Cara joins Alice, and the two are one.
+    source = join(source, 'participants', 0, [2])
+    source.participantsSelections = [{ id: 7, name: 'Pair', members: [0, 1] }]
+    source.stimuliSelections = [{ id: 3, name: 'First', members: [0] }]
 
     const analysis = exportAnalysis(source)
     // The whole of a merge is this: two of one name.
@@ -177,15 +204,15 @@ describe('analysis', () => {
     expect(analysis.selections.participants).toEqual([{ name: 'Pair', members: ['Alice', 'Bob'] }])
 
     const fresh = makeDataType(segments, {
-      participants: { data: [['p01'], ['p02'], ['p03']], orderVector: [0, 1, 2] },
+      participants: tableOfNames(['p01', 'p02', 'p03']),
     })
     const { data, unmatched } = applyAnalysis(fresh, analysis)
     expect(unmatched).toEqual([])
     expect(exportAnalysis(data)).toEqual(analysis)
-    expect(data.participants.orderVector).toEqual([0, 1])
+    expect(order(data.participants)).toEqual([0, 1])
     const engine = new DataEngine()
     engine.loadDataset(data)
-    expect(inspect(engine).participants).toEqual(['Alice', 'Bob'])
+    expect((await inspect(engine)).participants).toEqual(['Alice', 'Bob'])
   })
 
   it('replays the shipped demo workspace onto itself without a miss', async () => {
@@ -214,30 +241,30 @@ describe('analysis', () => {
       'metric x: no base metric noSuchMetric',
       'selection Odd: no stimulus S9',
     ])
-    expect(data.participants.orderVector).toEqual([0, 1, 2])
-    expect(data.stimuliSelections).toEqual([{ id: 1, name: 'Odd', memberIds: [] }])
+    expect(order(data.participants)).toEqual([0, 1, 2])
+    expect(data.stimuliSelections).toEqual([{ id: 1, name: 'Odd', members: [] }])
     expect(data.metricInstances.map(m => m.id)).not.toContain('x')
   })
 
   it('reads an Analysis that states only what it changes', () => {
     const source = named()
-    source.aois.data = [
+    setRows(source, [
       [['Logo left'], ['Logo right'], ['Text']],
       [['Logo left'], ['Text']],
-    ]
+    ])
     const { data, unmatched } = applyAnalysis(source, {
       schema: 1,
       renames: { aois: { '*': [{ from: 'Logo *', to: 'Logo' }], S1: [{ from: 'Text', to: 'Body' }] } },
       metrics: [{ baseId: 'transitionCount', id: 'switches', params: { mode: 'visit' } }],
     })
     expect(unmatched).toEqual([])
-    expect(data.aois.data[0].map(row => row[1] || row[0])).toEqual(['Logo', 'Logo', 'Text'])
-    expect(data.aois.data[1].map(row => row[1] || row[0])).toEqual(['Logo', 'Body'])
+    expect(rowsOf(data)[0].map(row => row[1] || row[0])).toEqual(['Logo', 'Logo', 'Text'])
+    expect(rowsOf(data)[1].map(row => row[1] || row[0])).toEqual(['Logo', 'Body'])
     expect(data.metricInstances).toEqual([
       {
         id: 'switches',
         baseId: 'transitionCount',
-        params: { mode: 'visit', skip_no_aoi: false },
+        params: { mode: 'visit' },
         projection: { kind: 'identity-aoi-pair-matrix' },
         label: 'switches',
       },
@@ -264,8 +291,8 @@ describe('analysis', () => {
 
   it('keeps what a hand-written Analysis does not mention', () => {
     const source = named()
-    source.participantsSelections = [{ id: 7, name: 'Pair', participantsIds: [0, 1] }]
-    source.stimuliSelections = [{ id: 3, name: 'First', memberIds: [0] }]
+    source.participantsSelections = [{ id: 7, name: 'Pair', members: [0, 1] }]
+    source.stimuliSelections = [{ id: 3, name: 'First', members: [0] }]
     const { data } = applyAnalysis(source, {
       schema: 1,
       selections: { stimuli: [{ name: 'Second', members: ['S1'] }] },
@@ -273,15 +300,15 @@ describe('analysis', () => {
     })
     expect(data.participantsSelections).toEqual(source.participantsSelections)
     // A new selection takes the next free id: a plot that showed First (3) never shows another.
-    expect(data.stimuliSelections).toEqual([{ id: 4, name: 'Second', memberIds: [1] }])
+    expect(data.stimuliSelections).toEqual([{ id: 4, name: 'Second', members: [1] }])
     expect(data.noAoiTreatment).toEqual({ ...source.noAoiTreatment, displayedName: 'Outside' })
   })
 
   it('takes a name that holds a * as that name, and lets a named row win over a pattern', () => {
     const source = named()
-    source.aois.data = [[['Logo*'], ['Logo big'], ['Logo small']], []]
+    setRows(source, [[['Logo*'], ['Logo big'], ['Logo small']], []])
     const aois = (renames: { from: string; to: string }[]) =>
-      applyAnalysis(source, { schema: 1, renames: { aois: { S0: renames } } }).data.aois.data[0].map(
+      rowsOf(applyAnalysis(source, { schema: 1, renames: { aois: { S0: renames } } }).data)[0].map(
         row => row[1] || row[0]
       )
     // What the app exports for renaming the one AOI named `Logo*`.
@@ -296,12 +323,12 @@ describe('analysis', () => {
 
   it('takes patterns as stimulus keys, the stimulus named in full last', () => {
     const source = named()
-    source.aois.data = [[['A'], ['B']], [['A'], ['B']]]
+    setRows(source, [[['A'], ['B']], [['A'], ['B']]])
     const { data, unmatched } = applyAnalysis(source, {
       schema: 1,
       renames: { aois: { S1: [{ from: 'A', to: 'One' }], 'S*': [{ from: 'A', to: 'Any' }], 'T*': [] } },
     })
-    expect(data.aois.data.map(rows => rows.map(row => row[1] || row[0]))).toEqual([
+    expect(rowsOf(data).map(rows => rows.map(row => row[1] || row[0]))).toEqual([
       ['Any', 'B'],
       ['One', 'B'],
     ])
@@ -309,7 +336,7 @@ describe('analysis', () => {
   })
 
   it('replays the Analysis of a workspace that has a merge onto that workspace', () => {
-    const merged = mergeParticipants(named(), 0, [2], 1)
+    const merged = join(named(), 'participants', 0, [2])
     expect(applyAnalysis(merged, exportAnalysis(merged)).unmatched).toEqual([])
   })
 
@@ -317,23 +344,20 @@ describe('analysis', () => {
     // One participant per stimulus, so the two stimuli can be one; each has an AOI of its own, renamed.
     const split = () => {
       const data = makeDataType([[[[0, 100, 0, 0]], []], [[], [[0, 100, 0, 0]]]])
-      data.aois.data = [[['A', 'Ay']], [['B', 'Bee']]]
+      setRows(data, [[['A', 'Ay']], [['B', 'Bee']]])
       return data
     }
-    const asOne = (data: ReturnType<typeof split>) => {
-      data.stimuli.data[1][1] = data.stimuli.data[0][1]
-      return mergeStimuli(data, 0, [1], 1)
-    }
+    const asOne = (data: ReturnType<typeof split>) => join(data, 'stimuli', 0, [1])
     const merged = asOne(split())
     const analysis = exportAnalysis(merged)
     expect(analysis.renames.stimuli).toEqual([{ from: 'S1', to: 'S0' }])
     // Each of the two lists its own AOIs under its name in the file (`file:` where a stimulus is shown under it).
     expect(analysis.renames.aois).toEqual({ 'file:S0': [{ from: 'A', to: 'Ay' }], S1: [{ from: 'B', to: 'Bee' }] })
     const fresh = split()
-    fresh.aois.data = [[['A']], [['B']]]
+    setRows(fresh, [[['A']], [['B']]])
     const replayed = applyAnalysis(fresh, analysis)
     expect(replayed.unmatched).toEqual([])
-    expect(replayed.data.stimuli.orderVector).toEqual([0])
+    expect(order(replayed.data.stimuli)).toEqual([0])
     expect(exportAnalysis(replayed.data)).toEqual(analysis)
     expect(applyAnalysis(merged, analysis).unmatched).toEqual([])
     // Written by hand, one list under the shared name covers all that share it.
@@ -342,17 +366,18 @@ describe('analysis', () => {
       renames: { stimuli: [{ from: 'S1', to: 'S0' }], aois: { S0: [{ from: 'B', to: 'Bee' }, { from: 'A', to: 'Ay' }] } },
     })
     expect(under.unmatched).toEqual([])
-    expect(under.data.aois.data[0].map(row => row[1])).toEqual(['Ay', 'Bee'])
+    // The merged stimulus is S0 and S1: each declares its own strings.
+    expect(rowsOf(under.data).flat().map(row => row[1])).toEqual(['Ay', 'Bee'])
     // Two stimuli with an AOI of one name, renamed apart, stay apart through export and replay.
     const same = () => {
       const data = split()
-      data.aois.data = [[['A', 'Foo']], [['A', 'Bar']]]
+      setRows(data, [[['A', 'Foo']], [['A', 'Bar']]])
       return data
     }
     const apart = exportAnalysis(asOne(same()))
     expect(apart.renames.aois).toEqual({ 'file:S0': [{ from: 'A', to: 'Foo' }], S1: [{ from: 'A', to: 'Bar' }] })
     const bare = same()
-    bare.aois.data = [[['A']], [['A']]]
+    setRows(bare, [[['A']], [['A']]])
     const again = applyAnalysis(bare, apart)
     expect(again.unmatched).toEqual([])
     expect(exportAnalysis(again.data)).toEqual(apart)
@@ -360,14 +385,14 @@ describe('analysis', () => {
     // the Analysis written against that workspace says so, and replays onto it.
     const backToFile = applyAnalysis(merged, { schema: 1, renames: { aois: { S1: [{ from: 'B', to: 'B' }] } } })
     expect(backToFile.unmatched).toEqual([])
-    expect(backToFile.data.aois.data[0].map(row => row[1])).toEqual(['Ay', 'B'])
+    expect(rowsOf(backToFile.data).flat().map(row => row[1])).toEqual(['Ay', 'B'])
     const beside = exportAnalysis(backToFile.data, merged)
     expect(beside.renames.aois.S1).toEqual([{ from: 'B', to: 'B' }])
-    expect(applyAnalysis(merged, beside).data.aois.data).toEqual(backToFile.data.aois.data)
+    expect(rowsOf(applyAnalysis(merged, beside).data)).toEqual(rowsOf(backToFile.data))
     // The same on the merged workspace: the shared name covers what was merged into it too.
     const onWorkspace = applyAnalysis(asOne(fresh), { schema: 1, renames: { aois: { S0: [{ from: 'B', to: 'Bee' }, { from: 'A', to: 'Ay' }] } } })
     expect(onWorkspace.unmatched).toEqual([])
-    expect(onWorkspace.data.aois.data[0].map(row => row[1])).toEqual(['Ay', 'Bee'])
+    expect(rowsOf(onWorkspace.data).flat().map(row => row[1])).toEqual(['Ay', 'Bee'])
     // A list under a name in the file has the last word over one under the shared name, in whatever order they stand.
     for (const keys of [['S0', 'S1'], ['S1', 'S0']]) {
       const lists = { S0: [{ from: 'B', to: 'Wide' }], S1: [{ from: 'B', to: 'Narrow' }] }
@@ -375,7 +400,7 @@ describe('analysis', () => {
         schema: 1,
         renames: { stimuli: [{ from: 'S1', to: 'S0' }], aois: Object.fromEntries(keys.map(k => [k, lists[k as 'S0']])) },
       })
-      expect(both.data.aois.data[0].map(row => row[1])).toEqual(['Ay', 'Narrow'])
+      expect(rowsOf(both.data).flat().map(row => row[1])).toEqual(['Ay', 'Narrow'])
     }
     // A name that no stimulus under the key has is still reported.
     analysis.renames.aois['file:S0'].push({ from: 'Zed', to: 'Z' })
@@ -384,7 +409,7 @@ describe('analysis', () => {
 
   it('reports what would do nothing, or leave two things with one name', () => {
     const source = named()
-    source.aois.data = [[['A'], ['B']], [['A']]]
+    setRows(source, [[['A'], ['B']], [['A']]])
     const { unmatched, data } = applyAnalysis(source, {
       schema: 1,
       renames: {
@@ -406,25 +431,25 @@ describe('analysis', () => {
     )
     // What is reported is not applied: going on leniently computes over the names as they were.
     const names = (rows: (string[] | null)[]) => rows.map(row => row && (row[1] || row[0]))
-    expect(names(data.stimuli.data)).toEqual(names(source.stimuli.data))
-    expect(names(data.participants.data)).toEqual(names(source.participants.data))
-    expect(data.aois.data.map(names)).toEqual([['A', 'Both'], ['A']])
+    expect(shownNames(data.stimuli)).toEqual(shownNames(source.stimuli))
+    expect(shownNames(data.participants)).toEqual(shownNames(source.participants))
+    expect(rowsOf(data).map(names)).toEqual([['A', 'Both'], ['A']])
     // Grouping AOIs by a shared name is what renames are for.
     expect(applyAnalysis(source, { schema: 1, renames: { aois: { S0: [{ from: 'A', to: 'AB' }, { from: 'B', to: 'AB' }] } } }).unmatched).toEqual([])
   })
 
   it('exports renames under a stimulus named like an object member', () => {
-    const source = makeDataType(segments, { stimuli: { data: [['constructor'], ['S1']], orderVector: [0, 1] } })
-    source.aois.data[0] = [['A', 'Face']]
+    const source = makeDataType(segments, { stimuli: tableOfNames(['constructor', 'S1']) })
+    setRows(source, rowsOf(source).map((rows, s) => (s === 0 ? [['A', 'Face']] : rows)))
     expect(exportAnalysis(source).renames.aois.constructor).toEqual([{ from: 'A', to: 'Face' }])
   })
 
   it('exports and replays merges to the same dataset, whatever the names share', () => {
     // Many small studies: four stimuli and four participants, each participant
     // on a stimulus of their own, so that any two can be merged. AOIs overlap in
-    // source and displayed names at random. Stimuli and participants are merged
-    // as the app merges them (those given one name are one), in one step or
-    // several, in any order; and AOIs are renamed after the merge. The exported Analysis must replay onto the
+    // source and displayed names at random. Stimuli and participants are joined
+    // as the app joins them, in one step or several, in any order, joins of
+    // joins too; and AOIs are renamed after the joins. The exported Analysis must replay onto the
     // merged dataset without changing it, and onto the bare recordings to the
     // same Analysis.
     // A seeded generator in 32-bit arithmetic (mulberry32): the same studies on every run.
@@ -444,36 +469,23 @@ describe('analysis', () => {
       const sources = four.map(() => ['A', 'B', 'C'].filter(() => random(3) > 0)).map(l => (l.length ? l : ['A']))
       const study = (named: boolean) => {
         const data = makeDataType(four.map(s => four.map(p => (p === s ? [[0, 100, 0, 0]] : []))))
-        data.aois.data = sources.map(list => list.map(name => (named ? [name, pick(['', 'A', 'B', 'X', 'Y'])] : [name])))
+        const rows = sources.map(list => list.map(name => [name, named ? pick(['', 'A', 'B', 'X', 'Y']) : name]))
+        setRows(data, rows)
         return data
       }
       let merged = study(true)
       const bare = study(false)
-      if (random(3) === 0) merged.stimuli.data[0][1] = 'Map'
-      if (random(3) === 0) merged.participants.data[0][1] = 'Ann'
+      if (random(3) === 0) merged = renamed(merged, 'stimuli', 0, 'Map')
+      if (random(3) === 0) merged = renamed(merged, 'participants', 0, 'Ann')
       const fold = (axis: 'stimuli' | 'participants', into: number, members: number[]) => {
         const table = merged[axis]
-        if (!members.every(id => table.orderVector.includes(id)) || !table.orderVector.includes(into)) return
-        // Not a stimulus that others were already merged into: merges of merges are not covered.
-        const survivors = (merged.merges ?? []).filter(e => e.axis === 'stimulus').map(e => e.representativeId)
-        if (axis === 'stimuli' && members.some(id => survivors.includes(id))) return
-        const before = merged
-        // As the app does it: the same name first, then the merge of what shares it.
-        const names = members.map(id => table.data[id][1])
-        for (const id of members) table.data[id][1] = table.data[into][1]
-        try {
-          merged = (axis === 'stimuli' ? mergeStimuli : mergeParticipants)(merged, into, members, 1)
-          if (axis === 'stimuli') stimulusMerges++
-          sameName++
-        } catch {
-          merged = before // the two record on the same stimulus (or participant): no merge
-          members.forEach((id, i) => (table.data[id][1] = names[i]))
-        }
-      }
-      // What was merged away carries the name of what it is part of, as every member of a group does in the app.
-      const sameNames = () => {
-        for (const [axis, one] of [['stimuli', 'stimulus'], ['participants', 'participant']] as const)
-          merged[axis].data.forEach((row, id) => (row[1] = merged[axis].data[survivor(merged.merges, one)(id)][1]))
+        if (!members.every(id => table.isItem(id)) || !table.isItem(into)) return
+        // As the app does it: a Join, refused when two would record on one cell.
+        const cells = new CellView(merged.evidence, merged.stimuli, merged.participants, merged.media)
+        if (detectJoinOverlap(cells, axis === 'stimuli' ? 'stimulus' : 'participant', into, members).length > 0) return
+        merged = join(merged, axis, into, members)
+        if (axis === 'stimuli') stimulusMerges++
+        sameName++
       }
       for (let op = random(4); op > 0; op--) {
         const axis = pick(['stimuli', 'stimuli', 'participants'] as const)
@@ -481,25 +493,29 @@ describe('analysis', () => {
         const members = pick([[into + 1], [3, into + 1], [into + 1, 3]]).filter((id, i, all) => id !== into && all.indexOf(id) === i)
         fold(axis, into, members)
       }
-      // A name reused: something still shown takes the name a merged member has in the file.
+      // A name reused: an item takes the name a joined row has in the file.
       for (const axis of ['stimuli', 'participants'] as const) {
         const table = merged[axis]
-        const gone = four.filter(id => !table.orderVector.includes(id))
+        const gone = four.filter(id => !table.isItem(id))
         if (gone.length === 0 || random(3) > 0) continue
-        const name = table.data[pick(gone)][0]
-        if (table.orderVector.some(id => table.data[id][1] === name)) continue
-        table.data[pick(table.orderVector)][1] = name
+        const name = table.partName[pick(gone)]
+        if (table.itemNamed(name) !== 0xffffffff) continue
+        merged = renamed(merged, axis, pick(order(table)), name)
         reused++
       }
-      sameNames()
-      // A rename made after the merges, on any row of any stimulus still shown.
-      for (const id of merged.stimuli.orderVector) if (random(2)) pick(merged.aois.data[id])[1] = pick(['A', 'X', 'Z'])
+      // A rename made after the joins, on any row of any stimulus, through the planner.
+      const view = fileRows(merged.aois, merged.evidence, merged.stimuli.partIds)
+      const after = view.rows.map(rows => rows.map(row => [...row]))
+      for (const id of order(merged.stimuli)) if (random(2) && after[id].length > 0) pick(after[id])[1] = pick(['A', 'X', 'Z'])
+      const { aois, metricInstances } = planAoi(merged, relabelRows(merged, view.parts, after)).after
+      merged = { ...merged, aois, metricInstances }
 
       const analysis = exportAnalysis(merged)
       const onMerged = applyAnalysis(merged, analysis)
       expect(onMerged.unmatched, `round ${round}, on the merged dataset`).toEqual([])
-      for (const part of ['aois', 'stimuli', 'participants'] as const)
-        expect([onMerged.data[part].data, onMerged.data[part].orderVector], `round ${round}, ${part} on the merged dataset`).toEqual([merged[part].data, merged[part].orderVector])
+      expect([rowsOf(onMerged.data), onMerged.data.aois.list.map(e => e.name)], `round ${round}, aois on the merged dataset`).toEqual([rowsOf(merged), merged.aois.list.map(e => e.name)])
+      for (const part of ['stimuli', 'participants'] as const)
+        expect([partRows(onMerged.data[part]), order(onMerged.data[part])], `round ${round}, ${part} on the merged dataset`).toEqual([partRows(merged[part]), order(merged[part])])
       const onBare = applyAnalysis(bare, analysis)
       expect(onBare.unmatched, `round ${round}, on the recordings`).toEqual([])
       expect(exportAnalysis(onBare.data), `round ${round}, on the recordings`).toEqual(analysis)
@@ -512,10 +528,8 @@ describe('analysis', () => {
 
   it('makes one of those the renames give one name, and of no others', () => {
     // p01 and p03 never record on one stimulus. As the app has it: both are Alice.
-    const merged = mergeParticipants(named(), 0, [2], 1)
-    merged.participants.data[2][1] = 'Alice'
-    // Bob takes the name the merged participant has in the file.
-    merged.participants.data[1][1] = 'p03'
+    // Bob takes the name the joined participant has in the file.
+    const merged = renamed(join(named(), 'participants', 0, [2]), 'participants', 1, 'p03')
     const analysis = exportAnalysis(merged)
     expect(analysis.renames.participants).toEqual([
       { from: 'p01', to: 'Alice' },
@@ -528,73 +542,66 @@ describe('analysis', () => {
     const onRecordings = applyAnalysis(named(), analysis)
     expect(onRecordings.unmatched).toEqual([])
     expect(exportAnalysis(onRecordings.data)).toEqual(analysis)
-    expect(onRecordings.data.participants.orderVector).toEqual([0, 1])
+    expect(order(onRecordings.data.participants)).toEqual([0, 1])
 
     const apply = (input: Record<string, unknown>) => applyAnalysis(named(), { schema: 1, ...input } as never)
     // Written by hand: one rename is the whole of it. The first in display order takes the other in.
     const byHand = apply({ renames: { participants: [{ from: 'p03', to: 'Alice' }] } })
     expect(byHand.unmatched).toEqual([])
-    expect(byHand.data.participants.orderVector).toEqual([0, 1])
+    expect(order(byHand.data.participants)).toEqual([0, 1])
     // Three given one name, two of whom record on one stimulus: not one, and each keeps the name it had.
     const three = apply({ renames: { participants: ['p01', 'p02', 'p03'].map(from => ({ from, to: 'M' })) } })
     expect(three.unmatched).toEqual([
       'participants p01, p02, p03 are not made one participant named M: they record on the same stimulus ' +
         '(one name joins what was split across files, never repeated sessions); they keep the names they had',
     ])
-    expect(three.data.participants.data.map(row => row[1])).toEqual(named().participants.data.map(row => row[1]))
-    expect(three.data.participants.orderVector).toEqual([0, 1, 2])
-    // Two that share a name in the data as it comes are not this Analysis's to join.
-    const twins = named()
-    twins.participants.data[2][1] = 'Alice'
-    const left = applyAnalysis(twins, { schema: 1 })
-    expect(left.unmatched).toEqual([])
-    expect(left.data.participants.orderVector).toEqual([0, 1, 2])
-    // And a third cannot join them by that name: which of the two would it be?
-    const third = applyAnalysis(twins, { schema: 1, renames: { participants: [{ from: 'p02', to: 'Alice' }] } })
-    expect(third.unmatched).toEqual([
-      'participants p02 cannot join Alice: more than one participant has that name already; they keep the names they had',
-    ])
-    expect(third.data.participants.data.map(row => row[1])).toEqual(twins.participants.data.map(row => row[1]))
-    expect(third.data.participants.orderVector).toEqual([0, 1, 2])
+    expect(shownNames(three.data.participants)).toEqual(shownNames(named().participants))
+    expect(order(three.data.participants)).toEqual([0, 1, 2])
 
-    // In a workspace where p03 is already part of Alice, a rename cannot call it anything else: said, not skipped.
-    for (const to of ['Bob', 'Zed']) {
-      const out = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p03', to }] } })
-      expect(out.unmatched).toEqual([`participant p03 is merged into Alice in this workspace, and cannot be renamed ${to} apart from it`])
-      expect(out.data.participants).toEqual(merged.participants)
-    }
-    // Also where the name asked for is one the row already stores, or the one it is part of is renamed beside it.
-    const swap = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p01', to: 'Bea' }, { from: 'p03', to: 'Alice' }] } })
-    expect(swap.unmatched).toEqual(['participant p03 is merged into Bea in this workspace, and cannot be renamed Alice apart from it'])
-    expect(applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p03', to: 'Alice' }] } }).unmatched).toEqual([])
-    // Of two patterns covering it, the later is the one that counts, as when renaming.
-    const later = (list: { from: string; to: string }[]) => applyAnalysis(merged, { schema: 1, renames: { participants: list } }).unmatched
-    expect(later([{ from: 'p0*', to: 'Q' }, { from: 'p*3', to: 'Alice' }, { from: 'p01', to: 'Alice' }, { from: 'p02', to: 'B' }])).toEqual([])
-    expect(later([{ from: 'p*3', to: 'Alice' }, { from: 'p0*', to: 'Q' }, { from: 'p01', to: 'Alice' }, { from: 'p02', to: 'B' }])).toEqual([
-      'participant p03 is merged into Alice in this workspace, and cannot be renamed Q apart from it',
+    // In a workspace where p03 is part of Alice, a rename of p03 alone takes it out, as Make it its own does.
+    const zed = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p03', to: 'Zed' }] } })
+    expect(zed.unmatched).toEqual([])
+    expect(shownNames(zed.data.participants)).toEqual(['Alice', 'p03', 'Zed'])
+    // Out of Alice and into Bob, who records on the same stimulus: refused, and p03 stays part of Alice.
+    const bob = applyAnalysis(renamed(merged, 'participants', 1, 'Bob'), { schema: 1, renames: { participants: [{ from: 'p03', to: 'Bob' }] } })
+    expect(bob.unmatched).toEqual([
+      'participants p02, p03 are not made one participant named Bob: they record on the same stimulus ' +
+        '(one name joins what was split across files, never repeated sessions); they keep the names they had',
     ])
+    expect(shownNames(bob.data.participants)).toEqual(['Alice', 'Bob', 'Alice'])
+    expect(order(bob.data.participants)).toEqual([0, 1])
+    // The one it is part of renamed beside it: each goes its own way.
+    const swap = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p01', to: 'Bea' }, { from: 'p03', to: 'Alice' }] } })
+    expect(swap.unmatched).toEqual([])
+    expect(shownNames(swap.data.participants)).toEqual(['Bea', 'p03', 'Alice'])
+    expect(applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p03', to: 'Alice' }] } }).data.participants).toBe(merged.participants)
+    // Of two patterns covering it, the later is the one that counts, as when renaming.
+    const later = (list: { from: string; to: string }[]) => shownNames(applyAnalysis(merged, { schema: 1, renames: { participants: list } }).data.participants)
+    expect(later([{ from: 'p0*', to: 'Q' }, { from: 'p*3', to: 'Alice' }, { from: 'p01', to: 'Alice' }, { from: 'p02', to: 'B' }])).toEqual(['Alice', 'B', 'Alice'])
+    expect(later([{ from: 'p*3', to: 'Alice' }, { from: 'p0*', to: 'Q' }, { from: 'p01', to: 'Alice' }, { from: 'p02', to: 'B' }])).toEqual(['Alice', 'B', 'Q'])
     // A name given back as it is in the file is a rename like any other: exported against what it was applied to, it replays.
     const back = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p02', to: 'p02' }] } })
     expect(exportAnalysis(back.data).renames.participants).not.toContainEqual({ from: 'p02', to: 'p02' })
     const sidecar = exportAnalysis(back.data, merged)
     expect(sidecar.renames.participants).toContainEqual({ from: 'p02', to: 'p02' })
     expect(applyAnalysis(merged, sidecar).data.participants).toEqual(back.data.participants)
-    // Renaming the whole of it is a rename of the one it is part of; the one merged away follows.
-    const whole = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p01', to: 'Ally' }] } })
+    // Renaming every row of it is a rename of the one they are part of.
+    const whole = applyAnalysis(merged, { schema: 1, renames: { participants: [{ from: 'p01', to: 'Ally' }, { from: 'p03', to: 'Ally' }] } })
     expect(whole.unmatched).toEqual([])
-    expect(whole.data.participants.data.map(row => row[1])).toEqual(['Ally', 'p03', 'Ally'])
+    expect(shownNames(whole.data.participants)).toEqual(['Ally', 'p03', 'Ally'])
+    expect(order(whole.data.participants)).toEqual([0, 1])
   })
 
   it('joins several under one name at once, undoes names it could not join, reads a selection through merges', () => {
     const four = [0, 1, 2, 3]
     // Each participant on a stimulus of their own: any of them can be one.
     const study = () => makeDataType(four.map(s => four.map(p => (p === s ? [[0, 100, 0, 0]] : []))))
-    const p = study().participants.data.map(row => row[0])
+    const p = study().participants.partName
     // In whatever order the renames stand, three of one name are one.
-    for (const order of [[0, 1, 2], [2, 0, 1]]) {
-      const joined = applyAnalysis(study(), { schema: 1, renames: { participants: order.map(i => ({ from: p[i], to: 'One' })) } })
+    for (const sequence of [[0, 1, 2], [2, 0, 1]]) {
+      const joined = applyAnalysis(study(), { schema: 1, renames: { participants: sequence.map(i => ({ from: p[i], to: 'One' })) } })
       expect(joined.unmatched).toEqual([])
-      expect(joined.data.participants.orderVector).toEqual([0, 3])
+      expect(order(joined.data.participants)).toEqual([0, 3])
     }
 
     // p01 and p02 record on one stimulus: not one, so the name they were to share is not given.
@@ -606,11 +613,11 @@ describe('analysis', () => {
       'participants p01, p02 are not made one participant named J: they record on the same stimulus ' +
         '(one name joins what was split across files, never repeated sessions); they keep the names they had',
     ])
-    expect(refused.data.participants.data.map(row => row[1])).toEqual(named().participants.data.map(row => row[1]))
+    expect(shownNames(refused.data.participants)).toEqual(shownNames(named().participants))
 
     // Two names that cannot be joined, and one renamed to a name that comes back: every one is undone.
     const fourOnOne = () => makeDataType([four.map(() => [[0, 100, 0, 0]])])
-    const q = fourOnOne().participants.data.map(row => row[0])
+    const q = fourOnOne().participants.partName
     const both = applyAnalysis(fourOnOne(), {
       schema: 1,
       renames: { participants: [{ from: q[0], to: 'J' }, { from: q[1], to: 'J' }, { from: q[2], to: 'K' }, { from: q[3], to: 'K' }] },
@@ -619,32 +626,31 @@ describe('analysis', () => {
       `participants ${q[0]}, ${q[1]} are not made one participant named J: they record`.slice(0, 60),
       `participants ${q[2]}, ${q[3]} are not made one participant named K: they record`.slice(0, 60),
     ])
-    expect(both.data.participants.data.map(row => row[1])).toEqual(q)
+    expect(shownNames(both.data.participants)).toEqual(q)
     const comesBack = applyAnalysis(fourOnOne(), {
       schema: 1,
       renames: { participants: [{ from: q[0], to: 'J' }, { from: q[1], to: 'J' }, { from: q[2], to: q[0] }] },
     })
-    expect(comesBack.data.participants.data.map(row => row[1])).toEqual(q)
+    expect(shownNames(comesBack.data.participants)).toEqual(q)
     expect(comesBack.unmatched.length).toBe(2)
     expect(comesBack.unmatched[1]).toBe(`two participants are left with the name ${q[0]}, not made one: they keep the names they had`)
 
     // A selection of AOIs that still lists a name no AOI has any more is exported without it, and replays.
     const stale = study()
-    stale.aois.selections = [{ id: 1, name: 'Faces', names: ['A', 'Gone'] }]
+    stale.aois = planAoi(stale, [{ type: 'group.put', put: [{ id: 1, name: 'Faces', members: ['A', 'Gone'] }], remove: [] }]).after.aois
     expect(exportAnalysis(stale).selections.aois).toEqual([{ name: 'Faces', members: ['A'] }])
     expect(applyAnalysis(stale, exportAnalysis(stale)).unmatched).toEqual([])
 
-    // A selection made before a merge still holds the member: it stands for what the member is now.
+    // A selection made before a join still holds the row: it stands for the item the row counts for now.
     let merged = study()
-    const stimulus = merged.stimuli.data.map(row => row[0])
-    merged.stimuliSelections = [{ id: 1, name: 'Sel', memberIds: [1, 3] }]
-    merged.aois.data = [[['A', 'A']], [['A', 'M']], [['A', 'V']], [['A', 'A']]]
-    merged.stimuli.data[1][1] = merged.stimuli.data[0][1]
-    merged = mergeStimuli(merged, 0, [1], 1)
+    const stimulus = merged.stimuli.partName
+    merged.stimuliSelections = [{ id: 1, name: 'Sel', members: [1, 3] }]
+    setRows(merged, [[['A', 'A']], [['A', 'M']], [['A', 'V']], [['A', 'A']]])
+    merged = join(merged, 'stimuli', 0, [1])
     expect(exportAnalysis(merged).selections.stimuli).toEqual([{ name: 'Sel', members: [stimulus[0], stimulus[3]] }])
 
-    // Another stimulus takes the name the merged one has in the file: that one's list is told apart by `file:`.
-    merged.stimuli.data[2][1] = stimulus[1]
+    // Another stimulus takes the name the joined one has in the file: that one's list is told apart by `file:`.
+    merged = renamed(merged, 'stimuli', 2, stimulus[1])
     const analysis = exportAnalysis(merged)
     expect(analysis.renames.aois).toEqual({
       [`file:${stimulus[1]}`]: [{ from: 'A', to: 'M' }],
@@ -652,9 +658,9 @@ describe('analysis', () => {
     })
     const replayed = applyAnalysis(merged, analysis)
     expect(replayed.unmatched).toEqual([])
-    expect(replayed.data.aois.data).toEqual(merged.aois.data)
+    expect(rowsOf(replayed.data)).toEqual(rowsOf(merged))
     const bare = study()
-    bare.aois.data = four.map(() => [['A', 'A']])
+    setRows(bare, four.map(() => [['A', 'A']]))
     const onRecordings = applyAnalysis(bare, { ...analysis, selections: {} })
     expect(onRecordings.unmatched).toEqual([])
     expect(exportAnalysis(onRecordings.data).renames).toEqual(analysis.renames)
@@ -668,7 +674,7 @@ describe('analysis', () => {
     const older = { schema: 1 as const, renames: { participants: [{ from: 'p01', to: 'Alice' }, { from: 'p03', to: 'Alice' }] } }
     const { data, unmatched } = applyAnalysis(named(), older)
     expect(unmatched).toEqual([])
-    expect(data.participants.orderVector).toEqual([0, 1])
+    expect(order(data.participants)).toEqual([0, 1])
     const now = exportAnalysis(data)
     expect(now.renames.participants).toEqual([
       { from: 'p01', to: 'Alice' },
@@ -683,14 +689,15 @@ describe('analysis', () => {
   it('does not make one of those who record together, naming them, and keeps the other reasons', () => {
     const analysis = exportAnalysis(named())
     analysis.renames.participants.push({ from: 'p09', to: 'Zed' })
-    analysis.renames.participants.find(r => r.from === 'p02')!.to = 'Alice'
+    const bob = analysis.renames.participants.find(r => r.from === 'p02')
+    if (bob) bob.to = 'Alice'
     const { data, unmatched } = applyAnalysis(named(), analysis)
     expect(unmatched).toEqual([
       'no participant p09',
       'participants p01, p02 are not made one participant named Alice: they record on the same stimulus ' +
         '(one name joins what was split across files, never repeated sessions); they keep the names they had',
     ])
-    expect(data.participants.orderVector).toEqual([0, 1, 2])
+    expect(order(data.participants)).toEqual([0, 1, 2])
   })
 })
 

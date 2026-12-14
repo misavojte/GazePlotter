@@ -32,6 +32,8 @@ Every cell is classified independently of the chosen metric, so a capture failur
 - **Recording present, no fixations**: the recording exists but contains zero fixations, a capture failure.
 - **AOI not defined on this stimulus**: the metric references an AOI that this stimulus does not have (a benign configuration artifact, not a data problem).
 - **Value not computable**: the recording is present with fixations, yet the metric yields no finite value.
+- **Not computed: this metric needs one AOI per fixation**: a transition, scanpath or AOI recurrence metric on a stimulus where two AOIs share fixations. Only that stimulus's column is affected; the tooltip names the AOIs and how many fixations they share.
+- **Not computed: this metric needs to know when each AOI is visible**: [Visible time](/docs/metrics/durations#7-visible-time), or Time to first fixation counted from when the AOI is visible, on a video stimulus where a shown AOI is counted by the marks in your file. Only that stimulus's column is affected.
 
 Cells without a usable value use a neutral inactive fill, never the low end of the color scale, so a missing recording can never be misread as a low value. Hovering any cell shows a tooltip with the exact status, and for any cell with a recording also its number of fixations: the sample size a single number hides (a mean over 1 fixation vs. 500).
 
@@ -47,15 +49,26 @@ To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/wo
 
 Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
 
+### Stimuli
+Choose what the columns are. Unlike single-stimulus plots, the Metric Matrix spans stimuli, so there is no single stimulus picker.
+- **Columns**: *Stimuli* (default) or *Events*.
+  - *Stimuli*: one column per stimulus, each over the plot's **Time range**.
+    - **Included**: A dropdown containing *All* and saved stimulus selections; the columns are the picked selection's members in display order.
+    - **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimuli and build stimulus selections.
+  - *Events*: one column per event that lasts on one stimulus (*Task 3*), each over the time during it; instants are never columns. The **Time range** section hides.
+    - **Only**: the stimulus whose events are the columns.
+    - **Included**: *All* (every event that lasts on the stimulus) or a saved [event selection](/docs/workspace/event-library/).
+    - **Occurrence**: *Every* (default; the time between occurrences left out), *1st*, *2nd* and so on, or *Last*.
+    - A recording without the event has a *No time range in this recording* cell, its reason in the tooltip.
+
+### Time range
+The part of each recording every stimulus column uses, as in any plot: see [Time range](/docs/visualizations/#time-range). Hidden while **Columns** is *Events*.
+
 ### Participants
 Choose which participants form the rows.
-- **Participant selection**: *All* or a saved participant selection, one row per participant in participant order. **Hide participants without data** leaves out those with no recording on any shown stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
-
-### Stimuli
-Choose which stimuli form the columns. Unlike single-stimulus plots, the Metric Matrix spans stimuli, so there is no single stimulus picker.
-- **Stimulus selection**: A dropdown containing *All* and saved stimulus selections; the columns are the picked selection's members in display order.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimuli and build stimulus selections.
+- **Included**: *All* or a saved participant selection, one row per participant in participant order.
+  - **Hide empty**: leaves out participants with no recording on any shown stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 Configure the scalar metric that fills the cells. The metric must compute a single whole-recording value (output shape `scalar`, windowing `forbidden`); one metric instance drives the whole grid.
@@ -67,7 +80,7 @@ Configure the color mapping:
 - **Color scale**: Explicit bounds for the color mapping. A fixed range keeps several matrices comparable side by side.
   - *Min*: Set value mapped to the minimum color intensity.
   - *Max (0 = Auto)*: Set value mapped to the maximum color intensity, or leave at 0 for automatic scaling to the data maximum.
-- **Color scale picker**: Select the gradient stops (two or three colors) for the finite-value ramp; the default is a sequential blue ramp. The color bar legend beneath the figure is titled with the selected metric's full label and unit.
+- **Color scale picker**: Select the gradient stops (two or three colors) for the finite-value ramp; the default is a sequential blue ramp. The color bar legend beneath the figure is titled with the selected metric's full label and unit; when a column's time range leaves participants out, the title adds the N, the smallest and largest over the columns, for example *N = 28 to 30 of 30*.
 - **Out of bounds**: Custom color settings for values that fall outside the range set above. Each color also appears as an end cap on the color bar legend, and hovering the cap names the values it stands for. Each row is offered only while its end of the range is set.
   - *Below min*: Choose color (default is gray) and toggle *Show text* labels for cell values below minimum. Shown while Min is above 0.
   - *Above max*: Choose color (default is gray) and toggle *Show text* labels for cell values above maximum. Shown while Max is set (not 0/Auto).

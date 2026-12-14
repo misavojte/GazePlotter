@@ -1,8 +1,9 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { ParticipantScope } from '$lib/data/types'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 
 export type EvolvingMetricsSettings = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number
@@ -58,8 +59,10 @@ export interface EvolvingMetricsResult {
   maxTime: number
   valueMin: number
   valueMax: number
-  /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
-  noMetric?: boolean
+  /** Why no metric draws: the instance is missing, or shown AOIs share fixations on the stimulus. */
+  refusal?: PlotPlaceholderContent
   /** Participants without a time window over an event range: no row, and said. */
   leftOut?: LeftOut
+  /** Over every occurrence (covered time): where participants' windows join, ticked on the time axis. */
+  joins?: Float64Array
 }

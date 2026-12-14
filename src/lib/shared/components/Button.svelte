@@ -1,11 +1,21 @@
+<script lang="ts" module>
+  export type ButtonVariant = 'primary' | 'secondary' | 'danger'
+  /** A commit's look: primary, or danger (red) when it deletes. */
+  export type CommitVariant = Extract<ButtonVariant, 'primary' | 'danger'>
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte'
   interface Props {
+    /** Disabled stays in the focus order (aria-disabled) and ignores clicks; say why in `describedby`. */
     isDisabled?: boolean
+    /** Id of the readable reason a disabled button cannot act (or what it does). */
+    describedby?: string
     children?: import('svelte').Snippet
     onclick?: (event: MouseEvent) => void
     size?: 'sm' | 'md'
-    variant?: 'primary' | 'secondary'
+    /** Danger: the commit of a task that deletes (red fill). */
+    variant?: ButtonVariant
     /** Squared off: the button is joined to the field beside it. */
     flush?: boolean
     href?: string
@@ -16,6 +26,7 @@
 
   let {
     isDisabled = false,
+    describedby,
     children,
     onclick,
     size = 'md',
@@ -28,6 +39,14 @@
   }: Props = $props()
 
   const isLink = untrack(() => type === 'link' || href !== undefined)
+
+  function press(event: MouseEvent) {
+    if (isDisabled) {
+      event.preventDefault()
+      return
+    }
+    onclick?.(event)
+  }
 </script>
 
 {#if isLink}
@@ -43,8 +62,9 @@
 {:else}
   <button
     class={[size, variant, flush && 'flush']}
-    disabled={isDisabled}
-    {onclick}
+    aria-disabled={isDisabled ? 'true' : undefined}
+    aria-describedby={describedby}
+    onclick={press}
     type={type === 'link' ? 'button' : type}
   >
     {@render children?.()}
@@ -53,9 +73,12 @@
 
 <style>
   /* Same heights and corners as the fields: md is the 34px modal control,
-     sm the 26px compact one. min-height, so a long label can still wrap. */
+     sm the 28px compact one. min-height, so a long label can still wrap.
+     Hover and press are the shared state layer; a disabled button differs
+     from an enabled one in fill, border and label (design system 2.7, 3.9). */
   button,
   a {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -67,49 +90,72 @@
     line-height: var(--leading-tight);
     cursor: pointer;
     font-weight: 600;
-    transition:
-      background-color var(--transition-fast) ease,
-      border-color var(--transition-fast) ease,
-      color var(--transition-fast) ease;
+    isolation: isolate;
+  }
+
+  button::after,
+  a::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    background: var(--c-black);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  button:hover::after,
+  a:hover::after {
+    opacity: var(--state-hover);
+  }
+
+  button:active::after,
+  a:active::after {
+    opacity: var(--state-pressed);
   }
 
   button:focus-visible,
   a:focus-visible {
     outline: 2px solid var(--c-info);
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
 
-  /* Disabled state - applies to all variants */
-  button:disabled,
-  a:disabled {
-    background-color: var(--c-lightgrey) !important;
-    color: var(--c-midgrey) !important;
-    border: 1px solid var(--c-border) !important;
-    opacity: 0.6 !important;
-    cursor: not-allowed;
-  }
-
-  /* Primary variant */
+  /* Primary: the brand fill, white label. */
   .primary {
     background-color: var(--c-brand);
-    color: white;
-  }
-  .primary:hover:not(:disabled) {
-    background-color: var(--c-brand-dark);
+    color: var(--c-white);
   }
 
-  /* Secondary variant */
+  /* Danger: the primary look in red, only for a commit that deletes. */
+  .danger {
+    background-color: var(--c-error);
+    color: var(--c-white);
+  }
+
+  /* Secondary: outlined (white fill, a field-edge border, ink label). */
   .secondary {
-    background-color: var(--c-lightgrey);
+    border-color: var(--c-midgrey);
+    background-color: var(--c-white);
     color: var(--c-black);
   }
-  .secondary:hover:not(:disabled) {
-    background-color: var(--c-grey);
+
+  /* Disabled, either kind: a flat quiet fill, no border, a faint label, no state layer. */
+  button[aria-disabled='true'] {
+    border-color: transparent;
+    background-color: var(--c-lightgrey);
+    color: var(--c-faint);
+    cursor: default;
+  }
+
+  button[aria-disabled='true']::after {
+    opacity: 0;
   }
 
   /* Sizes */
+  /* A compact button's label stays on one line (it sits in toolbars). */
   .sm {
-    min-height: 26px;
+    white-space: nowrap;
+    min-height: 28px;
     padding: 4px 10px;
     border-radius: var(--rounded);
     font-size: var(--text-sm);
@@ -119,6 +165,12 @@
     min-height: 34px;
     padding: 6px 14px;
     font-size: var(--text-md);
+  }
+
+  @media (pointer: coarse) {
+    .md {
+      min-height: 44px;
+    }
   }
 
   /* After the sizes: the joined edge wins over the size's own corners. */

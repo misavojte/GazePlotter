@@ -4,19 +4,26 @@
  * shortcut may RUN is policy, and stays with the state it acts on.
  */
 
+/** Input types a person types text into; every other input (checkbox, range, button) is a control. */
+const TEXT_INPUT_TYPES: ReadonlySet<string> = new Set(['text', 'search', 'number', 'email', 'url', 'password', 'tel'])
+
+/** Whether a key's target is a field that takes typing: a text-like input, a textarea or editable content. */
+export function isTextField(target: object | null): boolean {
+  if (target === null) return false
+  // `=== true`: a keydown target can be a Document, which has no such flag.
+  if ('isContentEditable' in target && target.isContentEditable === true) return true
+  if (!('tagName' in target)) return false
+  if (target.tagName === 'TEXTAREA') return true
+  return target.tagName === 'INPUT' && 'type' in target && typeof target.type === 'string' && TEXT_INPUT_TYPES.has(target.type)
+}
+
 /** True when the key belongs to a text field rather than to a shortcut. */
 export function isTextEntryTarget(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement | null
-  if (!target) return false
-  const tag = target.tagName
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    // `=== true`: a keydown target can be a Document, which has no such flag.
-    target.isContentEditable === true
-  )
+  return isTextField(event.target)
 }
+
+/** What a shortcut is read from: the key and its modifiers. */
+export type ShortcutKey = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
 export type WorkspaceShortcut =
   | 'undo'
@@ -25,6 +32,7 @@ export type WorkspaceShortcut =
   | 'zoom-out'
   | 'zoom-reset'
   | 'zoom-fit'
+  | 'zoom-selection'
   | 'save'
   | 'save-as'
   | 'duplicate'
@@ -34,17 +42,15 @@ export type WorkspaceShortcut =
   | 'previous-stimulus'
   | 'next-stimulus'
 
-/** The shortcut this event is (a Ctrl/Cmd chord, Alt+Up/Down, or Shift+1), or null. */
+/** The shortcut this event is (a Ctrl/Cmd chord, Alt+Up/Down, Shift+1 or Shift+2), or null. */
 export function resolveWorkspaceShortcut(
-  event: KeyboardEvent
+  event: ShortcutKey
 ): WorkspaceShortcut | null {
-  // Shift+1 zooms to fit, as in Figma and Miro: the one bare-key shortcut.
-  if (
-    event.shiftKey &&
-    event.code === 'Digit1' &&
-    !(event.ctrlKey || event.metaKey || event.altKey)
-  ) {
-    return 'zoom-fit'
+  // Shift+1 zooms to fit and Shift+2 to the selection, as in Figma and
+  // Miro: the bare-key shortcuts.
+  if (event.shiftKey && !(event.ctrlKey || event.metaKey || event.altKey)) {
+    if (event.code === 'Digit1') return 'zoom-fit'
+    if (event.code === 'Digit2') return 'zoom-selection'
   }
   // Alt+Up/Down steps through the stimuli, like the next row of a list.
   if (event.altKey && !(event.ctrlKey || event.metaKey || event.shiftKey)) {
@@ -72,9 +78,6 @@ export function resolveWorkspaceShortcut(
 const IS_MAC =
   typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.userAgent)
 
-/** The platform's chord modifier, as its users see it written. */
-export const MODIFIER_LABEL = IS_MAC ? '⌘' : 'Ctrl'
-
 /** The key that removes selected plots, as its users see it written. */
 export const DELETE_KEY_LABEL = IS_MAC ? '⌫' : 'Delete'
 
@@ -85,6 +88,7 @@ const SHORTCUT_LABELS: Record<WorkspaceShortcut, [mac: string, other: string]> =
   'zoom-out': ['⌘-', 'Ctrl+Minus'],
   'zoom-reset': ['⌘0', 'Ctrl+0'],
   'zoom-fit': ['⇧1', 'Shift+1'],
+  'zoom-selection': ['⇧2', 'Shift+2'],
   save: ['⌘S', 'Ctrl+S'],
   'save-as': ['⇧⌘S', 'Ctrl+Shift+S'],
   duplicate: ['⌘D', 'Ctrl+D'],

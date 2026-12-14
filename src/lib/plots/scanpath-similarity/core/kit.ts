@@ -17,7 +17,6 @@ import {
 } from '$lib/plots/shared/canvasUtils'
 import { cursorRows } from '$lib/plots/shared/cursorMarks'
 import {
-  METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
   cannotFitPlaceholder,
 } from '$lib/plots/shared/drawCanvasPlaceholder'
@@ -32,6 +31,7 @@ import {
   type NodePosition,
 } from './forceLayout'
 import type { ScangraphInput } from './view'
+import { highlightRef, idOf, isKind } from '$lib/data/highlightRef'
 
 /** Alpha for everything outside an active clique — the clique reads by the
  *  rest receding, not by extra marks on non-members. */
@@ -248,7 +248,8 @@ function buildScene(input: ScangraphInput, frame: PlotFrame) {
         }))
 
   const { participantIds } = input
-  const highlightSet = new Set(cursorRows(participantIds, input.highlightedParticipants ?? []))
+  const highlighted = (input.highlights ?? []).filter(h => isKind(h, 'participant')).map(idOf)
+  const highlightSet = new Set(cursorRows(participantIds, highlighted))
   return {
     data,
     nodes,
@@ -289,11 +290,7 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
   // only fence in empty space. The force layout fills the frame.
   chrome: input => ({
     axes: null,
-    placeholder: input.noMetric
-      ? METRIC_MISSING_MESSAGE
-      : input.data.nodes.length === 0
-        ? NO_PARTICIPANTS_MESSAGE
-        : null,
+    placeholder: input.refusal ?? (input.data.nodes.length === 0 ? NO_PARTICIPANTS_MESSAGE : null),
   }),
 
   scene: (input, { frame }) => buildScene(input, frame),
@@ -504,6 +501,8 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
   // Live reads of the hovered INDICES, like every other publisher: an undo under
   // a resting pointer re-derives who they are, or reads back empty. An edge
   // publishes a sorted PAIR, the same set a similarity-matrix cell publishes.
+  hoverKey: hover => (hover.kind === 'node' ? `node ${hover.node.id}` : `edge ${hover.source},${hover.target}`),
+
   hover: (hover, act) => {
     const at = () => {
       const ids = act.input().participantIds
@@ -517,12 +516,12 @@ export const scangraphKit = defineKit<ScangraphInput, ScangraphHover>()({
   },
 
   // Only a node toggles the PERSISTED highlight (a deliberate choice, distinct
-  // from the transient cursor); a pair has nothing to persist. Stored by
-  // participant id, so the emphasis follows the participant, not the index.
+  // from the transient cursor); a pair has nothing to persist. Stored as a
+  // participant ref, so the emphasis follows the participant, not the index.
   click: (hover, act) => {
     if (hover?.kind !== 'node') return
     const pid = act.input().participantIds[hover.node.id]
-    if (pid !== undefined) act.toggle('highlightedParticipants', pid)
+    if (pid !== undefined) act.toggleHighlight(highlightRef('participant', pid))
   },
 })
 

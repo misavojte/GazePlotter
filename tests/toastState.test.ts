@@ -21,6 +21,26 @@ describe('ToastState', () => {
     expect(toastState.current.map(toast => toast.duration)).toEqual([4000, 7200])
   })
 
+  it('Copy details builds its text on click, copies it and says whether that worked', async () => {
+    const toastState = new ToastState()
+    const writeText = vi.fn(async (_text: string) => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    let built = 0
+    const action = toastState.details(() => `details ${++built}`)
+
+    expect(action.label).toBe('Copy details')
+    expect(built).toBe(0)
+    action.onAction()
+    await vi.waitFor(() => expect(toastState.current.map(toast => toast.message)).toEqual(['Details copied, ready to paste']))
+    expect(writeText).toHaveBeenCalledWith('details 1')
+
+    // No clipboard in this browser: a warning, not a crash.
+    vi.stubGlobal('navigator', {})
+    toastState.copy('more')
+    await vi.waitFor(() => expect(toastState.current.at(-1)).toEqual(expect.objectContaining({ type: 'warning', message: 'Could not copy to the clipboard' })))
+    vi.unstubAllGlobals()
+  })
+
   it('dedupes identical toasts within the dedupe window', () => {
     const toastState = new ToastState()
 

@@ -1,23 +1,51 @@
 /**
- * Cross-plot max sync (value axis, color scale, timeline): comparable plots
- * register their own data max under a group key in a named channel and read
- * the group's largest. Push-based, so never scan `grid.items`; export never
- * syncs. Each channel is its own `SvelteMap` because in-place `.set()` on a
+ * Cross-plot sync (value axis, color scale, timeline, legend items): comparable
+ * plots register their own value under a group key in a named channel and read
+ * the group's value, their own folded with every other one by the channel's
+ * combine. Push-based, so never scan `grid.items`; export never syncs. Each
+ * channel is its own `SvelteMap` because in-place `.set()` on a
  * `$state(new Map())` would not notify readers.
  */
 import { SvelteMap } from 'svelte/reactivity'
 import { sessionScoped } from '$lib/session/context'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
-interface SyncEntry {
-  key: string
-  dataMax: number
+/**
+ * Folds another plot's value `b` into `a`. Returns `a` itself when `b` adds
+ * nothing, so a plot whose own value already is the group's reads no change.
+ */
+type Combine<T> = (a: T, b: T) => T
+
+/** What each kind of channel holds: a number folded by max, a set of highlight refs (the entries a legend lists) by union. */
+export interface SyncValues {
+  max: number
+  union: ReadonlySet<HighlightRef>
+}
+export type SyncKind = keyof SyncValues
+
+const COMBINE: { [K in SyncKind]: Combine<SyncValues[K]> } = {
+  max: (a, b) => (b > a ? b : a),
+  union: (a, b) => {
+    for (const x of b) if (!a.has(x)) return new Set([...a, ...b])
+    return a
+  },
 }
 
-/** One sync channel: each participating plot's own max under its group key. */
-export class PlotSyncChannel {
-  private entries = new SvelteMap<number, SyncEntry>()
+interface SyncEntry<T> {
+  key: string
+  value: T
+}
 
-  set(plotId: number, entry: SyncEntry): void {
+/** One sync channel: each participating plot's own value under its group key. */
+export class PlotSyncChannel<T> {
+  private entries = new SvelteMap<number, SyncEntry<T>>()
+  private readonly combine: Combine<T>
+
+  constructor(combine: Combine<T>) {
+    this.combine = combine
+  }
+
+  set(plotId: number, entry: SyncEntry<T>): void {
     this.entries.set(plotId, entry)
   }
 
@@ -25,43 +53,50 @@ export class PlotSyncChannel {
     this.entries.delete(plotId)
   }
 
-  /** Largest max registered under `key`; `0` when nothing matches. */
-  maxFor(key: string): number {
-    let max = 0
+  /** `own` folded with every value registered under `key`: `own` itself when they add nothing. */
+  fold(key: string, own: T): T {
+    let value = own
     for (const e of this.entries.values()) {
-      if (e.key === key && e.dataMax > max) max = e.dataMax
+      if (e.key === key) value = this.combine(value, e.value)
     }
-    return max
+    return value
   }
 }
+
+/** A channel of `kind`, folding by its combine. */
+export const syncChannel = <K extends SyncKind>(kind: K) => new PlotSyncChannel(COMBINE[kind])
 
 /** A group key compared as a tuple; JSON so no part's separator can collide. */
 export const syncKey = (parts: readonly unknown[]): string => JSON.stringify(parts)
 
-const sessionChannels = sessionScoped(() => new Map<string, PlotSyncChannel>())
+const sessionChannels = sessionScoped(
+  (): { [K in SyncKind]: Map<string, PlotSyncChannel<SyncValues[K]>> } => ({ max: new Map(), union: new Map() })
+)
 
-/** A plot's part in a sync group: the tuple it matches on and its own max. */
-export interface SyncContribution {
+/** A plot's part in a sync group: the tuple it matches on and its own value. */
+export interface SyncContribution<T> {
   key: readonly unknown[]
-  own: number
+  own: T
 }
 
 /**
- * Registers this plot's max in `channel` and returns a reader for the group's
- * max when it beats the plot's own, else `null`. A `null` contribution opts
- * out of both, which is how a user-set range wins. Call at screen-recipe init.
+ * Registers this plot's value in the `kind` channel named `channel` and returns
+ * a reader for the group's value when it differs from the plot's own, else
+ * `null`. A `null` contribution opts out of both, which is how a user-set range
+ * wins. Call at screen-recipe init.
  */
-export function useSyncedMax(
+export function useSynced<K extends SyncKind>(
   ctx: { readonly item: { id: number } },
+  kind: K,
   channel: string,
-  contribution: () => SyncContribution | null
-): () => number | null {
-  const channels = sessionChannels()
+  contribution: () => SyncContribution<SyncValues[K]> | null
+): () => SyncValues[K] | null {
+  const channels = sessionChannels()[kind]
   let sync = channels.get(channel)
-  if (!sync) channels.set(channel, (sync = new PlotSyncChannel()))
+  if (!sync) channels.set(channel, (sync = syncChannel(kind)))
   const entry = $derived.by(() => {
     const c = contribution()
-    return c ? { key: syncKey(c.key), dataMax: c.own } : null
+    return c ? { key: syncKey(c.key), value: c.own } : null
   })
 
   $effect(() => {
@@ -73,7 +108,7 @@ export function useSyncedMax(
 
   return () => {
     if (entry === null) return null
-    const max = sync.maxFor(entry.key)
-    return max > entry.dataMax ? max : null
+    const group = sync.fold(entry.key, entry.value)
+    return group === entry.value ? null : group
   }
 }

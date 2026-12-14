@@ -1,11 +1,10 @@
-import { applyCategorySelection } from '$lib/data/engine'
+import { resolveCategorySelectionMemberIds } from '$lib/data/engine'
 import { categoryGroups } from '$lib/metrics'
 import { distributionParticipants, entitySlots } from '$lib/plots/shared/distribution'
 import {
   defineDistributionPlot,
   type DistributionPlotSettings,
 } from '$lib/plots/shared/distribution/plot'
-import { prefixedHighlights } from '$lib/plots/shared/highlightLink'
 
 export type EyeMovementComparisonSettings = DistributionPlotSettings<'type'> & {
   /** Per-plot eye-movement-type SELECTION id; unset/0 = all types. */
@@ -28,11 +27,10 @@ export const eyeMovementComparisonDefinition = defineDistributionPlot<
   categoryOrder: { label: 'Type order', value: 'type' },
   selectionSection: 'eyeMovement',
   defaults: { metricInstanceIds: ['movementDuration'] },
-  requireCapabilities: ['segmented'],
-  // Highlights are bare type ids (a merge's first member), as the Scarf's
-  // eye-movement types; global, so nothing to reconcile on a stimulus switch.
-  highlights: prefixedHighlights({ category: '' }),
-  disclosures: {
+  requires: ['eyeMovements'],
+  // Eye-movement types are study-wide: nothing to reconcile on a stimulus switch.
+  highlights: ['category'],
+  disclosures: () => ({
     itemTooltipKey: 'Type',
     cannotFitHints: ['Select fewer types in Plot Settings > Eye movements'],
     emptyPlaceholder: {
@@ -40,13 +38,14 @@ export const eyeMovementComparisonDefinition = defineDistributionPlot<
       steps: ['Pick another Stimulus or a selection in Eye movements'],
     },
     ariaLabel: 'Eye-movement type comparison',
-  },
+  }),
   // Canonical `categoryGroups` order, the vectors' index order, so each group
-  // keeps its slot; narrowed by the scarf's `applyCategorySelection` gate.
-  // Fixation is an ordinary group, so "Just fixations" leaves exactly one slot.
+  // keeps its slot; narrowed by the plot's type selection, as the scarf is.
+  // Fixation is an ordinary type, so "Just fixations" leaves exactly one slot.
   axis: (engine, settings) => {
     const axis = categoryGroups(engine).map((g, slot) => ({ ...g, slot }))
-    const { kept } = applyCategorySelection(engine, axis, settings.categorySelectionId)
-    return { slots: entitySlots(kept), ...distributionParticipants(engine, settings) }
+    const held = resolveCategorySelectionMemberIds(engine, settings.categorySelectionId)
+    const kept = held ? axis.filter(g => held.has(g.id)) : axis
+    return { slots: entitySlots('category', kept), ...distributionParticipants(engine, settings) }
   },
 })

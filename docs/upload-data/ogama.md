@@ -25,6 +25,8 @@ Then click `OK` to export the data.
 
 Select the exported file after clicking the `Import` button (see [Workspace Overview](/docs/workspace/)) to start the upload and visualization.
 
+Each character of a scanpath string is one fixation on the AOI it names, except `#`, `-` and `+`, which are read as a fixation in No AOI. A [ScanGraph export](/docs/export/scangraph) read back in therefore has its Outside the stimulus fixations under No AOI: the strings carry no gaze positions to tell off the picture from on it.
+
 ## Sample data
 
 You can download the sample data, including other formats, from [OSF Sample Data Storage](https://osf.io/j58v3).

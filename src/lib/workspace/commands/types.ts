@@ -1,15 +1,13 @@
-import type {
-  ExtendedInterpretedDataType,
-  BaseInterpretedDataType,
-  ParticipantsSelection,
-  EntitySelection,
-  NameSelection,
-  MergeLogEntry,
-  StimulusMedia,
-  EventDataUpdate,
-} from '$lib/data/types'
+import type { StoredSelection } from '$lib/data/types'
+import type { MediaPatch } from '$lib/data/media/table'
+import type { PartPatch } from '$lib/data/parts/table'
+import type { EventEntry } from '$lib/data/events/store'
+import type { RecipeEdit } from '$lib/data/events/intervals'
+import type { LibraryKey } from '$lib/data/libraries'
 import type { MetricInstance } from '$lib/metrics'
+import type { AoiEdit, AoiIntent } from '$lib/data/aois/plan'
 import type { Palette } from '$lib/color/scale'
+import type { Classifier } from '$lib/data/eyeMovements/setting'
 import type {
   AllPlotSettings,
   GridItemLayoutUpdate,
@@ -35,176 +33,109 @@ interface BaseCommandInterface {
 
 // Data change commands
 
-/**
- * One stimulus's AOI dictionary update. `aois` is the stimulus's FULL list in
- * display order; `orderVector` (carried by inverse commands so undo is
- * byte-exact, e.g. an empty identity vector) is written verbatim, otherwise
- * the order is derived from `aois`.
- */
-export interface AoiStimulusUpdate {
-  stimulusId: number
-  aois: ExtendedInterpretedDataType[]
-  orderVector?: number[]
+// AOI commands: the planner's intents (`$lib/data/aois/plan`), typed deltas
+// with set payloads (one command for one AOI or for many): AOIs, parts,
+// outlines, groups and the No AOI bucket. Each is one undo step, undone by
+// the patch of what it changed. Successive edits of one outline within a
+// second are one undo step.
+export type AoiCommand = BaseCommandInterface & AoiIntent
+
+/** Puts back what an AOI command changed, exactly as it was: the reverse of every AOI command, and of itself. */
+export interface AoiRestoreCommand extends BaseCommandInterface {
+  type: 'aoi.restore'
+  edit: AoiEdit
 }
 
 /**
- * AOI dictionary edits for a SET of stimuli, applied atomically as one undo
- * step. A single-stimulus edit is a set of one; the AOI modal's "All stimuli"
- * scope is a set of many (one per changed stimulus) — same command, same path.
+ * A change to a named library (participants, stimuli, eye-movement types,
+ * event channels): the item.put and part.put primitives as one patch of its
+ * part table (`$lib/data/parts/table`), and for the channels the interval
+ * recipes it puts or takes away (their occurrences are derived by the
+ * engine, never carried). Its reverse is the same command with the inverse
+ * patch and the recipes it replaced: one undo step, holding only what changed.
  */
-export interface UpdateAoisCommand extends BaseCommandInterface {
-  type: 'updateAois'
-  updates: AoiStimulusUpdate[]
+export interface LibraryPutCommand extends BaseCommandInterface {
+  type: 'library.put'
+  library: LibraryKey
+  patch: PartPatch
+  recipes?: RecipeEdit[]
 }
 
-// Rename + reorder one entity axis. Stimuli and participants are the same
-// `[originalName, displayedName]`-row table, so ONE axis-tagged command serves
-// both (the axis is also how the merge log is keyed — see MergeLogEntry).
-export interface UpdateEntitiesCommand extends BaseCommandInterface {
-  type: 'updateEntities'
-  axis: 'participant' | 'stimulus'
-  items: BaseInterpretedDataType[]
+/**
+ * Event imports and deletions in or out: the channels' patch (the parts and
+ * items new names bring, or a channel deleted everywhere takes away) and
+ * the store's entries put in and taken out by id. An import or a deletion
+ * adds one entry (a deletion's cells hold no occurrence); its reverse drops that id and puts the inverse
+ * patch, and the reverse of that puts the same entry object back. Entries
+ * are immutable, so no buffer is ever copied into history.
+ */
+export interface EventsPutCommand extends BaseCommandInterface {
+  type: 'events.put'
+  patch: PartPatch
+  add: EventEntry[]
+  drop: number[]
 }
 
-export interface UpdateEventDataCommand extends BaseCommandInterface {
-  type: 'updateEventData'
-  stimulusId: number
-  channelDefs: string[][]
-  eventBuffers: number[][][]
-  /** Display order for the NEW defs (omit for identity). Inverse commands
-      carry it so undo restores a custom channel order. */
-  orderVector?: number[]
-}
-
-// Event files added to the loaded dataset as ONE undo step: one
-// updateEventData child per stimulus (each update already holds the
-// stimulus's existing channels plus the added ones), whose recorded reverses
-// restore the previous channels on undo; the root's own reverse is a noop,
-// as for applyAxisEdits.
-export interface ImportEventDataCommand extends BaseCommandInterface {
-  type: 'importEventData'
-  updates: EventDataUpdate[]
-}
-
-export interface UpdateEventChannelsCommand extends BaseCommandInterface {
-  type: 'updateEventChannels'
-  stimulusId: number
-  channels: ExtendedInterpretedDataType[]
-}
-
-// SELECTIONS update for ONE axis (see NameSelection).
-// Carries the FULL selections array — create/rename/delete/edit are one
-// operation at different deltas, so one handler, one reverse (snapshot of the
-// previous array), one undo step. Metadata-only; never touches
-// groupPool/version. The payload type follows the axis: participants keep
-// their id-keyed shape, stimuli/categories are id-keyed entities, events and
-// AOIs are name-keyed (portable across stimuli).
 export type UpdateSelectionsCommand = BaseCommandInterface & {
   type: 'updateSelections'
 } & (
-    | { axis: 'participant'; selections: ParticipantsSelection[] }
-    | { axis: 'stimulus' | 'category'; selections: EntitySelection[] }
-    | { axis: 'event' | 'aoi'; selections: NameSelection[] }
+    | { axis: 'participant' | 'stimulus' | 'category'; selections: StoredSelection<number>[] }
+    | { axis: 'event'; selections: StoredSelection<string>[] }
   )
 
 export type SelectionsAxis = UpdateSelectionsCommand['axis']
 
-// Set or remove stimulus reference media (image or video), one entry per
-// stimulus; `media` null = remove. Several entries (a multi-file upload) are
-// ONE undo step. The Blob rides in the command (a Blob is a cheap reference,
-// not a byte copy), so the inverse — a snapshot of each stimulus's previous
-// media + blob — restores set/replace/remove exactly on undo.
-export interface StimulusMediaUpdate {
-  stimulusId: number
-  media: StimulusMedia | null
-  blob?: Blob | null
+/**
+ * What the study showed (`$lib/data/media/table`): media files, media and
+ * mappings put by id, a null row removing one. A file row brings its bytes
+ * (a Blob is a reference, never a byte copy), so the reverse, the rows as
+ * they were with their bytes, restores an attach, replace or remove
+ * exactly. A change of many stimuli is one command and one undo step.
+ */
+export interface MediaPutCommand extends BaseCommandInterface, MediaPatch {
+  type: 'media.put'
+  /** How many stimuli it changes, a joined stimulus once: its Undo label names them. */
+  stimuli: number
 }
 
-export interface UpdateStimulusMediaCommand extends BaseCommandInterface {
-  type: 'updateStimulusMedia'
-  updates: StimulusMediaUpdate[]
-}
-
-export interface UpdateNoAoiTreatmentCommand extends BaseCommandInterface {
-  type: 'updateNoAoiTreatment'
-  noAoiTreatment: { displayedName: string; color: string }
-}
-
-// Merge commands (see PLANMERGE.md M3). A merge is a lossless, disjoint fold;
-// the pair is symmetric so undo/redo just swap them. The reverse of a merge is
-// an un-merge carrying the deterministically-precomputed log entry (the entry
-// is a pure function of the pre-merge state, so it can be captured before the
-// forward runs, satisfying the bus's reverse-before-execute contract).
-// One axis-tagged pair for both axes (`axis` selects the participant vs stimulus
-// fold — stimulus additionally reconciles the per-stimulus AOI/channel
-// dictionaries, entirely below this command layer).
-export interface MergeEntitiesCommand extends BaseCommandInterface {
-  type: 'mergeEntities'
-  axis: 'participant' | 'stimulus'
-  representativeId: number
-  memberIds: number[]
-  /** Timestamp stamped into the log entry; carried so forward + reverse agree. */
-  at: number
+/**
+ * The study's classification setting (`DataType.classification`), null for
+ * the files' own. Applying it (or its reverse, the setting before)
+ * classifies again where the method, its values or its algorithm changed,
+ * one recording at a time in a worker, and swaps the rows when they land:
+ * the rows are deterministic, so they are never carried in history (the
+ * engine holds the rows a switch removed, so an undo installs them at
+ * once). The types the method writes that the study lacks are added with
+ * it, in the same command: a child would replay after its root on redo,
+ * when the rows need the types already.
+ */
+export interface ClassificationPutCommand extends BaseCommandInterface {
+  type: 'classification.put'
+  classification: Classifier | null
   /**
-   * The merge this one remakes, as it was just before it was taken apart: an
-   * undone un-merge, or a group a dialog left unchanged. The AOIs keep the
-   * names and the grouping they had, instead of being matched by name anew.
+   * The eye-movement type patch applied first. Absent on a new command: the
+   * types its method writes that the study lacks. Its reverse carries the
+   * inverse, so an undo takes the added types away again.
    */
-  recorded?: MergeLogEntry
+  types?: PartPatch
 }
 
-export interface UnmergeEntitiesCommand extends BaseCommandInterface {
-  type: 'unmergeEntities'
-  axis: 'participant' | 'stimulus'
-  entry: MergeLogEntry
-}
-
-// Atomic merge reconciliation for the stimulus/participant modal (PLANMERGE.md
-// M2 UX). One Apply, one undo step. The modal edits the FULL entity list
-// (visible entities + the members currently merged into them) and derives the
-// desired merge groups from the displayed-name grouping. This command replays
-// that intent as ONE chain: unmerge everything active on the axis (restoring a
-// clean, un-tombstoned order), commit the edited names + order, then merge the
-// desired groups. Renaming a member apart drops it from `groups`, so it stays
-// un-merged; renaming two together adds a group, so they merge. Because all
-// work happens in child commands, the root's own reverse is a `noop` — the
-// children's recorded reverses restore the pre-Apply state on undo.
-export interface ReconcileMergesCommand extends BaseCommandInterface {
-  type: 'reconcileMerges'
-  axis: 'stimulus' | 'participant'
-  /** Full entity list (visible + currently-merged members) with edited names/order. */
-  items: BaseInterpretedDataType[]
-  /** Desired merge groups after this Apply; `at` reuses an unchanged group's
-      original timestamp (provenance) and is fresh for a newly-formed merge. */
-  groups: { representativeId: number; memberIds: number[]; at: number }[]
-}
-
-// The Stimuli or Participants dialog's Apply as ONE undo step: every edit
-// (media, merges, selections) runs as a child, in order, and the root's own
-// reverse is a noop, as for reconcileMerges.
+// Several commands of one library change as one undo step (a library.put and
+// the selections and plot settings that follow its names): the children do
+// the work and carry the reverses.
 export interface ApplyAxisEditsCommand extends BaseCommandInterface {
   type: 'applyAxisEdits'
-  axis: 'stimulus' | 'participant'
+  axis: 'stimulus' | 'participant' | 'aoi' | 'event' | 'category'
   steps: WorkspaceCommand[]
 }
 
 // A command that does nothing. Used as the reverse of a pure orchestrator
-// (reconcileMerges, applyAxisEdits) whose every effect lives in child commands: the bus
+// (applyAxisEdits and the like) whose every effect lives in child commands: the bus
 // requires a non-null reverse, and the children's own reverses do the undo.
 export interface NoopCommand extends BaseCommandInterface {
   type: 'noop'
 }
 
-export interface UpdateCategoriesCommand extends BaseCommandInterface {
-  type: 'updateCategories'
-  categories: ExtendedInterpretedDataType[]
-}
-
-// Metric library command. Carries the FULL instances array — rename, create,
-// delete, replace and reorder are all the same operation at different deltas,
-// so they share one handler, one reverse (snapshot of the previous array) and
-// one atomic undo step. All metric-library mutations go through this command;
-// nothing edits `engine.metadata.metricInstances` directly.
 export interface UpdateMetricInstancesCommand extends BaseCommandInterface {
   type: 'updateMetricInstances'
   instances: MetricInstance[]
@@ -282,20 +213,15 @@ export interface SetLayoutStateCommand extends BaseCommandInterface {
 }
 
 export type WorkspaceCommand =
-  | UpdateAoisCommand
-  | UpdateEntitiesCommand
-  | UpdateEventDataCommand
-  | ImportEventDataCommand
-  | UpdateEventChannelsCommand
+  | AoiCommand
+  | AoiRestoreCommand
+  | LibraryPutCommand
+  | EventsPutCommand
   | UpdateSelectionsCommand
-  | UpdateStimulusMediaCommand
-  | UpdateNoAoiTreatmentCommand
-  | MergeEntitiesCommand
-  | UnmergeEntitiesCommand
-  | ReconcileMergesCommand
+  | MediaPutCommand
+  | ClassificationPutCommand
   | ApplyAxisEditsCommand
   | NoopCommand
-  | UpdateCategoriesCommand
   | UpdateMetricInstancesCommand
   | UpdatePalettesCommand
   | UpdateSettingsCommand // includes position and size updates

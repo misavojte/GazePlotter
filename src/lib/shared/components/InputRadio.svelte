@@ -1,6 +1,30 @@
 <script lang="ts">
+  /**
+   * One choice of several. The default layout is the settings pane's
+   * compact radios. The `list` layout (design system 3.17) makes each option
+   * a list row: 32 px (44 on touch), a 16 px ring 24 px into the row, the
+   * label 24 px after it (or after an optional swatch), an optional
+   * trailing number at the right edge, and an optional description under
+   * the label. A disabled option shows its reason in place of its
+   * description, in readable text, and is described by it.
+   */
+  import { useTooltipAction } from '$lib/tooltip'
+
   interface Props {
-    options: { value: string; label: string }[]
+    options: {
+      value: string
+      label: string
+      /** List layout: the option's meaning, under its label (Secondary). */
+      description?: string | null
+      /** List layout: why it cannot be picked; replaces the description. */
+      reason?: string | null
+      disabled?: boolean
+      /** List layout: a leading 16 px swatch. */
+      swatch?: string | null
+      /** List layout: a right-aligned number or short word. */
+      trailing?: string | null
+    }[]
+    layout?: 'default' | 'list'
     legend?: string
     ariaLabel?: string
     value?: string
@@ -17,12 +41,14 @@
     legend = '',
     ariaLabel,
     value = $bindable(options[0].value),
+    layout = 'default',
     compact = false,
     direction = 'column',
     mixed = false,
     onchange,
   }: Props = $props()
 
+  const tooltipAction = useTooltipAction()
   const uniqueID = crypto.randomUUID()
   const hasLegend = $derived(legend.trim().length > 0)
   const isRow = $derived(direction === 'row')
@@ -44,6 +70,37 @@
       {legend}
     </div>
   {/if}
+  {#if layout === 'list'}
+    <div class="list">
+      {#each options as option (option.value)}
+        {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(option.value)}-${uniqueID}`}
+        {@const words = option.disabled ? (option.reason ?? null) : (option.description ?? null)}
+        <div class="list-option" class:disabled={option.disabled} class:swatched={!!option.swatch}>
+          <input
+            class="sr-only"
+            type="radio"
+            id={optionId}
+            name={`group-${uniqueID}`}
+            value={option.value}
+            disabled={option.disabled}
+            checked={!mixed && value === option.value}
+            onchange={() => {
+              value = option.value
+              onchange?.(new CustomEvent('change', { detail: option.value }))
+            }}
+          />
+          <label for={optionId} class="list-label">
+            <span class="ring" aria-hidden="true"></span>
+            {#if option.swatch}<span class="swatch" style:background={option.swatch} aria-hidden="true"></span>{/if}
+            <span class="list-text" use:tooltipAction={{ content: option.label, whenClipped: true }}>{option.label}</span>
+            {#if option.trailing}<span class="trailing">{option.trailing}</span>{/if}
+          </label>
+          <!-- The description labels the option too, so clicking it picks the option (and screen readers read it with the name). -->
+          {#if words}<label for={optionId} class="description">{words}</label>{/if}
+        </div>
+      {/each}
+    </div>
+  {:else}
   <div class="options" class:row={isRow}>
     {#each options as { value: optionValue, label }}
       {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(label)}-${uniqueID}`}
@@ -66,6 +123,7 @@
       </div>
     {/each}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -138,16 +196,6 @@
     line-height: var(--leading-tight);
   }
 
-  .sr-only {
-    position: absolute;
-    clip: rect(1px, 1px, 1px, 1px);
-    padding: 0;
-    border: 0;
-    height: 1px;
-    width: 1px;
-    overflow: hidden;
-  }
-
   .group-container.compact label {
     display: flex;
     align-items: center;
@@ -207,5 +255,123 @@
 
   input[type='radio']:focus-visible + label::before {
     box-shadow: 0 0 0 2px var(--c-info);
+  }
+
+  /* List layout: each option is a list row (ring at 24 px, label at 48 px, swatch pushes it to 72 px). */
+  .list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+  }
+  .list-option {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--rounded-field);
+  }
+  .list-label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 8px 0 24px;
+    border-radius: var(--rounded-field);
+    font-size: var(--text-md);
+    line-height: 20px;
+    color: var(--c-black);
+    cursor: pointer;
+    isolation: isolate;
+  }
+  .list-label::before,
+  .list-label::after {
+    display: none;
+  }
+  .list-label > * {
+    position: relative;
+  }
+  .list-option::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--c-black);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .list-option:not(.disabled):hover::after {
+    opacity: var(--state-hover);
+  }
+  .list-option:not(.disabled):active::after {
+    opacity: var(--state-pressed);
+  }
+  .ring {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--c-darkgrey);
+    border-radius: 50%;
+    background: var(--c-white);
+  }
+  input:checked + .list-label .ring {
+    border-color: var(--c-on);
+  }
+  input:checked + .list-label .ring::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--c-on);
+  }
+  input:focus-visible + .list-label {
+    outline: 2px solid var(--c-info);
+    outline-offset: -2px;
+  }
+  .swatch {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--rounded);
+  }
+  .list-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .trailing {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .description {
+    position: relative;
+    cursor: pointer;
+    padding: 0 8px 8px 48px;
+    margin-top: -4px;
+    font-size: var(--text-sm);
+    line-height: 16px;
+    color: var(--c-darkgrey);
+  }
+  .swatched .description {
+    padding-left: 72px;
+  }
+  .disabled .description {
+    cursor: default;
+  }
+  .disabled .list-label {
+    color: var(--c-faint);
+    cursor: default;
+  }
+  .disabled .ring {
+    border-color: var(--c-faint);
+  }
+  @media (pointer: coarse) {
+    .list-label {
+      min-height: 44px;
+    }
   }
 </style>

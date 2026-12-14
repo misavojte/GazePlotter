@@ -1,12 +1,20 @@
 <script lang="ts">
+  import Swatch from './Swatch.svelte'
+
   interface Props {
     label: string
     sublabel?: string
+    /** A short note at the row's end ("12 occurrences"), inside the label so clicking it toggles too. */
+    end?: string
+    /** The item's colour, its swatch before its name. */
+    swatch?: string
     checked?: boolean
     compact?: boolean
     id?: string
     ariaLabel?: string
     disabled?: boolean
+    /** Greyed like a disabled box, still tickable (a row set apart). */
+    greyed?: boolean
     /** Multi-selection "Mixed": the bound plots disagree on this field. Renders
      *  the indeterminate (tri-state) box; the first click resolves it to a
      *  concrete value applied to all. */
@@ -19,11 +27,14 @@
   let {
     label,
     sublabel,
+    end,
+    swatch,
     checked = $bindable(false),
     compact = false,
     id,
     ariaLabel,
     disabled = false,
+    greyed = false,
     mixed = false,
     onchange = () => {},
   }: Props = $props()
@@ -47,7 +58,7 @@
   }
 </script>
 
-<label class:noLabel={!hasLabel} class:compact={compact} class:disabled class:row>
+<label class:noLabel={!hasLabel} class:compact={compact} class:disabled class:greyed={disabled || greyed} class:row>
   <span class="check-wrap" class:size-xs={compact} class:compact={compact}>
     <input
       type="checkbox"
@@ -78,12 +89,13 @@
   </span>
   {#if hasLabel}
     <div class="label-content">
-      <span class="main-label">{label}</span>
+      <span class="main-label" class:swatched={!!swatch}>{#if swatch}<Swatch color={swatch} />{/if}{label}</span>
       {#if sublabel}
         <span class="sub-label">{sublabel}</span>
       {/if}
     </div>
   {/if}
+  {#if end}<span class="end">{end}</span>{/if}
 </label>
 
 <style>
@@ -95,9 +107,27 @@
     padding: 4px 0;
   }
 
+  .main-label.swatched {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .end {
+    flex: none;
+    margin-left: auto;
+    padding-left: 8px;
+    font-size: var(--text-sm);
+    color: var(--c-darkgrey);
+    font-variant-numeric: tabular-nums;
+  }
+
+  label.greyed {
+    opacity: 0.55;
+  }
+
   label.disabled {
     cursor: not-allowed;
-    opacity: 0.55;
   }
 
   label.disabled .check {
@@ -203,11 +233,12 @@
     outline-offset: 1px;
   }
 
-  /* Pane row: label in the 120px column, box at the control edge, on the
-     same 32px band as every other pane row (InputScaffold). */
+  /* Pane row: the box at the control edge with its label right beside it,
+     as Keynote's inspector draws a checkbox; the label column stays empty,
+     so the eye never bridges a gap between a name and its box. */
   label.row {
     display: grid;
-    grid-template-columns: 120px auto;
+    grid-template-columns: 120px auto minmax(0, 1fr);
     column-gap: 8px;
     align-items: center;
     justify-content: start;
@@ -216,11 +247,11 @@
   }
 
   label.row .check-wrap {
-    order: 2;
+    grid-column: 2;
   }
 
   label.row .label-content {
-    order: 1;
+    grid-column: 3;
     min-width: 0;
   }
 

@@ -7,7 +7,10 @@ import {
   defaultLayoutFor,
   type GridItemSnapshot,
 } from '$lib/workspace'
-import type { DataCapabilities } from '$lib/data/types'
+import type { DataType } from '$lib/data/types'
+import { maskOf } from '$lib/data/capabilities'
+import { buildDataTypeFromCsvEvents } from '$lib/data/ingest/formats/csvEvent'
+import { makeDataType } from './helpers/dataTypeFixtures'
 
 // Layout resolution in the ingest apply: data-carried gridItems beat the
 // data-chosen default, which a host layout replaces for gaze data.
@@ -22,17 +25,20 @@ function makeService() {
   }
 }
 
-const GAZE: DataCapabilities = { segmented: true, spatial: false, event: false }
+const GAZE = maskOf(['eyeMovements'])
+
+/** Fixations without gaze points, one participant on one stimulus. */
+const gazeData = (): DataType => makeDataType([[[[0, 100, 0]]]])
 
 function parsedData(
   gridItems?: GridItemSnapshot[],
-  capabilities: DataCapabilities = GAZE
+  data: DataType = gazeData()
 ) {
   return {
     version: 4,
-    data: { capabilities },
+    data,
     gridItems,
-    fileMetadata: null,
+    reads: [],
     current: { fileNames: ['a.csv'], fileSizes: [1], parseDate: '' },
   } as any
 }
@@ -60,7 +66,7 @@ describe('ingest layout resolution', () => {
   it('event-only data opens its own layout even under a host layout', () => {
     const { service, deps } = makeService()
     service.applyParsedData(
-      parsedData(undefined, { segmented: false, spatial: false, event: true })
+      parsedData(undefined, buildDataTypeFromCsvEvents([{ stimulus: 'S', participant: 'P', channel: 'Click', start: 10, duration: 0 }]).data)
     )
     expect(deps.grid.reset).toHaveBeenCalledWith(EVENT_ONLY_GRID_STATE_DATA)
   })
@@ -77,7 +83,7 @@ describe('ingest layout resolution', () => {
 
 describe('defaultLayoutFor', () => {
   it('spatial gaze data gets the scanpath on top, plus every gaze plot', () => {
-    const layout = defaultLayoutFor({ ...GAZE, spatial: true })
+    const layout = defaultLayoutFor(GAZE | maskOf(['gazePositions']))
     expect(layout[0]).toMatchObject({ type: 'scanpath', x: 0, y: 0 })
     expect(layout.map(i => i.type).sort()).toEqual(
       ['scanpath', ...DEFAULT_GRID_STATE_DATA.map(i => i.type)].sort()
@@ -86,8 +92,11 @@ describe('defaultLayoutFor', () => {
 
   it('non-spatial gaze data and empty data get the gaze layout', () => {
     expect(defaultLayoutFor(GAZE)).toBe(DEFAULT_GRID_STATE_DATA)
-    expect(defaultLayoutFor({ segmented: false, spatial: false, event: false })).toBe(
-      DEFAULT_GRID_STATE_DATA
-    )
+    expect(defaultLayoutFor(0)).toBe(DEFAULT_GRID_STATE_DATA)
+  })
+
+  it('an event-only study gets the event layout, a study with eye movements and events the gaze one', () => {
+    expect(defaultLayoutFor(maskOf(['events']))).toBe(EVENT_ONLY_GRID_STATE_DATA)
+    expect(defaultLayoutFor(maskOf(['eyeMovements', 'events']))).toBe(DEFAULT_GRID_STATE_DATA)
   })
 })

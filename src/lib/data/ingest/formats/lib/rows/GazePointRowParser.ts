@@ -182,56 +182,33 @@ export class GazePointRowParser extends RowParser {
     // 2) Fixation handling
     const isFix = fixDur > 0
 
-    if (this.state === 'Idle') {
-      if (
-        isFix &&
-        (!bytesEqual(fixIDBytes, this.prevFixIDBytes) ||
-          fixDur > this.prevFixDur)
-      ) {
-        this.currentFix = {
-          fixIDBytes: fixIDBytes.length ? fixIDBytes : null,
-          stimulusBytes: stimBytes.length ? stimBytes : null,
-          aoiBytes: aoiBytes.length ? aoiBytes : null,
-          start: startRaw,
-          end: time,
-          lastDur: fixDur,
-        }
-        this.state = 'Fixation'
-      }
-      return
-    }
-
-    {
+    if (this.state === 'Fixation') {
       const idChanged = !bytesEqual(fixIDBytes, this.currentFix.fixIDBytes)
       const stimChanged = !bytesEqual(stimBytes, this.currentFix.stimulusBytes)
       const durFallen = fixDur <= this.currentFix.lastDur
-      const needFlush = !isFix || idChanged || stimChanged || durFallen
-      if (needFlush) {
-        this.emitFixation()
-        this.state = 'Idle'
-        this.prevFixIDBytes = this.currentFix.fixIDBytes
-        this.prevFixDur = this.currentFix.lastDur
-        if (
-          isFix &&
-          (!bytesEqual(fixIDBytes, this.prevFixIDBytes) ||
-            fixDur > this.prevFixDur)
-        ) {
-          this.currentFix = {
-            fixIDBytes: fixIDBytes.length ? fixIDBytes : null,
-            stimulusBytes: stimBytes.length ? stimBytes : null,
-            aoiBytes: aoiBytes.length ? aoiBytes : null,
-            start: startRaw,
-            end: time,
-            lastDur: fixDur,
-          }
-          this.state = 'Fixation'
-        }
+      if (isFix && !idChanged && !stimChanged && !durFallen) {
+        this.currentFix.end = time
+        this.currentFix.lastDur = fixDur
+        if (aoiBytes.length) this.currentFix.aoiBytes = aoiBytes
         return
       }
-      this.currentFix.end = time
-      this.currentFix.lastDur = fixDur
-      if (aoiBytes.length) this.currentFix.aoiBytes = aoiBytes
-      return
+      this.emitFixation()
+      this.state = 'Idle'
+      this.prevFixIDBytes = this.currentFix.fixIDBytes
+      this.prevFixDur = this.currentFix.lastDur
+    }
+
+    // Idle: a fixation starts on a new ID, or on the same ID once its duration grows.
+    if (isFix && (!bytesEqual(fixIDBytes, this.prevFixIDBytes) || fixDur > this.prevFixDur)) {
+      this.currentFix = {
+        fixIDBytes: fixIDBytes.length ? fixIDBytes : null,
+        stimulusBytes: stimBytes.length ? stimBytes : null,
+        aoiBytes: aoiBytes.length ? aoiBytes : null,
+        start: startRaw,
+        end: time,
+        lastDur: fixDur,
+      }
+      this.state = 'Fixation'
     }
   }
 

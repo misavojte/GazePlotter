@@ -4,7 +4,7 @@ Count-based metrics quantify how often a participant returns to or interacts wit
 
 ## Output Shape and Projections Translation
 
-All count and latency metrics on this page naturally output an `aoi-vector` (an array of values mapping to each active AOI, plus `noAoi` and `anyFixation` sentinel slots). Using GazePlotter's projection algebra, you can translate this raw vector into a scalar, making count and latency metrics compatible with different visualizers.
+All count and latency metrics on this page output an `aoi-vector` (an array of values mapping to each active AOI, plus No AOI, Outside the stimulus and any-fixation slots; see [No AOI, Outside the stimulus and No gaze position](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)). Using GazePlotter's projection algebra, you can translate this raw vector into a scalar, making count and latency metrics compatible with different visualizers.
 
 ### 1. Vector Passthrough (`aoi-vector`)
 You can pass the vector through directly to analyze the values for all Areas of Interest (AOIs) simultaneously:
@@ -39,17 +39,23 @@ The number of times a participant entered and exited an AOI. A visit consists of
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `count`
 - **Windowing**: Supported. A window counts the visits among the fixations whose midpoint falls inside it. A visit whose fixations fall on both sides of a window boundary counts in each of those windows, so per-window visit counts can add up to more than the whole-recording count.
-- **Invariants**: Consecutive fixations in the same AOI are collapsed into a single visit. Gaze must leave the AOI (either to another AOI or to off-AOI space) and return for a new visit to be counted.
+- **Invariants**: Consecutive fixations in the same AOI are collapsed into a single visit. Gaze must leave the AOI (to another AOI or to no AOI) and return for a new visit to be counted. No AOI and Outside the stimulus are two regions, so a step from one to the other starts a new visit.
 - **Measurement class**: Extensive (additive total). Across participants, show a per-participant mean or a cohort total (the group's combined visits).
 - **Scientific Meaning**: Reflects search-and-compare behaviors. A high visit count with short visit durations suggests the participant was toggling back and forth to compare information across regions.
 
 ### 3. Time to First Fixation (`timeToFirstFixation` / TTFF)
-The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, until the onset of the very first fixation landing within a target AOI. What time 0 is depends on the source; see the time-base note under [Time to First Eye Movement](/docs/metrics/eye-movement/).
+The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, until the onset of the very first fixation landing within a target AOI. What time 0 is depends on the source; see the time-base note under [Time to First Eye Movement](/docs/metrics/eye-movement/). With **From when the AOI is visible** on, each AOI has its own clock instead (see Parameters below).
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `ms`
 - **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. A rolling window would calculate "time to first fixation within this window" (which is just relative entry latency), which violates the standard eye-tracking definition.
-- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell. With a time range set, the clock starts at the start of the range: the first fixation on the AOI in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within an interval that starts at a different moment in each trial.)
+- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell. With a time range set, the clock starts at the start of the range: the first fixation on the AOI in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within a time range that starts at a different moment in each recording.)
+- **Parameters**:
+  - **From when the AOI is visible** (checkbox, off by default): counts each AOI from the moment it first became visible within the time range, while the participant was recorded. A fixation already on the AOI when it appears counts as 0, and an AOI never visible has no value. On a still picture every AOI is visible from the start, so the AOI values do not change. Use it on a video where AOIs appear at different moments; without it, an AOI that appears late looks slow to be found.
+    - Figure qualifiers read *from AOI visible*.
+    - No AOI and Outside the stimulus have no value, since they never become visible.
+    - The projections across AOIs (first-reached AOI, last-reached AOI) are not offered, since they would compare clocks that start at different moments.
+    - Not computed on a video stimulus where a shown AOI is counted by the marks in your file, since its visibility is not known; see [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed). [Visible Time](/docs/metrics/durations#7-visible-time) gives how long each AOI was visible.
 - **Measurement class**: Intensive (normalized). A per-participant latency, averaged across participants; latencies do not add into a cohort total.
 - **Scientific Meaning**: A measure of visual salience. AOIs with low TTFF values are highly salient and captured the participant's attention first, either due to bottom-up visual features (e.g., high contrast, bright colors) or top-down task goals.
 
@@ -70,5 +76,5 @@ How many different AOIs the participant fixated at least once: one number for th
 - **Unit**: `count`
 - **Windowing**: Supported. An AOI counts in every window a fixation on it overlaps.
 - **Measurement class**: Intensive. Across participants it is averaged; a sum over participants would count the same AOIs again.
-- **Grouping**: AOIs of one displayed name are one AOI, so with AOIs grouped by renames it counts the groups. Fixations outside every AOI add nothing.
+- **Grouping**: AOIs of one displayed name are one AOI, so with AOIs grouped by renames it counts the groups. Fixations in no AOI add nothing.
 - **Scientific Meaning**: How much of what there was to look at was looked at. Beside the fixation count it tells searching widely (many AOIs, few fixations each) from looking back (few AOIs, many fixations each).

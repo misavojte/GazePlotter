@@ -4,8 +4,12 @@
   import { listCategories } from '$lib/metrics/categories'
   import {
     metricIsCreatableInContract,
+    metricRequires,
     type PlotMetricContract,
   } from '$lib/metrics/filters'
+  import { lacking, maskOf, type CapabilityKey } from '$lib/data/capabilities'
+  import { remedyOf } from '$lib/data/ingest/formats/registry'
+  import { plural } from '$lib/data/library/format'
   import type { Metric } from '$lib/metrics/core/dsl'
   import type { CreateInstanceHandler } from '$lib/plots/shared/metricInstanceHandlers'
   import { InputText } from '$lib/shared/components'
@@ -26,8 +30,28 @@
   const CATEGORIES = listCategories()
 
   const addable = $derived(
-    METRICS.filter(m => metricIsCreatableInContract(m, contract, engine.capabilities))
+    METRICS.filter(m => metricIsCreatableInContract(m, contract, engine.studyBits))
   )
+
+  // The metrics this plot could take that the data cannot feed, one group per
+  // capability they first lack: collapsed to one row that says how many and
+  // how to get it, opened to the metrics themselves, not pickable.
+  const unfed = $derived.by(() => {
+    const bits = engine.studyBits
+    const byKey = new Map<CapabilityKey, Metric[]>()
+    for (const m of METRICS) {
+      if (!metricIsCreatableInContract(m, contract, -1)) continue
+      const missing = lacking(bits, metricRequires(m.meta).mask)
+      if (missing) byKey.set(missing.key, [...(byKey.get(missing.key) ?? []), m])
+    }
+    return [...byKey].map(([key, metrics]) => {
+      const missing = lacking(0, maskOf([key]))
+      const remedy = missing && remedyOf(missing)
+      const way = remedy && (remedy.needs === undefined || engine.capable(maskOf([remedy.needs]))) ? remedy.text : undefined
+      return { key, what: missing?.what ?? key, way, metrics }
+    })
+  })
+  let opened = $state<CapabilityKey | null>(null)
 
   // Search appears once the list is long enough to warrant it.
   const SEARCHABLE_FROM = 8
@@ -105,6 +129,24 @@
             />
           {/each}
         </div>
+      </div>
+    {/each}
+  {/if}
+
+  {#if !isFiltering}
+    {#each unfed as group (group.key)}
+      <div class="cat-metrics">
+        <MetricPickCard
+          title="{plural(group.metrics.length, 'metric needs', 'metrics need')} {group.what}"
+          description={group.way}
+          expanded={opened === group.key}
+          onclick={() => (opened = opened === group.key ? null : group.key)}
+        />
+        {#if opened === group.key}
+          {#each group.metrics as m (m.meta.id)}
+            <MetricPickCard title={m.meta.label} description={m.meta.description} disabled />
+          {/each}
+        {/if}
       </div>
     {/each}
   {/if}

@@ -19,28 +19,79 @@ const UTF8_FLAG = 0x0800
 const STORE = 0
 const DEFLATE = 8
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256)
+/** Eight CRC-32 tables for slicing-by-8: table k advances a byte k places. */
+const CRC_TABLES = (() => {
+  const t = new Int32Array(256 * 8)
   for (let n = 0; n < 256; n++) {
     let c = n
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[n] = c >>> 0
+    t[n] = c
   }
-  return table
+  for (let n = 0; n < 256; n++) {
+    for (let k = 1; k < 8; k++) t[k * 256 + n] = t[(k - 1) * 256 + n] >>> 8 ^ t[t[(k - 1) * 256 + n] & 0xff]
+  }
+  return t
 })()
 
-/** CRC-32 of a Blob, read chunk by chunk (never whole into memory). */
-async function crc32(blob: Blob): Promise<number> {
-  let crc = 0xffffffff
+/**
+ * Known CRC-32s by Blob: a medium keeps one Blob across saves, and an entry
+ * read from an archive brings its CRC along, so a multi-GB video is read
+ * for its CRC once at most, never on every save. An entry's CRC comes from
+ * the central directory unchecked; `verifyZipEntry` checks it on demand and
+ * never replaces it, so a damaged entry saved again stays detectable.
+ */
+const knownCrcs = new WeakMap<Blob, number>()
+
+/** Whether a Blob's bytes match its known CRC-32, once a Blob: computed CRCs match by definition. */
+const checks = new WeakMap<Blob, Promise<boolean>>()
+
+/** CRC-32 of a Blob's bytes, read chunk by chunk (never whole into memory). */
+async function computeCrc32(blob: Blob): Promise<number> {
+  const t = CRC_TABLES
+  let crc = -1
   const reader = blob.stream().getReader()
   while (true) {
     const { value, done } = await reader.read()
     if (done) break
-    for (let i = 0; i < value.length; i++) {
-      crc = CRC_TABLE[(crc ^ value[i]) & 0xff] ^ (crc >>> 8)
+    let i = 0
+    const n = value.length
+    for (; i + 8 <= n; i += 8) {
+      const a = crc ^ (value[i] | value[i + 1] << 8 | value[i + 2] << 16 | value[i + 3] << 24)
+      crc =
+        t[1792 + (a & 0xff)] ^ t[1536 + (a >>> 8 & 0xff)] ^ t[1280 + (a >>> 16 & 0xff)] ^ t[1024 + (a >>> 24)] ^
+        t[768 + value[i + 4]] ^ t[512 + value[i + 5]] ^ t[256 + value[i + 6]] ^ t[value[i + 7]]
     }
+    for (; i < n; i++) crc = t[(crc ^ value[i]) & 0xff] ^ (crc >>> 8)
   }
-  return (crc ^ 0xffffffff) >>> 0
+  return (crc ^ -1) >>> 0
+}
+
+/** CRC-32 of a Blob, the known one when there is one. */
+async function crc32(blob: Blob): Promise<number> {
+  const known = knownCrcs.get(blob)
+  if (known !== undefined) return known
+  const result = await computeCrc32(blob)
+  knownCrcs.set(blob, result)
+  checks.set(blob, Promise.resolve(true))
+  return result
+}
+
+/**
+ * Whether a stored entry's bytes match the CRC-32 of the central directory,
+ * read once a Blob and then remembered. Deflate carries no checksum, so an
+ * entry decoded lazily (gaze samples) checks this before its first decode.
+ * A Blob from nowhere but memory has nothing to check against and passes.
+ */
+export function verifyZipEntry(data: Blob): Promise<boolean> {
+  let check = checks.get(data)
+  if (!check) {
+    const claimed = knownCrcs.get(data)
+    check = claimed === undefined ? Promise.resolve(true) : computeCrc32(data).then(crc => crc === claimed)
+    // A failed read is not a verdict: the next read tries again.
+    check.catch(() => checks.delete(data))
+    checks.set(data, check)
+  }
+  return check
 }
 
 function deflate(blob: Blob): Promise<Blob> {
@@ -204,6 +255,8 @@ export interface ZipEntry {
   compressedSize: number
   size: number
   localOffset: number
+  /** CRC-32 of the uncompressed bytes, from the central directory. */
+  crc: number
 }
 
 const u64 = (view: DataView, at: number) => Number(view.getBigUint64(at, true))
@@ -282,6 +335,7 @@ export async function readBlobZip(blob: Blob): Promise<Map<string, ZipEntry>> {
       compressedSize,
       size,
       localOffset,
+      crc: dir.getUint32(at + 16, true),
     })
     at += 46 + nameLength + extraLength + commentLength
   }
@@ -301,7 +355,10 @@ export async function readZipEntry(
   const start =
     entry.localOffset + 30 + local.getUint16(26, true) + local.getUint16(28, true)
   const data = blob.slice(start, start + entry.compressedSize, type)
-  if (entry.method === STORE) return data
+  if (entry.method === STORE) {
+    knownCrcs.set(data, entry.crc)
+    return data
+  }
   if (entry.method === DEFLATE) return inflate(data, type)
   throw new Error(`Unsupported ZIP compression in ${entry.name}`)
 }

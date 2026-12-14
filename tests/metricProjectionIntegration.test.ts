@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  ALL_CAPS,
+  ALL_BITS,
   makeSingleParticipantEngine,
   makeScope,
   testInstance,
@@ -89,7 +89,7 @@ describe('projection via query()', () => {
     const invalid = testInstance('transitionProbability', { kind: 'matrix-aggregate', reducer: 'mean' }, {
       params: { mode: 'fixation', step: 1 },
     })
-    expect(instanceMatchesContract(invalid, GLOBAL_SCALAR_CONTRACT, ALL_CAPS)).toBe(false)
+    expect(instanceMatchesContract(invalid, GLOBAL_SCALAR_CONTRACT, ALL_BITS)).toBe(false)
   })
 
   it('aggregate-aoi stays in contract only where the metric names the extreme', () => {
@@ -99,8 +99,8 @@ describe('projection via query()', () => {
     // double-reduce) — a saved instance drops instead of computing something
     // with no defined reading.
     const unnamed = testInstance('fixationDuration', proj, { id: 't2', params: { statistic: 'mean' } })
-    expect(instanceMatchesContract(named, GLOBAL_SCALAR_CONTRACT, ALL_CAPS)).toBe(true)
-    expect(instanceMatchesContract(unnamed, GLOBAL_SCALAR_CONTRACT, ALL_CAPS)).toBe(false)
+    expect(instanceMatchesContract(named, GLOBAL_SCALAR_CONTRACT, ALL_BITS)).toBe(true)
+    expect(instanceMatchesContract(unnamed, GLOBAL_SCALAR_CONTRACT, ALL_BITS)).toBe(false)
   })
 
   it('the offered leaves include aggregate-aoi only for metrics naming an extreme', () => {
@@ -125,7 +125,7 @@ describe('projection via query()', () => {
       fromAoi: { by: 'name', name: 'Nav' },
       toAoi:   { by: 'name', name: 'CTA' },
     }, { id: 't2', params: { mode: 'fixation', step: 1 } })
-    expect(instanceMatchesContract(valid, GLOBAL_SCALAR_CONTRACT, ALL_CAPS)).toBe(true)
+    expect(instanceMatchesContract(valid, GLOBAL_SCALAR_CONTRACT, ALL_BITS)).toBe(true)
   })
 
   it('transition matrix + matrix-diagonal → aoi-vector', () => {

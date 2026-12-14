@@ -40,7 +40,7 @@ function randomScanpath(rnd: () => number, length: number, alphabet: number): st
   let s = ''
   for (let i = 0; i < length; i++) {
     const k = Math.floor(rnd() * alphabet)
-    s += k === alphabet - 1 && alphabet > 2 ? '#' : String.fromCharCode(65 + k)
+    s += k === alphabet - 1 && alphabet > 2 ? '-' : String.fromCharCode(65 + k)
   }
   return s
 }

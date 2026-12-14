@@ -7,7 +7,7 @@ import { stimulusParticipantsSubtitle } from '../src/lib/plots/shared/subtitles'
  * on the event, and a participant without the event is left out and said.
  */
 import { describe, expect, it } from 'vitest'
-import { ALL_CAPS, makeTestEngine } from './helpers/testEngine'
+import { addOccurrences, makeTestEngine } from './helpers/testEngine'
 import type { MetricInstance } from '../src/lib/metrics'
 import { getParticipantsIds } from '../src/lib/data/engine'
 import { lockedRows } from '../src/lib/plots/shared/timeRange'
@@ -22,7 +22,7 @@ import { fixationHeatmapInput } from '../src/lib/plots/fixation-heatmap/core/vie
 import { scanpathInput } from '../src/lib/plots/scanpath/core/view'
 import { recurrenceInput } from '../src/lib/plots/recurrence/core/view'
 import { recurrenceKit } from '../src/lib/plots/recurrence/core/kit'
-import type { ScarfPlotSettings } from '../src/lib/plots/scarf/types'
+import type { ScarfGazeSource, ScarfPlotSettings } from '../src/lib/plots/scarf/types'
 import type { AoiStreamPlotSettings } from '../src/lib/plots/aoi-stream/types'
 import type { EvolvingMetricsSettings } from '../src/lib/plots/evolving-metrics/types'
 import type { FixationHeatmapPlotSettings } from '../src/lib/plots/fixation-heatmap/types'
@@ -70,7 +70,6 @@ const engine = () =>
       ],
     ],
     {
-      capabilities: ALL_CAPS,
       spatial: [
         [],
         [
@@ -88,12 +87,14 @@ const engine = () =>
         ],
       ],
       eventData: [[], [['Go', 'Go', '#111111']]],
-      eventOrderVector: [[], [0]],
       events: [[], [[[100, 0], [300, 0], []]]],
       metricInstances: [vectorInstance, scalarInstance],
-      aoiMapping: 'group',
     }
   )
+
+/** Each row's first piece: its clip start (0) or end (1) in raw ms. */
+const clipOf = (gs: ScarfGazeSource, at: 0 | 1): number[] =>
+  Array.from({ length: gs.projOffsets.length - 1 }, (_, p) => gs.projPieces[gs.projOffsets[p] * 3 + at])
 
 const scarfSettings = (over: Partial<ScarfPlotSettings> = {}): ScarfPlotSettings => ({
   stimulusId: STIM,
@@ -108,15 +109,13 @@ describe('Scarf over an event range', () => {
     expect(data.participants.map(p => p.id)).toEqual([0, 1])
     expect(data.leftOut).toEqual({ count: 1, reason: 'no Go' })
     // x is the time from each row's own Go: 0 at 100 ms for P0, at 300 ms for P1.
-    expect(Array.from(data.gazeSource!.projClipMin)).toEqual([100, 300])
+    expect(clipOf(data.gazeSource!, 0)).toEqual([100, 300])
     // To the furthest row end from its onset: P0 500 − 100, P1 600 − 300.
     expect([data.timeline.minValue, data.timeline.maxValue]).toEqual([0, 400])
-    expect(getXAxisLabel(scarfSettings())).toBe('Time from Go / ms')
-    // Who it left out is a fact about the sample: in the subtitle, beside the participants.
-    expect(stimulusParticipantsSubtitle({ item: { settings: scarfSettings() }, engine: engine() })).toContainEqual({
-      label: 'Left out by the time range',
-      value: '1 without Go',
-    })
+    // Who it left out is drawn on the figure, as its N; the header says nothing of it.
+    expect(getXAxisLabel(scarfSettings(), { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })).toBe('Time from Go / ms (N\u00a0=\u00a02\u00a0of\u00a03)')
+    expect(getXAxisLabel(scarfSettings(), { used: 3, leftOut: 0 })).toBe('Time from Go / ms')
+    expect(stimulusParticipantsSubtitle({ item: { settings: scarfSettings() }, engine: engine() })?.map(p => p.label)).not.toContain('Left out by the time range')
     // Time from each own onset is shared by no recording ms: no cursor, no sync.
     expect(absoluteTimeScope(scarfSettings())).toBeNull()
     expect(isAutoRange(scarfSettings())).toBe(false)
@@ -124,8 +123,8 @@ describe('Scarf over an event range', () => {
 
   it('reaches before the event by a negative offset, and cuts each row at its own end', () => {
     const data = getScarfData(engine(), scarfSettings({ timelineStart: -50, timelineEndEvent: 'Go', timelineEnd: 150 }))!
-    expect(Array.from(data.gazeSource!.projClipMin)).toEqual([50, 250])
-    expect(Array.from(data.gazeSource!.projClipMax)).toEqual([250, 450])
+    expect(clipOf(data.gazeSource!, 0)).toEqual([50, 250])
+    expect(clipOf(data.gazeSource!, 1)).toEqual([250, 450])
     expect([data.timeline.minValue, data.timeline.maxValue]).toEqual([-50, 150])
   })
 
@@ -133,8 +132,7 @@ describe('Scarf over an event range', () => {
     // Go lasts 100 ms for both. P0's row spans 400 ms past Go, P1's only 300:
     // the strip is 100 / 400 of the axis on both rows, never 100 / 300 on P1's.
     const e = engine()
-    e.getEventReader()!.load([[], [[[100, 100], [300, 100], []]]])
-    e.eventVersion++
+    addOccurrences(e, STIM, 0, [[100, 100], [300, 100], []])
     const data = getScarfData(e, scarfSettings())!
     const strips = data.visualEventBuckets.find(b => b.length > 0)!
     // [xNorm, row, wNorm, lane, isPoint] per strip.
@@ -144,8 +142,8 @@ describe('Scarf over an event range', () => {
 
   it('stretches each own window on the relative timeline, and ignores events when ordinal', () => {
     const relative = getScarfData(engine(), scarfSettings({ timeline: 'relative' }))!
-    expect(Array.from(relative.gazeSource!.projClipMin)).toEqual([100, 300])
-    expect(Array.from(relative.gazeSource!.projClipMax)).toEqual([500, 600])
+    expect(clipOf(relative.gazeSource!, 0)).toEqual([100, 300])
+    expect(clipOf(relative.gazeSource!, 1)).toEqual([500, 600])
     const ordinal = getScarfData(engine(), scarfSettings({ timeline: 'ordinal' }))!
     expect(ordinal.participants).toHaveLength(3)
     expect(ordinal.leftOut).toBeUndefined()
@@ -176,7 +174,7 @@ describe('AOI Timeline over an event range', () => {
     // P1's recording is 300 ms past Go, so the last window is P0's alone.
     expect(Array.from(data.series[0].values)).toEqual([0, 50, 100, 100])
     expect(Array.from(data.series[1].values)).toEqual([100, 50, 0, 0])
-    expect(data.timeAxisTitle).toBe('Time from Go / ms (100 ms window)')
+    expect(data.timeAxisTitle).toBe('Time from Go / ms (100 ms bins; N\u00a0=\u00a02\u00a0of\u00a03)')
   })
 
   it('keeps the grid when an offset reaches before time 0, skipping the windows it would need there', () => {
@@ -198,7 +196,7 @@ describe('AOI Timeline over an event range', () => {
     const data = aoiStreamInput(engine(), streamSettings({ timelineStartEvent: undefined })).data
     expect(data.participants).toBe(3)
     expect(data.leftOut).toBeUndefined()
-    expect(data.timeAxisTitle).toBe('Elapsed time / ms (100 ms window)')
+    expect(data.timeAxisTitle).toBe('Elapsed time / ms (100 ms bins)')
     // [0, 100): everyone on AOI 1.
     expect(data.series[0].values[0]).toBe(100)
   })
@@ -221,7 +219,7 @@ describe('Metric Timeline over an event range', () => {
     }
     expect(data.participants[0].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200, 300])
     expect(data.participants[1].windows.map(w => w.windowStartMs)).toEqual([0, 100, 200])
-    expect(data.xAxisLabel).toBe('Time from Go / ms (100 ms window)')
+    expect(data.xAxisLabel).toBe('Time from Go / ms (100 ms bins; N\u00a0=\u00a02\u00a0of\u00a03)')
   })
 
   it('keeps the grid when an offset reaches before time 0', () => {
@@ -277,26 +275,26 @@ describe('Fixation Heatmap over an event range', () => {
     expect(d.participants.map(p => p.id)).toEqual([0, 1])
     expect(d.leftOut).toEqual({ count: 1, reason: 'no Go' })
     const input = fixationHeatmapInput(engine(), heatmapSettings())
-    expect(input.legendTitle).toContain('Fixation duration / ms (R = 30; N = 2; t ∈ [Go, Go + 150 ms])')
-    // Their windows start at different moments: no playback (no bar), and the notes say why.
-    expect(input.playbackOff).toBe('No playback: the windows start at different moments')
+    expect(input.legendTitle).toContain('Fixation duration / ms (R = 30; N\u00a0=\u00a02\u00a0of\u00a03; t ∈ [Go, Go + 150 ms])')
+    // Their time ranges start at different moments: no playback (no bar), and the notes say why.
+    expect(input.playbackOff).toBe('No playback: the time ranges start at different moments')
     expect(input.notes[0]).toBe(input.playbackOff)
   })
 
   it('plays over the window when every window starts at the same moment', () => {
     const e = engine()
     // Only P0: one window, so they all start together (as when the events come from a video).
-    e.metadata!.participantsSelections = [{ id: 7, name: 'P0 only', participantsIds: [0] }] as never
+    e.metadata!.participantsSelections = [{ id: 7, name: 'P0 only', members: [0] }] as never
     const input = fixationHeatmapInput(e, heatmapSettings({ participantSelectionId: 7 }))
     expect(input.playbackOff).toBeNull()
     expect(input.span).toEqual({ start: 100, end: 250 })
-    expect(input.notes).not.toContain('No playback: the windows start at different moments')
+    expect(input.notes).not.toContain('No playback: the time ranges start at different moments')
   })
 
   it('says why when nobody has the event, and plays as before without one', () => {
     const none = fixationHeatmapInput(engine(), heatmapSettings({ timelineStartEvent: 'Nope', timelineEndEvent: undefined }))
     expect(none.unavailableMessage).toEqual({
-      message: 'No participant has a time window here: no Nope',
+      message: 'No participant has a time range here: no Nope',
       steps: ['Pick another event or clear it in Time range'],
     })
     const plain = fixationHeatmapInput(
@@ -326,7 +324,7 @@ describe('Scanpath and Recurrence over an event range', () => {
     expect(input.span).toEqual({ start: 300, end: 450 })
     expect(input.playbackOff).toBeNull()
     expect(scanpath(2).unavailableMessage).toEqual({
-      message: 'No participant has a time window here: no Go',
+      message: 'No participant has a time range here: no Go',
       steps: ['Pick another event or clear it in Time range'],
     })
   })
@@ -337,6 +335,7 @@ describe('Scanpath and Recurrence over an event range', () => {
         stimulusId: STIM,
         participantId,
         recurrenceMethod: 'aoi',
+        noAoi: 'keep',
         radius: 50,
         gridSize: 3,
         showDuration: false,
@@ -350,6 +349,6 @@ describe('Scanpath and Recurrence over an event range', () => {
     const left = recurrenceInput(engine(), settings(2))
     expect(left.data).toBeNull()
     const chrome = recurrenceKit.chrome!(left, { width: 300, height: 300, margin: 0 })
-    expect(chrome.placeholder).toEqual(left.noWindow)
+    expect(chrome.placeholder).toEqual(left.noRange)
   })
 })

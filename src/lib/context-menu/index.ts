@@ -1,4 +1,4 @@
-export { useContextMenuAction } from './contextMenu.action'
+export { useContextMenuAction, hostContextMenuAction } from './contextMenu.action'
 export type {
   MenuActionItem,
   MenuComponentBridgeProps,

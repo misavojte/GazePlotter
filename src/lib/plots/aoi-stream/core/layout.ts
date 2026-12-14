@@ -5,7 +5,7 @@ import {
   STREAM_SYMMETRY_FACTOR,
   Y_AXIS,
 } from '../const'
-import { calculateIdealStripHeight } from './ridgeline'
+import { calculateIdealStripHeight, computeMTop } from './ridgeline'
 import { dimmedColor, sampleRamp, type ColorRamp } from '$lib/color'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 
@@ -77,14 +77,34 @@ export interface StreamCoordsParams extends OutOfBoundsColors {
   floorWidth: number
   floorHeight: number
   floorBottom: number
-  syncedMTopOverride: number | null
+  scale: AoiStreamScale
   highlightMaskById: Map<number, boolean> | null
   ridgelineScale?: number
   colorRamp: ColorRamp
-  /** Heatmap gradient `[min, max]`; `max === 0` means auto (data max), see
+  /** Heatmap gradient `[min, max]`; `max === 0` means auto (`scale.max`), see
    *  {@link resolveHeatRange}. Like the out-of-bounds fills, heatmap-only. */
   colorValueRange: [number, number]
 }
+
+type Alignment = StreamCoordsParams['alignment']
+
+/**
+ * The values a plot scales to, in the metric's native unit. `max` is the
+ * stacked axis max (stream, distribution), the ridge scale (ridgeline) or the
+ * auto gradient max (heatmap); `topPeak` sizes the ridgeline's top strip. A
+ * plot's own come from its result; a synced group's are the largest of its
+ * plots' own, so equal heights and colors mean equal values across the group.
+ */
+export interface AoiStreamScale {
+  max: number
+  topPeak: number
+}
+
+/** The scale max `data` itself needs under `alignment`: the largest stacked total, or the largest single value. */
+export const ownScaleMax = (
+  data: Pick<AoiStreamPlotResult, 'maxTotal' | 'maxValue'>,
+  alignment: Alignment
+): number => (alignment === 'stream' || alignment === 'distribution' ? data.maxTotal : data.maxValue)
 
 export interface StreamPaintInfo {
   color: string
@@ -92,7 +112,6 @@ export interface StreamPaintInfo {
   id: number
   stripBottom?: number
   stripHeight?: number
-  referenceHeight?: number
   heatmapBinColors?: string[]
 }
 
@@ -103,6 +122,8 @@ export interface StreamCoordsResult {
   axisHalfRange: number
   seriesPaint: StreamPaintInfo[]
   seriesRanks: Int32Array | null
+  /** Ridgeline px per native unit (the scale bar's); 0 in the other alignments. */
+  ridgeUnitPx: number
 }
 
 export interface AoiStreamYAxis {
@@ -112,15 +133,13 @@ export interface AoiStreamYAxis {
 }
 
 /**
- * Y-axis domain for the stream plot, from the data's `maxTotal` and the
- * alignment alone. The axis ticks (`ticksFor`) and the coordinate transform
- * below both read it, so the drawn ticks and the layers share one domain.
+ * Y-axis domain for the stream plot, from the scale max (the largest stacked
+ * total, own or synced) and the alignment alone. The axis ticks (`ticksFor`)
+ * and the coordinate transform below both read it, so the drawn ticks and the
+ * layers share one domain.
  */
-export function computeAoiStreamYAxis(
-  data: Pick<AoiStreamPlotResult, 'maxTotal'>,
-  alignment: StreamCoordsParams['alignment']
-): AoiStreamYAxis {
-  const maxTotalForAxis = Math.max(1, data.maxTotal)
+export function computeAoiStreamYAxis(scaleMax: number, alignment: Alignment): AoiStreamYAxis {
+  const maxTotalForAxis = Math.max(1, scaleMax)
 
   if (alignment === 'stream') {
     // The band hugs the data with a fixed headroom (HEADROOM_FACTOR - 1), the
@@ -136,16 +155,16 @@ export function computeAoiStreamYAxis(
 
 /**
  * The heatmap gradient's value range: the pane's `[min, max]` with a max of 0
- * (auto) replaced by the data max (1 when there is no data, so an empty plot
+ * (auto) replaced by the scale max (1 when there is no data, so an empty plot
  * still shows a sane colorbar). The ONE resolver for the cells and the
  * colorbar, so the two can never disagree.
  */
 export function resolveHeatRange(
   colorValueRange: [number, number],
-  maxValue: number
+  scaleMax: number
 ): [number, number] {
   const [min, max] = colorValueRange
-  return [min, max > 0 ? max : maxValue > 0 ? maxValue : 1]
+  return [min, max > 0 ? max : scaleMax > 0 ? scaleMax : 1]
 }
 
 /**
@@ -164,7 +183,7 @@ export function transformStreamDataToCoordinates(
     floorWidth,
     floorHeight,
     floorBottom,
-    syncedMTopOverride,
+    scale: valueScale,
     highlightMaskById,
     ridgelineScale,
     colorRamp,
@@ -173,20 +192,11 @@ export function transformStreamDataToCoordinates(
     aboveMaxColor,
   } = params
 
-  const {
-    series,
-    binCount: dataBinCount,
-    maxValue,
-    windowSize,
-    stepSize,
-  } = data
+  const { series, binCount: dataBinCount, windowSize, stepSize } = data
   const renderBinCount = renderBinCountOf(data)
-  // Values arrive in the metric's native unit (ms / count / %). The y-axis
-  // range is driven directly by the data; no per-participant percent conversion
-  // happens here. `maxValue` is the largest single-cell value (the ridgeline
-  // scale, and the heatmap's auto max); the stacked-sum range lives in
-  // `computeAoiStreamYAxis`.
-  const [heatMin, heatMax] = resolveHeatRange(colorValueRange, maxValue)
+  // Values arrive in the metric's native unit (ms / count / %). Every
+  // alignment scales to `valueScale.max` (AoiStreamScale), never to the data.
+  const [heatMin, heatMax] = resolveHeatRange(colorValueRange, valueScale.max)
   const heatSpan = heatMax - heatMin
   // Each data bin represents a window of length `windowSize`, offset from
   // the previous window by `stepSize`. Total time covered by all windows is
@@ -219,7 +229,7 @@ export function transformStreamDataToCoordinates(
   // 2. Axis and Scaling Configuration. The domain (range + nice ticks) is
   // pixel-independent and shared with the figure's gutter reservation via
   // computeAoiStreamYAxis — so the reserved left gutter matches the drawn ticks.
-  const { yAxisMin, yAxisMax, axisHalfRange } = computeAoiStreamYAxis(data, alignment)
+  const { yAxisMin, yAxisMax, axisHalfRange } = computeAoiStreamYAxis(valueScale.max, alignment)
 
   // Stacking buffers (stream/distribution): totals hold the stacked sums; the
   // stream baseline is centred via cumulative.
@@ -255,27 +265,40 @@ export function transformStreamDataToCoordinates(
   let stripHeight = 0
   let overlapOffset = 0
   let totalGroupHeight = 0
-  let ridgelineReferenceHeight = 0
+  let ridgeUnitPx = 0
   if (isHeatmap) {
     stripHeight = floorHeight / Math.max(1, series.length)
     overlapOffset = stripHeight
     totalGroupHeight = floorHeight
   } else if (isRidgeline) {
-    // Strip layout always uses actual floorHeight — fills available space, no whitespace.
-    // When synced, mTopOverride ensures consistent data scale across comparable plots.
+    // The strips fill the floor with no spare room. Rows, scale max and top
+    // peak are the group's when synced, so equal floors give equal strips:
+    // every baseline and the scale bar sit at the same height.
     stripHeight = calculateIdealStripHeight(
-      data,
+      series.length,
       floorHeight,
-      true,
       scale,
-      syncedMTopOverride ?? undefined
+      computeMTop(valueScale.topPeak, valueScale.max)
     )
-    ridgelineReferenceHeight = stripHeight
+    // Pixels per native unit: the scale max fills CONTENT_FILL of a strip.
+    ridgeUnitPx = (stripHeight * RIDGELINE_CONTENT_FILL) / Math.max(valueScale.max, Number.EPSILON)
     overlapOffset = stripHeight * (1 - overlap)
     totalGroupHeight = (series.length - 1) * overlapOffset + stripHeight
   }
 
   const groupTop = floorBottom - totalGroupHeight
+
+  for (let s = 0; s < series.length; s++) {
+    const source = series[s]
+    const isDimmed = !!highlightMaskById && !(highlightMaskById.get(source.id) ?? false)
+    const info = seriesPaint[s]
+    info.color = isDimmed ? dimmedColor(source.color) : source.color
+    info.isDimmed = isDimmed
+    info.id = source.id
+    info.stripBottom = undefined
+    info.stripHeight = undefined
+    info.heatmapBinColors = undefined
+  }
 
   let seriesRanks: Int32Array | null = null
 
@@ -287,22 +310,7 @@ export function transformStreamDataToCoordinates(
     // Per-bin sorting to ensure biggest share is at the bottom
     const seriesIndices = new Int32Array(series.length)
 
-    for (let s = 0; s < series.length; s++) {
-      seriesIndices[s] = s
-      const source = series[s]
-      const isHighlighted = highlightMaskById?.get(source.id) ?? false
-      const isDimmed = !!highlightMaskById && !isHighlighted
-      const info = seriesPaint[s]
-      info.color = isDimmed
-        ? dimmedColor(source.color)
-        : source.color
-      info.isDimmed = isDimmed
-      info.id = source.id
-      info.stripBottom = undefined
-      info.stripHeight = undefined
-      info.referenceHeight = undefined
-      info.heatmapBinColors = undefined
-    }
+    for (let s = 0; s < series.length; s++) seriesIndices[s] = s
 
     for (let i = 0; i < renderBinCount; i++) {
       // Sort indices by value descending so biggest value is first (at the bottom of stack)
@@ -337,30 +345,13 @@ export function transformStreamDataToCoordinates(
     for (let s = 0; s < series.length; s++) {
       const source = series[s]
       const bucket = seriesBuckets[s]
-      const isHighlighted = highlightMaskById?.get(source.id) ?? false
-      const isDimmed = !!highlightMaskById && !isHighlighted
-      const color = isDimmed
-        ? dimmedColor(source.color)
-        : source.color
-
       const info = seriesPaint[s]
-      info.color = color
-      info.isDimmed = isDimmed
-      info.id = source.id
-      info.stripBottom = undefined
-      info.stripHeight = undefined
-      info.referenceHeight = undefined
-      info.heatmapBinColors = undefined
 
       if (isHeatmap || isRidgeline) {
         const sTop = groupTop + s * overlapOffset
         const sBottom = sTop + stripHeight
         info.stripBottom = sBottom
         info.stripHeight = stripHeight
-
-        if (isRidgeline && s === 0) {
-          info.referenceHeight = ridgelineReferenceHeight
-        }
 
         if (isHeatmap) {
           info.heatmapBinColors = bucket.heatmapColors
@@ -392,19 +383,14 @@ export function transformStreamDataToCoordinates(
             bucket.bottomY[i] = sBottom
           }
         } else {
-          // Ridgeline: pixels per native-unit value, computed so that the
-          // overall max value occupies CONTENT_FILL of the strip height. Pure
-          // data max: the heatmap range has no meaning here.
-          const localScaleY =
-            (ridgelineReferenceHeight * RIDGELINE_CONTENT_FILL) /
-            Math.max(maxValue, Number.EPSILON)
+          // Ridgeline: the scale max, not the heatmap range.
           for (let i = 0; i < renderBinCount; i++) {
             const val =
               i === 0 || i === renderBinCount - 1
                 ? 0
                 : source.values[i - 1]
             bucket.bottomY[i] = sBottom
-            bucket.topY[i] = sBottom - val * localScaleY
+            bucket.topY[i] = sBottom - val * ridgeUnitPx
           }
         }
       } else {
@@ -432,5 +418,6 @@ export function transformStreamDataToCoordinates(
     axisHalfRange,
     seriesPaint,
     seriesRanks,
+    ridgeUnitPx,
   }
 }

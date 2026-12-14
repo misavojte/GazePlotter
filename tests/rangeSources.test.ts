@@ -8,9 +8,9 @@ import { describe, expect, test } from 'vitest'
 import { rangeSources } from '$lib/plots/shared/timeRange'
 import { makeTestEngine } from './helpers/testEngine'
 
-// Stimulus 0 has Task start and Response; stimulus 1 has Task start; stimulus 2 none.
+// One participant recorded on three stimuli. Stimulus 0 has Task start and Response; stimulus 1 has Task start; stimulus 2 none.
 const engine = () =>
-  makeTestEngine([[[]], [[]], [[]]], {
+  makeTestEngine([[[[0, 1000, 0]]], [[[0, 1000, 0]]], [[[0, 1000, 0]]]], {
     eventData: [
       [
         ['Task start', 'Task start'],
@@ -29,14 +29,14 @@ describe('rangeSources', () => {
     const r = rangeSources(engine(), [0, 1])
     expect(labels(r)).toEqual(['Time', 'Task start', 'Response'])
     expect(r.options[2].detail).toBe('On 1 of 2 stimuli')
-    expect(r).toMatchObject({ hasEvents: true, note: null })
+    expect(r).toMatchObject({ hasAnchors: true, note: null })
   })
 
   test('a stimulus without events: only Time, and a note naming it', () => {
     const e = engine()
     const r = rangeSources(e, [2])
     expect(labels(r)).toEqual(['Time'])
-    expect(r.hasEvents).toBe(false)
+    expect(r.hasAnchors).toBe(false)
     expect(r.note).toMatch(/^No events on .+\. An event \(stimulus onset, a response, a GSR or HRV threshold\) can start or end the range\.$/)
     expect(r.options.some(o => o.disabled)).toBe(false)
   })

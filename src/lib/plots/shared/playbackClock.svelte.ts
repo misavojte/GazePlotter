@@ -3,19 +3,25 @@
  * player's own span. Plots selected together start, pause and seek together (a
  * RUN), each keeping its span, so a short recording ends while a long one plays
  * on. Time-axis plots of the stimulus read a playing clock through the plot
- * cursor port (playback is not undoable). A reference video leads the clock
- * inside its span so frames never drift from the fixations; clocks sharing a
- * video outside one run pause each other.
+ * cursor port (playback is not undoable). The clock is the wall clock: a
+ * video shows the frame its frame source has for the clock's time, so frames
+ * never lead and never drift from the fixations.
  */
 import { clamp } from '$lib/shared/math'
+import { intoSpans } from '$lib/data/engine/timeRange'
 import { SvelteMap } from 'svelte/reactivity'
 import { sessionScoped } from '$lib/session/context'
 
 /** `rest`: where the player parks the clock when idle (a video's first trail); absent = show all.
-    `saved`: the moment saved with the plot; a paused clock moves there when it changes (load, undo). */
-type Player = { span: { start: number; end: number }; speed: number; rest?: number | null; saved?: number | null }
-
-type VideoBinding = { el: HTMLVideoElement; offset: number }
+    `saved`: the moment saved with the plot; a paused clock moves there when it changes (load, undo).
+    `spans`: a range over every occurrence (recording ms, pairs): the clock passes only through them. */
+type Player = {
+  span: { start: number; end: number }
+  speed: number
+  rest?: number | null
+  saved?: number | null
+  spans?: Float64Array | null
+}
 
 /** Clocks started together, at the starter's speed; `saved` once their moments are committed. */
 export type PlaybackRun = { clocks: PlaybackClock[]; speed: number; saved: boolean }
@@ -26,8 +32,6 @@ export class PlaybackClock {
   /** Recording ms; null = parked without a rest time, the player shows everything. */
   time = $state<number | null>(null)
   playing = $state(false)
-  /** Repaint signal: a seeked video frame was decoded. */
-  frame = $state(0)
   /** Until the figure sets it: an empty span, nothing to play. */
   player = $state.raw<Player | null>(null)
   /** The run it last played in, itself included; null when it played alone. */
@@ -37,15 +41,10 @@ export class PlaybackClock {
   readonly stimulusId: () => number
   /** Parked at the player's rest time rather than moved there by a seek or play. */
   private atRest = false
-  private video: VideoBinding | null = null
   private raf = 0
   private lastAt = 0
-  /** play() was refused (autoplay policy): don't retry every frame. */
-  private videoBlocked = false
-  private readonly owner: PlaybackClocks
 
-  constructor(owner: PlaybackClocks, plotId: number, stimulusId: () => number) {
-    this.owner = owner
+  constructor(plotId: number, stimulusId: () => number) {
     this.plotId = plotId
     this.stimulusId = stimulusId
   }
@@ -62,10 +61,6 @@ export class PlaybackClock {
 
   get rest(): number | null {
     return this.player?.rest ?? null
-  }
-
-  get videoElement(): HTMLVideoElement | null {
-    return this.video?.el ?? null
   }
 
   /** The time it holds of its own; null when parked (at rest or showing everything). */
@@ -87,30 +82,6 @@ export class PlaybackClock {
     if (this.time !== null && (this.time < start || this.time > end)) this.seek(this.time)
   }
 
-  bindVideo(el: HTMLVideoElement | null, offset: number): void {
-    const before = this.video?.el
-    this.video = el ? { el, offset } : null
-    if (before === el) return
-    if (before) {
-      before.removeEventListener('seeked', this.onVideoSeeked)
-      // Only our own run: another clock may be playing the element.
-      if (this.playing) before.pause()
-    }
-    if (el) {
-      el.addEventListener('seeked', this.onVideoSeeked)
-      if (this.time !== null) this.parkVideo(this.time)
-    }
-  }
-
-  // A paused, unattached video can report 'seeked' before the frame is drawable,
-  // so repaint again once it is presented, and once more as a fallback.
-  private onVideoSeeked = () => {
-    this.frame++
-    const el = this.video?.el
-    if (el && 'requestVideoFrameCallback' in el) el.requestVideoFrameCallback(() => this.frame++)
-    setTimeout(() => this.frame++, SEEK_REPAINT_FALLBACK_MS)
-  }
-
   /** From `from` (clamped), else from where it stands, the top when parked or at the end. */
   play(from?: number): void {
     const { start, end } = this.span
@@ -118,16 +89,13 @@ export class PlaybackClock {
     if (from !== undefined) this.seek(from)
     else if (this.time === null || this.atRest || this.time >= end - 1) this.time = start
     this.atRest = false
-    this.owner.claim(this)
     this.playing = true
-    this.videoBlocked = false
     this.lastAt = performance.now()
     this.stopTicking()
     this.raf = requestAnimationFrame(this.tick)
   }
 
   pause(): void {
-    if (this.playing && !this.videoShared()) this.video?.el.pause()
     this.playing = false
     this.stopTicking()
   }
@@ -146,18 +114,26 @@ export class PlaybackClock {
       c.run = run
     }
     this.play()
-    if (this.time !== null) for (const m of clocks.slice(1)) m.play(this.time)
+    if (this.time === null) return
+    // One wall clock for the run: the mates count from the starter's instant, so they never drift.
+    for (const m of clocks.slice(1)) {
+      m.play(this.time)
+      m.lastAt = this.lastAt
+    }
   }
 
-  /** Clamped to the span; keeps playing if it was. */
+  /** Clamped to the span, and between two spans to the next one; keeps playing if it was. */
   seek(time: number): void {
     const { start, end } = this.span
     this.atRest = false
-    this.time = clamp(time, start, Math.max(start, end))
+    this.time = this.intoSpans(clamp(time, start, Math.max(start, end)))
     this.lastAt = performance.now()
-    const v = this.video
-    if (v && this.playing) this.syncVideo(v, this.time, true)
-    else if (v) this.parkVideo(this.time)
+  }
+
+  /** A time the player's spans hold: the time between occurrences is skipped. */
+  private intoSpans(t: number): number {
+    const spans = this.player?.spans
+    return spans ? intoSpans(spans, t) : t
   }
 
   /** A seek from the play bar: a playing run moves with it, ended members included. */
@@ -176,12 +152,6 @@ export class PlaybackClock {
   private runMates(): PlaybackClock[] {
     const run = this.run
     return run ? run.clocks.filter(c => c !== this && c.run === run) : []
-  }
-
-  /** A mate is playing the same element: leave it to that clock. */
-  private videoShared(): boolean {
-    const el = this.video?.el
-    return !!el && this.runMates().some(c => c.playing && c.video?.el === el)
   }
 
   private park(): void {
@@ -206,21 +176,7 @@ export class PlaybackClock {
     if (!this.playing || this.time === null) return
     const dt = now - this.lastAt
     this.lastAt = now
-    const v = this.video
-    let t = this.time + dt * this.speed
-    if (v) {
-      if (v.el.playbackRate !== this.speed) v.el.playbackRate = this.speed
-      // A playing video leads; one still seeking holds the clock.
-      if (!v.el.paused) {
-        const ready = !v.el.seeking && v.el.readyState >= 2
-        t = ready ? v.el.currentTime * 1000 + v.offset : this.time
-      }
-      this.syncVideo(v, t, false)
-    } else {
-      // Without a video of its own, a run member follows a mate's playing one, so they never drift.
-      const lead = this.runMates().find(c => c.playing && c.video && !c.video.el.paused)?.video
-      if (lead && !lead.el.seeking && lead.el.readyState >= 2) t = lead.el.currentTime * 1000 + lead.offset
-    }
+    const t = this.intoSpans(this.time + dt * this.speed)
     const { end } = this.span
     this.time = Math.min(t, end)
     if (t < end) this.raf = requestAnimationFrame(this.tick)
@@ -229,37 +185,7 @@ export class PlaybackClock {
     else this.pause()
   }
 
-  /** Inside the video's span the video plays; outside it rests. */
-  private syncVideo(v: VideoBinding, t: number, force: boolean): void {
-    const local = t - v.offset
-    if (!(local >= 0 && local < durationMs(v.el))) {
-      v.el.pause()
-      if (force) this.parkVideo(t)
-      return
-    }
-    if (!force && !v.el.paused) return
-    if (force || Math.abs(v.el.currentTime * 1000 - local) > 50) v.el.currentTime = local / 1000
-    if (v.el.paused && !this.videoBlocked) {
-      v.el.playbackRate = this.speed
-      v.el.play().catch(() => (this.videoBlocked = true))
-    }
-  }
-
-  /** Show the frame for `t`, or the edge frame outside the video's span. */
-  private parkVideo(t: number): void {
-    const v = this.video
-    if (!v || this.videoShared()) return
-    v.el.pause()
-    const local = clamp(t - v.offset, 0, Math.max(0, durationMs(v.el) - 1))
-    v.el.currentTime = Math.max(local / 1000, 0.001)
-  }
 }
-
-/** Late repaint after a seek, for browsers that present the frame without a frame callback. */
-const SEEK_REPAINT_FALLBACK_MS = 250
-
-const durationMs = (el: HTMLVideoElement) =>
-  Number.isFinite(el.duration) ? el.duration * 1000 : 0
 
 /** A session's clocks, one per player plot. */
 export class PlaybackClocks {
@@ -267,7 +193,7 @@ export class PlaybackClocks {
 
   /** A fresh clock for the plot, replacing any a remounted copy left behind. */
   open(plotId: number, stimulusId: () => number): PlaybackClock {
-    const c = new PlaybackClock(this, plotId, stimulusId)
+    const c = new PlaybackClock(plotId, stimulusId)
     this.clocks.set(plotId, c)
     return c
   }
@@ -279,7 +205,6 @@ export class PlaybackClocks {
   /** Stops the clock; drops it unless a newer one holds the plot. */
   close(clock: PlaybackClock): void {
     clock.reset()
-    clock.bindVideo(null, 0)
     if (this.clocks.get(clock.plotId) === clock) this.clocks.delete(clock.plotId)
   }
 
@@ -292,16 +217,6 @@ export class PlaybackClocks {
     return times
   }
 
-  /** Starting a clock pauses any other one on the same video, except its run's. */
-  claim(clock: PlaybackClock): void {
-    const el = clock.videoElement
-    if (!el) return
-    for (const other of this.clocks.values()) {
-      if (other === clock || !other.playing || other.videoElement !== el) continue
-      if (clock.run && other.run === clock.run) continue
-      other.pause()
-    }
-  }
 }
 
 /** This session's clocks; resolve at component init. */

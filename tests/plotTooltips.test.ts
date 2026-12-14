@@ -24,7 +24,7 @@ describe('buildScarfEventTooltipContent', () => {
 describe('buildScanpathTooltipContent', () => {
   it('lists rank, time span and position of a fixation', () => {
     expect(
-      buildScanpathTooltipContent({ rank: 3, x: 640.4, y: 0.512345, start: 200, duration: 150.25 })
+      buildScanpathTooltipContent({ rank: 3, x: 640.4, y: 0.512345, start: 200, duration: 150.25, span: 0 })
     ).toEqual([
       { key: 'Fixation order', value: '3' },
       { key: 'Start', value: '200 ms' },

@@ -1,10 +1,10 @@
 # Dwell Time & Fixation Durations
 
-Duration-based metrics capture the temporal aspect of attention, measuring how long a participant's gaze remained focused on particular Areas of Interest (AOIs) or the stimulus as a whole. The central measure is dwell time (also called total fixation duration or glance duration), complemented by relative and per-fixation duration variants.
+Duration-based metrics capture the temporal aspect of attention, measuring how long a participant's gaze remained focused on particular Areas of Interest (AOIs) or the stimulus as a whole. The central measure is dwell time (also called total fixation duration or glance duration), complemented by relative and per-fixation duration variants, the length of the trial, and how long each AOI was on screen.
 
 ## Output Shape and Projections Translation
 
-All duration metrics naturally output an `aoi-vector` (an array of values mapping to each active AOI, plus `noAoi` and `anyFixation` sentinel slots). Using GazePlotter's projection algebra, you can translate this raw vector into a scalar, making duration metrics compatible with different visualizers.
+All duration metrics output an `aoi-vector` (an array of values mapping to each active AOI, plus No AOI, Outside the stimulus and any-fixation slots; see [No AOI, Outside the stimulus and No gaze position](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)). Using GazePlotter's projection algebra, you can translate this raw vector into a scalar, making duration metrics compatible with different visualizers.
 
 ### 1. Vector Passthrough (`aoi-vector`)
 You can pass the vector through directly to analyze the values for all Areas of Interest (AOIs) simultaneously:
@@ -22,20 +22,20 @@ You can reduce the vector into a single numerical value:
 
 ## Metric Recipes
 
-GazePlotter provides five core recipes for duration analysis:
+GazePlotter provides seven recipes for duration analysis:
 
 ### 1. Absolute Dwell Time (`absoluteTime`)
-The total cumulative time (in milliseconds) that a participant's gaze dwelled within each active AOI.
+The total cumulative time (in milliseconds) that a participant's gaze dwelled within each active AOI. For an outline that moves on a video, only the part of each fixation the outline covers counts as dwell time on that AOI; the rest of the fixation counts as No AOI.
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `ms`
 - **Windowing**: Supported. Uses sub-bin overlap duration (`frame.duration`) so that fixations spanning across a window boundary only contribute their in-window portions to the respective bins.
-- **Sentinels**: Writes to `noAoiSlot` (index `aoiCount`) for off-AOI fixations, and `anyFixationSlot` (index `aoiCount + 1`) for stimulus-wide totals.
+- **No AOI and Outside the stimulus**: Fixations in no AOI go to No AOI, or to Outside the stimulus when they lie off the attached picture or video; every fixation also counts in the any-fixation total for the whole stimulus, except one without a gaze position where an AOI outline needs one.
 - **Measurement class**: Extensive (additive total). Across participants, show a per-participant mean or a cohort total (the sum of everyone's dwell time).
 - **Scientific Meaning**: A general index of visual attention or processing time. Higher values represent a higher volume of information extraction.
 
 ### 2. Relative Dwell Time (`relativeTime`)
-Dwell time per AOI expressed as a percentage of the participant's total fixation time on the stimulus.
+Dwell time per AOI expressed as a percentage of all the participant's fixation time: in AOIs, in no AOI, and outside the picture or video. The share does not depend on when an AOI was visible, so an AOI shown only briefly has a small share; to compare AOIs shown for different lengths of time, set the dwell time beside [Visible Time](#7-visible-time).
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `%`
@@ -66,7 +66,7 @@ The duration (in milliseconds) of the very first fixation recorded within a targ
 - **Scientific Meaning**: Often interpreted as an index of initial processing depth or "first-pass" cognitive impact upon first landing on an object.
 
 ### 5. Visit Duration (`visitDuration`)
-The average duration of distinct entries (visits) into an AOI boundary. A "visit" is defined as a sequence of one or more consecutive fixations within the same AOI before the gaze exits to another area or off-AOI space.
+The average duration of distinct entries (visits) into an AOI boundary. A "visit" is defined as a sequence of one or more consecutive fixations within the same AOI before the gaze moves to another AOI or to no AOI.
 
 - **Raw Shape**: `aoi-vector`
 - **Unit**: `ms`
@@ -85,3 +85,14 @@ The extent of the participant's gaze record on the stimulus: one number for the 
 - **Invariants**: From time 0 (or the start of the time range) to the end of the participant's last record on the stimulus (or the end of the range). Time 0 is set by the importer: the participant's first record on the stimulus for most formats, the trial onset where the export gives trial time (SMI BeGaze). No export says when the stimulus left the screen, so time after the last record is not counted. Where the export holds fixations only, the first and last records are fixations, so the time before the first fixation is not counted either. Unlike the fixation time (Absolute Dwell Time on the whole stimulus), it includes saccades, blinks, and gaps, including periods of data loss.
 - **Measurement class**: Extensive (additive total). Across participants the sum is the time recorded; the mean is the typical trial length.
 - **Scientific Meaning**: The denominator of a rate per second (transitions, returns, or fixations per second of viewing), so that a condition with longer trials does not look busier just for lasting longer. Since it includes data loss, a trial with much data loss gets a lower rate than its valid gaze would give.
+
+### 7. Visible Time
+How long each AOI was visible while the participant was recorded, within the time range when one is set. It reads no fixation, so a participant who never looked at the AOI still has a value.
+
+- **Raw Shape**: `aoi-vector`
+- **Unit**: `ms`
+- **Windowing**: Forbidden. It cannot be split into time windows, so it is not offered in the AOI Timeline or the Metric Timeline.
+- **Invariants**: On a still picture, or on a stimulus with no picture or video, every AOI is visible for the whole trial, so the value equals Trial Duration. On a video, an AOI drawn as outlines in the [AOI Library](/docs/workspace/aoi-library) is visible while the video shows, from its first frame to its end, outside the spans marked hidden. When the video starts after the recording (its **starts at** in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos)), the time before it does not count. An outline whose first keyframe comes later is visible from the video's first frame unless that time is marked hidden. To have it count from when it appears, select it on the video's first frame and press **Hide from here**, then on the frame where it appears press **Show from here** (see [Video stimuli](/docs/workspace/aoi-library#video-stimuli)); this also sets where Time to first fixation counted from when the AOI is visible starts. An AOI never visible reads 0. No AOI and Outside the stimulus have no value.
+- **Not computed**: on a video stimulus where a shown AOI is counted by the marks in your file (such as Tobii AOI hits), because the file does not say when that AOI was on screen. Plots name the AOI and suggest an AOI selection without it; see [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed).
+- **Measurement class**: Extensive (additive total). Across participants, show a per-participant mean or a cohort total.
+- **Scientific Meaning**: How long the AOI could be seen. On a video where AOIs come and go, dwell time divided by visible time gives attention per second of exposure, and it separates an AOI that was ignored from one that was barely shown. It is also the check on [Time to First Fixation](/docs/metrics/counts-latency#3-time-to-first-fixation-timetofirstfixation--ttff) counted from when the AOI is visible.

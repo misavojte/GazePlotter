@@ -1,7 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { INACTIVE_COLOR, smoothRamp } from '$lib/color'
-import { withQualifiers } from '$lib/plots/shared/labels'
+import { sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import { MIN_LEGIBLE_SPLOM_CELL_SIZE } from '$lib/plots/shared/matrixLayout'
@@ -35,7 +35,7 @@ function buildLegendTitle(result: MetricCorrelationResult): string {
   }
   return withQualifiers(
     `${method} correlation coefficient`,
-    `N = ${baseN}`,
+    sampleQualifier([{ used: baseN, leftOut: result.leftOut?.count ?? 0 }]),
     minN < baseN ? `min pairwise n = ${minN}` : null,
     rangeQualifierOf(result)
   )
@@ -60,7 +60,7 @@ export function deriveMetricCorrelationView(
     xAxisTitle: 'Metric',
     yAxisTitle: 'Metric',
     placeholder:
-      result.noMetric || labels.length < 2 ? METRIC_MISSING_MULTI_MESSAGE : null,
+      result.refusal ?? (result.noMetric || labels.length < 2 ? METRIC_MISSING_MULTI_MESSAGE : null),
     fitSteps: ['Select fewer metrics in Plot Settings > Metrics'],
     getCellTooltip: (row: number, col: number) => {
       const cell = result.cells[row * labels.length + col]

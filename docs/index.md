@@ -7,7 +7,7 @@ GazePlotter is a free, open-source tool for eye-tracking visualization and analy
 ## Start here
 
 1. **[Load your data](/docs/upload-data/)** exported from your eye tracker, or try the built-in demo first.
-2. **[Set up the workspace](/docs/workspace/)**: arrange plots, rename AOIs, and build participant selections to compare.
+2. **[Set up the workspace](/docs/workspace/)**: arrange plots, [draw AOIs](/docs/workspace/aoi-library/#new-aoi) on pictures and videos (boxes, ovals and polygons that can move with a video), rename and join AOIs, and build participant selections to compare.
 3. **[Choose visualizations](/docs/visualizations/)** that answer your research question.
 4. **[Calculate metrics](/docs/metrics/)** per AOI, participant, or stimulus.
 5. **[Export](/docs/export/)** figures, metric tables for R, SPSS, or Python, and the workspace to continue later.
@@ -39,7 +39,7 @@ GazePlotter is a free, open-source tool for eye-tracking visualization and analy
 
 ### Metrics
 
-- [Dwell time and fixation durations](/docs/metrics/durations/)
+- [Dwell time, fixation durations and visible time](/docs/metrics/durations/)
 - [Fixation counts and time to first fixation (TTFF)](/docs/metrics/counts-latency/)
 - [AOI transitions and Markov probabilities](/docs/metrics/transitions/)
 - [Recurrence quantification analysis (RQA)](/docs/metrics/rqa/)
@@ -78,6 +78,8 @@ Found a bug, or missing a feature? Let us know.
 - **With a GitHub account:** open an issue on [GitHub Issues](https://github.com/misavojte/GazePlotter/issues). Reports there are public, so others with the same problem can find them.
 - **Without one:** email [mail@vojtechovska.com](mailto:mail@vojtechovska.com). Describe what you did, what you expected, and which eye tracker the data came from. Please do not attach participant data unless asked.
 
+When GazePlotter shows an error, its **Copy details** puts the error, the GazePlotter version and your browser on the clipboard. Paste it into the report.
+
 ## Who makes GazePlotter
 
 GazePlotter is developed by [Michaela Vojtechovska](https://vojtechovska.com) and [Stanislav Popelka](https://www.geoinformatics.upol.cz/lide/stanislav-popelka/?lang=en) at the [Eye-tracking Laboratory](https://eyetracking.upol.cz) of the Department of Geoinformatics, Palacký University Olomouc.
@@ -92,7 +94,7 @@ Want to collaborate, need a feature for your study, or teach with GazePlotter? W
 
 ## Open source
 
-GazePlotter is licensed under [GNU GPL v3](https://github.com/misavojte/GazePlotter/blob/main/LICENSE).
+GazePlotter is licensed under [GNU GPL v3](https://github.com/misavojte/GazePlotter/blob/main/LICENSE). Its decoder for Xvid, DivX and TechSmith screen recordings is FFmpeg's libavcodec, under the [LGPL 2.1 or later](https://github.com/misavojte/GazePlotter/blob/main/scripts/soft-decoder/README.md), with zlib under the zlib license.
 
 - [Source code on GitHub](https://github.com/misavojte/GazePlotter)
 - [npm package](https://www.npmjs.com/package/gazeplotter) for [embedding GazePlotter](/docs/advanced/embedding/) in your own application

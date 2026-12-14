@@ -1,42 +1,35 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { Select, InputText, InputCheck } from '$lib/shared/components'
-  import { POINT_OPTIONS, endOfEvent, endSourceOptions, endSourceValue, occurrenceOptions, rangeSources } from '$lib/plots/shared/timeRange'
-  import { isDuring } from '$lib/data/engine/timeWindow'
-  import {
-    CheckboxListField,
-    Step,
-    StepList,
-    HelpText,
-    FieldGrid,
-  } from '$lib/modals'
+  import { Select, InputCheck } from '$lib/shared/components'
+  import { rangeRepeats, rangeSummary } from '$lib/plots/shared/timeRange'
+  import { usesEvents, type TimeRange } from '$lib/data/engine/timeRange'
+  import TimeRangeRows from '$lib/plots/shared/components/TimeRangeRows.svelte'
+  import { HelpText, FieldGrid } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
+  import PickSeveral from '$lib/shared/components/steps/PickSeveral.svelte'
+  import { pickStep, type PickItem } from '$lib/shared/components/steps/pick'
+  import type { Step } from '$lib/shared/components/steps/step'
   import {
     METRIC_EXPORT_CONTRACT_LONG,
     METRIC_EXPORT_CONTRACT_WIDE,
     deduplicateMetricLabels,
     inDefaultExport,
     KEY_COLUMNS,
+    CLASSIFIED_BY_COLUMN,
     longFormatMetricColumns,
     wideFormatColumnPatterns,
   } from '$lib/data/export/mappers/metrics'
-  import {
-    CSV_DECIMAL_SEPARATOR_OPTIONS,
-    CSV_DELIMITER_OPTIONS,
-    csvConventionsSummary,
-    listSummary,
-    mapSelectableItems,
-    toggleSetValue,
-  } from '../shared/helpers'
+  import { CSV_DECIMAL_SEPARATOR_OPTIONS, CSV_DELIMITER_OPTIONS, csvConventionsSummary } from '../shared/helpers'
   import ExportShell from '../shared/ExportShell.svelte'
   import { readExportMemory, rememberExport } from '../shared/exportMemory'
-  import StimuliStep from '../shared/StimuliStep.svelte'
-  import ParticipantsStep from '../shared/ParticipantsStep.svelte'
-  import { defaultStimulusSelection } from '../shared/stimuli'
+  import { defaultStimulusSelection, stimulusItems } from '../shared/stimuli'
   import {
     defaultParticipantSelection,
     orderedSelectedParticipantIds,
+    participantItems,
+    participantSelections,
   } from '../shared/participants'
+  import { aoiItems, aoiSelections, defaultAoiSelection, tickedAoiNames } from '../shared/aois'
   import {
     instanceMatchesContract,
     datasetCanFeed,
@@ -45,35 +38,22 @@
     getMetric,
     defaultInstanceLabel,
   } from '$lib/metrics'
-  import { aoiModificationModal, metricLibraryModal } from '../../definitions'
-  import SelectionStep from '../shared/SelectionStep.svelte'
-  import {
-    aoiChecklistItems,
-    aoiChecklistPresets,
-    defaultAoiSelection,
-    tickedAoiNames,
-  } from '../shared/aois'
-  import { multiSelectMetricHandlers } from '$lib/plots/shared/metricInstanceHandlers'
+  import { metricLibraryModal } from '../../definitions'
+  import { plural, stimuliWord } from '$lib/data/library/format'
+  import { metricHandlers } from '$lib/plots/shared/metricInstanceHandlers'
+  import { bitOf } from '$lib/data/capabilities'
+  import { DEFAULT_NO_AOI_TREATMENT, OUTSIDE_TREATMENT } from '$lib/data/types'
 
   export interface Props {
     /** Prefill: preselect this participant selection's members. */
     participantSelectionId?: number
     stimulusId?: number
     metricInstanceIds?: string[]
-    /** Prefill: a plot's crop, in ms; 0 or unset = open-ended. With an event,
-     *  an offset from its first onset in each trial. */
-    timeStart?: number
-    timeEnd?: number
-    timeStartEvent?: string
-    timeEndEvent?: string
-    /** Which occurrence (1-based, -1 = last) and point of the event. */
-    timeStartOccurrence?: number
-    timeEndOccurrence?: number
-    timeStartPoint?: 'onset' | 'end'
-    timeEndPoint?: 'onset' | 'end'
+    /** Prefill: a plot's time range; unset = the whole recording. */
+    range?: TimeRange
     /** Prefill: a plot's AOI selection; 0 or unset = all AOIs. */
     aoiSelectionId?: number
-    /** Prefill: a plot's Hide No AOI toggle. */
+    /** Prefill: a plot's AOIs only toggle. */
     hideNoAoi?: boolean
   }
 
@@ -81,19 +61,11 @@
     participantSelectionId,
     stimulusId,
     metricInstanceIds,
-    timeStart: presetStart,
-    timeEnd: presetEnd,
-    timeStartEvent: presetStartEvent,
-    timeEndEvent: presetEndEvent,
-    timeStartOccurrence: presetStartOccurrence,
-    timeEndOccurrence: presetEndOccurrence,
-    timeStartPoint: presetStartPoint,
-    timeEndPoint: presetEndPoint,
+    range: presetRange,
     aoiSelectionId: presetAoiSelection,
     hideNoAoi: presetHideNoAoi,
   }: Props = $props()
-  const { exportService, modalState, engine, workspace, workspaceFile } =
-    getGazePlotterSession()
+  const { exportService, modalState, engine, workspace, workspaceFile, prepare } = getGazePlotterSession()
 
   const remembered = readExportMemory()
   // The last export's format, unless a plot's metrics need the long one: the
@@ -103,7 +75,7 @@
       remembered.metricFormat === 'wide' &&
       (metricInstanceIds ?? []).every(id => {
         const inst = engine.metadata?.metricInstances.find(m => m.id === id)
-        return !!inst && instanceMatchesContract(inst, METRIC_EXPORT_CONTRACT_WIDE, engine.capabilities)
+        return !!inst && instanceMatchesContract(inst, METRIC_EXPORT_CONTRACT_WIDE, engine.studyBits)
       })
         ? 'wide'
         : 'long'
@@ -114,175 +86,98 @@
   let delimiter = $state(remembered.delimiter)
   let decimalSeparator = $state<'.' | ','>(remembered.decimalSeparator)
   let includeCodebook = $state(remembered.includeCodebook)
-  const presetTime = (ms: number | undefined) => (ms ? String(ms) : '')
-  let timeStartStr = $state(untrack(() => presetTime(presetStart)))
-  let timeEndStr = $state(untrack(() => presetTime(presetEnd)))
-  // A bound counts from time 0 ('') or from an event's first onset in each trial.
-  let startEvent = $state(untrack(() => presetStartEvent ?? ''))
-  let endEvent = $state(untrack(() => presetEndEvent ?? ''))
-  // Which occurrence and point of the event (as strings for the selects).
-  let startOccurrence = $state(untrack(() => String(presetStartOccurrence ?? 1)))
-  let endOccurrence = $state(untrack(() => String(presetEndOccurrence ?? 1)))
-  let startPoint = $state<'onset' | 'end'>(untrack(() => presetStartPoint ?? 'onset'))
-  let endPoint = $state<'onset' | 'end'>(untrack(() => presetEndPoint ?? 'onset'))
+  // The part of each recording the rows cover, from the plot when opened from one.
+  let range = $state<TimeRange>(untrack(() => ({ ...presetRange })))
+  let rowsPer = $state<'recording' | 'occurrence'>('recording')
 
-  // Prefill props are read once by design (untrack): they seed the selection,
-  // they don't bind it.
-  let selectedStimuliIds = $state(
-    untrack(() => defaultStimulusSelection(engine, stimulusId))
-  )
-  const chosenStimulusIds = $derived(Array.from(selectedStimuliIds).map(id => parseInt(id)))
+  // Prefill props are read once by design (untrack): they seed the picks, they don't bind them.
+  const stimuli = stimulusItems(engine)
+  const participants = participantItems(engine)
+  const participantChips = participantSelections(engine)
+  let pickedStimuli = $state(untrack(() => defaultStimulusSelection(engine, stimulusId)))
+  let pickedParticipants = $state(untrack(() => defaultParticipantSelection(engine, participantSelectionId)))
+  const chosenStimulusIds = $derived(pickedStimuli.map(Number))
 
   // Computed as a plot computes it: unticked AOIs count as No AOI. Lists the
   // chosen stimuli's AOIs; live, so AOI library edits show up on return.
-  // Ticks span every AOI, so unticking a stimulus doesn't lose them.
-  const aoiItems = $derived(aoiChecklistItems(engine, selectedStimuliIds))
-  const aoiPresets = $derived(aoiChecklistPresets(engine, aoiItems))
-  let selectedAois = $state(
-    untrack(() => defaultAoiSelection(engine, aoiChecklistItems(engine), presetAoiSelection))
-  )
-  let includeNoAoi = $state(untrack(() => !presetHideNoAoi))
-  let selectedParticipantIds = $state(
-    untrack(() => defaultParticipantSelection(engine, participantSelectionId))
-  )
+  // Picks span every AOI, so unticking a stimulus doesn't lose them.
+  const aois = $derived(aoiItems(engine, pickedStimuli))
+  const aoiChips = $derived(aoiSelections(engine, aois))
+  let pickedAois = $state(untrack(() => defaultAoiSelection(engine, aoiItems(engine), presetAoiSelection)))
+  const setAois = (next: string[]) => (pickedAois = [...pickedAois.filter(k => !aois.some(i => i.key === k)), ...next])
+  let hideNoAoi = $state(untrack(() => presetHideNoAoi ?? false))
+  const noAoiName = $derived((engine.metadata?.noAoiTreatment ?? DEFAULT_NO_AOI_TREATMENT).displayedName)
+  // Whether a chosen stimulus tells Outside the stimulus apart.
+  const outsideKnown = $derived((engine.bitsOver(chosenStimulusIds) & bitOf('stimulusSize')) !== 0)
 
-  const activeContract = $derived(
-    format === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
-  )
-
-  const instancesById = $derived(
-    new Map((engine.metadata?.metricInstances ?? []).map(inst => [inst.id, inst]))
-  )
+  const activeContract = $derived(format === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE)
+  const instancesById = $derived(new Map((engine.metadata?.metricInstances ?? []).map(inst => [inst.id, inst])))
+  const fits = (id: string, contract = activeContract) => {
+    const inst = instancesById.get(id)
+    return !!inst && instanceMatchesContract(inst, contract, engine.studyBits)
+  }
 
   // ── Metrics ────────────────────────────────────────────────────────────────
-  let selectedMetrics = $state(
-    (() => {
-      const allInstances = engine.metadata?.metricInstances ?? []
-      if (metricInstanceIds && metricInstanceIds.length > 0) {
-        return new Set<string>(metricInstanceIds)
-      }
-      const initialChecked = allInstances.filter(inst =>
-        instanceMatchesContract(inst, activeContract, engine.capabilities) &&
-        inDefaultExport(inst)
-      )
-      return new Set<string>(initialChecked.map(m => m.id))
-    })()
+  let pickedMetrics = $state<string[]>(
+    untrack(() =>
+      metricInstanceIds && metricInstanceIds.length > 0
+        ? [...metricInstanceIds]
+        : (engine.metadata?.metricInstances ?? [])
+            .filter(inst => instanceMatchesContract(inst, activeContract, engine.studyBits) && inDefaultExport(inst))
+            .map(m => m.id)
+    )
   )
 
-  // Invariant: the checked set IS the exported set. Format switches prune
-  // incompatible selections (handleFormatChange, disclosed via prunedNotice);
+  // Invariant: the picks ARE the exported set. Format switches prune
+  // incompatible picks (handleFormatChange, disclosed via prunedNotice);
   // this filter only covers instances deleted from the library while the
   // modal is open.
-  const activeSelectedMetrics = $derived(
-    Array.from(selectedMetrics).filter(id => {
-      const inst = instancesById.get(id)
-      return inst && instanceMatchesContract(inst, activeContract, engine.capabilities)
-    })
-  )
+  const activeSelectedMetrics = $derived(pickedMetrics.filter(id => fits(id)))
 
-  /** Selected instances in selection order — the exact list the mapper will
-   *  receive, so previews computed from it always match the file. */
+  /** Picked instances in order: the exact list the mapper receives, so previews always match the file. */
   const selectedInstancesInOrder = $derived(
-    activeSelectedMetrics
-      .map(id => instancesById.get(id))
-      .filter((inst): inst is NonNullable<typeof inst> => !!inst)
+    activeSelectedMetrics.map(id => instancesById.get(id)).filter(inst => inst !== undefined)
   )
-
   const previewLabels = $derived(deduplicateMetricLabels(selectedInstancesInOrder))
+  const hasWindowedSelected = $derived(selectedInstancesInOrder.some(inst => inst.projection.kind === 'windowed'))
 
-  const hasWindowedSelected = $derived(
-    selectedInstancesInOrder.some(inst => inst.projection.kind === 'windowed')
-  )
-
-  /** Set when a format switch deselected incompatible metrics — the pruning
-   *  must never be silent. Cleared on the next metric interaction. */
+  /** Set when a format switch unpicked incompatible metrics: the pruning is never silent. Cleared on the next metric pick. */
   let prunedNotice = $state('')
 
   function handleFormatChange(next: 'long' | 'wide') {
-    const nextContract =
-      next === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
-    const pruned = Array.from(selectedMetrics).filter(id => {
-      const inst = instancesById.get(id)
-      return inst && instanceMatchesContract(inst, nextContract, engine.capabilities)
-    })
-    const dropped = selectedMetrics.size - pruned.length
+    format = next
+    const nextContract = next === 'long' ? METRIC_EXPORT_CONTRACT_LONG : METRIC_EXPORT_CONTRACT_WIDE
+    const pruned = pickedMetrics.filter(id => fits(id, nextContract))
+    const dropped = pickedMetrics.length - pruned.length
     prunedNotice =
       dropped > 0
-        ? `${dropped} selected ${dropped === 1 ? 'metric is' : 'metrics are'} not available in this format and ${dropped === 1 ? 'was' : 'were'} deselected.`
+        ? `${dropped} picked ${dropped === 1 ? 'metric is' : 'metrics are'} not available in this format and ${dropped === 1 ? 'was' : 'were'} unpicked.`
         : ''
-    if (dropped > 0) {
-      selectedMetrics = new Set(pruned)
-    }
+    if (dropped > 0) pickedMetrics = pruned
   }
 
   // Instances the dataset can feed at all; capability-missing ones (e.g. event
-  // metrics without event data) are hidden, not shown disabled — the same rule
-  // as every picker, and the disabled `reason` strings stay format-specific.
-  const capableInstances = $derived(
-    (engine.metadata?.metricInstances ?? []).filter(inst =>
-      datasetCanFeed(inst, engine.capabilities)
-    )
+  // metrics without event data) are hidden, not greyed: the same rule as every
+  // picker, and the greyed reasons stay format-specific.
+  const metrics = $derived<PickItem<string>[]>(
+    (engine.metadata?.metricInstances ?? [])
+      .filter(inst => datasetCanFeed(inst, engine.studyBits))
+      .map(inst => {
+        const readout = instanceReadout(inst, { includeReduction: false })
+        const projection = formatProjectionReadout(inst)
+        if (projection) readout.push(projection)
+        const unit = getMetric(inst.baseId)?.meta.unit
+        if (unit) readout.push(unit)
+        const reason = instanceMatchesContract(inst, activeContract, engine.studyBits)
+          ? null
+          : inst.projection.kind === 'windowed'
+            ? 'Time series, available in the long format'
+            : 'Not exportable as CSV in either format'
+        return { key: inst.id, name: inst.label || defaultInstanceLabel(inst.baseId), detail: readout.join(', '), reason }
+      })
   )
 
-  const metricsItems = $derived(
-    mapSelectableItems(
-      capableInstances.map(inst => {
-        const label = inst.label || defaultInstanceLabel(inst.baseId)
-        const readoutChips = instanceReadout(inst, { includeReduction: false })
-        const projReadout = formatProjectionReadout(inst)
-        if (projReadout) readoutChips.push(projReadout)
-        const m = getMetric(inst.baseId)
-        if (m?.meta.unit) readoutChips.push(m.meta.unit)
-
-        const sublabel = readoutChips.join(' · ')
-        const matches = instanceMatchesContract(inst, activeContract, engine.capabilities)
-
-        let reason = ''
-        if (!matches) {
-          reason =
-            inst.projection.kind === 'windowed'
-              ? 'Time series, available in the long format'
-              : 'Not exportable as CSV in either format'
-        }
-
-        return {
-          value: inst.id,
-          label,
-          sublabel,
-          disabled: !matches,
-          reason,
-        }
-      }),
-      selectedMetrics
-    )
-  )
-
-  function handleMetricChange(key: string, checked: boolean) {
-    prunedNotice = ''
-    selectedMetrics = toggleSetValue(selectedMetrics, key, checked)
-  }
-
-  // ── Collapsed-header selection summaries (the at-a-glance readouts) ────────
-  const metricsSummary = $derived.by(() => {
-    const total = capableInstances.length
-    const count = activeSelectedMetrics.length
-    const single =
-      count === 1 ? instancesById.get(activeSelectedMetrics[0])?.label : undefined
-    return listSummary(count, total, single)
-  })
-
-  const fileSummary = $derived.by(() => {
-    const parts = [
-      format === 'long' ? 'Long (tidy)' : 'Wide',
-      includeCodebook ? 'CSV + codebook' : 'CSV',
-      ...csvConventionsSummary(delimiter, decimalSeparator),
-    ]
-    if (startEvent || endEvent) parts.push('time range from events')
-    else if (timeStartStr.trim() !== '' || timeEndStr.trim() !== '') parts.push('cropped time range')
-    return parts.join(' · ')
-  })
-
-  // ── Format / file settings ─────────────────────────────────────────────────
+  // ── File ───────────────────────────────────────────────────────────────────
   const formatOptions = [
     { value: 'long', label: 'Long (tidy)' },
     { value: 'wide', label: 'Wide' },
@@ -295,96 +190,62 @@
   )
 
   const formatDetailsText = $derived.by(() => {
-    if (selectedInstancesInOrder.length === 0) {
-      return 'No metrics selected.'
-    }
-    if (format === 'long') {
-      const { header } = longFormatMetricColumns(selectedInstancesInOrder)
-      return `Long format CSV with columns: ${header.join(', ')}.`
-    } else {
-      const instNames = wideFormatColumnPatterns(
-        selectedInstancesInOrder,
-        inst => previewLabels.get(inst.id) ?? inst.label
-      )
-      return `Wide format CSV (one row per participant × stimulus case) with columns: ${KEY_COLUMNS.join(', ')}, followed by value columns: ${instNames.join(', ')}.`
-    }
+    if (selectedInstancesInOrder.length === 0) return ''
+    if (format === 'long') return `Columns: ${longFormatMetricColumns(selectedInstancesInOrder).header.join(', ')}.`
+    const instNames = wideFormatColumnPatterns(selectedInstancesInOrder, inst => previewLabels.get(inst.id) ?? inst.label)
+    return `Columns: ${[...KEY_COLUMNS, CLASSIFIED_BY_COLUMN].join(', ')}, then ${instNames.join(', ')}.`
   })
 
-  // Number() (not parseInt) so trailing garbage is rejected, not truncated:
-  // '5s' must be an error, never a silent 5.
-  const timeStart = $derived(timeStartStr.trim() === '' ? undefined : Number(timeStartStr))
-  const timeEnd = $derived(timeEndStr.trim() === '' ? undefined : Number(timeEndStr))
-
-  const timeRangeError = $derived.by(() => {
-    // An offset from an event may be negative; a time from time 0 may not.
-    const invalid = (v: number | undefined, offset: boolean) =>
-      v !== undefined && (!Number.isFinite(v) || (!offset && v < 0))
-    // Name the field and echo what was typed: a unit slip ("5s") is the usual cause.
-    if (invalid(timeStart, !!startEvent)) {
-      return startEvent
-        ? `Start offset "${timeStartStr.trim()}" is not a number of milliseconds`
-        : `Start "${timeStartStr.trim()}" is not a non-negative number of milliseconds`
-    }
-    if (invalid(timeEnd, !!endEvent)) {
-      return endEvent
-        ? `End offset "${timeEndStr.trim()}" is not a number of milliseconds`
-        : `End "${timeEndStr.trim()}" is not a non-negative number of milliseconds`
-    }
-    if (!startEvent && !endEvent && timeEnd !== undefined && timeEnd <= (timeStart ?? 0)) {
-      return 'End must be after start'
-    }
-    return null
-  })
-
-  // What the bounds can count from, over the chosen stimuli, as in a plot's
-  // Time range: the source selects show only while there is a choice (or a
-  // bound names an event); without events, a note says so instead.
-  const sources = $derived(
-    rangeSources(engine, Array.from(selectedStimuliIds).map(id => parseInt(id)), [startEvent, endEvent])
+  // ── Time range ─────────────────────────────────────────────────────────────
+  // The rows of a plot's Time range, on the chosen stimuli; every occurrence
+  // is offered, the codebook says how each metric reads it.
+  const rowsOptions = [
+    { value: 'recording', label: 'One per recording' },
+    { value: 'occurrence', label: 'One per event occurrence' },
+  ]
+  const rangeSummaryText = $derived(rangeSummary(range, rangeRepeats(engine, chosenStimulusIds, range)))
+  const rangeError = $derived(
+    !usesEvents(range) && (range.end ?? 0) > 0 && (range.end ?? 0) <= (range.start ?? 0) ? 'Set the end after the start.' : null
   )
-  const showSources = $derived(sources.hasEvents || !!startEvent || !!endEvent)
-  // The range as the engine reads it, for the "End of <event>" shortcut (as in a plot's pane).
-  const range = $derived({
-    startEvent: startEvent || undefined,
-    endEvent: endEvent || undefined,
-    start: timeStart,
-    end: timeEnd,
-    startOccurrence: Number(startOccurrence),
-    endOccurrence: Number(endOccurrence),
-    startPoint,
-    endPoint,
-  })
-  const during = $derived(isDuring(range))
-  const endOptions = $derived(endSourceOptions(engine, chosenStimulusIds, sources.options, startEvent))
-  // Switching a bound's source restarts it: a time is no offset, and another
-  // event starts again at its first onset. "End of <event>" is that event's
-  // first end after the start.
-  const setSource = (which: 'start' | 'end', value: string) => {
-    if (which === 'start') {
-      startEvent = value
-      timeStartStr = ''
-      startOccurrence = '1'
-      startPoint = 'onset'
-    } else {
-      const endOf = endOfEvent(value)
-      endEvent = endOf ?? value
-      timeEndStr = ''
-      endOccurrence = '1'
-      endPoint = endOf ? 'end' : 'onset'
+
+  const steps = $derived.by<Step[]>(() => {
+    const aoiStep = pickStep({ id: 'aois', title: 'AOIs', one: 'AOI', skip: true }, aois, pickedAois, aoiChips)
+    const file: Step = {
+      id: 'file',
+      title: 'File',
+      answer: [
+        format === 'long' ? 'Long' : 'Wide',
+        includeCodebook ? 'CSV and codebook, zipped' : 'CSV',
+        ...csvConventionsSummary(delimiter, decimalSeparator),
+      ].join(', '),
+      missing: null,
+      skip: true,
     }
-  }
+    const timeRange: Step = {
+      id: 'range',
+      title: 'Time range',
+      answer: `${rangeSummaryText}, one row per ${rowsPer === 'occurrence' ? 'occurrence' : 'recording'}`,
+      missing: rangeError,
+      skip: true,
+    }
+    return [
+      pickStep({ id: 'metrics', title: 'Metrics', one: 'metric', skip: true }, metrics, activeSelectedMetrics),
+      pickStep({ id: 'stimuli', title: 'Stimuli', one: 'stimulus', skip: true }, stimuli, pickedStimuli),
+      pickStep({ id: 'participants', title: 'Participants', one: 'participant', skip: true }, participants, pickedParticipants, participantChips),
+      ...(aois.length > 0
+        ? [{ ...aoiStep, answer: aoiStep.answer && hideNoAoi ? `${aoiStep.answer}, AOIs only` : aoiStep.answer }]
+        : []),
+      timeRange,
+      file,
+      { id: 'check', title: 'Check and export', answer: null, missing: null, check: true },
+    ]
+  })
 
-
-  // ── Step completion: the badge turns into a check when its step is valid ───
-  const stepMetricsDone = $derived(activeSelectedMetrics.length > 0)
-  const stepFileDone = $derived(timeRangeError === null)
-
-  const canExport = $derived(
-    stepMetricsDone &&
-      selectedStimuliIds.size > 0 &&
-      selectedParticipantIds.size > 0 &&
-      (aoiItems.length === 0 || aoiItems.some(item => selectedAois.has(item.value))) &&
-      stepFileDone
+  // What the export writes, in one sentence.
+  const checkSentence = $derived(
+    `${plural(selectedInstancesInOrder.length, 'metric', 'metrics')} on ${stimuliWord(pickedStimuli.length)} and ${plural(pickedParticipants.length, 'participant', 'participants')} go into ${
+      includeCodebook ? 'a ZIP with the CSV file, its codebook and the operations' : 'one CSV file'
+    }, in the ${format} format.`
   )
 
   const handleExport = () => {
@@ -392,206 +253,124 @@
     return exportService.exportMetricData({
       fileName,
       // Engine order, not click order, so rows are stable across exports.
-      participantIds: orderedSelectedParticipantIds(engine, selectedParticipantIds),
-      stimulusIds: Array.from(selectedStimuliIds).map(id => parseInt(id)),
+      participantIds: orderedSelectedParticipantIds(engine, pickedParticipants),
+      stimulusIds: chosenStimulusIds,
       metricInstanceIds: activeSelectedMetrics,
       format,
-      csvOptions: {
-        delimiter,
-        decimalSeparator,
-      },
+      csvOptions: { delimiter, decimalSeparator },
       includeCodebook,
-      timeStart,
-      timeEnd,
-      startEvent: startEvent || undefined,
-      endEvent: endEvent || undefined,
-      ...(startEvent ? { startOccurrence: Number(startOccurrence), startPoint } : {}),
-      ...(endEvent ? { endOccurrence: Number(endOccurrence), endPoint } : {}),
-      aoiNames: tickedAoiNames(aoiItems, selectedAois),
-      hideNoAoi: aoiItems.length > 0 && !includeNoAoi,
+      ranges: [range],
+      rowsPer,
+      aoiNames: tickedAoiNames(aois, pickedAois),
+      hideNoAoi: aois.length > 0 && hideNoAoi,
     })
   }
 
+  // The AOI library opens in the panel: the dialog closes on the way there.
   const handleEditAois = () => {
-    modalState.push(aoiModificationModal, {
-      source: 'exportMetricData.modal',
-      selectedStimulus: Array.from(selectedStimuliIds)[0],
-    })
+    const first = pickedStimuli[0]
+    modalState.close()
+    prepare.open('aois', first === undefined ? undefined : Number(first))
   }
 
   const handleEditLibrary = () => {
-    const handlers = multiSelectMetricHandlers(
-      engine,
-      workspace,
-      () => Array.from(selectedMetrics),
-      (ids) => {
-        selectedMetrics = new Set(ids)
-      }
-    )
-    modalState.push(metricLibraryModal, {
-      contract: activeContract,
-      ...handlers,
-    })
+    const handlers = metricHandlers(engine, workspace, true, () => pickedMetrics, ids => (pickedMetrics = ids))
+    modalState.push(metricLibraryModal, { contract: activeContract, ...handlers })
   }
 </script>
 
+{#snippet body(id: string)}
+  {#if id === 'metrics'}
+    <HelpText>
+      Values are computed per participant as set in the
+      <button type="button" class="inline-link" onclick={handleEditLibrary}>metric library</button>.
+    </HelpText>
+    <PickSeveral
+      items={metrics}
+      picked={activeSelectedMetrics}
+      many="metrics"
+      onchange={next => {
+        prunedNotice = ''
+        pickedMetrics = next
+      }}
+    />
+    {#if hasWindowedSelected}
+      <HelpText tone="alert">Metrics over time bins export one row per bin per participant and can produce very large files.</HelpText>
+    {/if}
+  {:else if id === 'stimuli'}
+    <PickSeveral items={stimuli} picked={pickedStimuli} many="stimuli" onchange={next => (pickedStimuli = next)} />
+  {:else if id === 'participants'}
+    <PickSeveral items={participants} picked={pickedParticipants} many="participants" selections={participantChips} onchange={next => (pickedParticipants = next)} />
+  {:else if id === 'aois'}
+    <HelpText>
+      Only the ticked AOIs get rows or columns; fixations on the others count as No_AOI, as in a plot. Saved selections
+      come from the <button type="button" class="inline-link" onclick={handleEditAois}>AOI library</button>.
+    </HelpText>
+    <PickSeveral items={aois} picked={pickedAois} many="AOIs" selections={aoiChips} onchange={setAois} />
+    <div class="checkbox-row">
+      <InputCheck
+        label="AOIs only"
+        sublabel={`Leaves out the ${noAoiName}${outsideKnown ? ` and ${OUTSIDE_TREATMENT.displayedName}` : ''} rows and columns. No other value changes, as with a plot's AOIs only.`}
+        bind:checked={hideNoAoi}
+      />
+    </div>
+  {:else if id === 'range'}
+    <!-- The rows of a plot's Time range, under one more: what a row is. -->
+    <div class="range-rows">
+      <Select
+        label="Rows"
+        compact
+        options={rowsOptions}
+        value={rowsPer}
+        onchange={e => (rowsPer = e.detail === 'occurrence' ? 'occurrence' : 'recording')}
+      />
+      <TimeRangeRows ranges={[range]} stimulusIds={chosenStimulusIds} every idPrefix="export-range" onchange={patch => (range = { ...range, ...patch })}>
+        {#snippet footer(hasEvents)}
+          {#if !hasEvents}
+            <!-- No action button: importing here would replace this dialog and its choices. -->
+            <HelpText>These stimuli have no events. To add events, import event files in the workspace (Ctrl+O).</HelpText>
+          {/if}
+        {/snippet}
+      </TimeRangeRows>
+    </div>
+  {:else if id === 'file'}
+    <div class="format-row">
+      <Select
+        label="Format"
+        options={formatOptions}
+        value={format}
+        onchange={e => handleFormatChange(e.detail === 'wide' ? 'wide' : 'long')}
+      />
+      <HelpText>{formatHelp}</HelpText>
+      {#if prunedNotice}
+        <HelpText tone="alert">{prunedNotice}</HelpText>
+      {/if}
+    </div>
+    <FieldGrid>
+      <Select label="Delimiter" options={CSV_DELIMITER_OPTIONS} bind:value={delimiter} />
+      <Select label="Decimal separator" options={CSV_DECIMAL_SEPARATOR_OPTIONS} bind:value={decimalSeparator} />
+    </FieldGrid>
+    <div class="checkbox-row">
+      <InputCheck
+        label="Include metric codebook"
+        sublabel="A ZIP with the data CSV, a codebook CSV describing each column, and the operations text with the workspace's renames, joins, selections and metrics."
+        bind:checked={includeCodebook}
+      />
+    </div>
+  {:else if id === 'check'}
+    <p>{checkSentence}</p>
+    {#if formatDetailsText}
+      <HelpText>{formatDetailsText} A participant with no fixation on a stimulus has no rows there.</HelpText>
+    {/if}
+  {/if}
+{/snippet}
+
 <ExportShell
-  intro="Export eye-tracking metrics from the library, computed per participant and stimulus."
-  {canExport}
   exportLabel="Export Metrics"
   onExport={handleExport}
->
-  <StepList>
-    <Step
-      n={1}
-      title="Choose metrics"
-      summary={metricsSummary}
-      done={stepMetricsDone}
-    >
-      <HelpText>
-        The list mirrors the workspace
-        <button type="button" class="inline-link" onclick={handleEditLibrary}>metric library</button>;
-        values are computed per participant, exactly as configured. Open the
-        library to define further metrics with different parameters,
-        projections, or aggregations.
-      </HelpText>
-      <CheckboxListField
-        title="Metrics"
-        items={metricsItems}
-        onItemChange={handleMetricChange}
-        hasError={!stepMetricsDone}
-        errorMessage="Select at least one metric to export"
-      />
-    </Step>
-
-    <StimuliStep
-      n={2}
-      description="Each selected stimulus contributes its own rows to the file."
-      bind:selected={selectedStimuliIds}
-    />
-    <ParticipantsStep n={3} bind:selected={selectedParticipantIds} />
-
-    {#if aoiItems.length > 0}
-      <SelectionStep
-        n={4}
-        title="Choose AOIs"
-        listTitle="AOIs"
-        noun="AOI"
-        items={aoiItems}
-        presets={aoiPresets}
-        bind:selected={selectedAois}
-        summaryNote={includeNoAoi ? undefined : 'No_AOI left out'}
-      >
-        <HelpText>
-          Metrics are computed on the ticked AOIs exactly as in a plot whose AOI
-          selection holds them: only they get rows or columns, and fixations on
-          the other AOIs count as No_AOI. Saved selections come from the
-          <button type="button" class="inline-link" onclick={handleEditAois}>AOI library</button>.
-        </HelpText>
-        <div class="checkbox-row">
-          <InputCheck
-            label="Include No AOI data"
-            sublabel="The No_AOI rows and columns: fixations outside the ticked AOIs. Leaving them out changes no other value, as a plot's Hide No AOI data toggle does."
-            bind:checked={includeNoAoi}
-          />
-        </div>
-      </SelectionStep>
-    {/if}
-
-    <Step
-      n={aoiItems.length > 0 ? 5 : 4}
-      title="Configure the file"
-      description="The layout and CSV conventions of the exported file. An empty time range covers each participant's full recording."
-      summary={fileSummary}
-      done={stepFileDone}
-      last
-    >
-      <div class="format-row">
-        <Select
-          label="Format"
-          options={formatOptions}
-          bind:value={format}
-          onchange={e => handleFormatChange(e.detail as 'long' | 'wide')}
-        />
-        <HelpText>{formatHelp}</HelpText>
-        {#if prunedNotice}
-          <HelpText tone="alert">{prunedNotice}</HelpText>
-        {/if}
-      </div>
-      <FieldGrid>
-        <Select
-          label="Delimiter"
-          options={CSV_DELIMITER_OPTIONS}
-          bind:value={delimiter}
-        />
-        <Select
-          label="Decimal Separator"
-          options={CSV_DECIMAL_SEPARATOR_OPTIONS}
-          bind:value={decimalSeparator}
-        />
-        <!-- Each bound as in a plot's pane: source and number, then its occurrence and point. -->
-        {#if showSources}
-          <Select
-            label="Start at"
-            options={sources.options}
-            value={startEvent}
-            onchange={e => setSource('start', e.detail as string)}
-          />
-        {/if}
-        <InputText
-          label={startEvent ? 'Start offset / ms' : 'Start / ms'}
-          bind:value={timeStartStr}
-          placeholder={startEvent ? 'Empty = at the event' : 'Empty = full recording'}
-        />
-        {#if startEvent}
-          <Select label="Start occurrence" options={occurrenceOptions(engine, chosenStimulusIds, startEvent, 'start', Number(startOccurrence))} bind:value={startOccurrence} />
-          <Select label="Start point" options={POINT_OPTIONS} bind:value={startPoint} />
-        {/if}
-        {#if showSources}
-          <Select
-            label="End at"
-            options={endOptions}
-            value={endSourceValue(range)}
-            onchange={e => setSource('end', e.detail as string)}
-          />
-        {/if}
-        <InputText
-          label={endEvent ? 'End offset / ms' : 'End / ms'}
-          bind:value={timeEndStr}
-          placeholder={endEvent ? 'Empty = at the event' : 'Empty = full recording'}
-        />
-        {#if endEvent && !during}
-          <Select label="End occurrence" options={occurrenceOptions(engine, chosenStimulusIds, endEvent, 'end', Number(endOccurrence))} bind:value={endOccurrence} />
-          <Select label="End point" options={POINT_OPTIONS} bind:value={endPoint} />
-        {/if}
-      </FieldGrid>
-      {#if sources.note}
-        <!-- No action button: importing here would replace this dialog and its choices. -->
-        <HelpText>{sources.note} To add events, import event files in the workspace (Ctrl+O).</HelpText>
-      {/if}
-      {#if timeRangeError}
-        <HelpText tone="error">{timeRangeError}</HelpText>
-      {/if}
-      <div class="checkbox-row">
-        <InputCheck
-          label="Include metric codebook"
-          sublabel="Creates a ZIP with the data CSV, a codebook CSV describing each column, and the operations text with the workspace's renames, merges, selections, and metrics. A participant with no fixation on a stimulus has no rows there."
-          bind:checked={includeCodebook}
-        />
-      </div>
-      <HelpText>{formatDetailsText}</HelpText>
-    </Step>
-  </StepList>
-
-  {#if hasWindowedSelected}
-    <div class="pre-export-warning">
-      <HelpText tone="alert">
-        Windowed metrics export one row per window per participant and can
-        produce very large files.
-      </HelpText>
-    </div>
-  {/if}
-</ExportShell>
+  {steps}
+  {body}
+/>
 
 <style>
   .inline-link {
@@ -623,7 +402,8 @@
     margin: 8px 0;
   }
 
-  .pre-export-warning {
-    margin-top: 12px;
+  /* The pane's width: the rows keep their label column and control widths. */
+  .range-rows {
+    max-width: 352px;
   }
 </style>

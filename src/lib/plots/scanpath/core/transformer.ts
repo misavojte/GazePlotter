@@ -5,8 +5,7 @@ import type {
   ScanpathPlotSettings,
   ScanpathTransformResult,
 } from '../types'
-import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
-import { resolveTimeWindow } from '$lib/data/engine/timeWindow'
+import { resolveRange } from '$lib/data/engine/timeRange'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 
 /**
@@ -19,49 +18,52 @@ import { timeRangeOf } from '$lib/plots/shared/timeRange'
  * rendered set (and therefore from the 1..N rank as well). A time range keeps
  * the fixations overlapping it, ranked as in the full recording; an event range
  * is the participant's own window, and a trial without the event has none.
+ * Over every occurrence each fixation carries the span it lies in, so the
+ * path draws no saccade from one occurrence into the next.
  */
 export function getScanpathData(
   engine: DataEngine,
   settings: ScanpathPlotSettings
 ): ScanpathTransformResult {
-  const reader = engine.getReader()
-  if (!reader) return { kind: 'unavailable', reason: 'no-fixations' }
-  if (!reader.hasSpatialData) {
+  const cells = engine.cells
+  if (!cells) return { kind: 'unavailable', reason: 'no-fixations' }
+  if (!cells.hasSpatialData) {
     return { kind: 'unavailable', reason: 'no-spatial-data' }
   }
 
-  const window = resolveTimeWindow(engine, settings.stimulusId, settings.participantId, timeRangeOf(settings))
+  const window = resolveRange(engine, settings.stimulusId, settings.participantId, timeRangeOf(settings))
   if (!window.ok) return { kind: 'unavailable', reason: 'no-window', detail: window.reason }
-  const { timeStart: timelineStart, timeEnd: timelineEnd } = window
+  const { spans } = window
+  // Onsets ascend, so the first span a fixation can still reach only moves forward.
+  let span = 0
 
-  const { startIndex, endIndex } = reader.getSegmentRange(
-    settings.stimulusId,
-    settings.participantId
-  )
+  const { startIndex, endIndex } = cells.fixationRange(settings.stimulusId, settings.participantId)
 
   let anyFixation = false
   let rank = 0
   const fixations: ScanpathFixation[] = []
 
-  for (let i = startIndex; i < endIndex; i++) {
-    if (reader.getSegmentCategory(i) !== FIXATION_CATEGORY_ID) continue
+  for (let k = startIndex; k < endIndex; k++) {
+    const i = cells.fixationIndex[k]
     anyFixation = true
 
-    const spatial = reader.getSegmentSpatial(i)
+    const spatial = cells.point(i)
     if (!spatial) continue
     if (!Number.isFinite(spatial.x) || !Number.isFinite(spatial.y)) continue
 
     rank++
-    const start = reader.getSegmentStart(i)
-    const end = reader.getSegmentEnd(i)
-    if (timelineEnd > 0 && start >= timelineEnd) break
-    if (end <= timelineStart) continue
+    const start = cells.startMs[i]
+    const end = cells.endMs[i]
+    while (span < spans.length && start >= spans[span + 1]) span += 2
+    if (span >= spans.length) break
+    if (end <= spans[span]) continue
     fixations.push({
       rank,
       x: spatial.x,
       y: spatial.y,
       start,
       duration: end - start,
+      span: span / 2,
     })
   }
 
@@ -92,7 +94,9 @@ export function getScanpathData(
   }
 
   const data: ScanpathData = {
-    window: { start: timelineStart, end: timelineEnd },
+    // The play span: from the first span's start to the last one's end (0: to the end).
+    window: { start: Math.max(0, spans[0]), end: spans[spans.length - 1] < Infinity ? spans[spans.length - 1] : 0 },
+    spans,
     fixations,
     bbox: { minX, maxX, minY, maxY },
     minDuration,

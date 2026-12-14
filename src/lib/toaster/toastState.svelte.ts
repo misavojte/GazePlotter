@@ -29,6 +29,8 @@ function pruneExpiredToastTimes(
 
 export class ToastState {
   current = $state<ToastFillingType[]>([])
+  /** A CSS length that lifts the toasts above a host's bottom chrome (a dialog footer on a phone); null: the page's own offset. */
+  lift = $state<string | null>(null)
   private readonly recentToastTimes = new Map<string, number>()
 
   add(toast: ToastFillingType): void {
@@ -70,29 +72,53 @@ export class ToastState {
     this.current = this.current.filter(t => t.id !== id)
   }
 
+  /** Shows a toast; its id, so the caller can take it away (an Undo that reverses its step). */
   private show(
     type: ToastFillingType['type'],
     message: string,
     duration: number,
     action?: ToastAction
-  ): void {
-    this.add({ id: generateUniqueId(), message, type, duration, action })
+  ): number {
+    const id = generateUniqueId()
+    this.add({ id, message, type, duration, action })
+    return id
   }
 
-  addError(message: string): void {
-    this.show('error', message, 8000)
+  addError(message: string, action?: ToastAction): void {
+    this.show('error', message, 8000, action)
   }
 
-  addSuccess(message: string, action?: ToastAction): void {
-    this.show('success', message, 4000, action)
+  addSuccess(message: string, action?: ToastAction): number {
+    return this.show('success', message, 4000, action)
   }
 
-  addWarning(message: string): void {
-    this.show('warning', message, 12000)
+  addWarning(message: string, action?: ToastAction): number {
+    return this.show('warning', message, 12000, action)
   }
 
-  addInfo(message: string): void {
-    this.show('info', message, 8000)
+  addInfo(message: string, action?: ToastAction): number {
+    return this.show('info', message, 8000, action)
+  }
+
+  /** Puts text on the clipboard, then says whether that worked. */
+  copy(text: string): void {
+    // Called at once, inside the click (Safari only lets a page write the clipboard there);
+    // a browser without a clipboard throws, and says so the same way.
+    let written: Promise<void>
+    try {
+      written = navigator.clipboard.writeText(text)
+    } catch (error) {
+      written = Promise.reject(error)
+    }
+    written.then(
+      () => this.addSuccess('Details copied, ready to paste'),
+      () => this.addWarning('Could not copy to the clipboard')
+    )
+  }
+
+  /** The Copy details action under a short toast; the text is built when clicked. */
+  details(text: () => string): ToastAction {
+    return { label: 'Copy details', onAction: () => this.copy(text()) }
   }
 
   clear(): void {

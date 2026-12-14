@@ -1,13 +1,12 @@
 /**
- * Tobii event extraction — every non-denylisted Event-column row imports
- * as a DISCRETE event (duration 0); interval semantics are applied later
- * by the event-library merge tool, never in the parser. Pins the
- * consumption precedence (stimulus marker → denylist → occurrence), time
- * rebasing to the stimulus base time, and the drop policy for events
- * outside any stimulus.
+ * Tobii event extraction: every non-denylisted Event-column row imports as
+ * a DISCRETE event (duration 0) of its recording, placed in the stimulus
+ * shown then, the interval markers included (the import pairs them into
+ * interval channels, never the parser). Pins the denylist, times from the
+ * stimulus start, and the drop policy for events outside any stimulus.
  */
 import { describe, it, expect } from 'vitest'
-import type { TobiiParsingConfig } from '$lib/data/ingest/formats/lib/rows/tobiiParsingConfig'
+import { tobiiConfig, type TobiiParsingConfig } from '$lib/data/ingest/formats/lib/rows/tobiiParsingConfig'
 import {
   TOBII_HEADER,
   tobiiRow,
@@ -15,109 +14,84 @@ import {
   type TobiiRowOpts,
 } from './helpers/ingestAdapterHarness'
 
-const HEADER = [...TOBII_HEADER, 'Fixation point X', 'Fixation point Y']
+const MEDIA = 'Presented Stimulus name'
+const HEADER = [...TOBII_HEADER, MEDIA, 'Fixation point X', 'Fixation point Y']
 
 const row = (opts: TobiiRowOpts): string => tobiiRow(opts, HEADER)
+/** A gaze row while `Pic` is shown. */
+const gaze = (ts: number, catIdx = 1, recording = 'R1'): string => row({ ts, gaze: true, catIdx, recording, cells: { [MEDIA]: 'Pic' } })
 
-const INTERVAL_CONFIG = { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' }
+/** What the Tobii format runs with when the answer is media. */
+const MEDIA_CONFIG = tobiiConfig(null)
 
 const run = (rows: string[], config: TobiiParsingConfig, header: string[] = HEADER) =>
   runTobiiParser(rows, config, header)
 
-describe('TobiiRowParser — discrete event extraction', () => {
-  it('imports every event as discrete, rebased to the stimulus base time', () => {
-    const { events, warnings } = run(
+describe('TobiiRowParser: discrete event extraction', () => {
+  it('imports every event as discrete, interval markers included, timed from the stimulus start', () => {
+    const { events, warnings, data } = run(
       [
-        row({ ts: 1000, event: 'Stim1 IntervalStart' }),
-        row({ ts: 2000, gaze: true }),
+        gaze(1000),
+        row({ ts: 1500, event: 'Task IntervalStart' }),
+        gaze(2000),
         row({ ts: 3000, event: 'Click' }),
-        row({ ts: 4000, event: 'Task start' }),
-        row({ ts: 6000, gaze: true, catIdx: 2 }),
-        row({ ts: 8000, event: 'Task end' }),
-        row({ ts: 9000, event: 'Stim1 IntervalEnd' }),
+        gaze(6000, 2),
+        row({ ts: 8000, event: 'Task IntervalEnd' }),
+        gaze(9000, 2),
       ],
-      INTERVAL_CONFIG
+      MEDIA_CONFIG
     )
 
     expect(warnings).toEqual([])
-    // Marker-style names get no special treatment — all discrete, verbatim.
+    // Pic is shown from its first row at 1000 µs.
     expect(events).toEqual([
-      {
-        stimulus: 'Stim1',
-        participant: 'R1 P1',
-        channel: 'Click',
-        start: 2, // (3000µs − base 1000µs) → 2 ms
-        duration: 0,
-      },
-      {
-        stimulus: 'Stim1',
-        participant: 'R1 P1',
-        channel: 'Task start',
-        start: 3,
-        duration: 0,
-      },
-      {
-        stimulus: 'Stim1',
-        participant: 'R1 P1',
-        channel: 'Task end',
-        start: 7,
-        duration: 0,
-      },
+      { stimulus: 'Pic', participant: 'P1', channel: 'Task IntervalStart', start: 0.5, duration: 0 },
+      { stimulus: 'Pic', participant: 'P1', channel: 'Click', start: 2, duration: 0 },
+      { stimulus: 'Pic', participant: 'P1', channel: 'Task IntervalEnd', start: 7, duration: 0 },
     ])
+    // The markers stay one stimulus: no stimulus is made of them.
+    expect(data.stimuli.partName).toEqual(['Pic'])
   })
 
-  it('never leaks stimulus markers or denylisted system events', () => {
+  it('never leaks denylisted system events', () => {
     const { events } = run(
       [
         row({ ts: 500, event: 'RecordingStart' }),
-        row({ ts: 1000, event: 'Stim1 IntervalStart' }),
-        row({ ts: 2000, gaze: true }),
+        gaze(1000),
         row({ ts: 3000, event: 'SyncPortOutHigh' }),
-        row({ ts: 9000, event: 'Stim1 IntervalEnd' }),
+        row({ ts: 3500, event: 'URLStart' }),
+        gaze(9000),
       ],
-      INTERVAL_CONFIG
+      MEDIA_CONFIG
     )
     expect(events).toEqual([])
   })
 
-  it('keeps recordings separate (participant names carry the recording)', () => {
+  it("keeps recordings separate: a participant's second recording is a row of its own", () => {
     const { events, warnings } = run(
       [
-        row({ ts: 1000, event: 'Stim1 IntervalStart' }),
-        row({ ts: 2000, gaze: true }),
+        gaze(1000),
         row({ ts: 3000, event: 'Click' }),
-        row({ ts: 9000, event: 'Stim1 IntervalEnd' }),
-        // Second recording restarts the clock — Tobii timestamps are
-        // per-recording.
-        row({ ts: 1000, event: 'Stim1 IntervalStart', recording: 'R2' }),
-        row({ ts: 2000, gaze: true, catIdx: 2, recording: 'R2' }),
+        gaze(9000),
+        // Second recording restarts the clock: Tobii timestamps are per recording.
+        gaze(1000, 2, 'R2'),
         row({ ts: 4000, event: 'Click', recording: 'R2' }),
-        row({ ts: 9000, event: 'Stim1 IntervalEnd', recording: 'R2' }),
+        gaze(9000, 2, 'R2'),
       ],
-      INTERVAL_CONFIG
+      MEDIA_CONFIG
     )
 
     expect(warnings).toEqual([])
     expect(events).toEqual([
-      expect.objectContaining({ participant: 'R1 P1', start: 2, duration: 0 }),
-      expect.objectContaining({ participant: 'R2 P1', start: 3, duration: 0 }),
+      expect.objectContaining({ participant: 'P1', start: 2, duration: 0 }),
+      expect.objectContaining({ participant: 'P1', start: 3, duration: 0 }),
     ])
   })
 
-  it('drops events outside any stimulus interval with a warning', () => {
-    const { events, warnings } = run(
-      [
-        row({ ts: 500, event: 'Stray' }),
-        row({ ts: 1000, event: 'Stim1 IntervalStart' }),
-        row({ ts: 2000, gaze: true }),
-        row({ ts: 9000, event: 'Stim1 IntervalEnd' }),
-      ],
-      INTERVAL_CONFIG
-    )
+  it('drops events outside any stimulus with a warning', () => {
+    const { events, warnings } = run([row({ ts: 500, event: 'Stray' }), gaze(1000), gaze(2000)], MEDIA_CONFIG)
     expect(events).toEqual([])
-    expect(warnings).toEqual([
-      '1 event(s) occurred outside any stimulus and were dropped',
-    ])
+    expect(warnings).toEqual(['1 event(s) occurred outside any stimulus and were dropped'])
   })
 
   it('media mode: events attach to the current media stimulus', () => {
@@ -153,7 +127,7 @@ describe('TobiiRowParser — discrete event extraction', () => {
     expect(events).toEqual([
       {
         stimulus: 'img.png',
-        participant: 'R1 P1',
+        participant: 'P1',
         channel: 'Click',
         start: 0.5,
         duration: 0,
@@ -162,9 +136,9 @@ describe('TobiiRowParser — discrete event extraction', () => {
   })
 
   it("the plain 'tobii' variant (no Event column) extracts nothing", () => {
-    const noEventHeader = HEADER.filter(name => name !== 'Event')
+    const noEventHeader = [...HEADER.filter(name => name !== 'Event'), 'Recording media name']
     const noEventRow = (ts: number): string =>
-      tobiiRow({ ts, gaze: true }, noEventHeader)
+      tobiiRow({ ts, gaze: true, cells: { 'Recording media name': 'img.png' } }, noEventHeader)
     const { events, warnings } = run(
       [noEventRow(1000), noEventRow(2000)],
       {},

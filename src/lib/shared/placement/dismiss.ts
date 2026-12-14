@@ -36,6 +36,11 @@ export type OutsideDismissOptions = {
   /** Pointerdown targets for which the floating UI stays open. */
   isInside: (target: HTMLElement) => boolean
   onDismiss: () => void
+  /**
+   * Esc closes this floating UI only: the key stops here (capture phase), so
+   * the page under it keeps its own Esc for its own layer.
+   */
+  onEscape?: () => void
   /** Dismiss on scroll in the anchor's scrollable parents, except where `keepWithin`. */
   scroll?: {
     anchor: HTMLElement
@@ -76,7 +81,16 @@ export const attachOutsideDismiss = (
     ? findScrollableParents(options.scroll.anchor)
     : []
 
+  const onEscape = options.onEscape
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !onEscape) return
+    e.stopPropagation()
+    e.preventDefault()
+    onEscape()
+  }
+
   document.addEventListener('pointerdown', onPointerDown, true)
+  if (onEscape) window.addEventListener('keydown', onKeyDown, true)
   openFloating++
   for (const parent of scrollTargets) {
     parent.addEventListener('scroll', onScroll, true)
@@ -88,6 +102,7 @@ export const attachOutsideDismiss = (
     detached = true
     openFloating--
     document.removeEventListener('pointerdown', onPointerDown, true)
+    if (onEscape) window.removeEventListener('keydown', onKeyDown, true)
     for (const parent of scrollTargets) {
       parent.removeEventListener('scroll', onScroll, true)
     }

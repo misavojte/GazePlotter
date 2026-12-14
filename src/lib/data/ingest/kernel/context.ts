@@ -15,8 +15,17 @@ export interface IngestContext {
   prompt(promptId: string, payload?: unknown): Promise<string>
 
   /**
-   * Report consumed input bytes for progress display. `force` bypasses the
-   * host's throttling (used after coarse-grained units like a whole zip).
+   * Report input bytes read, for progress. `force` bypasses the host's
+   * throttling (used after coarse-grained units like a whole zip). The host
+   * shows a total from the first bytes reported on: a format skips what it
+   * will not read before it reports any.
    */
   reportBytes(byteLength: number, force?: boolean): void
+
+  /**
+   * Report input bytes the import will never read (a folder's videos, a
+   * recording's webcam stream, a workspace's media kept as slices): they
+   * leave the progress total, so progress measures only what is read.
+   */
+  skipBytes(byteLength: number): void
 }

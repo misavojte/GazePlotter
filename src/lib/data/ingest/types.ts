@@ -1,7 +1,7 @@
 
 /**
  * Settings used to parse one uploaded file. Produced by format detection,
- * persisted verbatim inside workspace JSON as `fileMetadata.parseSettings`.
+ * persisted verbatim inside workspace JSON as `reads[i].parseSettings`.
  *
  * SERIALIZATION CONTRACT: the JSON shape of this object and the existing
  * `type` string values ('tobii', 'csv-segmented-duration', …) are frozen —
@@ -38,8 +38,10 @@ export interface SegmentRow {
 }
 
 /**
- * Basic file input information captured when files are selected.
- * This is available for both successful and failed file processing.
+ * The files of a read. A success lists the files read, each with its size on
+ * disk: a folder's by their paths in it (`BEGAZE_URBANPLANNER/...`), only
+ * those its format read. A failure lists the files the reader was given, a
+ * folder whose format named none as one entry with its size on disk.
  */
 export interface FileInputType {
   fileNames: string[]
@@ -56,10 +58,10 @@ export interface FileMetadataSuccessType extends FileInputType {
   parseSettings: ParseSettings
   parseDuration: number // ms
   /**
-   * Bytes the parser took in, counted as it read. Set by the command line:
-   * a read that stopped short of `fileSizes` shows as the two differing,
-   * which a size taken from the same reader could never show. Absent in
-   * records made by the app.
+   * Bytes the import read from the files in `fileSizes`; less than their sum
+   * means the read stopped short, which a size taken from the same reader
+   * could never show. Absent where it was not measured (records of the app
+   * before 2.0.0); never filled in afterwards.
    */
   bytesRead?: number
   /** Non-fatal notices of the parse, as said at the time (events dropped, the eye read, ...). */
@@ -75,7 +77,7 @@ export interface FileMetadataFailureType extends FileInputType {
   userMessage: string
   debugMessage: string
   stack?: string
-  attemptedParseDuration?: number // seconds - if we have partial timing
+  attemptedParseDuration?: number // ms - if we have partial timing
   gazePlotterVersion: string
   clientUserAgent: string
 }

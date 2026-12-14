@@ -8,13 +8,12 @@
  *
  * CHARACTERIZED CONSTRAINT (pinned in tests): detection sees only the first
  * chunk, so a file's header row must fit inside it. Real `File` streams
- * deliver ≥64 KB chunks; the buffer path chunks at 1 MB.
+ * deliver ≥64 KB chunks.
  */
 
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 
 const MAX_HEADER_BYTES = 256 * 1024
-const BUFFER_CHUNK_BYTES = 1024 * 1024
 const BLOB_SLICE_BYTES = 8 * 1024 * 1024
 const BLOB_READS_IN_FLIGHT = 4
 
@@ -22,8 +21,8 @@ export interface IngestSource {
   readonly name: string
   /** One-shot sequential byte stream. May be consumed exactly once. */
   readonly stream: ReadableStream<Uint8Array>
-  /** The whole file, when it arrived as one (archives): readers can slice
-      it instead of draining the stream into memory. */
+  /** The whole file, when it arrived as one: archive formats take it by
+      reference and read ranges of it, never draining the stream. */
   readonly blob?: Blob
 }
 
@@ -42,7 +41,9 @@ export function blobSource(name: string, blob: Blob): IngestSource {
 /**
  * Reads a blob in large slices with BLOB_READS_IN_FLIGHT reads queued ahead
  * of the consumer: in the browser the parse outruns a single read (4 x 8 MB
- * reaches Chrome's read ceiling; more did not help).
+ * reaches Chrome's read ceiling; more did not help). Nothing is read before
+ * the first pull, so a source an archive format takes by reference (a
+ * folder's thousands of files) costs no read.
  */
 function blobSliceStream(blob: Blob): ReadableStream<Uint8Array> {
   let offset = 0
@@ -53,9 +54,9 @@ function blobSliceStream(blob: Blob): ReadableStream<Uint8Array> {
       offset += BLOB_SLICE_BYTES
     }
   }
-  fill()
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
+      fill()
       const current = queue.shift()
       if (current === undefined) {
         controller.close()
@@ -74,23 +75,6 @@ function blobSliceStream(blob: Blob): ReadableStream<Uint8Array> {
 /** The source as a Blob: its own when it has one, else drained. */
 export async function sourceBlob(source: IngestSource): Promise<Blob> {
   return source.blob ?? new Blob([(await drainSource(source)) as Uint8Array<ArrayBuffer>])
-}
-
-/** Wraps a fully-materialized buffer as a chunked stream source. */
-export function bufferSource(name: string, bytes: Uint8Array): IngestSource {
-  return {
-    name,
-    stream: new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (let i = 0; i < bytes.length; i += BUFFER_CHUNK_BYTES) {
-          controller.enqueue(
-            bytes.subarray(i, Math.min(i + BUFFER_CHUNK_BYTES, bytes.length))
-          )
-        }
-        controller.close()
-      },
-    }),
-  }
 }
 
 /**
@@ -115,7 +99,7 @@ export async function openSource(source: IngestSource): Promise<OpenedSource> {
   }
 }
 
-/** Drains an entire source into one contiguous buffer (archive/workspace formats). */
+/** Drains an entire source into one contiguous buffer (a streamed workspace file). */
 export async function drainSource(source: IngestSource): Promise<Uint8Array> {
   const reader = source.stream.getReader()
   const chunks: Uint8Array[] = []

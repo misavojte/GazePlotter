@@ -6,8 +6,8 @@
   import { HelpText, Section } from '$lib/modals'
   import { Button } from '$lib/shared/components'
   import type { ModalDefinition } from '$lib/modals/defineModal'
-  import type { DataCapabilityRequirements } from '$lib/data/types'
-  import { WORKSPACE_EXTENSION } from '$lib/data/export'
+  import { maskOf, type Requirement } from '$lib/data/capabilities'
+  import { WORKSPACE_EXTENSION } from '$lib/data/export/controller'
   import { getGazePlotterSession } from '$lib/session'
   import { shortcutLabel } from '$lib/workspace/keys'
   import { exportSegmentedDataModal } from '../export-segmented-data/definition'
@@ -15,6 +15,11 @@
   import { exportScangraphModal } from '../export-scangraph/definition'
   import { exportMetricDataModal } from '../export-metric-data/definition'
   import { exportFiguresModal } from '../export-figures/definition'
+
+  /**
+   * Export: what leaves GazePlotter. The workspace file that reopens
+   * everything first, then figures and data, each with its own options dialog.
+   */
 
   const { engine, exportService, grid, modalState, workspaceFile } =
     getGazePlotterSession()
@@ -54,161 +59,148 @@
     return `All changes saved at ${savedAt}.`
   })
 
-  // Each option follows the data it exports, in the plot definitions'
-  // `requireCapabilities` vocabulary: no events → no event export, no gaze
-  // segments (event-only dataset) → no segment-derived exports.
+  // Each option follows the data it exports, as plots declare it
+  // (`$lib/data/capabilities`): no events, no event export; no eye
+  // movements (an event-only study), no exports made of them.
+  // A title ending in … opens a dialog of options first.
   type ExportOption = {
-    definition: ModalDefinition<Component<any>, any>
     title: string
+    format: string
     subtitle: string
-    requireCapabilities?: DataCapabilityRequirements
+    open: () => void
+    requires?: Requirement
+    requirePlots?: boolean
   }
 
-  const researchExportOptions: ExportOption[] = [
+  const dialog = (definition: ModalDefinition<Component<any>, any>) => () =>
+    void modalState.push(definition, {})
+
+  const exportOptions: ExportOption[] = [
     {
-      definition: exportSegmentedDataModal,
-      title: 'Segmented Data (CSV)',
-      subtitle: 'Per-segment eye-tracking data with timing and AOI information',
-      requireCapabilities: ['segmented'],
+      title: 'Figures…',
+      format: 'PNG, JPG',
+      subtitle: 'All or selected plots at a chosen resolution, in one download',
+      open: dialog(exportFiguresModal),
+      requirePlots: true,
     },
     {
-      definition: exportEventDataModal,
-      title: 'Event Data (CSV)',
-      subtitle: 'Event occurrences with timing per participant and stimulus',
-      requireCapabilities: ['event'],
+      title: 'Eye movements…',
+      format: 'CSV',
+      subtitle: 'Each fixation, saccade and gap with its time and AOI',
+      open: dialog(exportSegmentedDataModal),
+      requires: ['eyeMovements'],
     },
     {
-      definition: exportMetricDataModal,
-      title: 'Metric Data (CSV)',
+      title: 'Events…',
+      format: 'CSV',
+      subtitle: 'Event occurrences with their times, per participant and stimulus',
+      open: dialog(exportEventDataModal),
+      requires: ['events'],
+    },
+    {
+      title: 'Metrics…',
+      format: 'CSV',
+      subtitle: 'Library metrics per participant and AOI, or as AOI and similarity matrices, in long or wide format',
+      open: dialog(exportMetricDataModal),
+    },
+    {
+      title: 'Scanpaths for ScanGraph…',
+      format: 'ScanGraph',
+      subtitle: 'AOI sequences per participant, for scanpath similarity',
+      open: dialog(exportScangraphModal),
+      requires: ['eyeMovements'],
+    },
+    {
+      title: 'Edit log',
+      format: 'Text',
       subtitle:
-        'Library metrics per participant, per AOI, and as AOI or similarity matrices, in long or wide format',
-    },
-    {
-      definition: exportScangraphModal,
-      title: 'ScanGraph Format',
-      subtitle: 'Scanpath data for similarity analysis and visualization',
-      requireCapabilities: ['segmented'],
+        'Your renames, joins, selections and metrics, one per line, to apply to other recordings from the command line',
+      open: () => exportService.exportAnalysis(`${workspaceFile.suggestedName}.analysis`),
     },
   ]
 
   const visibleExportOptions = $derived(
-    researchExportOptions.filter(option =>
-      engine.hasCapabilities(option.requireCapabilities)
+    exportOptions.filter(
+      option =>
+        engine.capable(maskOf(option.requires ?? [])) &&
+        (!option.requirePlots || grid.items.length > 0)
     )
   )
 </script>
 
 <div class="container">
-  <Section title="Workspace">
-    <div class="content">
-      <div class="file-card">
-        <div class="file-head">
-          <span class="file-icon {saveState}">
-            <StateIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+  <Section title="Workspace file">
+    <div class="file-card">
+      <div class="file-head">
+        <span class="file-icon {saveState}">
+          <StateIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <div class="file-text">
+          <span class="file-name">
+            {workspaceFile.target?.name ??
+              (workspaceFile.canChooseFile ? 'Not saved to a file yet' : 'Workspace file')}
           </span>
-          <div class="file-text">
-            <span class="file-name">
-              {workspaceFile.target?.name ??
-                (workspaceFile.canChooseFile
-                  ? 'Not saved to a file yet'
-                  : 'Workspace file')}
-            </span>
-            <span class="file-hint">{fileHint}</span>
-          </div>
+          <span class="file-hint">{fileHint}</span>
         </div>
+      </div>
 
-        {#if workspaceFile.canChooseFile}
-          <div class="file-actions">
-            <Button
-              variant="primary"
-              isDisabled={workspaceFile.saving}
-              onclick={() => workspaceFile.save()}
-            >
+      {#if workspaceFile.canChooseFile}
+        <div class="file-actions">
+          <!-- Until a file exists, saving and saving as are the same act. -->
+          {#if workspaceFile.target}
+            <Button variant="primary" isDisabled={workspaceFile.saving} onclick={() => workspaceFile.save()}>
               Save
             </Button>
-            <Button
-              isDisabled={workspaceFile.saving}
-              onclick={() => workspaceFile.saveAs()}
-            >
-              Save as…
+            <Button isDisabled={workspaceFile.saving} onclick={() => workspaceFile.saveAs()}>Save as…</Button>
+          {:else}
+            <Button variant="primary" isDisabled={workspaceFile.saving} onclick={() => workspaceFile.save()}>
+              Save…
             </Button>
-          </div>
-        {:else}
-          <div class="download-row">
-            <input
-              type="text"
-              bind:value={fileName}
-              placeholder="File name"
-              aria-label="File name"
-              onkeydown={event => {
-                if (event.key !== 'Enter' || event.isComposing) return
-                if (!workspaceFile.saving) workspaceFile.download(fileName)
-              }}
-            />
-            <span class="extension">{WORKSPACE_EXTENSION}</span>
-            <Button
-              variant="primary"
-              flush
-              isDisabled={workspaceFile.saving}
-              onclick={() => workspaceFile.download(fileName)}
-            >
-              Download
-            </Button>
-          </div>
-          <HelpText>
-            This browser cannot overwrite files, so each download is a new copy
-            in your Downloads folder.
-          </HelpText>
-        {/if}
-      </div>
+          {/if}
+        </div>
+      {:else}
+        <div class="download-row">
+          <input
+            type="text"
+            bind:value={fileName}
+            placeholder="File name"
+            aria-label="File name"
+            onkeydown={event => {
+              if (event.key !== 'Enter' || event.isComposing) return
+              if (!workspaceFile.saving) workspaceFile.download(fileName)
+            }}
+          />
+          <span class="extension">{WORKSPACE_EXTENSION}</span>
+          <Button
+            variant="primary"
+            flush
+            isDisabled={workspaceFile.saving}
+            onclick={() => workspaceFile.download(fileName)}
+          >
+            Download
+          </Button>
+        </div>
+        <HelpText>
+          This browser cannot overwrite files, so each download is a new copy in your Downloads folder.
+        </HelpText>
+      {/if}
     </div>
   </Section>
 
   <Section title="Figures and data">
-    <div class="content">
-      <div class="export-options">
-        {#if grid.items.length > 0}
-          <button
-            class="export-option-card"
-            onclick={() => modalState.push(exportFiguresModal, {})}
-          >
-            <div class="export-option-content">
-              <h4 class="export-option-title">Figures (PNG, JPG)</h4>
-              <p class="export-option-subtitle">
-                All or selected plots rendered at a chosen resolution in one
-                download
-              </p>
-            </div>
+    <ul class="option-list">
+      {#each visibleExportOptions as option (option.title)}
+        <li>
+          <button type="button" class="option" onclick={option.open}>
+            <span class="option-head">
+              <span class="option-title">{option.title}</span>
+              <span class="option-format">{option.format}</span>
+            </span>
+            <span class="option-subtitle">{option.subtitle}</span>
           </button>
-        {/if}
-
-        {#each visibleExportOptions as option (option.title)}
-          <button
-            class="export-option-card"
-            onclick={() => modalState.push(option.definition, {})}
-          >
-            <div class="export-option-content">
-              <h4 class="export-option-title">{option.title}</h4>
-              <p class="export-option-subtitle">{option.subtitle}</p>
-            </div>
-          </button>
-        {/each}
-
-        <button
-          class="export-option-card"
-          onclick={() =>
-            exportService.exportAnalysis(`${workspaceFile.suggestedName}.analysis`)}
-        >
-          <div class="export-option-content">
-            <h4 class="export-option-title">Operations (text)</h4>
-            <p class="export-option-subtitle">
-              Renames, merges, selections and metrics as one line each, for the
-              command line to replay on other recordings
-            </p>
-          </div>
-        </button>
-      </div>
-    </div>
+        </li>
+      {/each}
+    </ul>
   </Section>
 </div>
 
@@ -218,13 +210,6 @@
     flex-direction: column;
   }
 
-  .content {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-width: 500px;
-    width: 100%;
-  }
 
   /* --- Workspace file card --- */
   .file-card {
@@ -331,58 +316,82 @@
     font-size: var(--text-lg);
   }
 
-  /* --- Figures and data --- */
-  .export-options {
+  /* --- Figures and data: one grouped list --- */
+  .option-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow: hidden;
+    border: 1px solid var(--c-border);
+    border-radius: var(--rounded-md);
+    background: var(--c-white);
+  }
+
+  li + li {
+    border-top: 1px solid var(--c-border);
+  }
+
+  .option {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  .export-option-card {
-    display: flex;
-    align-items: center;
-    padding: 12px 16px;
-    background: var(--c-lightgrey);
-    border: 1px solid var(--c-border);
-    border-radius: var(--rounded);
-    cursor: pointer;
-    transition: all var(--transition-normal) ease;
-    text-align: left;
+    gap: 2px;
     width: 100%;
-
-    &:hover {
-      border-color: var(--c-brand);
-      transform: translateY(-1px);
-    }
-
-    &:focus {
-      outline: none;
-      border-color: var(--c-brand);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-brand) 20%, transparent);
-    }
-
-    &:active {
-      transform: translateY(0);
-    }
+    padding: 10px 16px;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
-  .export-option-content {
-    flex: 1;
+  .option::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--c-black);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition-fast) var(--ease-standard);
   }
 
-  .export-option-title {
-    margin: 0 0 4px 0;
-    font-size: var(--text-lg);
-    font-weight: 500;
+  .option:hover::after {
+    opacity: var(--state-hover);
+  }
+
+  .option:active::after {
+    opacity: var(--state-pressed);
+  }
+
+  .option:focus-visible {
+    outline: 2px solid var(--c-info);
+    outline-offset: -2px;
+  }
+
+  .option-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .option-title {
     color: var(--c-black);
-    line-height: var(--leading-tight);
-    text-wrap: balance;
+    font-size: var(--text-md);
+    font-weight: 500;
   }
 
-  .export-option-subtitle {
-    margin: 0;
-    font-size: var(--text-lg);
+  .option-format,
+  .option-subtitle {
     color: var(--c-darkgrey);
+    font-size: var(--text-sm);
+  }
+
+  .option-format {
+    flex-shrink: 0;
+  }
+
+  .option-subtitle {
     line-height: var(--leading-normal);
     text-wrap: pretty;
   }

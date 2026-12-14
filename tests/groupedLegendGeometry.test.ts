@@ -5,6 +5,7 @@ import {
   type LegendGroup,
   type LegendItem,
 } from '$lib/plots/shared'
+import { highlightRef } from '$lib/data/highlightRef'
 
 // In the vitest `node` environment there is no `document`, so estimateTextWidth
 // uses its deterministic char-count fallback (length * fontSize * 0.55). All the
@@ -13,6 +14,7 @@ import {
 const CFG = LEGEND_CONFIG
 const TITLE_BAND = CFG.titleHeight + CFG.groupTitleSpacing
 
+let next = 0
 function group(
   title: string,
   names: string[],
@@ -20,8 +22,8 @@ function group(
 ): LegendGroup {
   return {
     title,
-    items: names.map((name, i) => ({
-      identifier: `${title}:${i}`,
+    items: names.map(name => ({
+      identifier: highlightRef('aoi', next++),
       name,
       color: '#3366cc',
       type,

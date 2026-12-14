@@ -5,6 +5,7 @@ import {
   stubWorkerGlobals,
   type PostedMessage,
 } from './helpers/ingestServiceHarness'
+import type { ParseSettings } from '$lib/data/ingest/types'
 
 async function loadHarness(
   workerPostMessage: (message: PostedMessage) => void
@@ -77,17 +78,17 @@ describe('IngestService', () => {
     // First test in the file: pays the cold service-module import.
   }, 30000)
 
-  it('applyEmpty resets state to ready and clears all errors', async () => {
+  it('applyEmpty resets state to ready and clears the fatal error', async () => {
     const { service, deps } = await loadHarness(() => {})
 
     service.applyEmpty()
 
     expect(service.status).toBe('ready')
     expect(service.isLoading).toBe(false)
-    expect(service.metadata).toBeNull()
+    expect(service.reads).toEqual([])
     expect(service.input).toBeNull()
     expect(service.reading).toBeNull()
-    expect(deps.errorService.clearAll).toHaveBeenCalledTimes(1)
+    expect(deps.errorService.clearFatalLoad).toHaveBeenCalledTimes(1)
     expect(deps.engine.loadDataset).toHaveBeenCalledTimes(1)
     expect(deps.grid.reset).toHaveBeenCalledTimes(1)
     expect(deps.resetWorkspaceHistory).toHaveBeenCalledTimes(1)
@@ -104,14 +105,16 @@ describe('IngestService', () => {
       addError: vi.fn(),
       addInfo: vi.fn(),
       addSuccess: vi.fn(),
+      copy: vi.fn(),
+      details: vi.fn((text: () => string) => ({ label: 'Copy details', onAction: () => void text() })),
     }
 
     function makeService(errorService: any) {
       return new IngestService({
-        engine: { loadDataset: vi.fn(), setStimulusMediaBlobs: vi.fn(() => []) },
+        engine: { loadDataset: vi.fn(), setMediaBlobs: vi.fn(() => []) },
         errorService,
         grid: { reset: vi.fn(), clearSelection: vi.fn() },
-        modalState: { open: vi.fn(), close: vi.fn() },
+        modalState: { push: vi.fn(), close: vi.fn() },
         toastState,
         resetWorkspaceHistory: vi.fn(),
       } as any)
@@ -203,11 +206,11 @@ describe('IngestService', () => {
     // Ignores its signal and resolves late: the worst case for the race.
     let hostSignal!: AbortSignal
     let resolveHost!: (files: File[]) => void
-    const host = service.loadFromHost((signal, onProgress) => {
+    const host = service.loadFrom((signal, onProgress) => {
       hostSignal = signal
       onProgress({ loaded: 1, total: 10, waiting: null })
       return new Promise(resolve => (resolveHost = resolve))
-    })
+    }, 'initial')
     expect(service.isLoading).toBe(true)
     expect(service.download).toEqual({ loaded: 1, total: 10, waiting: null })
 
@@ -237,7 +240,7 @@ describe('IngestService', () => {
       .mockRejectedValueOnce(new Error('The download stopped at 3 MB of 70 MB.'))
       .mockResolvedValueOnce([])
 
-    await service.loadFromHost(loader)
+    await service.loadFrom(loader, 'initial')
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({
         origin: 'bootstrap',
@@ -247,12 +250,38 @@ describe('IngestService', () => {
     )
     expect(service.download).toBeNull()
 
-    service.retryHostLoad()
+    expect(service.canRetry).toBe(true)
+    service.retryLoad()
     await vi.waitFor(() => expect(service.status).toBe('ready'))
     expect(loader).toHaveBeenCalledTimes(2)
   })
 
-  it('reports a parse like a download: the upload, then the bytes the parser reads', async () => {
+  it('a failed link over loaded data keeps that data on screen', async () => {
+    const { service, report, deps } = await loadHarness(() => {})
+    Object.assign(deps.engine, { hasValidData: true })
+    const loader = vi.fn().mockRejectedValueOnce(new Error('Could not download study.csv.'))
+
+    await service.loadFrom(loader, 'link')
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'recoverable', userMessage: 'Could not download study.csv.' })
+    )
+    expect(service.status).toBe('ready')
+    expect(service.canRetry).toBe(false)
+  })
+
+  it('an example or a link asks before replacing the data, before downloading', async () => {
+    const { service, deps } = await loadHarness(() => {})
+    const confirmReplace = vi.fn(() => false)
+    Object.assign(deps, { confirmReplace })
+    const loader = vi.fn(async () => [])
+
+    await service.loadFrom(loader, 'example')
+    await service.loadFrom(loader, 'link')
+    expect(confirmReplace).toHaveBeenCalledTimes(2)
+    expect(loader).not.toHaveBeenCalled()
+  })
+
+  it('reports a parse over the total the worker posts: no total before it, then the bytes read of it', async () => {
     const { service, workerInstances } = await loadHarness(() => {})
     const data = {
       name: 'study.tsv',
@@ -264,15 +293,15 @@ describe('IngestService', () => {
 
     const result = service.loadFiles([data, image])
     const source = 'study.tsv and 1 more'
-    expect(service.reading).toEqual({ source, loaded: 0, total: 100, waiting: null })
-
-    // The image is attached, not parsed: the total narrows to the data file.
-    await vi.waitFor(() => expect(service.reading?.total).toBe(10))
+    // No total until the worker knows what the formats read: the image is attached, not parsed.
+    expect(service.reading).toEqual({ source, loaded: 0, total: null, waiting: null })
+    await vi.waitFor(() => expect(workerInstances).toHaveLength(1))
     const worker = workerInstances[0]
-    worker.onmessage?.({ data: { type: 'progress', processedBytes: 4 } })
+    expect(service.reading).toEqual({ source, loaded: 0, total: null, waiting: null })
+    worker.onmessage?.({ data: { type: 'progress', processedBytes: 4, totalBytes: 10 } })
     expect(service.reading).toEqual({ source, loaded: 4, total: 10, waiting: null })
     // Never past the total, whatever the parser counts.
-    worker.onmessage?.({ data: { type: 'progress', processedBytes: 40 } })
+    worker.onmessage?.({ data: { type: 'progress', processedBytes: 40, totalBytes: 10 } })
     expect(service.reading?.loaded).toBe(10)
 
     worker.onmessage?.({ data: { type: 'fail', data: new Error('bad row') } })
@@ -292,9 +321,7 @@ describe('IngestService', () => {
 
     expect(await service.loadFiles([file('second.csv')])).toBe(false)
     expect(confirmReplace).not.toHaveBeenCalled()
-    expect(deps.toastState.addInfo).toHaveBeenCalledWith(
-      'Data is still loading. Try again when it has finished.'
-    )
+    expect(deps.toastState.addWarning).toHaveBeenCalledWith('Wait until the data has loaded.')
   }, 15000)
 
   it('a media-only upload never passes through loading, so the plots stay up', async () => {
@@ -307,6 +334,42 @@ describe('IngestService', () => {
     await result
     expect(deps.grid.clearSelection).not.toHaveBeenCalled()
     expect(service.status).toBe('ready')
+  }, 15000)
+
+  it('a file that cannot be read over a loaded study is a refusal: the study, its layout and history stay', async () => {
+    const { service, deps, report, workerInstances } = await loadHarness(() => {})
+    Object.assign(deps.engine, { hasValidData: true })
+    const file = { name: 'notes.docx', size: 5, stream: vi.fn(), arrayBuffer: vi.fn() } as unknown as File
+
+    const result = service.loadFiles([file])
+    await vi.waitFor(() => expect(workerInstances).toHaveLength(1))
+    workerInstances[0].onmessage?.({ data: { type: 'fail', data: new Error('Unknown file type') } })
+
+    expect(await result).toBe(false)
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'recoverable', userMessage: 'Could not process the file: Unknown file type' })
+    )
+    expect(service.status).toBe('ready')
+    expect(service.reads).toEqual([])
+    expect(deps.engine.loadDataset).not.toHaveBeenCalled()
+    expect(deps.grid.reset).not.toHaveBeenCalled()
+    expect(deps.resetWorkspaceHistory).not.toHaveBeenCalled()
+  }, 15000)
+
+  it('a file that cannot be read with nothing loaded shows the error screen', async () => {
+    const { service, deps, report, workerInstances } = await loadHarness(() => {})
+    const file = { name: 'notes.docx', size: 5, stream: vi.fn(), arrayBuffer: vi.fn() } as unknown as File
+
+    const result = service.loadFiles([file])
+    await vi.waitFor(() => expect(workerInstances).toHaveLength(1))
+    workerInstances[0].onmessage?.({ data: { type: 'fail', data: new Error('Unknown file type') } })
+
+    expect(await result).toBe(false)
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ severity: 'fatal-load' }))
+    expect(service.reads).toEqual([
+      expect.objectContaining({ status: 'failure', fileNames: ['notes.docx'], userMessage: 'Could not process the file: Unknown file type' }),
+    ])
+    expect(deps.engine.loadDataset).toHaveBeenCalledTimes(1)
   }, 15000)
 
   it('loadFiles accepts a plain File[] (not just FileList)', async () => {
@@ -335,5 +398,55 @@ describe('IngestService', () => {
       })
     )
     expect(workerInstances[0]?.terminate).toHaveBeenCalledTimes(1)
+  }, 15000)
+
+  it('recordings added to a study are a read of their own after its record, and long notes are one short toast', async () => {
+    const { service, deps, workerInstances } = await loadHarness(() => {})
+    const { toWire } = await import('$lib/data/ingest/kernel/wire')
+    const { makeDataType } = await import('./helpers/dataTypeFixtures')
+    const fileOf = (name: string, size: number) =>
+      ({ name, size, stream: vi.fn(() => new ReadableStream()), arrayBuffer: vi.fn() }) as unknown as File
+    const result = service.loadFiles([fileOf('study.gazeplotter', 50), fileOf('p2.tsv', 30)])
+    await vi.waitFor(() => expect(workerInstances).toHaveLength(1))
+    const settings: ParseSettings = { rowDelimiter: '\n', columnDelimiter: '\t', encoding: 'utf-8', type: 'tobii', userInputSetting: '', headerRowId: 0 }
+    const kept = {
+      status: 'success' as const, fileNames: ['old.tsv'], fileSizes: [20], parseSettings: settings, parseDuration: 1,
+      parseDate: '2026-01-01 00:00:00', warnings: ['Read as Tobii'], gazePlotterVersion: '1.11.0', clientUserAgent: 'vitest',
+    }
+    const notes = ['Counts changed: 3 fixations off the picture or video now count as Outside the stimulus, no longer No AOI: S1 (3)', 'Look only: A has one colour now, #ff0000, no longer also #0000ff.']
+    workerInstances[0].onmessage?.({
+      data: {
+        type: 'done',
+        result: toWire({
+          kind: 'workspace',
+          version: 7,
+          data: makeDataType([[[[0, 100, 0, 0]]]]),
+          reads: [kept],
+          warnings: notes,
+          appended: { files: [{ name: 'p2.tsv', bytes: 30 }], settings, formats: ['tobii'], bytesRead: 30, participants: 1, report: ['Joined p02 into P02'] },
+        }),
+      },
+    })
+    expect(await result).toBe(true)
+    // The study's record stays as it was; the added recordings have their own, with their notes.
+    expect(service.reads).toEqual([
+      kept,
+      expect.objectContaining({
+        status: 'success',
+        fileNames: ['p2.tsv'],
+        fileSizes: [30],
+        parseSettings: settings,
+        parseDuration: expect.any(Number),
+        warnings: ['Joined p02 into P02'],
+        clientUserAgent: 'vitest',
+      }),
+    ])
+    // The bytes read are the added read's own, measured as the command line measures them.
+    expect(service.reads[1]).toMatchObject({ bytesRead: 30 })
+    // Import names the workspace alone as opened: the recordings are the read after its record.
+    expect(service.input).toMatchObject({ fileNames: ['study.gazeplotter'], fileSizes: [50] })
+    expect(deps.toastState.addSuccess).toHaveBeenCalledWith('Opened study.gazeplotter, added 1 participant')
+    expect(deps.toastState.addWarning).toHaveBeenCalledTimes(1)
+    expect(deps.toastState.addWarning).toHaveBeenCalledWith('2 notes on this file', expect.objectContaining({ label: 'Copy details' }))
   }, 15000)
 })

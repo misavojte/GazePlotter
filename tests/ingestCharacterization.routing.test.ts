@@ -1,3 +1,6 @@
+import { writeAoiFile } from '$lib/data/aois/aoiFile'
+import { AoiTable } from '$lib/data/aois/table'
+import { MediaTable } from '$lib/data/media/table'
 /**
  * CHARACTERIZATION TESTS — IngestService file routing.
  *
@@ -20,11 +23,21 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IngestService } from '$lib/session/ingestService.svelte'
+import { buildImportRecord } from '$lib/modals/import/import/importRecord'
 import {
   createFileList,
   createIngestDeps,
   stubWorkerGlobals,
 } from './helpers/ingestServiceHarness'
+import { PartTable } from '$lib/data/parts/table'
+import { LIBRARY_KEYS, writeLibraryOf } from '$lib/data/libraries'
+import { keysOf } from '$lib/data/capabilities'
+
+/** The four libraries, empty, in their file form, with no events and no interval recipes (as the worker posts them). */
+const emptyLibraries = () => {
+  const files = Object.fromEntries(LIBRARY_KEYS.map(key => [key, writeLibraryOf(key, PartTable.empty()).file]))
+  return { ...files, channels: { ...files.channels, recipes: [] }, events: { entries: [] } }
+}
 
 /** Minimal File stand-in covering every member the service touches. */
 function fakeFile(name: string, content: string) {
@@ -83,6 +96,10 @@ const gazeCsv = `Time,Participant,Stimulus,AOI
 0,P1,Map_A,Region_1
 1,P1,Map_A,Region_1`
 
+/** A BeGaze AOI file: what makes an .xml an AOI file is its content. */
+const begazeAoiXml = `<?xml version="1.0"?>
+<ArrayOfDynamicAOI><DynamicAOI><Name>Menu</Name><Type>Rectangle</Type><KeyFrames></KeyFrames></DynamicAOI></ArrayOfDynamicAOI>`
+
 const eventCsv = `stimulus,participant,eventName,start,duration
 Stim1,P1,Blink,100,50
 Stim1,P2,Blink,200,0`
@@ -93,10 +110,10 @@ describe('IngestService routing', () => {
     vi.unstubAllGlobals()
   })
 
-  it('separates .xml event files: only eye-tracking files reach the worker', async () => {
+  it('separates AOI files: only eye-tracking files reach the worker', async () => {
     const { service, posted } = loadHarness()
     const csv = fakeFile('data.csv', gazeCsv)
-    const xml = fakeFile('events.xml', '<KeyFrames></KeyFrames>')
+    const xml = fakeFile('P1 (AOIs).xml', begazeAoiXml)
 
     void service.loadFiles(createFileList([csv, xml]))
 
@@ -140,21 +157,15 @@ describe('IngestService routing', () => {
     expect(service.status).toBe('error')
   })
 
-  it('event-only XML upload fails fast with the pinned message', async () => {
-    const { service, report, posted } = loadHarness()
-    const xml = fakeFile('events.xml', '<KeyFrames></KeyFrames>')
+  it('an AOI file alone, with no data loaded, asks for gaze data first and never reaches the worker', async () => {
+    const { service, deps, posted } = loadHarness()
+    const xml = fakeFile('P1 (AOIs).xml', begazeAoiXml)
 
     const result = await service.loadFiles(createFileList([xml]))
 
     expect(result).toBe(false)
-    expect(posted).toEqual([]) // never went near the worker
-    expect(report).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userMessage:
-          'Only XML/JSON event files were uploaded. These annotate eye-tracking data and must be uploaded together with it. Standalone event uploads need CSV event files.',
-      })
-    )
-    expect(service.status).toBe('error')
+    expect(posted).toEqual([])
+    expect(deps.toastState.addWarning).toHaveBeenCalledWith('Load gaze data first.')
   })
 
   it('event-only CSV upload builds a standalone event-only dataset on the main thread', async () => {
@@ -167,15 +178,12 @@ describe('IngestService routing', () => {
     expect(posted).toEqual([]) // never went near the worker
     expect(deps.engine.loadDataset).toHaveBeenCalledTimes(1)
     const data = deps.engine.loadDataset.mock.calls[0][0]
-    // Gaze analysis hides off `segmented: false`; events carry the dataset.
-    expect(data.capabilities).toEqual({
-      segmented: false,
-      spatial: false,
-      event: true,
-    })
-    expect(data.stimuli.data).toEqual([['Stim1']])
-    expect(data.participants.data).toEqual([['P1'], ['P2']])
-    expect(data.eventData.data[0].map((d: string[]) => d[0])).toEqual(['Blink'])
+    // No eye movements, so gaze analysis is not offered; every recording has events.
+    expect(keysOf(deps.engine.studyBits)).toEqual(['events'])
+    expect(data.evidence.recordings.map((r: { participant: number }) => r.participant)).toEqual([0, 1])
+    expect(data.stimuli.partName).toEqual(['Stim1'])
+    expect(data.participants.partName).toEqual(['P1', 'P2'])
+    expect(data.channels.partName).toEqual(['Blink'])
     // Starter metric library seeded on the main thread, like handleDone.
     expect(data.metricInstances.length).toBeGreaterThan(0)
     // The default grid is the one plot event-only data can feed.
@@ -199,9 +207,11 @@ describe('IngestService routing', () => {
       expect(posted.some(m => m.type === 'file')).toBe(true)
     })
 
+    // The worker posts the AOI table in its file form.
     const sentinelData = {
       sentinel: true,
-      capabilities: { segmented: true, spatial: false, event: false },
+      ...emptyLibraries(),
+      aois: writeAoiFile(AoiTable.empty(), medium => medium), media: MediaTable.empty(),
     }
     const classified = {
       type: 'csv',
@@ -214,30 +224,63 @@ describe('IngestService routing', () => {
     workerInstances[0].onmessage?.({
       data: {
         type: 'done',
-        result: { kind: 'dataset', data: sentinelData, settings: classified },
+        result: { kind: 'dataset', data: sentinelData, settings: classified, screens: [], files: [{ name: 'data.csv', bytes: csv.size }], bytesRead: csv.size },
       },
     })
 
     await expect(resultPromise).resolves.toBe(true)
     expect(service.status).toBe('ready')
-    expect(deps.engine.loadDataset).toHaveBeenCalledWith(sentinelData)
-    expect(deps.toastState.addSuccess).toHaveBeenCalledWith(
-      expect.stringMatching(/^Read data\.csv .* in /)
-    )
-    expect(service.metadata).toEqual(
+    expect(deps.engine.loadDataset).toHaveBeenCalledWith(expect.objectContaining({ sentinel: true, aois: expect.any(AoiTable) }))
+    // What was read and the first sanity check; no size, no duration.
+    expect(deps.toastState.addSuccess).toHaveBeenCalledWith('Read data.csv: 0 participants, 0 stimuli')
+    expect(service.reads).toEqual([
       expect.objectContaining({
         status: 'success',
         fileNames: ['data.csv'],
+        fileSizes: [csv.size],
+        bytesRead: csv.size,
         parseSettings: classified,
         gazePlotterVersion: expect.any(String),
         clientUserAgent: 'vitest',
-      })
-    )
+      }),
+    ])
     // Grid resets to the default layout (not empty).
     const gridArg = deps.grid.reset.mock.calls.at(-1)?.[0]
     expect(Array.isArray(gridArg)).toBe(true)
     expect(gridArg.length).toBeGreaterThan(0)
     expect(workerInstances[0].terminate).toHaveBeenCalledTimes(1)
+    // The current data is the record's own files and time: Import shows the read, never a workspace beside it.
+    expect(buildImportRecord(service.input, service.reads, [], []).opened).toBeNull()
+  })
+
+  it('names a folder once, by its name, and several entries by their count', async () => {
+    const { service, deps, posted, workerInstances } = loadHarness()
+    const done = (files: { name: string; bytes: number }[]) => ({
+      data: {
+        type: 'done',
+        result: {
+          kind: 'dataset',
+          data: { ...emptyLibraries(), aois: writeAoiFile(AoiTable.empty(), medium => medium), media: MediaTable.empty() },
+          settings: { type: 'begaze-folder', rowDelimiter: '\n', columnDelimiter: '\t', encoding: 'utf-8', userInputSetting: '', headerRowId: 0 },
+          screens: [],
+          files,
+          bytesRead: files.reduce((n, f) => n + f.bytes, 0),
+        },
+      },
+    })
+    const folder = service.loadFiles(createFileList([fakeFile('data.csv', gazeCsv)]))
+    await vi.waitFor(() => expect(posted.some(m => m.type === 'file')).toBe(true))
+    workerInstances[0].onmessage?.(done([{ name: 'BEGAZE/experiment.sql', bytes: 3 }, { name: 'BEGAZE/Events/P01', bytes: 4 }]))
+    await folder
+    expect(deps.toastState.addSuccess).toHaveBeenLastCalledWith('Read BEGAZE: 0 participants, 0 stimuli')
+    expect(buildImportRecord(service.input, service.reads, [], []).opened).toBeNull()
+
+    const several = service.loadFiles(createFileList([fakeFile('data.csv', gazeCsv)]))
+    await vi.waitFor(() => expect(workerInstances).toHaveLength(2))
+    await vi.waitFor(() => expect(posted.filter(m => m.type === 'file')).toHaveLength(2))
+    workerInstances[1].onmessage?.(done([{ name: 'BEGAZE/experiment.sql', bytes: 3 }, { name: 'a.csv', bytes: 1 }, { name: 'b.csv', bytes: 1 }]))
+    await several
+    expect(deps.toastState.addSuccess).toHaveBeenLastCalledWith('Read 3 files: 0 participants, 0 stimuli')
   })
 
   it('a quiet host load ends without a success toast; a user upload keeps it', async () => {
@@ -249,13 +292,16 @@ describe('IngestService routing', () => {
           type: 'done',
           result: {
             kind: 'dataset',
-            data: { capabilities: { segmented: true, spatial: false, event: false } },
+            data: { ...emptyLibraries(), aois: writeAoiFile(AoiTable.empty(), medium => medium), media: MediaTable.empty() },
             settings: { type: 'csv', rowDelimiter: '\n', columnDelimiter: ',', encoding: 'utf-8', userInputSetting: '', headerRowId: 0 },
+            screens: [],
+            files: [{ name: 'data.csv', bytes: 1 }],
+            bytesRead: 1,
           },
         },
       })
 
-    const host = service.loadFromHost(async () => [fakeFile('data.csv', gazeCsv) as unknown as File])
+    const host = service.loadFrom(async () => [fakeFile('data.csv', gazeCsv) as unknown as File], 'initial')
     await vi.waitFor(() => expect(posted.some(m => m.type === 'file')).toBe(true))
     finish(workerInstances[0])
     await host
@@ -267,6 +313,6 @@ describe('IngestService routing', () => {
     await vi.waitFor(() => expect(posted.filter(m => m.type === 'file')).toHaveLength(2))
     finish(workerInstances[1])
     await upload
-    expect(deps.toastState.addSuccess).toHaveBeenCalledWith(expect.stringMatching(/^Read own\.csv /))
+    expect(deps.toastState.addSuccess).toHaveBeenCalledTimes(1)
   })
 })

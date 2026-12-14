@@ -13,6 +13,8 @@ import { CsvRowParser } from './lib/rows/CsvRowParser'
 export const csvFormat = defineRowFormat({
   ids: ['csv'],
   displayName: 'CSV (time series)',
+  software: null,
+  brings: [],
   detect: probe => {
     const headerColumns = probe.headerRow.split(',')
     return headerColumns.includes('Time') &&

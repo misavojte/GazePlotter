@@ -8,6 +8,8 @@ import { OgamaRowParser } from './lib/rows/OgamaRowParser'
 export const ogamaFormat = defineRowFormat({
   ids: ['ogama'],
   displayName: 'OGAMA',
+  software: 'OGAMA',
+  brings: [],
   detect: probe =>
     probe.slice.includes('# Contents: Similarity Measurements of scanpaths.')
       ? 'ogama'

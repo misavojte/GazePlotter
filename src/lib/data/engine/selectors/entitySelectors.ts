@@ -1,111 +1,162 @@
-import { type BaseInterpretedDataType } from '$lib/data/types'
+import type { ColouredItemView, ItemView } from '$lib/data/types'
+import type { PartTable } from '$lib/data/parts/table'
+import { SHARED, type ShownMedium } from '$lib/data/media/table'
 import type { DataEngine } from '../dataEngine.svelte'
+import { mediumRange } from '$lib/data/aois/tracks'
+import { SOURCE_ACCEPTED_UNSEEN } from '$lib/data/aois/outlines'
 
 /**
- * Stimuli and participants are the same `[originalName, displayedName]`-row
- * table behind an order vector, so these two generics are the single definition
- * of "resolve display order" and "id → interpreted entity" for both axes; the
- * public per-axis selectors below are one-line bindings over them.
+ * The items of the named libraries as plots, metrics and exports read them:
+ * in the library's order, each by its id. Participants, stimuli and
+ * eye-movement types have lead ids (an item's id is its lowest row, see
+ * `$lib/data/parts/library`), so any row an outside record holds (a plot's
+ * stimulus, a selection member, a segment's type) resolves to its item.
  */
-type EntityTable = 'stimuli' | 'participants'
 
-const getEntityOrderVector = (
-  engine: DataEngine,
-  table: EntityTable
-): number[] => {
+const requireMeta = (engine: DataEngine) => {
   const meta = engine.metadata
   if (!meta) throw new Error('Data engine metadata not available')
-  const { orderVector, data } = meta[table]
-  return orderVector.length > 0
-    ? orderVector
-    : Array.from({ length: data.length }, (_, i) => i)
+  return meta
 }
 
-const getEntity = (
-  engine: DataEngine,
-  table: EntityTable,
-  id: number
-): BaseInterpretedDataType => {
-  const meta = engine.metadata
-  if (!meta) throw new Error('Data engine metadata not available')
-  const row = meta[table].data[id]
-  if (!row) {
-    throw new Error(
-      `${table === 'stimuli' ? 'Stimulus' : 'Participant'} with this id does not exist`
-    )
-  }
-  const originalName = row[0]
-  return { id, originalName, displayedName: row[1] ?? originalName }
+/** The item a row counts for (itself when it is not a row of the table). */
+export const itemOfRow = (table: PartTable, row: number): number =>
+  row >= 0 && row < table.partIds && table.isItem(table.partItem[row]) ? table.partItem[row] : row
+
+const viewOf = (table: PartTable, id: number): ItemView => ({ id, name: table.itemName[id] ?? '' })
+const colouredOf = (table: PartTable, id: number): ColouredItemView => ({ id, name: table.itemName[id] ?? '', color: table.itemColor[id] ?? '' })
+
+const itemOrThrow = (table: PartTable, row: number, what: string): number => {
+  const id = itemOfRow(table, row)
+  if (!table.isItem(id)) throw new Error(`${what} with this id does not exist`)
+  return id
 }
 
-const getStimuliOrderVector = (engine: DataEngine): number[] =>
-  getEntityOrderVector(engine, 'stimuli')
+/** The participant ids in plot order. */
+export const getParticipantOrderVector = (engine: DataEngine): number[] => Array.from(requireMeta(engine).participants.order)
 
-export const getParticipantOrderVector = (engine: DataEngine): number[] =>
-  getEntityOrderVector(engine, 'participants')
+/** The stimulus a row counts for. */
+export const getStimulus = (engine: DataEngine, id: number): ItemView => {
+  const table = requireMeta(engine).stimuli
+  return viewOf(table, itemOrThrow(table, id, 'Stimulus'))
+}
 
-export const getStimulus = (
-  engine: DataEngine,
-  id: number
-): BaseInterpretedDataType => getEntity(engine, 'stimuli', id)
-
-export const getParticipant = (
-  engine: DataEngine,
-  id: number
-): BaseInterpretedDataType => getEntity(engine, 'participants', id)
-
-export const getStimuli = (engine: DataEngine): BaseInterpretedDataType[] =>
-  getStimuliOrderVector(engine).map(id => getStimulus(engine, id))
-
-export const getAllParticipants = (
-  engine: DataEngine
-): BaseInterpretedDataType[] =>
-  getParticipantOrderVector(engine).map(id => getParticipant(engine, id))
+/** The participant a row counts for. */
+export const getParticipant = (engine: DataEngine, id: number): ItemView => {
+  const table = requireMeta(engine).participants
+  return viewOf(table, itemOrThrow(table, id, 'Participant'))
+}
 
 /**
- * Full entity list for the modification modal: every visible entity plus, right
- * after each surviving representative, the members it currently absorbs (their
- * tombstoned rows). Merged members are shown under the survivor's displayed
- * name, so an active merge renders as a displayed-name group the user can see
- * and split apart. The plain `getStimuli`/`getAllParticipants` selectors return
- * the visible order only; these add the tombstoned members back for editing.
+ * The stimulus item a held stimulus row counts for now. Plot settings hold
+ * rows: a join or own moves the row's item, and every read that keys on the
+ * item (its medium, its outlines, the picker, links between plots) resolves
+ * here.
  */
-const withMergedMembers = (
-  engine: DataEngine,
-  axis: 'stimulus' | 'participant'
-): BaseInterpretedDataType[] => {
-  const table: EntityTable = axis === 'stimulus' ? 'stimuli' : 'participants'
-  const order = getEntityOrderVector(engine, table)
-  const get = (id: number) => getEntity(engine, table, id)
-  const merges = (engine.metadata?.merges ?? []).filter(e => e.axis === axis)
-  if (merges.length === 0) return order.map(get)
+export const stimulusItemOf = (engine: DataEngine, row: number): number => (engine.metadata ? itemOfRow(engine.metadata.stimuli, row) : row)
 
-  const membersByRep = new Map<number, number[]>()
-  for (const e of merges) {
-    membersByRep.set(e.representativeId, [
-      ...(membersByRep.get(e.representativeId) ?? []),
-      ...e.members.map(m => m.id),
-    ])
-  }
+/** The participant item a held participant row counts for now. */
+export const participantItemOf = (engine: DataEngine, row: number): number => (engine.metadata ? itemOfRow(engine.metadata.participants, row) : row)
 
-  const out: BaseInterpretedDataType[] = []
-  for (const id of order) {
-    const survivor = get(id)
-    out.push(survivor)
-    // A merged member shares the survivor's logical identity, so it takes the
-    // survivor's displayed name here (self-healing if the survivor was renamed
-    // after merging) — that is what regroups it under the survivor.
-    for (const memberId of membersByRep.get(id) ?? []) {
-      out.push({ ...get(memberId), displayedName: survivor.displayedName })
+/**
+ * The shared medium of the stimulus a row counts for, with its mapping: the
+ * one its page shows and edits (a joined stimulus's is its lead row's).
+ * Null without one. Reactive through `mediaVersion`.
+ */
+export function stimulusMedium(engine: DataEngine, row: number): ShownMedium | null {
+  void engine.mediaVersion
+  const meta = engine.metadata
+  if (!meta) return null
+  const item = stimulusItemOf(engine, row)
+  return meta.media.shown(meta.media.mediumAt(item, SHARED), meta.media.mappingAt(item, SHARED))
+}
+
+/**
+ * How many of `participants` read, on a stimulus, outlines copied onto their
+ * video that nobody has looked at since (Copy to, or a shared video's outlines
+ * moved to each participant's own). Those count as drawn; a plot says so.
+ */
+export function uncheckedCopies(engine: DataEngine, row: number, participants: readonly number[]): number {
+  void engine.hitEpoch
+  const meta = engine.metadata
+  const cells = engine.cells
+  if (!meta || !cells) return 0
+  const item = stimulusItemOf(engine, row)
+  const tracks = meta.aois.tracks
+  const unchecked = new Map<number, boolean>()
+  let n = 0
+  for (const p of participants) {
+    if (cells.recording(item, p) < 0) continue
+    const m = cells.mediumOf(item, p)
+    let has = unchecked.get(m)
+    if (has === undefined) {
+      const [t0, t1] = mediumRange(tracks, m)
+      has = false
+      for (let i = t0; i < t1 && !has; i++) has = tracks[i].outline.source.includes(SOURCE_ACCEPTED_UNSEEN)
+      unchecked.set(m, has)
     }
+    if (has) n++
   }
-  return out
+  return n
 }
 
-export const getStimuliWithMerged = (
-  engine: DataEngine
-): BaseInterpretedDataType[] => withMergedMembers(engine, 'stimulus')
+/** The medium the cell of a stimulus row and a participant row reads (`CellView.medium`), or null. */
+export function mediumOfCell(engine: DataEngine, stimulus: number, participant: number): ShownMedium | null {
+  void engine.mediaVersion
+  const cells = engine.cells
+  const media = engine.metadata?.media
+  if (!cells || !media) return null
+  return media.shown(cells.mediumOf(stimulus, participant), cells.mappingOf(stimulus, participant))
+}
 
-export const getParticipantsWithMerged = (
-  engine: DataEngine
-): BaseInterpretedDataType[] => withMergedMembers(engine, 'participant')
+/**
+ * The one medium the cells of `participants` on a stimulus read (by default
+ * every participant), with its mapping; a participant not recorded there
+ * reads none and is passed over. Null when they read different media (each
+ * participant's own video), and a pooled plot then shows an empty screen in
+ * gaze coordinates. With no such cell, the stimulus's own
+ * ({@link stimulusMedium}).
+ */
+export function shownMedium(engine: DataEngine, row: number, participants?: readonly number[]): ShownMedium | null {
+  void engine.mediaVersion
+  const meta = engine.metadata
+  const cells = engine.cells
+  if (!meta || !cells) return stimulusMedium(engine, row)
+  const item = stimulusItemOf(engine, row)
+  let medium = -1
+  let mapping = -1
+  for (const p of participants ?? meta.participants.order) {
+    if (cells.recording(item, p) < 0) continue
+    const m = cells.mediumOf(item, p)
+    const g = cells.mappingOf(item, p)
+    if (medium === -1) {
+      medium = m
+      mapping = g
+    } else if (m !== medium || g !== mapping) return null
+  }
+  return medium === -1 ? stimulusMedium(engine, row) : meta.media.shown(medium, mapping)
+}
+
+export const getStimuli = (engine: DataEngine): ItemView[] => {
+  const table = requireMeta(engine).stimuli
+  return Array.from(table.order, id => viewOf(table, id))
+}
+
+export const getAllParticipants = (engine: DataEngine): ItemView[] => {
+  const table = requireMeta(engine).participants
+  return Array.from(table.order, id => viewOf(table, id))
+}
+
+/** Every eye-movement type in plot order. */
+export const getAllCategories = (engine: DataEngine): ColouredItemView[] => {
+  const meta = engine.metadata
+  if (!meta) return []
+  const table = meta.categories
+  return Array.from(table.order, id => colouredOf(table, id))
+}
+
+/** The eye-movement type a segment's category (a part id) counts for. */
+export const getCategory = (engine: DataEngine, category: number): ColouredItemView => {
+  const table = requireMeta(engine).categories
+  return colouredOf(table, itemOrThrow(table, category, 'Category'))
+}

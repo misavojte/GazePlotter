@@ -1,6 +1,6 @@
 # Scanpath
 
-A scanpath shows where one participant looked on a stimulus, and in what order. Each fixation is a circle at its position, sized by its duration, and a line joins consecutive fixations. When the stimulus has [reference media](/docs/workspace/stimuli-library/#reference-media) attached, the image or video is drawn behind the gaze data and its pixel size defines the coordinate space.
+A scanpath shows where one participant looked on a stimulus, and in what order. Each fixation is a circle at its position, sized by its duration, and a line joins consecutive fixations. The stimulus owns the coordinate space: the gaze coordinates it was recorded in. When it has a [picture or video](/docs/workspace/stimuli-library/#pictures-and-videos) attached, the file is drawn behind the gaze data where it is placed in that space.
 
 ![Scanpath card in the workspace: fixations of participant Astrid drawn over a frame of the Promo video stimulus, with the playback bar.](/docs/images/scanpath.webp)
 
@@ -17,11 +17,11 @@ A scanpath shows where one participant looked on a stimulus, and in what order. 
 - **Spatial trajectory**: see where a participant looked and trace the path they took through the stimulus.
 - **Duration density**: find regions of sustained visual processing by their larger fixation circles.
 - **Gaze over video**: play the scanpath with the video to see what was on screen at each fixation.
-- **Stimulus alignment**: with reference media attached, check whether fixations land on the expected regions of the image or video, and correct offsets with the [media alignment](/docs/workspace/stimuli-library/#aligning-media-on-fixations).
+- **Stimulus alignment**: with a picture or video attached, check whether fixations land on the expected regions, and correct an offset by [placing the file](/docs/workspace/stimuli-library/#pictures-and-videos) in the Stimuli Library.
 
 ## Reading the Plot
 
-- **Axes**: X and Y in gaze coordinates (the media's pixels when it is attached). Y grows downward, as on screen.
+- **Axes**: X and Y in the stimulus's gaze coordinates, whether or not a file is attached. Y grows downward, as on screen.
 - **Circles**: fixations, sized by duration.
 - **Color**: by default (**Time gradient**), a fixation's color shows when it began. The key at the bottom right maps the gradient to **Onset** time in seconds.
 - **Numbers and lines**: the fixation order. Where labels would overlap, the later fixation keeps its number.
@@ -50,17 +50,16 @@ Select the individual participant whose gaze trajectory you want to visualize. T
 ### Visualization
 - **Fixation color**: **Time gradient** samples each fixation's fill from a color scale by its onset within the shown fixations' time span; **Solid** uses one color, picked below. With **Time gradient**, the color scale picker below sets the gradient stops.
 - **Background**: How the stimulus image or video frame is drawn: *Full color* (default), *Grayscale*, *Dimmed grayscale*, or *None* (white within the stimulus outline). Shown only when the stimulus has an image or video.
-- **Show fixation order line**: Check to render connecting line segments (saccades) between sequential fixations.
-- **Show fixation numbers**: Check to print sequence indices (e.g. 1, 2, 3...) next to each fixation circle. Where labels would overlap, the later fixation keeps its number.
+- **Order line**: Check to render connecting line segments (saccades) between sequential fixations.
+- **Fixation numbers**: Check to print sequence indices (e.g. 1, 2, 3...) next to each fixation circle. Where labels would overlap, the later fixation keeps its number.
 - **Playback**:
   - **Trail length (ms)**: During playback, only fixations that began within the last N milliseconds stay on screen, fading as they age. Leave it empty (**All**) to keep everything since the start.
-  - **Speed**: Playback rate relative to recording time, from 0.25x to 2x. Plots played together run at the rate of the one that started them.
+  - **Playback speed**: Playback rate relative to recording time, from 0.25x to 2x. Plots played together run at the rate of the one that started them.
 
 ### Time range
-Limits the scanpath to fixations overlapping the range. Fixation numbers stay those of the whole recording, and the play bar spans the range.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- With an event, the range is this participant's own window in their recording, and the play bar spans it. When their trial lacks the event, there is no window and the plot says so, for example *No participant has a time window here: no Task start*.
+Limits the scanpath to fixations overlapping the range. Fixation numbers stay those of the whole recording.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- The play bar spans the range. On *Every* it runs over the time within the occurrences, with a tick where each next occurrence starts.
 
 ### Export
 Located at the bottom of the Pane:
@@ -69,7 +68,7 @@ Located at the bottom of the Pane:
 
 ## Playback
 
-A control bar below the plot animates the scanpath over recording time: fixations appear as their onset passes, and each circle inflates over its own dwell. With a video reference medium the video plays in step with the clock, so frames and fixations stay synchronized; set **Video starts at** in the media's settings when the video does not start with the recording.
+A control bar below the plot animates the scanpath over recording time: fixations appear as their onset passes, and each circle inflates over its own dwell. With a video reference medium the video plays in step with the clock, so frames and fixations stay synchronized; set the video's **starts at** in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos) when the video does not start with the recording.
 
 - **Play / Pause**: Also **Space** while the pointer is over the plot.
 - **Show all fixations**: Returns to the full static picture. A finished run holds its last frame until you press it.

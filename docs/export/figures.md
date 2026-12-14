@@ -6,29 +6,26 @@ The figure export renders workspace plots as publication-ready PNG or JPG images
 
 The same dialog opens from three places; they differ only in which figures are preselected.
 
-- **Export** in the header, then **Figures (PNG, JPG)** under **Figures and data**: preselects all plots, or the current workspace selection if one exists. The card appears only when the workspace contains at least one plot.
+- **Export** in the header, then **Figures…** under **Figures and data**: preselects all plots, or the current workspace selection if one exists. The entry appears only when the workspace contains at least one plot.
 - **Download plot** in a plot's pane: preselects that plot.
 - **Download plots** in the bulk pane (several plots selected): preselects the selection.
 
 To paste one figure straight into slides or a document, select the plot and press `Ctrl+C` (`Cmd+C` on Mac), or right-click it and choose **Copy as image**: it puts the figure on the clipboard as a PNG at twice screen resolution with the default 20 px margin, no dialog.
 
-## Choose Figures
+## Steps
 
-The first step lists every plot in the workspace in reading order (top to bottom, left to right). Each entry shows the plot type and its subtitle (stimulus, participant selection) to distinguish same-type plots.
+The dialog works as described in [Steps](/docs/export/#steps) and [Pick Lists](/docs/export/#pick-lists).
 
-- **Select All** / **Deselect All** toggle the whole list; long lists gain a search field. Right-click an item for **Select only this** or **Select all but this**.
+- **Figures**: every plot in the workspace in reading order (top to bottom, left to right), each with its subtitle (stimulus, participant selection) as its second line to tell same-type plots apart.
+- **Output**: answered as, for example, `PNG, 300 DPI, 20 px margin`. After an export, the dialog reopens with that export's format, margin and resolution, remembered in this browser.
+  - **Image format**: PNG (lossless, recommended) or JPG.
+  - **Margin / px**: uniform white margin carved out of each figure, applied to all figures; 20 px by default.
+  - **Resolution / DPI**: free entry from 72 DPI, 300 by default, with preset buttons **96 DPI, screen**, **150 DPI**, **300 DPI, print**, and **600 DPI**.
+- **Check and export**: where the dialog opens. It says what will be written, for example `The figure downloads as a PNG image.` or `3 figures download as one ZIP of PNG images.`, then shows each selected figure exactly as it will export, scaled to fit the dialog; with several figures, arrows page through the set. The caption states the real output size, in pixels and in physical print size at the chosen resolution, for example `2500 × 1563 px, 21.2 × 13.2 cm at 300 DPI`.
 
-## Configure the Output
+Each figure is exported at its current workspace size and aspect ratio; the resolution only scales the output pixel density (96 DPI equals on-screen size). To change a figure's exported size or proportions, resize the plot in the workspace.
 
-- **Image format**: PNG (lossless, recommended) or JPG.
-- **Resolution / DPI**: free entry from 72 DPI, with presets for 96 (screen), 150, 300 (print), and 600 DPI. The default is 300 DPI; after an export, the dialog reopens with that export's format, margin and resolution, remembered in this browser.
-- **Margin / px**: uniform white margin carved out of each figure, applied to all figures. The default is 20 px.
-
-Each figure is exported at its current workspace size and aspect ratio; the resolution setting scales the output pixel density (96 DPI equals on-screen size). To change a figure's exported size or proportions, resize the plot in the workspace.
-
-## Preview
-
-The third step shows each selected figure exactly as it will export, scaled to fit the dialog. With several figures selected, arrows page through the set. The caption below the preview states the real output size, in pixels and in physical print size at the chosen resolution, for example `2500 × 1563 px · 21.2 × 13.2 cm at 300 DPI`.
+The export button reads **Export figure** for one figure and, for example, **Export 5 figures** for several.
 
 ## Download Contents
 

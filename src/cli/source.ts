@@ -1,16 +1,15 @@
 /**
- * The trust record: what a study was read from, in the app's `FileMetadataType`
- * shape, plus the bytes the parser took in. Sizes come from the file system and
- * `bytesRead` from the parser, so a short read shows as a difference; a size
- * from the reader itself would agree with whatever it read (a 7.8 GiB file once
- * read as its first 3.8).
+ * The trust record: what a study was read from, one `FileMetadataType` per
+ * read as the app keeps them: the files read with their sizes from the file
+ * system, and `bytesRead` from the parser, so a short read shows as a
+ * difference (`shortfall`).
  */
 import type { FileMetadataSuccessType, FileMetadataType, ParseSettings } from '$lib/data/ingest/types'
 import type { DatasetSource } from '$lib/data/types'
-import { formatFileSize, sumFileSizes } from '$lib/shared/format'
+import { sumFileSizes } from '$lib/shared/format'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 
-/** The app's parse record plus what the command line adds. `files` are the gaze recordings. */
+/** The app's parse record, as the command line writes it. `files` are the files read. */
 export function fileMetadata(parsed: {
   files: { name: string; bytes: number }[]
   settings: ParseSettings
@@ -32,24 +31,8 @@ export function fileMetadata(parsed: {
   }
 }
 
-/** Why the read cannot be trusted (parser took in other than the files' size), or `null`. */
-export function shortfall(meta: FileMetadataType): string | null {
-  if (meta.status !== 'success' || meta.bytesRead === undefined) return null
-  const expected = sumFileSizes(meta.fileSizes)
-  if (meta.bytesRead === expected) return null
-  return (
-    `read ${formatFileSize(meta.bytesRead)} (${meta.bytesRead} bytes) of ${formatFileSize(expected)} (${expected} bytes) in ${meta.fileNames.join(', ')}: ` +
-    (meta.bytesRead < expected ? 'the files were not read to their end' : 'more was read than the files hold')
-  )
-}
-
-/** The `inspect` source block. `read.complete` is false when the parser took in other than the files' size. */
-export function sourceBlock(
-  meta: FileMetadataType | null,
-  inputs: DatasetSource['inputs'] | undefined,
-  excluded: { trialsWithoutFixation: number; malformedTrials: number }
-) {
-  if (meta === null) return undefined
+/** One read in the `inspect` source block. `read.complete` is false when the parser took in other than the files' size. */
+function readBlock(meta: FileMetadataType, inputs: DatasetSource['inputs'] | undefined) {
   const read = meta.status === 'success' ? meta : null
   const sum = sumFileSizes(meta.fileSizes)
   const hashes = meta.fileNames.map(name => inputs?.find(input => input.name === name)?.sha256)
@@ -71,10 +54,25 @@ export function sourceBlock(
       ...(read ? { ms: Math.round(read.parseDuration) } : {}),
       by: meta.clientUserAgent,
     },
-    excluded: {
-      trialsWithoutFixation: excluded.trialsWithoutFixation,
-      ...(excluded.malformedTrials > 0 ? { malformedTrials: excluded.malformedTrials } : {}),
-      ...(read?.warnings?.length ? { warnings: read.warnings } : {}),
-    },
+    ...(read?.warnings?.length ? { warnings: read.warnings } : {}),
+  }
+}
+
+/**
+ * The `inspect` source block, always the same keys: each read the study was
+ * made from, oldest first (none for a raw export), what the study left out,
+ * and which AOIs share fixations now (`overlapReport`, worked out from the
+ * current AOIs, never saved).
+ */
+export function sourceBlock(
+  reads: readonly FileMetadataType[],
+  inputs: DatasetSource['inputs'] | undefined,
+  excluded: { trialsWithoutFixation: number; malformedTrials: number },
+  overlaps: string[]
+) {
+  return {
+    reads: reads.map(meta => readBlock(meta, inputs)),
+    excluded: { trialsWithoutFixation: excluded.trialsWithoutFixation, malformedTrials: excluded.malformedTrials },
+    overlaps,
   }
 }

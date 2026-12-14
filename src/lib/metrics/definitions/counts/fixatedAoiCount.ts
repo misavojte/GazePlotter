@@ -23,8 +23,9 @@ defineMetric({
   windowMembership: 'all',
   accumulation: 'stateful',
   init: ({ slots }) => new Uint8Array(slots.totalSlots),
-  onFixation: (acc, { slots }) => {
-    for (let i = 0; i < slots.length; i++) acc[slots[i]] = 1
+  onFixation: (acc, { slots }, { slots: info }) => {
+    // AOI slots only: No AOI and Outside are not AOIs.
+    for (let i = 0; i < slots.length; i++) if (slots[i] < info.noAoiSlot) acc[slots[i]] = 1
   },
   finalize: acc => {
     let count = 0

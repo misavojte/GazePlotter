@@ -10,6 +10,8 @@ import { CsvSegmentedDurationRowParser } from './lib/rows/CsvSegmentedDurationRo
 export const csvSegmentedDurationFormat = defineRowFormat({
   ids: ['csv-segmented-duration'],
   displayName: 'CSV (segmented, duration)',
+  software: null,
+  brings: [],
   detect: probe =>
     probe.slice.includes('timestamp') &&
     probe.slice.includes('duration') &&

@@ -4,7 +4,12 @@
  * frame is `stimulusSpace.ts`.
  */
 import { commonIs, type SectionField } from '$lib/plots/definePlot'
-import type { StimulusMedia } from '$lib/data/types'
+import type { MediaKind } from '$lib/data/media/stimulusMedia'
+import { shownMedium } from '$lib/data/engine/selectors/entitySelectors'
+import { getParticipantsIds } from '$lib/data/engine/selectors/selectionSelectors'
+import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import type { ShownMedium } from '$lib/data/media/table'
+import type { ParticipantScope } from '$lib/data/types'
 import { strokeCrispRect } from './canvasUtils'
 import { GRIDLINE_PRIMARY } from './const'
 
@@ -60,27 +65,29 @@ export function drawStimulusBackground(
   ctx.restore()
 }
 
-/** How far (ms) a parked video's frame may sit from the drawn moment: a frame at 20 fps. */
-const FRAME_TOLERANCE_MS = 50
-
 /**
- * A video is drawn only under the moment shown, never under everything. On a
- * clock the clock seeks the element there; without one (export) only when the
- * shared element already shows that frame (`frameAt`, recording ms), as another
- * clock or a running playback may have moved it. Otherwise white.
+ * A video is drawn only under the moment shown, never under everything: its
+ * frame at that moment (the player hands no other). An image is always drawn.
  */
-export function mediaBackground(
-  mode: StimulusBackground,
-  s: { isVideo: boolean; playTime: number | null; onClock: boolean; frameAt: number | null }
-): StimulusBackground {
-  if (!s.isVideo) return mode
-  if (s.playTime === null) return 'none'
-  if (s.onClock) return mode
-  return s.frameAt !== null && Math.abs(s.frameAt - s.playTime) <= FRAME_TOLERANCE_MS ? mode : 'none'
+export function mediaBackground(mode: StimulusBackground, s: { isVideo: boolean; playTime: number | null }): StimulusBackground {
+  return s.isVideo && s.playTime === null ? 'none' : mode
 }
 
-/** The Background pane field, shown while every edited plot's stimulus has a medium of `kinds`. */
-export function stimulusBackgroundField(kinds: readonly StimulusMedia['kind'][]): SectionField {
+/**
+ * The medium a plot shows: its one participant's (`participantId`), or the
+ * one its participants share. Null on a pooled plot of each participant's
+ * own video, which shows an empty screen.
+ */
+export function plotMedium(
+  engine: DataEngine,
+  s: { stimulusId?: number; participantId?: number } & ParticipantScope
+): ShownMedium | null {
+  const stimulusId = s.stimulusId ?? 0
+  return shownMedium(engine, stimulusId, typeof s.participantId === 'number' ? [s.participantId] : getParticipantsIds(engine, s, stimulusId))
+}
+
+/** The Background pane field, shown while every edited plot's medium is of `kinds`. */
+export function stimulusBackgroundField(kinds: readonly MediaKind[]): SectionField {
   return {
     kind: 'enum',
     key: 'background',
@@ -93,8 +100,8 @@ export function stimulusBackgroundField(kinds: readonly StimulusMedia['kind'][])
     ],
     // Every edited plot must show a medium, or the control would be dead on some.
     showWhen: commonIs((s, ctx) => {
-      const kind = ctx.engine.metadata?.stimuliMedia?.[s.stimulusId ?? 0]?.kind
-      return kind !== undefined && kinds.includes(kind)
+      const kind = plotMedium(ctx.engine, s)?.kind
+      return !!kind && kinds.includes(kind)
     }, true),
   }
 }

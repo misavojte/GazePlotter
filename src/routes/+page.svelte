@@ -2,19 +2,19 @@
   import {
     GazePlotter,
     fromUrl,
-    hostTooltipAction,
+    hostContextMenuAction,
     withShortcut,
+    allowFileDrag,
+    unclaimedDrop,
     type GazePlotterSession,
     type WorkspaceActions,
   } from '$lib'
   import { base } from '$app/paths'
-  import { beforeNavigate } from '$app/navigation'
+  import { beforeNavigate, pushState } from '$app/navigation'
+  import { page } from '$app/state'
   import { browser } from '$app/environment'
-  import { onMount } from 'svelte'
-  import Upload from 'lucide-svelte/icons/upload'
-  import Download from 'lucide-svelte/icons/download'
-  import FileText from 'lucide-svelte/icons/file-text'
-  import { Header, HeaderAction, StatusBar } from './components'
+  import { onMount, untrack } from 'svelte'
+  import { StatusBar, StudyMenu } from './components'
   import { announceVersionOnce } from './versionNotice'
   import { cachedLoader } from './cachedLoader'
   import { registerServiceWorker } from './serviceWorker'
@@ -27,26 +27,67 @@
   const dataUrl = browser
     ? new URL(window.location.href).searchParams.get('dataUrl')
     : null
-  const load = dataUrl
-    ? fromUrl(dataUrl)
-    : cachedLoader(demoUrl, 'demo.gazeplotter')
+  const demo = cachedLoader(demoUrl, 'demo.gazeplotter')
+  const load = dataUrl ? fromUrl(dataUrl) : demo
+  // Import offers the demo again once other data has replaced it.
+  const examples = [{ name: 'Demo study', load: demo }]
 
   let gazePlotterRef = $state<{
     getSession: () => GazePlotterSession
     getActions: () => WorkspaceActions
   }>()
   const workspaceActions = $derived(gazePlotterRef?.getActions())
-  const tooltip = hostTooltipAction(() => gazePlotterRef?.getSession())
+  const contextMenu = hostContextMenuAction(() => gazePlotterRef?.getSession())
   const saveStatus = {
     unsaved: 'Unsaved changes',
     saved: 'All changes saved',
     new: 'Not saved to a file yet',
   }
   const saveIndicator = $derived(workspaceActions?.saveIndicator ?? null)
-  const exportHint = $derived(
-    `${withShortcut('Save the workspace', 'save')}, or export figures and data` +
-      (saveIndicator ? `. ${saveStatus[saveIndicator]}` : '')
+
+  // The study menu names what is open: the user's file, or the demo.
+  const studyName = $derived.by(() => {
+    const session = gazePlotterRef?.getSession()
+    if (!session?.ingest.isUserDataset) return 'Demo study'
+    return session.workspaceFile.suggestedName
+  })
+  const participantCount = $derived(
+    gazePlotterRef?.getSession().engine.metadata?.participants.order.length ?? null
   )
+
+  // Browser history follows the layers over the workspace (the library
+  // panel, dialogs): opening one adds an entry, so Back (the button, the
+  // phone gesture) closes the frontmost layer instead of leaving the app.
+  // Closing one in the app takes its entry back off.
+  let shownLayers = 0
+  $effect(() => {
+    const layers = workspaceActions?.openLayers ?? 0
+    untrack(() => {
+      const entry = page.state.layers ?? 0
+      if (layers > shownLayers && layers > entry) pushState('', { layers })
+      else if (layers < shownLayers && entry > layers) history.go(-(entry - layers))
+      shownLayers = layers
+    })
+  })
+  $effect(() => {
+    const entry = page.state.layers ?? 0
+    untrack(() => {
+      const actions = workspaceActions
+      if (!actions) return
+      // Back went below what is open: close layers down to the entry. A
+      // layer that refuses (unsaved edits that cannot be saved) gets its
+      // entry back.
+      while (actions.openLayers > entry) {
+        const before = actions.openLayers
+        actions.closeLayer()
+        if (actions.openLayers === before) {
+          pushState('', { layers: before })
+          break
+        }
+      }
+      shownLayers = actions.openLayers
+    })
+  })
 
   // The user's own dataset names the tab, marked while it has unsaved work;
   // the demo and the server render keep the site title.
@@ -68,7 +109,7 @@
     if (session.ingest.status !== 'ready' || session.ingest.isUserDataset) return
     demoAnnounced = true
     session.toastState.addInfo(
-      `This is demo data. Drop your own files anywhere, or ${withShortcut('use Import', 'open')}.`
+      `This is demo data. Drop your own files anywhere, or ${withShortcut('choose them', 'open')}.`
     )
   })
 
@@ -127,42 +168,23 @@
   />
 </svelte:head>
 
-<!-- The homepage is the app: the compact site bar over one canvas filling
-     the rest of the screen, closed by the credit strip. GazePlotter is just the field; the bar drives it
-     through getActions(). With nothing around it to scroll, the wheel pans. -->
-<svelte:window onbeforeunload={handleBeforeUnload} onkeydown={handleHelpKey} />
+<!-- The homepage is the app: one field filling the screen, with the study
+     menu at its top left and the credits in its bottom-left corner, both
+     floating over it. The menu drives it through getActions(). With
+     nothing around it to scroll, the wheel pans. -->
+<!-- A file dropped anywhere loads like one dropped on the workspace; the
+     browser never opens it in place of the app. -->
+<svelte:window
+  onbeforeunload={handleBeforeUnload}
+  onkeydown={handleHelpKey}
+  ondragover={allowFileDrag}
+  ondrop={event => {
+    void unclaimedDrop(event)?.then(files => workspaceActions?.loadFiles(files))
+  }}
+/>
 
-<Header {tooltip}>
-  {#snippet actions()}
-    <HeaderAction
-      label="Import"
-      hint={`${withShortcut('Load eye-tracking data or a saved workspace', 'open')}: Tobii, SMI, Gazepoint and more`}
-      {tooltip}
-      icon={Upload}
-      disabled={!workspaceActions?.canImport}
-      onclick={() => workspaceActions?.openImport()}
-    />
-    <HeaderAction
-      label="Export"
-      hint={exportHint}
-      {tooltip}
-      icon={Download}
-      badge={saveIndicator}
-      badgeLabel={saveIndicator ? saveStatus[saveIndicator] : ''}
-      disabled={!workspaceActions?.canExport}
-      onclick={() => workspaceActions?.openExport()}
-    />
-    <HeaderAction
-      label="Metadata"
-      hint="Source, parsing and dataset details"
-      {tooltip}
-      icon={FileText}
-      disabled={!workspaceActions?.canShowMetadata}
-      onclick={() => workspaceActions?.openMetadata()}
-    />
-  {/snippet}
-</Header>
 <main class="app">
+  <h1 class="sr-only">GazePlotter</h1>
   <!-- Without JavaScript the loading card would spin forever; the guide works without it. -->
   <noscript>
     <p class="noscript">
@@ -173,24 +195,34 @@
   <!-- The demo toast already says it loaded; a shared link keeps the success toast. -->
   <GazePlotter
     {load}
-    options={{ quietInitialLoad: !dataUrl }}
+    options={{ quietInitialLoad: !dataUrl, examples }}
     bind:this={gazePlotterRef}
     gestures="canvas"
-  />
+  >
+    {#snippet lead()}
+      <StudyMenu
+        name={studyName}
+        participants={participantCount}
+        actions={workspaceActions}
+        {contextMenu}
+        saveLabel={saveIndicator ? saveStatus[saveIndicator] : ''}
+      />
+    {/snippet}
+    {#snippet corner()}
+      <StatusBar />
+    {/snippet}
+  </GazePlotter>
 </main>
-<StatusBar />
 
 <style>
   /* Everything under the bar. A length, not 100%: the component's root has
      no height of its own for a percentage to resolve against. */
+  /* The field is the whole screen; the app's chrome floats over it. */
   .app {
-    --app-height: calc(
-      100dvh - var(--site-header-height) - var(--site-statusbar-height)
-    );
-    height: var(--app-height);
+    height: 100dvh;
     overflow: hidden;
-    --gp-workspace-height: var(--app-height);
-    --gp-toaster-bottom: calc(var(--site-statusbar-height) + 8px);
+    --gp-workspace-height: 100dvh;
+    --gp-toaster-bottom: 40px;
   }
 
   .noscript {

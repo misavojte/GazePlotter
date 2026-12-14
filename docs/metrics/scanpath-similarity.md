@@ -14,17 +14,20 @@ All scanpath similarity metrics produce a participant-by-participant grid: one s
 
 To compare scanpaths, GazePlotter converts each participant's fixation sequence into an AOI-letter string:
 - Each active AOI is mapped to a unique letter (the first AOI becomes 'A', the second 'B', and so on).
-- Fixations that do not land within any active AOI are encoded using a special hash character (`#`).
+- Each fixation takes the letter of the AOI it stayed in longest. A fixation that passes from one AOI to the next takes the one it stayed in longer, and on an exact tie the one it entered first. When its time in no AOI is longer than its time in any one of them, it is a fixation in no AOI.
+- A fixation in No AOI is written `-`, and one Outside the stimulus `+` ([definition](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)). **Fixations in no AOI** decides which of them stay in the string.
+- A scanpath needs one AOI per fixation. When two active AOIs share fixations on the stimulus, the metric draws no value: the plot names the two AOIs and how many fixations they share, and points to a saved AOI selection where no two AOIs share fixations, or asks you to show them in separate plots with a selection.
 
 ## Metrics
 
 **Levenshtein similarity** and **Needleman-Wunsch similarity** compare the scanpath strings of every pair of participants. Each resulting matrix is symmetric (similarity from participant i to j equals j to i) and has a diagonal of 1.0 (every participant is identical to themselves). A pair where **both** scanpaths are empty (no fixations in the analyzed range) carries no value, and so does the diagonal cell of a participant with an empty scanpath: the matrix renders those cells as missing, and such pairs never form edges or cliques in the ScanGraph view. A pair where only one scanpath is empty scores 0, as the formulas define.
 
-Both have one parameter:
+Both have two parameters:
 
 1. **Collapse consecutive AOIs**:
    - **Off** (default): Consecutive fixations inside the same AOI are preserved. A participant who fixates AOI A three times before moving to B is encoded as "AAAB".
    - **On**: Consecutive identical AOI entries are collapsed into a single letter ("AAAB" → "AB"). This removes duration-based variance, isolating the analysis to focus purely on the structural order of visited regions.
+2. **Fixations in no AOI** (default *Skip Outside the stimulus*; see [Fixations in no AOI](/docs/metrics#fixations-in-no-aoi)): *Keep* writes both symbols, *Skip Outside the stimulus* leaves out fixations off the picture or video, and *Skip* leaves out every fixation in no AOI. Fixations are left out before collapsing, so A, a fixation in no AOI, A collapses to A under *Skip*.
 
 ### Levenshtein Similarity
 Calculates the minimum edit distance (insertions, deletions, and substitutions) required to transform one scanpath string into the other. The score is normalized by the maximum length of the two scanpaths:
@@ -36,7 +39,7 @@ A dynamic programming algorithm for global sequence alignment. It scores alignme
 
 `Similarity = Alignment Score / max(Length_1, Length_2)`
 
-This is the similarity parameter *p* of the ScanGraph method (Doležalová & Popelka, 2016; see [Reference](#reference)), so thresholds chosen here are directly comparable with results from the standalone ScanGraph tool.
+This is the similarity parameter *p* of the ScanGraph method (Doležalová & Popelka, 2016; see [Reference](#reference)), so thresholds chosen here carry over to the standalone ScanGraph tool when it reads the same strings. The [ScanGraph export](/docs/export/scangraph) writes the strings this metric compares when its **Fixations in no AOI** and **String form** match the metric's settings.
 
 ### Transition Similarity
 Compares the mix of AOI transitions two participants made, using the counts of the [Transitions](/docs/metrics/transitions) metric. The score is the cosine of the two count matrices:
@@ -46,6 +49,7 @@ Compares the mix of AOI transitions two participants made, using the counts of t
 1 means the same mix of transitions, 0 means none in common. Only the mix counts, not how many transitions or when. Also in GazeAlytics (Chen et al., 2023).
 
 1. **Count mode**: *Visit changes* (default) counts moves between AOIs. *Fixation pairs* also counts staying in an AOI, which pulls the score towards dwell.
+2. **Fixations in no AOI** (default *Keep*), as in [Transitions](/docs/metrics/transitions#parameters). A cell without a value in one of the two matrices, such as one in the row or column of an entry taken out, is left out of the cosine.
 
 A participant without transitions has no value.
 

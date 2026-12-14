@@ -1,7 +1,7 @@
 /**
- * Where a windowed value may be PAINTED, for one participant's series. Pure —
- * no engine — so every gap and edge case is unit-testable; the fabrications
- * this file exists to prevent were invisible from the transformer.
+ * Where a windowed value may be PAINTED, for one participant's series. Pure,
+ * no engine, so every gap and edge case is unit-testable: no value is painted
+ * over time it was not measured on.
  *
  * Both branches answer one question: over which ms is this value a supportable
  * statement? Cells are sorted and DISJOINT within a participant, which
@@ -60,9 +60,9 @@ function voronoiBoundaries(centers: Float64Array): {
  *
  * The narrowing is internal to the clip: `windowStartMs`/`windowEndMs` stay the
  * WINDOW, so the hover band is the same width everywhere. Dense series and epoch
- * (`step === windowSize`) are byte-identical to the pre-narrowing behaviour. With
- * `step > windowSize` a cell is now its own window instead of a step-wide slice
- * spilling outside it, so the unmeasured time between windows stays unpainted.
+ * (`step === windowSize`) paint step-wide slices. With `step > windowSize` a
+ * cell is its own window, never a step-wide slice spilling outside it, so the
+ * unmeasured time between windows stays unpainted.
  *
  * EVERY surviving window gets a cell. Dropping one would hide a measurement no
  * other window made, and would take it out of the colour scale too.
@@ -102,10 +102,10 @@ export function timeWindowSpans(
     })
   }
 
-  // A RUN of consecutive surviving windows is resolved together. Per-cell
-  // resolution starved later windows: an early cell claimed ground, the next
-  // several fell behind it and were dropped, and a measurement no other window
-  // could make disappeared from the plot AND from the colour scale.
+  // A RUN of consecutive surviving windows is resolved together, never cell by
+  // cell: an early cell claiming ground must not push later ones out, which
+  // would drop a measurement no other window made from the plot AND the colour
+  // scale.
   let notBefore = -Infinity
   let i = 0
   while (i < N) {

@@ -2,25 +2,14 @@ import { countText, listNames } from '$lib/shared/format'
 
 /**
  * The line the Add events dialog opens with: how many files, how many match
- * the loaded stimuli, which do not, and which are assigned in the next step
- * (XML/JSON files name no stimulus, so they cannot match on their own).
+ * the loaded stimuli, and which do not.
  * "3 event files: 2 match loaded stimuli, 1 does not (extra.csv)."
  */
-export function describeEventFiles({
-  matched,
-  unmatched,
-  toMap,
-}: {
-  matched: string[]
-  unmatched: string[]
-  toMap: string[]
-}): string {
-  const total = matched.length + unmatched.length + toMap.length
+export function describeEventFiles({ matched, unmatched }: { matched: string[]; unmatched: string[] }): string {
+  const total = matched.length + unmatched.length
   // One file is "the event file", not "1 event file: 1 matches".
   if (total === 1) {
-    if (matched.length) return 'The event file matches loaded stimuli.'
-    if (unmatched.length) return `The event file (${unmatched[0]}) matches no loaded stimulus.`
-    return 'The event file is assigned to a stimulus in the next step.'
+    return matched.length ? 'The event file matches loaded stimuli.' : `The event file (${unmatched[0]}) matches no loaded stimulus.`
   }
   const parts: string[] = []
   if (matched.length > 0)
@@ -34,9 +23,5 @@ export function describeEventFiles({
         : one ? 'matches no loaded stimulus' : 'match no loaded stimulus'
     parts.push(`${unmatched.length} ${verb} (${listNames(unmatched)})`)
   }
-  if (toMap.length > 0)
-    parts.push(
-      `${toMap.length} ${toMap.length === 1 ? 'is' : 'are'} assigned to a stimulus in the next step`
-    )
   return `${countText(total, 'event file')}: ${parts.join(', ')}.`
 }

@@ -1,6 +1,7 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { ParticipantScope } from '$lib/data/types'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 
 export type MetricCorrelationView = 'heatmap' | 'splom'
 
@@ -66,4 +67,6 @@ export interface MetricCorrelationResult extends TimelineRangeSettings {
   leftOut?: LeftOut
   /** True when fewer than 2 enabled metric instances exist / resolve. */
   noMetric?: boolean
+  /** A picked metric needs one AOI per fixation and the shown AOIs share some on the stimulus. */
+  refusal?: PlotPlaceholderContent
 }

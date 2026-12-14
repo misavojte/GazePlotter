@@ -24,13 +24,10 @@ import {
   PLOT_LEGEND_GAP,
 } from '$lib/plots/shared/const'
 import { timeCursor, type TimeAxis } from '$lib/plots/shared/cursorMarks'
-import {
-  METRIC_MISSING_MESSAGE,
-  cannotFitPlaceholder,
-} from '$lib/plots/shared/drawCanvasPlaceholder'
+import { cannotFitPlaceholder } from '$lib/plots/shared/drawCanvasPlaceholder'
 import type { FrameAxes, FrameHit, GradientLegendSlot } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef } from '$lib/plots/shared/kit'
-import { formatCompact, windowRow } from '$lib/plots/shared/labels'
+import { formatCompact, binRow } from '$lib/plots/shared/labels'
 import {
   LEGEND_CONFIG,
   calculateFlatLegendHeight,
@@ -44,17 +41,20 @@ import {
   paintRowCells,
 } from '$lib/plots/shared/plotArea'
 import { centeredTicksFor, timelineTicksFor } from '$lib/plots/shared/ticks'
-import { RIDGELINE_CONTENT_FILL } from '../const'
+import { paintJoinTicks } from '$lib/plots/shared/timelineUtils'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '../types'
 import {
   computeAoiStreamYAxis,
   createRenderBuckets,
+  ownScaleMax,
   resolveHeatRange,
   transformStreamDataToCoordinates,
+  type AoiStreamScale,
 } from './layout'
 import { drawCatmullRom } from './path'
 import type { AoiStreamInput } from './view'
-import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
+import { noRangePlaceholder } from '$lib/plots/shared/timeRange'
+import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
 
 type Alignment = NonNullable<AoiStreamPlotSettings['alignment']>
 
@@ -72,6 +72,25 @@ const MIN_STREAM_HEIGHT = 40
  */
 const bucketsOf = memoByRef(createRenderBuckets)
 
+/** The scale the plot draws to: a sync group's where it exceeds the plot's own, else its own. */
+function scaleOf(input: AoiStreamInput, alignment: Alignment): AoiStreamScale {
+  return {
+    max: input.groupMax ?? ownScaleMax(input.data, alignment),
+    topPeak: input.groupTopPeak ?? input.data.topPeak,
+  }
+}
+
+/**
+ * The ridgeline scale bar's value: the largest 1, 2 or 5 times a power of ten
+ * up to `limit` (the scale max, or less where the frame is short).
+ */
+function scaleBarValue(limit: number): number {
+  if (!(limit > 0)) return 0
+  const power = 10 ** Math.floor(Math.log10(limit))
+  const step = [5, 2, 1].find(m => m * power <= limit * (1 + 1e-9)) ?? 1
+  return Number((step * power).toPrecision(12))
+}
+
 /**
  * Left edge per mode: mirrored value ticks + title (stream/distribution), the
  * scale-bar strip + title (ridgeline), or AOI row labels (heatmap; its metric
@@ -81,6 +100,7 @@ const bucketsOf = memoByRef(createRenderBuckets)
 function streamAxes(
   data: AoiStreamPlotResult,
   alignment: Alignment,
+  scale: AoiStreamScale,
   heatmapAoiLabels: string[]
 ): FrameAxes | null {
   if (data.binCount <= 0) return null
@@ -91,13 +111,13 @@ function streamAxes(
   // Row plots (heatmap, ridgeline): only the time axis is a line.
   if (alignment === 'heatmap') return { bottom, left: { reserve: heatmapAoiLabels }, outline: 'bottom' }
   if (alignment === 'ridgeline') {
-    // Whole percents only, so '100' is the widest scale-bar label.
-    return { bottom, left: { title: data.yAxisLabel, reserve: ['0', '100'] }, outline: 'bottom' }
+    // The bar's value is at most this one; a shorter frame only lowers it.
+    return { bottom, left: { title: data.yAxisLabel, reserve: ['0', formatCompact(scaleBarValue(scale.max))] }, outline: 'bottom' }
   }
   // The domain stays the stream's own (the layers are scaled to it); within it,
   // Extended Wilkinson picks the values for the axis's real height, like every
   // other value axis.
-  const yDomain = computeAoiStreamYAxis(data, alignment)
+  const yDomain = computeAoiStreamYAxis(scale.max, alignment)
   const ticksFor =
     alignment === 'stream'
       ? centeredTicksFor(yDomain.axisHalfRange)
@@ -107,11 +127,11 @@ function streamAxes(
 
 /** Highlighted series ids; null when none of them is drawn here (nothing dims). */
 function highlightMask(
-  highlights: readonly string[],
+  highlights: readonly HighlightRef[],
   series: readonly { id: number }[]
 ): Map<number, boolean> | null {
   const mask = new Map<number, boolean>()
-  for (const s of series) if (highlights.includes(String(s.id))) mask.set(s.id, true)
+  for (const s of series) if (highlights.includes(highlightRef('aoi', s.id))) mask.set(s.id, true)
   return mask.size === 0 ? null : mask
 }
 
@@ -121,10 +141,11 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
   chrome: (input, size) => {
     const { data, settings } = input
     const alignment = settings.alignment ?? 'stream'
+    const scale = scaleOf(input, alignment)
     const plotAreaWidth = Math.max(1, size.width - size.margin * 2)
 
     const legendItems: LegendItem[] = data.series.map(s => ({
-      identifier: s.id.toString(),
+      identifier: highlightRef('aoi', s.id),
       name: s.label,
       color: s.color,
       type: 'fixation' as const,
@@ -148,7 +169,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
         : {
             colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
             valueRange: input.colorValueRange,
-            effectiveMaxValue: resolveHeatRange(input.colorValueRange, data.maxValue)[1],
+            effectiveMaxValue: resolveHeatRange(input.colorValueRange, scale.max)[1],
             title: data.yAxisLabel,
             belowMinColor: settings.belowMinColor,
             aboveMaxColor: settings.aboveMaxColor,
@@ -161,12 +182,10 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
         : PLOT_BORDER_PX + TICK_LENGTH
 
     return {
-      placeholder: data.noMetric
-        ? METRIC_MISSING_MESSAGE
-        : data.participants === 0 && data.leftOut
-          ? noWindowPlaceholder(data.leftOut.reason)
-          : null,
-      axes: streamAxes(data, alignment, heatmapAoiLabels),
+      placeholder:
+        data.refusal ??
+        (data.participants === 0 && data.leftOut ? noRangePlaceholder(data.leftOut.reason) : null),
+      axes: streamAxes(data, alignment, scale, heatmapAoiLabels),
       // PLOT_LEGEND_GAP is folded into the legend block; the legend anchors at
       // frame.legendY + PLOT_LEGEND_GAP.
       gutters: {
@@ -178,6 +197,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       legendHeight,
       plotAreaWidth,
       heatmapAoiLabels,
+      scale,
     }
   },
 
@@ -206,7 +226,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
           floorWidth: frame.width,
           floorHeight: frame.height,
           floorBottom: frame.bottom,
-          syncedMTopOverride: input.syncedMTopOverride ?? null,
+          scale: chrome.scale,
           highlightMaskById: highlightMask(highlights, data.series),
           ridgelineScale: settings.ridgelineScale,
           colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
@@ -233,6 +253,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       legendGeometry,
       legendHeight: chrome.legendHeight,
       heatmapAoiLabels: chrome.heatmapAoiLabels,
+      scale: chrome.scale,
     }
   },
 
@@ -247,7 +268,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     return cannotFitPlaceholder(
       'height',
       alignment === 'ridgeline' || alignment === 'heatmap'
-        ? ['Merge some AOIs in Plot Settings > Areas of Interest']
+        ? ['Join some AOIs in Prepare']
         : []
     )
   },
@@ -355,7 +376,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
   drawAboveAxes: (ctx, scene, frame) => {
     const { coords, data, alignment } = scene
     if (coords === null) return
-    const { seriesPaint } = coords
+    if (data.joins) paintJoinTicks(ctx, frame, data.timeline, data.joins)
     ctx.font = `${AXIS_CONFIG.fontSize}px ${AXIS_CONFIG.fontFamily}`
     ctx.fillStyle = AXIS_CONFIG.color
 
@@ -365,16 +386,12 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       ctx.restore()
     }
 
-    if (alignment === 'ridgeline') {
+    if (alignment === 'ridgeline' && coords.ridgeUnitPx > 0) {
       const centerY = frame.y + frame.height / 2
-      const referenceHeight = seriesPaint[0]?.referenceHeight ?? 0
-      // Whole percents only: the left axis reserves '100', the widest label.
-      const heightAt = (v: number) => (referenceHeight * RIDGELINE_CONTENT_FILL * v) / 100
-      let scaleMaxValue = 100
-      while (heightAt(scaleMaxValue) > frame.height && scaleMaxValue > 1) {
-        scaleMaxValue = Math.max(1, Math.floor(scaleMaxValue / 2))
-      }
-      const scaleHeight = heightAt(scaleMaxValue)
+      // A value in the metric's unit at the ridges' own scale, so the bar
+      // reads like the ridges and, synced, the same in every plot of the group.
+      const scaleMaxValue = scaleBarValue(Math.min(scene.scale.max, frame.height / coords.ridgeUnitPx))
+      const scaleHeight = scaleMaxValue * coords.ridgeUnitPx
       const scaleTop = alignToPixelCenter(centerY - scaleHeight / 2)
       const scaleBottom = alignToPixelCenter(centerY + scaleHeight / 2)
       const scaleX = alignToPixelCenter(frame.x - 5)
@@ -384,7 +401,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
       ctx.textBaseline = 'middle'
       ctx.font = `${AXIS_CONFIG.fontSize - 2}px ${FONT_PRIMARY.FAMILY}`
       ctx.fillText('0', tickXStart - 3, scaleBottom)
-      ctx.fillText(scaleMaxValue.toString(), tickXStart - 3, scaleTop)
+      ctx.fillText(formatCompact(scaleMaxValue), tickXStart - 3, scaleTop)
       ctx.beginPath()
       ctx.strokeStyle = GRIDLINE_PRIMARY.COLOR
       ctx.lineWidth = 1
@@ -444,8 +461,8 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
     const binStartTime = data.timeline.minValue + binIndex * data.stepSize
     const binEndTime = binStartTime + data.windowSize
     const content: FrameHit['content'] = [
-      windowRow(binStartTime, binEndTime),
-      { key: 'Bin', value: `${binIndex + 1} of ${data.binCount}` },
+      // One row for the bin: its span, then which of the bins it is.
+      { key: 'Bin', value: `${binRow(binStartTime, binEndTime).value} (${binIndex + 1} of ${data.binCount})` },
     ]
 
     // Show each AOI's value in the metric's native unit, matching the y-axis.
@@ -484,7 +501,7 @@ export const aoiStreamKit = defineKit<AoiStreamInput, AoiStreamHover, AoiStreamP
 
   // The host tracks the hovered legend item, so click needs no coords.
   click: (hover, act) => {
-    if (hover?.kind === 'legend') act.toggle('highlights', hover.item.identifier)
+    if (hover?.kind === 'legend') act.toggleHighlight(hover.item.identifier)
   },
 
   legend: {

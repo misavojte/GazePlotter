@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { UndoRedoStateStore, type WorkspaceCommandChain } from '$lib/workspace/commands'
 import { WorkspaceFile } from '$lib/session/workspaceFile.svelte'
 import type { SaveTarget } from '$lib/session/download'
+import type { ToastAction } from '$lib/toaster/types'
 
 let nextChainId = 1
 // Each edit moves its own plot: quick moves of the same plot merge into one step.
@@ -18,7 +19,6 @@ function edit(history: UndoRedoStateStore): void {
 }
 function undo(history: UndoRedoStateStore): void {
   history.undo()
-  history.endUndoRedo()
 }
 
 describe('unsaved tracking on the undo history', () => {
@@ -37,10 +37,12 @@ describe('unsaved tracking on the undo history', () => {
     expect(history.isDirty).toBe(false)
   })
 
-  it('stays dirty when the capped stack is undone to empty (trimmed edits remain applied)', () => {
-    const history = new UndoRedoStateStore()
-    for (let i = 0; i < 51; i++) edit(history)
-    for (let i = 0; i < 60; i++) undo(history)
+  it('stays dirty when the budget-trimmed stack is undone to empty (trimmed edits remain applied)', () => {
+    // A budget of a few small chains, so the oldest edits are trimmed.
+    const history = new UndoRedoStateStore(1000)
+    for (let i = 0; i < 20; i++) edit(history)
+    expect(history.undoStack.length).toBeLessThan(20)
+    for (let i = 0; i < 30; i++) undo(history)
     expect(history.canUndo).toBe(false)
     expect(history.isDirty).toBe(true)
   })
@@ -57,6 +59,7 @@ function fakeTarget(name = 'study.gazeplotter') {
       content = blob
       modified++
       target.writes++
+      return true
     },
     async read() {
       return content ? new File([content], name, { lastModified: modified }) : null
@@ -74,11 +77,15 @@ function setup(options: { userDataset?: boolean; pick?: SaveTarget | null; overw
   const target = fakeTarget()
   const pickSaveTarget = vi.fn(async () => (options.pick === undefined ? target : options.pick))
   const confirmOverwrite = vi.fn(() => options.overwrite ?? false)
-  const toastState = { addSuccess: vi.fn() }
+  const toastState = {
+    addSuccess: vi.fn(),
+    addWarning: vi.fn((_message: string, _action?: ToastAction) => 0),
+    details: vi.fn((text: () => string): ToastAction => ({ label: 'Copy details', onAction: () => void text() })),
+  }
   const errorService = { report: vi.fn() }
-  const saveFile = vi.fn()
+  const saveFile = vi.fn(async () => true)
   const deps = {
-    build: async () => new Blob(['workspace']),
+    build: async (): Promise<{ content: Blob; leftOutMedia: string[] }> => ({ content: new Blob(['workspace']), leftOutMedia: [] }),
     history,
     ingest,
     rebindMedia: async () => {},
@@ -99,7 +106,7 @@ function holdWrites(target: SaveTarget): () => void {
   const write = target.write
   target.write = async blob => {
     await gate
-    await write(blob)
+    return write(blob)
   }
   return release
 }
@@ -204,7 +211,7 @@ describe('WorkspaceFile', () => {
     await file.save()
     edit(history)
     deps.build = async () => {
-      throw new Error('Reference media for Stimulus A could not be read')
+      throw new Error('Out of memory')
     }
     expect(await file.save()).toBe(false)
     expect(file.indicator).toBe('unsaved')
@@ -220,6 +227,43 @@ describe('WorkspaceFile', () => {
     expect(await file.download('my study')).toBe(true)
     expect(saveFile).toHaveBeenCalledWith(expect.any(Blob), 'my study.gazeplotter', '.gazeplotter')
     expect(file.indicator).toBe('saved')
+  })
+
+  it('a download whose save dialog was cancelled is no save: still unsaved, nothing said', async () => {
+    const { history, file, saveFile, deps, toastState, errorService } = setup()
+    deps.pickSaveTarget = null
+    saveFile.mockResolvedValueOnce(false)
+    edit(history)
+    expect(await file.download('my study')).toBe(false)
+    expect(file.indicator).toBe('unsaved')
+    expect(file.savedAt).toBeNull()
+    expect(toastState.addSuccess).not.toHaveBeenCalled()
+    expect(errorService.report).not.toHaveBeenCalled()
+  })
+
+  it('a chosen file the platform did not write is no save', async () => {
+    const { history, file, target, toastState } = setup()
+    target.write = async () => false
+    edit(history)
+    expect(await file.save()).toBe(false)
+    expect(file.indicator).toBe('unsaved')
+    expect(toastState.addSuccess).not.toHaveBeenCalled()
+  })
+
+  it('an unreadable file never blocks the save: the rest is written and the files named', async () => {
+    const { history, file, target, deps, toastState, errorService } = setup()
+    deps.build = async () => ({ content: new Blob(['workspace']), leftOutMedia: ['shelf.png', 'poster.mp4'] })
+    edit(history)
+    expect(await file.save()).toBe(true)
+    expect(target.writes).toBe(1)
+    expect(file.indicator).toBe('saved')
+    expect(errorService.report).not.toHaveBeenCalled()
+    expect(toastState.addSuccess).not.toHaveBeenCalled()
+    expect(toastState.addWarning).toHaveBeenCalledWith(
+      'Saved without 2 pictures or videos',
+      expect.objectContaining({ label: 'Copy details' })
+    )
+    expect(toastState.details.mock.calls[0]?.[0]()).toContain('shelf.png, poster.mp4')
   })
 
   it('names files from what was saved or loaded', () => {

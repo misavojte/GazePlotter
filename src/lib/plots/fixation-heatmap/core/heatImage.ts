@@ -4,7 +4,7 @@
  * SAME table, so the key can never disagree with the map.
  */
 import { clamp } from '$lib/shared/math'
-import { hexToRgb, rgbToHex, sampleRamp, type ColorRamp } from '$lib/color'
+import { colorToRgb, packRgba, rgbToHex, sampleRamp, type ColorRamp } from '$lib/color'
 import { FIXATION_HEATMAP_LAYOUT as L } from '../const'
 
 /** Alpha share at scale position t: a smoothstep fade-in over the bottom `fadeTop`. */
@@ -24,9 +24,7 @@ export function heatLut(ramp: ColorRamp, opacity: number, size: number = L.lutSi
   const lut = new Uint32Array(size)
   for (let i = 0; i < size; i++) {
     const t = i / (size - 1)
-    const { r, g, b } = hexToRgb(sampleRamp(ramp, t))
-    const a = Math.round(255 * opacity * (ramp.stepped ? 1 : fadeIn(t)))
-    lut[i] = ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
+    lut[i] = packRgba(colorToRgb(sampleRamp(ramp, t)), Math.round(255 * opacity * (ramp.stepped ? 1 : fadeIn(t))))
   }
   return lut
 }
@@ -34,10 +32,9 @@ export function heatLut(ramp: ColorRamp, opacity: number, size: number = L.lutSi
 /** The opacity map's table: the mask colour at `opacity` for 0, clearing linearly to nothing at the top. */
 export function maskLut(color: string, opacity: number, size: number = L.lutSize): Uint32Array {
   const lut = new Uint32Array(size)
-  const { r, g, b } = hexToRgb(color)
+  const rgb = colorToRgb(color)
   for (let i = 0; i < size; i++) {
-    const a = Math.round(255 * opacity * (1 - i / (size - 1)))
-    lut[i] = ((a << 24) | (b << 16) | (g << 8) | r) >>> 0
+    lut[i] = packRgba(rgb, Math.round(255 * opacity * (1 - i / (size - 1))))
   }
   return lut
 }

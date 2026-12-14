@@ -1,56 +1,36 @@
 # Participant Library
 
-The Participant Library renames, reorders, and merges participants, and manages [participant selections](#participant-selections), all in one modal. Renaming changes only the displayed label; the original source name is preserved.
+The Participant Library renames, reorders and joins participants, and keeps [participant selections](#participant-selections). It works like [every library](/docs/workspace/#how-every-library-works). Renaming changes only the displayed name; the name in your file is kept.
 
 ## Opening the library
 
 1. Select a plot to open its [Pane](/docs/visualizations/#visualization-configuration-pane).
-2. In the **Participant** or **Participants** section, click **Edit participants & selections**.
+2. In the **Participant** or **Participants** section, click **Edit participants & selections**. It opens in a large dialog; the plots behind it follow every edit.
 
-## Editing participants
+Or click **Prepare** in the header and pick **Participants**. **Close** (`×`) or `Esc` closes it; see [Closing a library](/docs/workspace/#closing-a-library).
 
-Each participant is a row with its original name and an editable **Displayed name**. Drag the grip handle to reorder; the order sets how participants appear in every plot. The list header holds:
+## The list and a participant's page
 
-- **Sort**: Order by original or displayed name, ascending or descending. Sorting uses natural ordering, so `Participant_2` comes before `Participant_10`.
-- **Bulk actions**: Opens **Rename items…** for pattern-based renaming.
+Each row is a participant, in plot order. Beside the list, row for row with it, is who was recorded on what: a column per stimulus, each with its own time scale from 0 to its latest recording end, written under the stimulus name. Each recording is a grey band from where it started to where it ended, so a late start, a short recording or a missing one shows; *not recorded* where there is none. Pointing at a band names its length. With many stimuli the columns scroll sideways.
 
-## Selecting rows
+Click a row: the participant's page opens on the left. The right shows their recordings, one row per stimulus in the same order as the columns, on one time axis, with every fixation drawn at its true length; the gaps between fixations are saccades, blinks and lost tracking. **Fixations** counts them; a recording without any is in bold.
 
-Click a row to select it (a dashed outline appears); Shift-click selects a range. The tray at the bottom offers **Merge**, **Select all / Clear**, and **Save as selection**; dragging any selected row's handle moves the whole selected block. Esc clears the selection.
+- **Recorded on**: on how many of the stimuli they were recorded. **Recorded for**: all their recordings together.
+- **Name**: type to rename; a name another participant has offers **Join**.
+- **Name in your file**, when renamed, and **In selections**, the selections that hold them.
+- **Made from N names in your file**, for a joined participant: **Show** lists them, each with **Make it its own**.
+- **Join into another participant…**: tap the one it joins into; the right shows what the join makes, each stimulus with the one recording it would hold, in amber where both were recorded.
 
-## Merging participants
+## Joining participants
 
-Participants that share the same **Displayed name** merge into one participant: their recordings are combined, and the merge stays reversible (rename a row apart to restore the original). Select rows and click **Merge** in the tray, or type matching names. Merging is refused when the participants' recordings overlap on a stimulus. The row explains why and offers **Undo rename**.
+Join participants recorded as two or more files, such as `P07` and `P07 retake`: **Actions**, **Join several…**, or a participant's page. Their recordings are read as one participant, and **Make it its own** splits one off again; the recordings themselves never move. A join is refused when the recordings overlap on a stimulus; the reason shows beside the join button. On import, two participants whose names differ only in case or in the spaces around them are joined when their recordings do not overlap; otherwise the later one gets a number, such as `p01 (2)`. Each such join or number is listed as a note in the import's details (**Import**, **Current data**), for example `Joined p01 into P01` or `p01 and P01 both recorded Shelf, kept apart as p01 (2)`. A selection that holds any of the joined participants holds the joined one.
 
 ## Participant selections
 
-Named participant subsets let each plot target *All participants* or one selection. They live in the *Selections* row beneath the list and are edited directly on it:
+Named participant subsets let each plot show *All participants* or one selection. The button at the top of the list (**All 15 participants**) lists them, with how many plots use each:
 
-- **Create from the list**: Click rows to select them (dashed outline), then click **+ Save as selection** in the tray.
-- **Create from scratch**: Click **+ New** in the *Selections* row, then click participants to include them.
-- **Edit**: Click a selection's chip to open it; its members show a solid outline and clicking rows toggles them. The tray bubble renames it, shows the live member count, and offers **Select all / Deselect all**. With rows already selected, clicking a chip instead offers **Add selected** / **Remove selected**.
-- **Dissolve**: **Dissolve selection** removes the named subset (the participants stay untouched); plots that used it fall back to *All participants*.
-
-Selection edits are saved with the rest of the modal on **Apply**.
-
-## Pattern renaming
-
-For systematic renames across many participants, use **Bulk actions → Rename items…**. The flyout finds a regular expression in the displayed names and replaces every match:
-
-1. Enter a **Pattern (regex)**. The status line shows how many names match.
-2. Enter **Replace with** text (leave empty to delete the matched part).
-3. Click **Replace**.
-
-The wildcard buttons append common tokens to the pattern: `\d+` (any number), `\s` (any space), `[A-Za-z]` (any letter), and `.` (any character).
-
-Examples:
-
-- Strip a prefix: pattern `Participant`, replace with `P`.
-- Remove a file extension: pattern `\.tsv`, replace with empty.
-- Drop a recording prefix: pattern `Recording\d+\s`, replace with empty. This turns `Recording34 P20` into `P20`.
-
-The engine uses standard JavaScript regular expressions, so an external LLM can help you craft a pattern from example strings.
-
-## Saving
-
-Click **Apply** to save, or **Cancel** to discard all changes.
+- **New selection…**: name it, tick the participants, check, **Create**.
+- Open a selection to see its members; **Change members…** ticks them in or out. Its name is renamed in place.
+  - A selection may hold no participants: untick them all, or create one with none ticked. Plots that use it show no participants.
+  - A participant the selection holds who is no longer in the study stays in it, greyed at the bottom as *Not in this study*. No plot counts them. Untick one in **Change members…** to take it out.
+- **Delete** at the end of its page removes the selection at once (the participants stay); plots that used it show all participants again. **Undo** brings it back.

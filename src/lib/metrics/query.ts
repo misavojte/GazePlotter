@@ -1,9 +1,11 @@
 import './init'
 import { getRecipe } from './core/defineMetric'
 import {
+  cachedGroupResult,
   projectLeaf,
   runProjected,
   runIndividualsAllSlots,
+  participantScope,
   runRaw,
   runScanGroup,
   runWindowedGroup,
@@ -15,7 +17,8 @@ import { buildAoiSlots } from './core/aoiSlots'
 import { reduceFinite } from './core/aggregation'
 import type { GroupReduction } from './core/measurement'
 import { projectionOutputShape, type Projection } from './core/projection'
-import { participantWindow, type AoiSlotInfo, type GroupScope } from './core/dsl'
+import type { AoiSlotInfo, GroupScope, MetricRecipe } from './core/dsl'
+import { resolveParams } from './core/params'
 import { getAois } from '$lib/data/engine'
 import { resolveReduction, type MetricInstance } from './instances'
 
@@ -35,17 +38,18 @@ export interface MetricProvenance {
 
 export type MetricResult =
   | { shape: 'scalar';                     metricId: string; unit: string; value: number; isFinite: boolean; provenance: MetricProvenance }
-  | { shape: 'aoi-vector';                 metricId: string; unit: string; values: number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
+  | { shape: 'aoi-vector';                 metricId: string; unit: string; values: readonly number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
   /** One value per eye-movement type, in the canonical `categoryGroups` order
       (consumers derive names via `categoryGroupNames(engine)`). */
-  | { shape: 'category-vector';            metricId: string; unit: string; values: number[]; provenance: MetricProvenance }
+  | { shape: 'category-vector';            metricId: string; unit: string; values: readonly number[]; provenance: MetricProvenance }
   /** One value per event channel of the scope's stimulus, in `eventGroups`
       order (consumers derive names via `eventGroupNames(engine, stimulusId)`). */
-  | { shape: 'event-vector';               metricId: string; unit: string; values: number[]; provenance: MetricProvenance }
-  | { shape: 'aoi-pair-matrix';            metricId: string; unit: string; matrix: number[]; size: number; provenance: MetricProvenance }
+  | { shape: 'event-vector';               metricId: string; unit: string; values: readonly number[]; provenance: MetricProvenance }
+  /** Row and column index = slot (AOIs, No AOI, Outside): `size` is `slots.anyFixationSlot`. */
+  | { shape: 'aoi-pair-matrix';            metricId: string; unit: string; matrix: readonly number[]; size: number; slots: AoiSlotInfo; provenance: MetricProvenance }
   | { shape: 'participant-pair-matrix';    metricId: string; unit: string; matrix: readonly number[]; size: number; participantIds: readonly number[]; provenance: MetricProvenance }
-  | { shape: 'scalar-timeseries';          metricId: string; unit: string; values: number[]; timeline: number[]; provenance: MetricProvenance }
-  | { shape: 'aoi-vector-timeseries';      metricId: string; unit: string; vectors: number[][]; timeline: number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
+  | { shape: 'scalar-timeseries';          metricId: string; unit: string; values: readonly number[]; timeline: readonly number[]; provenance: MetricProvenance }
+  | { shape: 'aoi-vector-timeseries';      metricId: string; unit: string; vectors: readonly (readonly number[])[]; timeline: readonly number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
 
 /** Compute a metric instance for a single participant. */
 export function query(instance: MetricInstance, scope: Scope): MetricResult {
@@ -57,7 +61,7 @@ export function query(instance: MetricInstance, scope: Scope): MetricResult {
   }
   const projected = runProjected(instance, scope)
   if (!projected) return emptyResult(instance, 'scalar', recipe.unit)
-  return wrapProjectedResult(recipe.id, recipe.unit, instance, projected)
+  return wrapProjectedResult(recipe, instance, projected)
 }
 
 /**
@@ -82,19 +86,18 @@ export function queryBatch(instances: readonly MetricInstance[], scope: Scope): 
       scope.stimulusId,
       scope.participantId,
       plain,
-      scope.timeStart ?? 0,
-      scope.timeEnd ?? 0,
+      scope.spans,
       scope.aoiSelectionId,
     )
     const slots = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
     if (slots) {
-      const aoiNames = getAois(scope.engine, scope.stimulusId, scope.aoiSelectionId).map(a => a.displayedName)
+      const aoiNames = getAois(scope.engine, scope.stimulusId, scope.aoiSelectionId).map(a => a.name)
       for (const inst of plain) {
         const recipe = getRecipe(inst.baseId)
         if (!recipe) continue
         const raw = raws.get(inst.id)
         if (!raw) continue
-        out.set(inst.id, wrapProjectedResult(recipe.id, recipe.unit, inst,
+        out.set(inst.id, wrapProjectedResult(recipe, inst,
           projectLeaf(recipe, inst.projection, scope.engine, scope.stimulusId, aoiNames, raw, slots)))
       }
     }
@@ -125,39 +128,30 @@ export function queryGroup(instance: MetricInstance, group: GroupScope): MetricR
   // Resolved in ONE place, shared with the label, so what is computed always
   // matches what is disclosed.
   const method = resolveReduction(instance)
-  if (instance.projection.kind === 'windowed') {
+  const projection = instance.projection
+  const projected = cachedGroupResult(instance, group, () => {
     // Into the runtime, so plot transformers don't reimplement per-cell reduction.
-    const projected = runWindowedGroup(
-      recipe,
-      instance,
-      group,
-      instance.projection,
-      method,
+    if (projection.kind === 'windowed') return runWindowedGroup(recipe, instance, group, projection, method)
+    const aoiNames = getAois(group.engine, group.stimulusId, group.aoiSelectionId).map(a => a.name)
+    const slots = buildAoiSlots(group.engine, group.stimulusId, group.aoiSelectionId)
+    if (!slots) return null
+    // Project WITHIN each participant first, then reduce: the group value is the
+    // per-participant mean (or cohort total) of what `query` gives each of them.
+    // Order matters for `aggregate-aoi`, whose winning AOI may differ between
+    // participants; the mean vector's extreme is not the mean of their extremes.
+    const perParticipant = group.ranges.participantIds.map((_, index) =>
+      projectLeaf(recipe, projection, group.engine, group.stimulusId, aoiNames,
+        runRaw(recipe, instance, participantScope(group, index)), slots)
     )
-    if (!projected) return emptyResult(instance, 'scalar', recipe.unit)
-    return wrapProjectedResult(recipe.id, recipe.unit, instance, projected)
-  }
-  const aoiNames = getAois(group.engine, group.stimulusId, group.aoiSelectionId).map(a => a.displayedName)
-  const slots = buildAoiSlots(group.engine, group.stimulusId, group.aoiSelectionId)
-  if (!slots) return emptyResult(instance, 'scalar', recipe.unit)
-  // Project WITHIN each participant first, then reduce: the group value is the
-  // per-participant mean (or cohort total) of what `query` gives each of them.
-  // Order matters for `aggregate-aoi`, whose winning AOI may differ between
-  // participants; the mean vector's extreme is not the mean of their extremes.
-  const perParticipant = group.participantIds.map((pid, index) =>
-    projectLeaf(recipe, instance.projection, group.engine, group.stimulusId, aoiNames,
-      runRaw(recipe, instance, {
-        engine: group.engine, stimulusId: group.stimulusId, participantId: pid,
-        ...participantWindow(group, index),
-        aoiSelectionId: group.aoiSelectionId,
-      }), slots)
-  )
-  return wrapProjectedResult(recipe.id, recipe.unit, instance, {
-    shape: projectionOutputShape(instance.projection),
-    values: reducePerSlot(perParticipant.map(p => p.values), method),
-    slots,
-    refMissing: perParticipant.some(p => p.refMissing),
+    return {
+      shape: projectionOutputShape(projection),
+      values: reducePerSlot(perParticipant.map(p => p.values), method),
+      slots,
+      refMissing: perParticipant.some(p => p.refMissing),
+    }
   })
+  if (!projected) return emptyResult(instance, 'scalar', recipe.unit)
+  return wrapProjectedResult(recipe, instance, projected)
 }
 
 /** Per-event values by slot from ONE participant scan — the beeswarm's dots.
@@ -205,7 +199,7 @@ export function queryPooledIndividuals(
     // Lazy + reused: the fallback for slots with no individuals, and the only
     // source for metrics without the hook. `query` is cached, so this scans at
     // most once per participant.
-    let aggregate: number[] | undefined
+    let aggregate: readonly number[] | undefined
     const aggregateAt = (slot: number): number => {
       if (!aggregate) {
         const r = query(instance, scope)
@@ -240,16 +234,33 @@ export function queryPooledIndividuals(
   return { values, names }
 }
 
+/**
+ * The non-AOI entries a result of `instance` carries on `layout`: those its
+ * recipe keeps (`MetricRecipe.keptEntries`), else every entry. The others hold NaN.
+ */
+export function keptEntriesOf(
+  recipe: Pick<MetricRecipe<Record<string, unknown>, unknown>, 'params' | 'keptEntries'>,
+  instance: MetricInstance,
+  layout: AoiSlotInfo
+): readonly number[] {
+  return recipe.keptEntries ? recipe.keptEntries(resolveParams(recipe.params, instance.params), layout) : layout.entries
+}
+
 // ─── Internal helpers ────────────────────────────────────────────────────────
 
 function wrapProjectedResult(
-  metricId: string,
-  unit: string,
+  recipe: Pick<MetricRecipe<Record<string, unknown>, unknown>, 'id' | 'unit' | 'params' | 'keptEntries'>,
   instance: MetricInstance,
   projected: ProjectedResult,
 ): MetricResult {
+  const { id: metricId, unit } = recipe
   const provenance = provenanceOf(instance, projected.refMissing)
-  const { values, shape, slots } = projected
+  const { values, shape } = projected
+  // The layout only: the scan's superset holds the engine's cell view and
+  // hit index, which a result must never carry.
+  const { totalSlots, noAoiSlot, outsideSlot, anyFixationSlot } = projected.slots
+  const layout: AoiSlotInfo = { totalSlots, noAoiSlot, outsideSlot, anyFixationSlot, entries: projected.slots.entries }
+  const slots: AoiSlotInfo = { ...layout, entries: keptEntriesOf(recipe, instance, layout) }
   if (shape === 'scalar') {
     const v = values[0] ?? Number.NaN
     return { shape, metricId, unit, value: v, isFinite: Number.isFinite(v), provenance }
@@ -273,7 +284,7 @@ function wrapProjectedResult(
     return { shape, metricId, unit, matrix: values, size, participantIds: [], provenance }
   }
   const size = Math.round(Math.sqrt(values.length))
-  return { shape: 'aoi-pair-matrix', metricId, unit, matrix: values, size, provenance }
+  return { shape: 'aoi-pair-matrix', metricId, unit, matrix: values, size, slots, provenance }
 }
 
 function provenanceOf(instance: MetricInstance, refMissing?: boolean): MetricProvenance {
@@ -300,7 +311,7 @@ function emptyResult(
 
 /** rows × slots → one value per slot. Only the iteration lives here; the
  *  reduction maths stays in `reduceFinite`. */
-function reducePerSlot(rows: number[][], method: GroupReduction): number[] {
+function reducePerSlot(rows: readonly (readonly number[])[], method: GroupReduction): number[] {
   if (rows.length === 0) return []
   const slotCount = rows[0].length
   const out = new Array<number>(slotCount)

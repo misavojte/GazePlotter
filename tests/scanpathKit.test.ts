@@ -13,14 +13,16 @@ import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
-import type { StimulusMedia } from '$lib/data/types'
+import { mediaTable } from './helpers/media'
+import { NONE } from '$lib/data/parts/table'
 
-const fixation = (rank: number, x: number, y: number, start: number, duration: number): ScanpathFixation => ({
+const fixation = (rank: number, x: number, y: number, start: number, duration: number, span = 0): ScanpathFixation => ({
   rank,
   x,
   y,
   start,
   duration,
+  span,
 })
 
 const FIXATIONS = [
@@ -32,6 +34,7 @@ const FIXATIONS = [
 
 const DATA: ScanpathData = {
   window: { start: 0, end: 0 },
+  spans: Float64Array.of(-Infinity, Infinity),
   fixations: FIXATIONS,
   bbox: { minX: 100, maxX: 350, minY: 100, maxY: 260 },
   minDuration: 100,
@@ -41,12 +44,14 @@ const DATA: ScanpathData = {
 // Unset settings fall to the kit's defaults.
 const input = (over: Partial<ScanpathInput & StimulusInput> = {}): ScanpathInput => ({
   settings: { participantId: 7 } as ScanpathPlotSettings,
+  participant: 7,
   data: DATA,
   dataEnd: 1300,
   span: { start: 0, end: 0 },
   playbackOff: null,
+  covered: null,
   unavailableMessage: null,
-  media: null,
+  medium: null,
   trailLength: 0,
   ...over,
 })
@@ -57,10 +62,7 @@ const at = (playTime: number | null, over: Partial<PlayerState> = {}): Pick<Stim
     playTime,
     trail: 0,
     isPlaying: false,
-    onClock: true,
-    mediaElement: null,
-    videoElement: null,
-    videoFrame: 0,
+    picture: null,
     ...over,
   },
 })
@@ -81,7 +83,7 @@ function sceneOf(i: ScanpathInput, width = 600, height = 450) {
 
 function canvasAt(scene: ReturnType<typeof sceneOf>['scene'], frame: PlotFrame, f: ScanpathFixation) {
   const v = scene.space!.view
-  return { x: frame.x + f.x * v.scale + v.offsetX, y: frame.y + f.y * v.scale + v.offsetY }
+  return { x: frame.x + f.x * v.zoom + v.x, y: frame.y + f.y * v.zoom + v.y }
 }
 
 describe('scanpath kit', () => {
@@ -98,8 +100,8 @@ describe('scanpath kit', () => {
   it('frames the padded fixation extent, or the media grown to the fixations off it', () => {
     const { chrome } = sceneOf(input())
     expect(chrome.world).toEqual({ x: 87.5, y: 92, width: 275, height: 176 })
-    const media: StimulusMedia = { kind: 'image', mimeType: 'image/png', fileName: 's.png', naturalWidth: 320, naturalHeight: 240 }
-    expect(sceneOf(input({ media })).chrome.world).toEqual({ x: 0, y: 0, width: 350, height: 260 })
+    const media = mediaTable([{ stimulus: 0, width: 320, height: 240 }])
+    expect(sceneOf(input({ medium: media.shown(0, NONE) })).chrome.world).toEqual({ x: 0, y: 0, width: 350, height: 260 })
   })
 
   it('settles the gutters: the frame its ticks carve shows exactly those ticks', () => {
@@ -154,7 +156,7 @@ describe('scanpath kit', () => {
       frame: () => frame,
       settings: () => ({}),
       publish,
-      toggle() {},
+      toggleHighlight() {},
       draft() {},
       commit() {},
     }

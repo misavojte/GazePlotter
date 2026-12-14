@@ -1,4 +1,4 @@
-import { hexToRgb, rgbToHex } from './conversions'
+import { colorToRgb, rgbToHex } from './conversions'
 
 /**
  * Mixes a generic hex color with white by a given amount (0-1).
@@ -7,7 +7,7 @@ import { hexToRgb, rgbToHex } from './conversions'
  * @param amount The amount to mix with white (0 = original color, 1 = white)
  */
 export function desaturateToWhite(hex: string, amount: number): string {
-  const { r, g, b } = hexToRgb(hex)
+  const { r, g, b } = colorToRgb(hex)
   return rgbToHex(
     r + (255 - r) * amount,
     g + (255 - g) * amount,

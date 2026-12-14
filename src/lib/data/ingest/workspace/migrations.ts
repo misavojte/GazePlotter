@@ -1,6 +1,11 @@
+import { evidenceFromLegacyBuffers, evidenceFromNestedJson, isLegacySegmentBuffers, reportSinceV6 } from './legacySegments'
+import type { Evidence } from '$lib/data/evidence/types'
 import { LEGACY_VISUALIZATION_TYPES } from './legacyPlotTypes'
+import { migrateLibraries } from './librariesFromV6'
+import { readMedia, type MediaForm } from '$lib/data/media/table'
 import { migrateColorList, migrateScaleReverse } from '$lib/color/palettes'
 import {
+  carryNoAoiParam,
   carrySummaryStatistic,
   createDefaultMetricInstances,
   createMetricInstance,
@@ -8,12 +13,18 @@ import {
   picksUnnamed,
   type MetricInstance,
 } from '$lib/metrics/instances'
+import { catalogFromV6, tableFromRows, type CatalogEntry } from '$lib/data/aois/catalog'
+import { nameKey, writtenName } from '$lib/data/parts/table'
 import {
+  type AoiColourChange,
   type MigratedJsonFormat,
   CURRENT_SCHEMA_VERSION,
   seededCategoriesSelection,
   seededEventsSelection,
 } from '$lib/data/types'
+import { field, isRecord } from '$lib/data/fields'
+import { RETIRED_PARAMS } from '$lib/metrics/core/params'
+import { highlightRef, type HighlightKind } from '$lib/data/highlightRef'
 
 const CORE_LAYOUT_KEYS = new Set([
   'id',
@@ -94,6 +105,40 @@ function findOrSeed<T extends { id: number; name: string }>(
   return id
 }
 
+/** The key each saved-selection list held its members under before every selection was a `StoredSelection`. */
+const OLD_MEMBER_KEYS = {
+  participantsSelections: 'participantsIds',
+  stimuliSelections: 'memberIds',
+  categoriesSelections: 'memberIds',
+  eventsSelections: 'names',
+} as const
+
+/**
+ * Version-independent: every saved selection holds its members as `members`.
+ * Older files, and files this branch stamped v7 before, hold them under the
+ * list's own key (`OLD_MEMBER_KEYS`; a version 6 AOI selection: `names`).
+ * The participant list's older name `participantsGroups` is healed first:
+ * it is the one selection list that shipped under another name.
+ */
+function migrateSelectionMembers(payload: any): void {
+  if (Array.isArray(payload.participantsGroups) && !Array.isArray(payload.participantsSelections)) {
+    payload.participantsSelections = payload.participantsGroups
+  }
+  delete payload.participantsGroups
+  const lists: [unknown, string][] = [
+    ...Object.entries(OLD_MEMBER_KEYS).map(([list, key]): [unknown, string] => [payload[list], key]),
+    [payload.aois?.selections, 'names'],
+  ]
+  for (const [rows, key] of lists) {
+    if (!Array.isArray(rows)) continue
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || !(key in row)) continue
+      if (!Array.isArray(row.members)) row.members = row[key]
+      delete row[key]
+    }
+  }
+}
+
 /**
  * V5 → V6, the layer-off half: give every migrated workspace the two rows that
  * replace the retired `-1` picker option, so the narrowing 1.9.2 offered stays
@@ -161,7 +206,7 @@ function hiddenSetsToNameSelections(
   defs: unknown,
   orderVectors: unknown,
   hidden: unknown,
-  selections: { id: number; name: string; names: string[] }[],
+  selections: { id: number; name: string; members: string[] }[],
   stimulusName: (s: number) => string
 ): Map<number, number> {
   const byStimulus = new Map<number, number>()
@@ -207,7 +252,7 @@ function hiddenSetsToNameSelections(
         ? MIGRATED_SELECTION_NAME
         : `${MIGRATED_SELECTION_NAME} (${stimulusName(stimuli[0])})`
     const id = nextId++
-    selections.push({ id, name, names })
+    selections.push({ id, name, members: names })
     for (const s of stimuli) byStimulus.set(s, id)
   }
   return byStimulus
@@ -247,7 +292,7 @@ function migrateLegacyVisibility(payload: any, gridItems: unknown[]): void {
   // --- AOIs (per-stimulus hidden ids → name-keyed aois.selections) ---
   const aois = payload?.aois
   if (aois?.hiddenAois) {
-    const selections: { id: number; name: string; names: string[] }[] =
+    const selections: { id: number; name: string; members: string[] }[] =
       (aois.selections ??= [])
     const byStimulus = hiddenSetsToNameSelections(
       aois.data,
@@ -266,7 +311,7 @@ function migrateLegacyVisibility(payload: any, gridItems: unknown[]): void {
   // --- Event channels (per-stimulus hidden ids → name-keyed eventsSelections) ---
   const ed = payload?.eventData
   if (ed?.hiddenChannels) {
-    const selections: { id: number; name: string; names: string[] }[] =
+    const selections: { id: number; name: string; members: string[] }[] =
       (payload.eventsSelections ??= [])
     const byStimulus = hiddenSetsToNameSelections(
       ed.data,
@@ -298,16 +343,16 @@ function migrateLegacyVisibility(payload: any, gridItems: unknown[]): void {
       )
     )
     if (hiddenIds.size > 0) {
-      const selections: { id: number; name: string; memberIds: number[] }[] =
+      const selections: { id: number; name: string; members: number[] }[] =
         (payload.categoriesSelections ??= [])
       // Id 0 is INCLUDED: the fixation baseline joined the SELECTION domain,
       // and the legacy model always drew fixations — a migrated selection
       // without 0 would silently blank every fixation layer on load.
-      const memberIds = rows
+      const members = rows
         .map((_, id) => id)
         .filter(id => !hiddenIds.has(id))
       const id = nextSelectionId(selections)
-      selections.push({ id, name: MIGRATED_SELECTION_NAME, memberIds })
+      selections.push({ id, name: MIGRATED_SELECTION_NAME, members })
       // Hidden categories were global, so every plot gets the selection.
       stampSelectionOnPlots(
         gridItems,
@@ -404,6 +449,219 @@ function migrateLegacyParticipantPairSimilarity(inst: any): any {
     }
   }
   return inst
+}
+
+/**
+ * In each history `do` line starting with `metric `, a whole token
+ * `<retired>=<value>` ({@link RETIRED_PARAMS}) becomes `<now>=<value>`. A
+ * changed entry keeps its old `do` in `typed` when it has none (`typed` is
+ * never rewritten), so the record of what was done stays readable.
+ */
+export function migrateNoAoiHistory(history: unknown[]): unknown[] {
+  return history.map(entry => {
+    if (!isRecord(entry) || !Array.isArray(entry.do)) return entry
+    const lines: unknown[] = entry.do
+    const next = lines.map(line => (typeof line === 'string' && line.startsWith('metric ') ? withoutRetiredParams(line) : line))
+    if (next.every((line, i) => line === lines[i])) return entry
+    return { ...entry, do: next, ...(entry.typed === undefined ? { typed: lines } : {}) }
+  })
+}
+
+const withoutRetiredParams = (line: string): string =>
+  line.replace(/(?<=^|\s)([A-Za-z_]\w*)=(\S+)(?=\s|$)/g, (token, key: string, value: string) => {
+    if (!Object.hasOwn(RETIRED_PARAMS, key)) return token
+    const { now, values } = RETIRED_PARAMS[key]
+    return Object.hasOwn(values, value) ? `${now}=${values[value]}` : token
+  })
+
+/** How each plot type wrote a highlight before refs: `[prefix, kind]`, longest prefix first. */
+const STRING_HIGHLIGHTS: Partial<Record<string, readonly (readonly [string, HighlightKind])[]>> = {
+  scarf: [['ac', 'category'], ['a', 'aoi'], ['e', 'event']],
+  transitionMatrix: [['', 'aoi']],
+  aoiStreamPlot: [['', 'aoi']],
+  aoiComparison: [['', 'aoi']],
+  eventComparison: [['', 'event']],
+  eyeMovementComparison: [['', 'category']],
+  stimulusComparison: [['', 'stimulus']],
+}
+
+/** Scarf's No AOI and Outside the stimulus, the only ids that were not numbers. */
+const SCARF_NON_AOI: Partial<Record<string, number>> = { aN: -1, aO: -2 }
+
+/**
+ * Version-independent: plot highlights become packed refs (`highlightRef`).
+ * A string highlight converts by its plot type's old scheme and one that
+ * fits none is dropped; numbers are refs already. Scanpath Similarity's
+ * `highlightedParticipants` (participant ids) moves into `highlights`.
+ */
+function migrateHighlightRefs(data: unknown): void {
+  mapItemSettings(data, (item, s) => {
+    const { highlightedParticipants, ...rest } = s
+    const participants = Array.isArray(highlightedParticipants)
+      ? highlightedParticipants.filter(Number.isInteger).map((id: number) => highlightRef('participant', id))
+      : []
+    const schemes = STRING_HIGHLIGHTS[item.type] ?? []
+    const held: unknown[] = Array.isArray(s.highlights) ? s.highlights : []
+    const refs = held.flatMap(h => {
+      if (typeof h === 'number') return Number.isInteger(h) ? [h] : []
+      if (typeof h !== 'string') return []
+      if (item.type === 'scarf' && SCARF_NON_AOI[h] !== undefined) return [highlightRef('aoi', SCARF_NON_AOI[h])]
+      const scheme = schemes.find(([prefix]) => h.startsWith(prefix))
+      const id = scheme ? h.slice(scheme[0].length) : ''
+      return scheme && /^-?\d+$/.test(id) ? [highlightRef(scheme[1], Number(id))] : []
+    })
+    if (participants.length === 0 && highlightedParticipants === undefined && refs.length === held.length && refs.every((r, i) => r === held[i])) return item
+    const highlights = [...new Set([...refs, ...participants])]
+    return { ...item, settings: highlights.length > 0 || 'highlights' in s ? { ...rest, highlights } : rest }
+  })
+}
+
+/** Plot types whose legend highlights name an AOI by id, and the prefix of that id. */
+const AOI_HIGHLIGHT_PREFIXES: Partial<Record<string, string>> = {
+  scarf: 'a',
+  transitionMatrix: '',
+  aoiStreamPlot: '',
+  aoiComparison: '',
+}
+
+/**
+ * V6 → V7, first half: AOIs become study-wide catalog entries
+ * (`catalogFromV6`). Each AOI keeps one colour, the most common of its rows;
+ * rows become `[originalName, displayedName]`; the per-stimulus order and
+ * row colours go, and so do a merge log's AOI dictionaries (a stimulus merge
+ * no longer touches AOIs). A plot highlight that named an AOI by a raw id on
+ * its stimulus names it by its slot. Returns the AOIs whose rows had more
+ * than one colour, for the import report. `migrateToPartTable` finishes it.
+ */
+function migrateAoiCatalog(payload: any, gridItems: unknown[]): AoiColourChange[] {
+  const aois = payload?.aois
+  if (!aois || typeof aois !== 'object' || !Array.isArray(aois.data)) return []
+  const stimuliOrder: unknown = payload?.stimuli?.orderVector
+  const stimulusOrder = Array.isArray(stimuliOrder) ? stimuliOrder.filter((id): id is number => typeof id === 'number') : []
+
+  const merges: any[] = Array.isArray(payload.merges) ? payload.merges : []
+  const { catalog, rows: data, colourChanges } = catalogFromV6(aois, stimulusOrder)
+  aois.catalog = catalog
+  aois.data = data
+  delete aois.orderVector
+  delete aois.dynamicVisibility
+
+  for (const entry of merges)
+    for (const member of Array.isArray(entry?.members) ? entry.members : []) {
+      if (!member || typeof member !== 'object') continue
+      delete member.aoiRowsAfter
+      delete member.aoiDictRemap
+      delete member.aoiOrderAfter
+    }
+
+  const slots = new Map(catalog.map((entry, slot) => [nameKey(entry.name), slot] as const))
+  for (const item of gridItems) {
+    if (typeof item !== 'object' || item === null) continue
+    const type: unknown = Reflect.get(item, 'type')
+    const settings: unknown = Reflect.get(item, 'settings')
+    const prefix = typeof type === 'string' ? AOI_HIGHLIGHT_PREFIXES[type] : undefined
+    if (prefix === undefined || typeof settings !== 'object' || settings === null) continue
+    const highlights: unknown = Reflect.get(settings, 'highlights')
+    if (!Array.isArray(highlights)) continue
+    const rows = Array.isArray(data) ? data[Number(Reflect.get(settings, 'stimulusId'))] : undefined
+    // Raw ids that point at one AOI are one highlight now.
+    const next = highlights.flatMap((h: unknown) => {
+      if (typeof h !== 'string' || !h.startsWith(prefix)) return [h]
+      const rest = h.slice(prefix.length)
+      if (!/^\d+$/.test(rest)) return [h]
+      const row = Array.isArray(rows) ? rows[Number(rest)] : undefined
+      const slot = Array.isArray(row) ? slots.get(nameKey(String(row[1]))) : undefined
+      return slot === undefined ? [] : [`${prefix}${slot}`]
+    })
+    Reflect.set(settings, 'highlights', [...new Set(next)])
+  }
+  return colourChanges
+}
+
+/**
+ * V6 → V7, second half: the converted rows and groups become the
+ * AOI part table (`tableFromRows`), and the vendor strings move from the
+ * rows to one import record of the evidence. Runs once the evidence exists.
+ */
+function migrateToPartTable(payload: any): void {
+  const aois = payload?.aois
+  // Damaged evidence is left for the validator to refuse.
+  if (!aois || typeof aois !== 'object' || !Array.isArray(aois.catalog) || !(payload.evidence?.given?.label instanceof Uint32Array)) return
+  const catalog: CatalogEntry[] = aois.catalog
+  const rows: (string[] | null)[][] = Array.isArray(aois.data) ? aois.data : []
+  const { aois: table, evidence } = tableFromRows({ catalog, rows, selections: aois.selections }, payload.evidence)
+  payload.aois = table
+  payload.evidence = evidence
+}
+
+/** A version 6 stimulus's name by its row: the displayed name, else the original. */
+function v6StimulusNames(stimuli: unknown): string[] {
+  const rows = field(stimuli, 'data')
+  return Array.isArray(rows) ? rows.map(row => (Array.isArray(row) ? writtenName(String(row[1] || row[0] || '')) : '')) : []
+}
+
+/** The name No AOI was shown under. */
+const noAoiNameOf = (payload: unknown): string => {
+  const name = field(field(payload, 'noAoiTreatment'), 'displayedName')
+  return typeof name === 'string' && name.trim() !== '' ? name.trim() : 'No AOI'
+}
+
+/** Whether the migrated evidence is the store (damaged evidence is the validator's to refuse). */
+const isEvidenceStore = (value: unknown): value is Evidence =>
+  Array.isArray(field(value, 'recordings')) && field(field(value, 'segments'), 'startUs') instanceof Float64Array
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+/**
+ * V6 → V7: each stimulus's media record becomes one media file (its name
+ * and type; its bytes are the archive's `media/<stimulus>.<ext>` entry), one
+ * medium shared by everyone on that stimulus row (the file's natural size;
+ * for a video its start offset, its frame time assumed), and a mapping from
+ * its region unless the region is the file's own pixels at the gaze origin.
+ * A damaged record is left out. Returns, per file position, the stimulus its
+ * archive entry is named after.
+ */
+function migrateStimulusMedia(payload: Record<string, unknown>): number[] {
+  const records = payload.stimuliMedia
+  delete payload.stimuliMedia
+  if (!records || typeof records !== 'object') return []
+  const files: NonNullable<MediaForm['mediaFiles']> = []
+  const media: NonNullable<MediaForm['media']> = []
+  const mappings: NonNullable<MediaForm['mappings']> = []
+  const entries: number[] = []
+  for (const [key, m] of Object.entries(records)) {
+    const stimulus = Number(key)
+    const width = num(field(m, 'naturalWidth'))
+    const height = num(field(m, 'naturalHeight'))
+    const kind = field(m, 'kind')
+    const mime = field(m, 'mimeType')
+    const name = field(m, 'fileName')
+    if (!Number.isInteger(stimulus) || stimulus < 0 || typeof mime !== 'string' || typeof name !== 'string' || (kind !== 'image' && kind !== 'video')) continue
+    const file = files.length
+    files.push([name, mime, null])
+    entries.push(stimulus)
+    const video = kind === 'video'
+    media.push([stimulus, -1, file, video ? (num(field(m, 'startOffset')) ?? 0) * 1000 : 0, width ?? null, height ?? null, null, video ? 'assumed' : null])
+    const r = field(m, 'region')
+    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(k => num(field(r, k)))
+    if (x === undefined || y === undefined || w === undefined || h === undefined) continue
+    if (x === 0 && y === 0 && w === width && h === height) continue
+    mappings.push([stimulus, -1, x, y, w, h])
+  }
+  if (files.length > 0) payload.mediaFiles = files
+  if (media.length > 0) payload.media = media
+  if (mappings.length > 0) payload.mappings = mappings
+  return entries
+}
+
+/** Moves `segments` (and `spatialData`) to `evidence`. */
+function migrateSegmentsToEvidence(payload: any): void {
+  const segments: unknown = payload.segments
+  payload.evidence = isLegacySegmentBuffers(segments)
+    ? evidenceFromLegacyBuffers(segments)
+    : evidenceFromNestedJson(segments, payload.spatialData)
+  delete payload.segments
+  delete payload.spatialData
 }
 
 export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
@@ -812,8 +1070,28 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
     })
     // The bump's other half: every migrated workspace gains the layer-off rows.
     if (data?.data) seedLayerOffSelections(data.data)
+    data = { ...data, version: 6 }
+    version = 6
+  }
+
+  // V6 → V7: the study-wide AOI catalog (see `migrateAoiCatalog`). Stamped
+  // here; the tables are converted after the version-independent passes
+  // below, which still read the v6 AOI table (the legacy visibility sets).
+  const toAoiCatalog = version === 6
+  if (version === 6) {
     data = { ...data, version: CURRENT_SCHEMA_VERSION }
     version = CURRENT_SCHEMA_VERSION
+  }
+
+  // Before every pass below that reads or adds saved selections.
+  if (data?.data && typeof data.data === 'object') migrateSelectionMembers(data.data)
+
+  // Version-independent: the one record of the read a study was made from
+  // became the list of every read, oldest first. Files this branch stamped
+  // v7 with the single record take the same pass.
+  if (data.reads === undefined) {
+    const { fileMetadata, ...rest } = data
+    data = { ...rest, reads: fileMetadata ? [fileMetadata] : [] }
   }
 
   // Version-independent: Scanpath's `playbackWindow` became `trailLength`. Its stored 0 was
@@ -894,6 +1172,32 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
     )
   }
 
+  const colourChanges = toAoiCatalog && data?.data ? migrateAoiCatalog(data.data, Array.isArray(data.gridItems) ? data.gridItems : []) : []
+  // After the catalog pass, which still writes v6 highlights in their old string forms.
+  migrateHighlightRefs(data)
+
+  // Version-independent: segments as older files hold them (nested lists, or
+  // the version 6 entries) become the evidence store. Files this branch
+  // stamped v7 before the store existed take the same pass.
+  if (data?.data && data.data.evidence === undefined && data.data.segments !== undefined) migrateSegmentsToEvidence(data.data)
+  if (toAoiCatalog && data?.data) {
+    const entries = migrateStimulusMedia(data.data)
+    if (entries.length > 0) data.v6MediaEntries = entries
+    migrateToPartTable(data.data)
+    // Said before the twin rule renumbers stimuli: count changes, then what changed only in look.
+    const names = v6StimulusNames(data.data.stimuli)
+    const counts = isEvidenceStore(data.data.evidence) && entries.length > 0
+      ? reportSinceV6(data.data.evidence, readMedia(data.data, names.length, data.data.evidence.recordings.length), names, noAoiNameOf(data.data))
+      : []
+    const look = colourChanges.map(c => `Look only: ${c.name} has one colour now, ${c.color}, no longer also ${c.was.join(', ')}.`)
+    const { notes, report } = migrateLibraries(data.data)
+    if (notes.length > 0) data.migrationNotes = [...(data.migrationNotes ?? []), ...notes]
+    const lines = [...counts, ...look, ...report]
+    if (lines.length > 0) data.migrationReport = [...(data.migrationReport ?? []), ...lines]
+    // AOIs that share fixations are counted on the hit index, which exists only after the load.
+    data.fromV6 = true
+  }
+
   // Version-independent normalization of the metric-instance library, in pass
   // order: collapse the legacy WindowSpec `mode` into an explicit `stepSize`
   // (`collapseWindowMode`), carry the renamed `groupAggregation` field across
@@ -913,29 +1217,24 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
       .map(carryReduction)
       .map(carrySummaryStatistic)
       .map(migrateLegacyParticipantPairSimilarity)
+      .map(carryNoAoiParam)
       .filter(inst => !isStrandedAoiAggregate(inst) && !picksUnnamed(inst))
   }
 
-  // Version-independent normalization: the participant selection field was
-  // renamed `participantsGroups` → `participantsSelections` (the SELECTION
-  // vocabulary unification). This is the one selection field that shipped in
-  // `main`, so workspaces on disk carry the legacy key — map it across and drop
-  // the old one so the engine only ever sees the new field. (Stimulus / category
-  // / event selections never shipped under a `*Groups` key, so they need no heal.)
-  const selectionPayload = data?.data
-  if (selectionPayload && typeof selectionPayload === 'object') {
-    if (
-      Array.isArray(selectionPayload.participantsGroups) &&
-      !Array.isArray(selectionPayload.participantsSelections)
-    ) {
-      selectionPayload.participantsSelections = selectionPayload.participantsGroups
-    }
-    delete selectionPayload.participantsGroups
-  }
+  // Version-independent: history lines name the parameter that replaced a retired one.
+  if (Array.isArray(data?.data?.history)) data.data.history = migrateNoAoiHistory(data.data.history)
 
-  // After the rename above, so it sees the participant rows.
-  const participantRows = selectionPayload?.participantsSelections
+  const participantRows = data?.data?.participantsSelections
   migrateParticipantAxis(Array.isArray(participantRows) ? participantRows : [], Array.isArray(data.gridItems) ? data.gridItems : [])
+
+  // Version-independent, after the axis pass above (which may set the key):
+  // Scanpath Similarity always leaves out participants with no recording, so
+  // it has no `hideEmptyParticipants`; a saved one would bring its toggle back.
+  mapItemSettings(data, (item, s) => {
+    if (item.type !== 'scanpathSimilarity' || !('hideEmptyParticipants' in s)) return item
+    const { hideEmptyParticipants: _, ...rest } = s
+    return { ...item, settings: rest }
+  })
 
   return data as MigratedJsonFormat
 }

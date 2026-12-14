@@ -5,9 +5,12 @@ import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { resolveColumnBudget } from '$lib/plots/shared/displayBudget'
 import { calculatePlotWidthPx } from '$lib/plots/shared/plotSizeUtility'
 import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
-import { getAoiStreamPlotData } from '.'
+import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
+import { effectiveReduction, getMetric } from '$lib/metrics'
+import { getAoiStreamPlotData } from './transformer'
 import { aoiStreamKit } from './kit'
 import type { AoiStreamPlotSettings } from '../types'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 /**
  * The timeline window from settings alone: the timeline sync merges the group
@@ -55,15 +58,42 @@ export function aoiStreamInput(
   }
 }
 
-/** Plus what the platform overlays: `highlights` (`view.viewOnly`) and the ridgeline sync's mTop. */
+/**
+ * Plus what the platform overlays: `highlights` (`view.viewOnly`) and, on
+ * screen, a sync group's AoiStreamScale where it exceeds the plot's own.
+ */
 export type AoiStreamInput = ReturnType<typeof aoiStreamInput> & {
-  highlights?: readonly string[]
-  syncedMTopOverride?: number | null
+  highlights?: readonly HighlightRef[]
+  groupMax?: number
+  groupTopPeak?: number
 }
-export type AoiStreamView = PlotView<AoiStreamInput>
 
-export const deriveAoiStreamView = (
+/**
+ * What the value-scale sync keys on: values compare only when the same measure
+ * made them (metric, parameters, window, cross-participant reduction), which
+ * fixes their unit and mode (ms or %, mean or sum). Absent when the plot draws
+ * nothing or a set heatmap range wins over the auto one.
+ */
+export type AoiStreamMeta = { measure: string } | undefined
+export type AoiStreamView = PlotView<AoiStreamInput, AoiStreamMeta>
+
+/** The measure key of `settings`' metric, or undefined when the plot offers no auto scale. */
+function scaleMeta(engine: DataEngine, input: ReturnType<typeof aoiStreamInput>): AoiStreamMeta {
+  const { data, settings, colorValueRange } = input
+  if (data.binCount <= 0 || data.refusal) return undefined
+  if (settings.alignment === 'heatmap' && (colorValueRange[0] !== 0 || colorValueRange[1] !== 0)) return undefined
+  const instance = resolvePickedInstance(engine, settings.metricInstanceIds)
+  const meta = instance && getMetric(instance.baseId)?.meta
+  if (!instance || !meta) return undefined
+  const { baseId, params, projection, reduction } = instance
+  return { measure: JSON.stringify([baseId, params, projection, effectiveReduction(meta, reduction)]) }
+}
+
+export function deriveAoiStreamView(
   engine: DataEngine,
   settings: AoiStreamPlotSettings,
   ctx?: PlotViewContext
-): AoiStreamView => plotView(aoiStreamKit, aoiStreamInput(engine, settings, ctx))
+): AoiStreamView {
+  const input = aoiStreamInput(engine, settings, ctx)
+  return plotView(aoiStreamKit, input, { meta: scaleMeta(engine, input) })
+}

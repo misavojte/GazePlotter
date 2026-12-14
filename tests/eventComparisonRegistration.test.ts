@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
+import { maskOf } from '../src/lib/data/capabilities'
 
 describe('event comparison registration', () => {
   it('is registered with valid defaults', () => {
@@ -18,8 +19,9 @@ describe('event comparison registration', () => {
     expect(defaults.orderBy).toBe('channel')
     expect(defaults.statisticalOverlay).toBe('meanCi95')
     expect(def.consumesMetrics?.outputShape).toBe('event-vector')
-    // No axis without event data — and no segment dependency, so event-only
-    // datasets (segmented: false) still get the plot.
-    expect(def.requireCapabilities).toEqual(['event'])
+    // No axis without events, and no eye movement dependency, so event-only
+    // studies still get the plot.
+    expect(def.requires).toEqual(['events'])
+    expect(def.requiresMask).toBe(maskOf(['events']))
   })
 })

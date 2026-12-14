@@ -1,28 +1,41 @@
-import {
-  FIXATION_CATEGORY_ID,
-  FIXATION_SEED_NAME,
-  SEGMENT_STRIDE,
-  SegmentField,
-} from '$lib/data/binary'
-import type { DataType } from '$lib/data/types'
+import { FIXATION_SEED_NAME } from '$lib/data/binary'
+import { cutAtSections, emptyEvidence, EvidenceBuilder, US_PER_MS } from '$lib/data/evidence/store'
+import type { Section, SampleRecord, UnitSet } from '$lib/data/evidence/types'
+import type { PackedSamples } from '$lib/data/evidence/samples'
+import type { DataType, DatasetExclusionIssue, DatasetExclusionNotice } from '$lib/data/types'
 import {
   DEFAULT_NO_AOI_TREATMENT,
   seededCategoriesSelection,
   seededEventsSelection,
 } from '$lib/data/types'
-import type { SegmentRow } from '../types'
+import type { ParseSettings, SegmentRow } from '../types'
+import { declaredIntervals, mergeEvents, type DatasetSink, type EventContribution, type PlacedEvent } from './sink'
+import type { SuffixPair } from '$lib/data/events/intervals'
+import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
+import { IVT_PRESETS } from '$lib/data/eyeMovements/ivt/ivt'
+import { CLASSIFIERS, categoryPatch } from '$lib/data/eyeMovements/methods'
+import type { Classifier } from '$lib/data/eyeMovements/setting'
 import { naturalCompare } from '$lib/shared/naturalCompare'
 import { countText } from '$lib/shared/format'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
-import { getDefaultColor } from '$lib/data/engine/utils/interpreters'
-import { emptyEventBuffers } from '$lib/data/binary/reader.event'
+import { tableFromLabels } from '$lib/data/aois/catalog'
+import { EventStore } from '$lib/data/events/store'
+import { NO_RECIPES } from '$lib/data/events/intervals'
+import { PartTable, writtenName } from '$lib/data/parts/table'
+import { MediaTable } from '$lib/data/media/table'
+import { PART_ROW, rowLibrary } from '$lib/data/parts/library'
+import { rowTwins, settleTwins, type TwinAxis } from '$lib/data/library/twins'
+import { getDefaultCategoryColor } from '$lib/data/engine/utils/interpreters'
 
-/** Bucket lifecycle states. See `SegmentBucket.state`. */
-const BUCKET_AUTO = 0
-const BUCKET_PROVISIONAL = 1
-const BUCKET_COMMITTED = 2
+/**
+ * Recordings whose samples may encode at once. Each holds its byte planes
+ * (the raw columns, 56 bytes a sample) until deflated, so the reader waits
+ * (`samplesRoom`) rather than queue more: two keep the deflate busy while
+ * the next recording reads.
+ */
+export const SAMPLE_ENCODES_IN_FLIGHT = 2
 
 /**
  * OPTIMIZED BUCKET
@@ -33,12 +46,13 @@ class SegmentBucket {
   data: Float64Array
 
   // Flattened AOI Data
-  // aoiCounts[i] = number of AOIs in row i
-  // aoiBuffer = contiguous list of AOI IDs
+  // aoiCounts[i] = number of AOIs in row i (Uint32: a row can hit hundreds)
+  // aoiBuffer = contiguous list of AOI IDs (Uint32, as the evidence labels:
+  // a stimulus may name more than 65 535 AOIs)
   // aoiOffsets[i] = start index in aoiBuffer for row i
-  aoiCounts: Uint8Array
+  aoiCounts: Uint32Array
   aoiOffsets: Uint32Array
-  aoiBuffer: Uint16Array
+  aoiBuffer: Uint32Array
 
   // Optional spatial coordinate storage
   // spatialData[i*2] = x, spatialData[i*2+1] = y; NaN for missing coordinates
@@ -48,14 +62,6 @@ class SegmentBucket {
   count = 0
   aoiTotalCount = 0 // Pointer for aoiBuffer
 
-  // Group lifecycle. AUTO (0): materialized if count > 0 — the default, so
-  // non-gating formats need no calls. PROVISIONAL (1): a gating format opened
-  // this group; skipped by buildFinalData unless committed. COMMITTED (2):
-  // confirmed valid, materialized like AUTO. See SegmentWriter.beginProvisionalGroup.
-  state: 0 | 1 | 2 = 0
-  // Index into SegmentWriter.provisional while PROVISIONAL; -1 otherwise.
-  handle = -1
-
   // The file of each run of rows, flat [file, first row, ...]: a file's rows of a
   // cell come in one run, as files are read one after another.
   runs: number[] = []
@@ -63,18 +69,21 @@ class SegmentBucket {
 
   constructor(initialCapacity = 2000) {
     this.data = new Float64Array(initialCapacity * 3)
-    this.aoiCounts = new Uint8Array(initialCapacity)
+    this.aoiCounts = new Uint32Array(initialCapacity)
     this.aoiOffsets = new Uint32Array(initialCapacity)
     // Assume average of 1 AOI per row for initial sizing
-    this.aoiBuffer = new Uint16Array(initialCapacity)
+    this.aoiBuffer = new Uint32Array(initialCapacity)
   }
 
+  /** `aoiLen` ids are read from the front of `aois` (a reused scratch buffer). */
   add(
     start: number,
     end: number,
     cat: number,
-    aois: number[] | null,
-    spatial?: { x: number; y: number } | null
+    aois: Uint32Array,
+    aoiLen: number,
+    x: number,
+    y: number
   ) {
     // 1. Resize Row Buffers if full
     if (this.count >= this.data.length / 3) {
@@ -86,7 +95,7 @@ class SegmentBucket {
       this.data = newData
 
       // Resize counts/offsets (length matches row count)
-      const newCounts = new Uint8Array(newLen / 3)
+      const newCounts = new Uint32Array(newLen / 3)
       newCounts.set(this.aoiCounts)
       this.aoiCounts = newCounts
 
@@ -107,9 +116,8 @@ class SegmentBucket {
     }
 
     // 2. Resize AOI Content Buffer if needed
-    const aoiLen = aois ? aois.length : 0
     if (this.aoiTotalCount + aoiLen >= this.aoiBuffer.length) {
-      const newAoiBuf = new Uint16Array(this.aoiBuffer.length * 2 + aoiLen)
+      const newAoiBuf = new Uint32Array(this.aoiBuffer.length * 2 + aoiLen)
       newAoiBuf.set(this.aoiBuffer)
       this.aoiBuffer = newAoiBuf
     }
@@ -124,14 +132,12 @@ class SegmentBucket {
     this.aoiCounts[this.count] = aoiLen
     this.aoiOffsets[this.count] = this.aoiTotalCount
 
-    if (aois && aoiLen > 0) {
-      for (let i = 0; i < aoiLen; i++) {
-        this.aoiBuffer[this.aoiTotalCount++] = aois[i]
-      }
+    for (let i = 0; i < aoiLen; i++) {
+      this.aoiBuffer[this.aoiTotalCount++] = aois[i]
     }
 
-    // 5. Write Spatial Data
-    if (spatial) {
+    // 5. Write Spatial Data: a point only when both coordinates are numbers
+    if (Number.isFinite(x) && Number.isFinite(y)) {
       // Lazily allocate spatial buffer on first use
       if (!this.spatialData) {
         this.spatialData = new Float32Array(this.data.length)
@@ -142,8 +148,8 @@ class SegmentBucket {
         this.hasSpatialData = true
       }
       const spatialPtr = this.count * 2
-      this.spatialData[spatialPtr] = spatial.x
-      this.spatialData[spatialPtr + 1] = spatial.y
+      this.spatialData[spatialPtr] = x
+      this.spatialData[spatialPtr + 1] = y
     }
 
     this.count++
@@ -163,10 +169,64 @@ class SegmentBucket {
 }
 
 /**
- * Accumulates parsed segments (from any number of files and formats) into
- * the final binary `DataType`. The segment backend of `DatasetSink`.
+ * One recording on a device clock, as a format writes it: its sections by
+ * stimulus name and its units, flat with stride 5 (start µs, end µs,
+ * category, x, y). Grown by doubling; no object per unit.
  */
-export class SegmentWriter {
+class RecordingBucket {
+  data = new Float64Array(5 * 1024)
+  count = 0
+  readonly sections: { stimulus: string; startUs: number; endUs: number }[] = []
+  /** The gaze samples once encoded; `packing` from the moment they are added. */
+  samples: PackedSamples | null = null
+  packing = false
+  /** The unit `add` wrote last, -1 when the last one was refused: what `addRecordingHits` names. */
+  lastAdded = -1
+  /** Units with AOI hits, flat: unit, then the run [hitStart[k], hitStart[k + 1]) of `hitLabels`, ids of the writer's device labels. */
+  readonly hitUnits: number[] = []
+  readonly hitStart: number[] = [0]
+  readonly hitLabels: number[] = []
+  /** Events at a time on the recording's clock, placed in a section when the import is built. */
+  readonly events: { channel: string; timeUs: number }[] = []
+
+  constructor(
+    readonly participant: number,
+    readonly name: string,
+    readonly originUs: number
+  ) {}
+
+  add(startUs: number, endUs: number, category: number, x: number, y: number): void {
+    if (this.count * 5 === this.data.length) {
+      const data = new Float64Array(this.data.length * 2)
+      data.set(this.data)
+      this.data = data
+    }
+    const at = this.count * 5
+    this.data[at] = startUs
+    this.data[at + 1] = endUs
+    this.data[at + 2] = category
+    this.data[at + 3] = x
+    this.data[at + 4] = y
+    this.lastAdded = this.count++
+  }
+
+  /** The units, ordered by start. */
+  rows(): Uint32Array {
+    const rows = Uint32Array.from({ length: this.count }, (_, i) => i)
+    const d = this.data
+    let sorted = true
+    for (let i = 1; i < rows.length && sorted; i++) sorted = d[rows[i - 1] * 5] <= d[rows[i] * 5]
+    if (!sorted) rows.sort((a, b) => d[a * 5] - d[b * 5] || a - b)
+    return rows
+  }
+}
+
+/**
+ * The kernel's sink: accumulates what formats write (segments, recordings,
+ * events, warnings; any number of files) into the final binary `DataType`.
+ * The job owns the instance; formats only ever see the `DatasetSink` view.
+ */
+export class SegmentWriter implements DatasetSink {
   // Metadata. Names are decoded ONCE at intern time with the decoder of the
   // file that introduced them — `this.decoder` is mutable per file, so
   // deferring decode to buildFinalData would read every earlier file's bytes
@@ -190,6 +250,12 @@ export class SegmentWriter {
   // AOI Mapping
   private aoiMaps: ByteDictionary[] = []
   private aoiNamesPerStimulus: string[][] = []
+  // One row's AOI ids, reused for every row (grown when a row hits more).
+  private aoiScratch = new Uint32Array(16)
+  // AOIs a file declares per stimulus NAME (decoded), kept even with no hits.
+  // Resolved against the stimuli in buildFinalData, so a declaration made
+  // before (or without) its stimulus's first segment still lands.
+  private declaredAois = new Map<string, Set<string>>()
 
   // Data Storage
   private buckets: SegmentBucket[][] = []
@@ -199,6 +265,18 @@ export class SegmentWriter {
   // The file being read (its index in fileNames); -1 when none was begun (archives read as one).
   private fileIndex = -1
   private fileNames: string[] = []
+  // The format of the first file read and the software that wrote it: the import record names them.
+  private formatId = ''
+  private software = ''
+  /** Lines for the import report only, never a toast: each join and rename of the twin rule (`library/twins.ts`), the AOIs and the intervals made. */
+  readonly report: string[] = []
+  /** Non-fatal issues, said after the upload: each pushed where it arises. */
+  readonly warnings: string[] = []
+  private readonly events: EventContribution[] = []
+  private readonly exclusions: DatasetExclusionNotice[] = []
+  // The interval marker pairs the files' formats declare, each once.
+  private readonly markers: SuffixPair[] = []
+  private classification: Classifier | null = null
   // Cells several files hold, as built: what joinedCellWarnings says.
   private joined: { s: number; p: number; files: number[]; identical: number; overlapping: number }[] = []
 
@@ -206,29 +284,24 @@ export class SegmentWriter {
   private skippedNotFinite = 0
   private skippedReversed = 0
 
-  // Provisional groups in handle order: provisional[handle] is the bucket a
-  // gating format opened and must commit to keep. Only ever appended to and
-  // indexed; never per-row.
-  private provisional: SegmentBucket[] = []
+  // Recordings on a device clock, by the handle `beginRecording` gave.
+  private recordings: RecordingBucket[] = []
+  private packing: Promise<void>[] = []
+  // Recordings whose samples are encoding now, and the readers waiting for one to finish.
+  private encodes = 0
+  private waiting: (() => void)[] = []
+  // Per participant name, how many recordings it has begun: a second recording is a row of its own.
+  private recordingsOf = new Map<string, number>()
+  // The AOI names device recordings' units hit, each once (`addRecordingHits`).
+  private deviceLabels: string[] = []
+  private deviceLabelOf = new Map<string, number>()
 
   private encoding: TextEncoding = 'utf-8'
   private decoder: TextDecoder = new TextDecoder('utf-8')
 
-  /** Format-provided override for the "no stimuli found" failure message. */
-  private emptyDatasetError: string | null = null
-
   setEncoding(encoding: TextEncoding): void {
     this.encoding = encoding
     this.decoder = new TextDecoder(encoding)
-  }
-
-  /**
-   * Install a format-specific message thrown when parsing finishes with
-   * zero stimuli (e.g. Tobii custom media parsing matched no intervals).
-   * Pass null to restore the generic message.
-   */
-  setEmptyDatasetError(message: string | null): void {
-    this.emptyDatasetError = message
   }
 
   /** Reserve Fixation at id 0 before any other category is interned. */
@@ -245,13 +318,11 @@ export class SegmentWriter {
    * source bytes) for every segment's category so `buildFinalData` emits only
    * the categories actually seen, with their real names.
    */
-  internCategory(name: string): number {
+  readonly internCategory = (name: string): number => {
     this.ensureCategorySeed()
-    // A vendor cell that TRIMS to the reserved name IS the fixation category
-    // ('Fixation ' with stray whitespace): fold it to id 0 rather than intern
-    // a doppelgänger the displayed-name fold would then claim — ingest is the
-    // third writer of the category table, and the name reservation must hold
-    // here too (the modal lock and updateCategories guard cover the others).
+    // A vendor cell that trims to the reserved name is the fixation type
+    // ('Fixation ' with stray whitespace): it folds to part 0, which counts
+    // for Fixation alone, rather than a second part joined to it by name.
     if (name.trim() === FIXATION_SEED_NAME) return 0
     const existing = this.categoryIds.get(name)
     if (existing !== undefined) return existing
@@ -261,15 +332,16 @@ export class SegmentWriter {
     return id
   }
 
-  addSegmentBytes(
+  readonly addSegmentBytes = (
     start: number,
     end: number,
     categoryId: number,
     stimulus: Uint8Array,
     participant: Uint8Array,
     aoi: Uint8Array[] | null,
-    spatial?: { x: number; y: number } | null
-  ): void {
+    x = Number.NaN,
+    y = Number.NaN
+  ): void => {
     // Every format writes through here, so impossible times (unparsable, or
     // ending before they start) are caught once. Checked before interning so a
     // group made only of rejected segments never registers its names.
@@ -289,17 +361,18 @@ export class SegmentWriter {
       this.participantNames
     )
 
-    let aoiIds: number[] | null = null
-    if (aoi && aoi.length > 0) {
-      aoiIds = []
+    const aoiLen = aoi ? aoi.length : 0
+    if (aoi && aoiLen > 0) {
+      if (aoiLen > this.aoiScratch.length) {
+        this.aoiScratch = new Uint32Array(Math.max(aoiLen, this.aoiScratch.length * 2))
+      }
+      const scratch = this.aoiScratch
       const map = this.aoiMaps[sIdx]
       const names = this.aoiNamesPerStimulus[sIdx]
-
-      for (let i = 0; i < aoi.length; i++) {
-        const id = this.internName(map, aoi[i], names)
-        aoiIds.push(id)
+      for (let i = 0; i < aoiLen; i++) {
+        scratch[i] = this.internName(map, aoi[i], names)
       }
-      this.totalAoiHits += aoiIds.length
+      this.totalAoiHits += aoiLen
     }
 
     if (!this.buckets[sIdx]) this.buckets[sIdx] = []
@@ -313,14 +386,162 @@ export class SegmentWriter {
       bucket.runs.push(this.fileIndex, bucket.count)
       bucket.lastFile = this.fileIndex
     }
-    bucket.add(start, end, categoryId, aoiIds, spatial)
+    bucket.add(start, end, categoryId, this.aoiScratch, aoiLen, x, y)
     this.totalSegments++
   }
 
-  /** Called before each file's rows: files are told apart in a cell that several hold. */
-  beginFile(name: string): void {
+  /**
+   * Opens a recording on a device clock that starts at `originUs` and returns
+   * its handle. A participant's second recording is a row of its own named
+   * like the first: the twin rule joins the two, or keeps them apart when
+   * they show one stimulus. COLD PATH.
+   */
+  beginRecording(participant: string, name: string, originUs: number): number {
+    const occurrence = this.recordingsOf.get(participant) ?? 0
+    this.recordingsOf.set(participant, occurrence + 1)
+    const row = this.internOccurrence(this.participants, this.participantNames, participant, occurrence, false)
+    return this.recordings.push(new RecordingBucket(row, name, originUs)) - 1
+  }
+
+  /** Where the recording shows `stimulus`: [startUs, endUs) on its clock. COLD PATH. */
+  addSection(recording: number, stimulus: string, startUs: number, endUs: number): void {
+    const bucket = this.recordings[recording]
+    if (!bucket) throw new Error(`No recording ${recording} was begun`)
+    if (!(Number.isFinite(startUs) && Number.isFinite(endUs) && endUs > startUs)) {
+      this.warnings.push(`${stimulus} has a section that ends before it starts, left out`)
+      return
+    }
+    bucket.sections.push({ stimulus, startUs, endUs })
+  }
+
+  /**
+   * One unit of a recording from the file. Times are µs on the recording's
+   * clock; units need not come in order. HOT PATH: an arrow, so formats may hold it unbound.
+   */
+  readonly addRecordingSegment = (recording: number, startUs: number, endUs: number, category: number, x: number, y: number): void => {
+    if (!Number.isFinite(startUs) || !Number.isFinite(endUs)) {
+      this.skippedNotFinite++
+      this.recordings[recording].lastAdded = -1
+      return
+    }
+    if (endUs < startUs) {
+      this.skippedReversed++
+      this.recordings[recording].lastAdded = -1
+      return
+    }
+    this.recordings[recording].add(startUs, endUs, category, x, y)
+    this.totalSegments++
+  }
+
+  /**
+   * The AOIs (the file's names) the unit `addRecordingSegment` wrote last for
+   * the recording hit: given spans over its parts in sections. Nothing when
+   * that unit was refused. Once per unit with hits.
+   */
+  addRecordingHits(recording: number, aois: readonly string[]): void {
+    const bucket = this.recordings[recording]
+    if (bucket.lastAdded < 0 || aois.length === 0) return
+    bucket.hitUnits.push(bucket.lastAdded)
+    for (const name of aois) {
+      let id = this.deviceLabelOf.get(name)
+      if (id === undefined) {
+        id = this.deviceLabels.push(name) - 1
+        this.deviceLabelOf.set(name, id)
+      }
+      bucket.hitLabels.push(id)
+    }
+    bucket.hitStart.push(bucket.hitLabels.length)
+    this.totalAoiHits += aois.length
+  }
+
+  /** An event of a recording at `timeUs` on its clock; placed in the section showing then. COLD PATH. */
+  addRecordingEvent(recording: number, channel: string, timeUs: number): void {
+    this.recordings[recording].events.push({ channel, timeUs })
+  }
+
+  /** The recording's gaze samples, once, as they encode: the read goes on meanwhile. COLD PATH. */
+  addSamples(recording: number, samples: Promise<PackedSamples>): void {
+    const bucket = this.recordings[recording]
+    if (!bucket) throw new Error(`No recording ${recording} was begun`)
+    if (bucket.packing) throw new Error('A recording has its gaze samples already')
+    bucket.packing = true
+    this.encodes++
+    const packed = samples
+      .then(done => {
+        bucket.samples = done
+      })
+      .finally(() => {
+        this.encodes--
+        while (this.encodes < SAMPLE_ENCODES_IN_FLIGHT && this.waiting.length > 0) this.waiting.shift()?.()
+      })
+    // A failure is reported where `samplesPacked` is awaited.
+    packed.catch(() => {})
+    this.packing.push(packed)
+  }
+
+  /** Resolves once fewer than `SAMPLE_ENCODES_IN_FLIGHT` recordings are encoding: the reader waits here before reading on. */
+  samplesRoom(): Promise<void> {
+    if (this.encodes < SAMPLE_ENCODES_IN_FLIGHT) return Promise.resolve()
+    return new Promise(resolve => this.waiting.push(resolve))
+  }
+
+  /** Waits for every recording's gaze samples to finish encoding: the build needs them. */
+  async samplesPacked(): Promise<void> {
+    await Promise.all(this.packing)
+  }
+
+  /**
+   * Declare an AOI on a stimulus (decoded names): it is kept with zero hits
+   * when no segment references it, so AOIs nobody looked at still count.
+   * Ignored when no segment ever names the stimulus. COLD PATH: once per
+   * declared AOI, never per row.
+   */
+  declareAoi(stimulus: string, aoi: string): void {
+    if (aoi === '') return
+    const names = this.declaredAois.get(stimulus)
+    if (names) names.add(aoi)
+    else this.declaredAois.set(stimulus, new Set([aoi]))
+  }
+
+  /** Called by the job before an archive's read (never by formats): the program that wrote it, when no file named one before. */
+  madeBy(software: string): void {
+    if (this.fileNames.length === 0 && this.software === '') this.software = software
+  }
+
+  /** Called by the job before each file's rows (never by formats): files are told apart in a cell that several hold. */
+  beginFile(
+    settings: ParseSettings,
+    /** The file's name, said when a cell several files hold is joined. */
+    name = '',
+    /** The program that wrote the file, as its format names it; '' when unknown. */
+    software = '',
+    /** The event names that open and close an interval, as the format declares them. */
+    markers: SuffixPair | undefined = undefined
+  ): void {
+    if (markers && !this.markers.some(m => m.startSuffix === markers.startSuffix && m.endSuffix === markers.endSuffix)) this.markers.push(markers)
+    this.setEncoding(settings.encoding)
+    if (this.fileNames.length === 0) {
+      this.formatId = settings.type
+      this.software = software
+    }
     this.fileIndex = this.fileNames.length
     this.fileNames.push(name)
+  }
+
+  useClassification(setting: Classifier): void {
+    this.classification = setting
+  }
+
+  addEvent(event: EventContribution): void {
+    this.events.push(event)
+  }
+
+  addWarning(message: string): void {
+    this.warnings.push(message)
+  }
+
+  recordExclusion(stimulus: string, participant: string, issues: DatasetExclusionIssue[]): void {
+    this.exclusions.push({ stimulus, participant, issues })
   }
 
   /**
@@ -329,7 +550,7 @@ export class SegmentWriter {
    * files, with the rows that overlap in time without being identical, which
    * a split never has and two sessions of one participant do.
    */
-  joinedCellWarnings(): string[] {
+  private joinedCellWarnings(): string[] {
     const groups = new Map<string, typeof this.joined>()
     for (const cell of this.joined) {
       const key = cell.files.join('\u0000')
@@ -351,66 +572,7 @@ export class SegmentWriter {
     })
   }
 
-  /**
-   * Mark the (stimulus, participant) group PROVISIONAL and return a stable
-   * handle. A gating format calls this for the EXACT byte keys it emits segments
-   * under, so the handle addresses the same bucket those segments land in — no
-   * re-matching at finalize. Provisional buckets are dropped by `buildFinalData`
-   * unless `commitProvisionalGroup` confirms them (safe-by-default: an
-   * unconfirmed group never reaches the dataset). Interns the keys via the same
-   * path `addSegmentBytes` uses, so it works whether called before or after the
-   * group's first segment. Idempotent: re-marking returns the existing handle.
-   * COLD PATH — once per gated group, never per row.
-   */
-  beginProvisionalGroup(stimulus: Uint8Array, participant: Uint8Array): number {
-    const sIdx = this.internName(this.stimuli, stimulus, this.stimuliNames, true)
-    const pIdx = this.internName(
-      this.participants,
-      participant,
-      this.participantNames
-    )
-    if (!this.buckets[sIdx]) this.buckets[sIdx] = []
-    let bucket = this.buckets[sIdx][pIdx]
-    if (!bucket) {
-      bucket = new SegmentBucket()
-      this.buckets[sIdx][pIdx] = bucket
-    }
-    if (bucket.state === BUCKET_PROVISIONAL) return bucket.handle
-    // Never demote a committed group back to provisional.
-    if (bucket.state === BUCKET_AUTO) {
-      bucket.state = BUCKET_PROVISIONAL
-      bucket.handle = this.provisional.length
-      this.provisional.push(bucket)
-    }
-    return bucket.handle
-  }
-
-  /** Confirm a provisional group valid — it will be materialized. O(1). */
-  commitProvisionalGroup(handle: number): void {
-    const bucket = this.provisional[handle]
-    if (bucket && bucket.state === BUCKET_PROVISIONAL) {
-      bucket.state = BUCKET_COMMITTED
-    }
-  }
-
-  /**
-   * Reject a provisional group: zero its segments and return it to AUTO so a
-   * later file writing the same (stimulus, participant) starts clean.
-   * `totalSegments`/`totalAoiHits` are left as upper bounds — final buffers are
-   * sized from them and trimmed to the written length, so over-allocation is
-   * harmless. Any AOI a dropped segment registered is removed by the orphan-AOI
-   * prune in `buildFinalData`.
-   */
-  dropProvisionalGroup(handle: number): void {
-    const bucket = this.provisional[handle]
-    if (bucket && bucket.state === BUCKET_PROVISIONAL) {
-      bucket.count = 0
-      bucket.state = BUCKET_AUTO
-      bucket.handle = -1
-    }
-  }
-
-  add(row: SegmentRow): void {
+  addSegment(row: SegmentRow): void {
     const stimBytes = encodeString(row.stimulus, this.encoding)
     const participantBytes = encodeString(row.participant, this.encoding)
     const aoiBytes = row.aoi
@@ -423,7 +585,7 @@ export class SegmentWriter {
   }
 
   /** One import warning per reason a segment was rejected; empty when none. */
-  skippedSegmentWarnings(): string[] {
+  private skippedSegmentWarnings(): string[] {
     const skipped = (count: number, why: string) =>
       count > 0 ? [`${countText(count, 'segment')} skipped: ${why}`] : []
     return [
@@ -433,14 +595,15 @@ export class SegmentWriter {
   }
 
   buildFinalData(): DataType {
+    if (this.recordings.some(bucket => bucket.packing && !bucket.samples)) throw new Error('Gaze samples are still encoding: await samplesPacked() first')
+    // Device sections name stimuli: their rows exist before the axes are counted.
+    const sections = this.recordings.map(bucket => this.resolveSections(bucket))
     const maxParticipants = this.participantNames.length
-    const maxStimuli = this.stimuliNames.length
+    const stimuliNames = this.stimuliNames
+    const maxStimuli = stimuliNames.length
 
     // Data integrity check: ensure we have at least one stimulus and one participant
     if (maxStimuli === 0 || maxParticipants === 0) {
-      if (maxStimuli === 0 && this.emptyDatasetError !== null) {
-        throw new Error(this.emptyDatasetError)
-      }
       throw new Error(
         `Parsing unsuccessful: ${
           maxStimuli === 0 ? 'No stimuli found' : 'No participants found'
@@ -448,70 +611,55 @@ export class SegmentWriter {
       )
     }
 
-    // Allocate final contiguous buffers
-    const finalSegBuffer = new Float32Array(this.totalSegments * SEGMENT_STRIDE)
-    const aoiPool = new Uint16Array(this.totalAoiHits)
-    const indexTable = new Uint32Array(maxStimuli * maxParticipants * 2)
-    // Fixation-only index, emitted inline (totalSegments is an upper bound,
-    // trimmed below) — sparing the reader its two-pass back-fill scan.
-    const fixationIndex = new Uint32Array(this.totalSegments)
-    const fixationIndexTable = new Uint32Array(maxStimuli * maxParticipants * 2)
-
-    /* Spatial buffer allocation: check if any buckets have spatial data */
-    let hasSpatialData = false
-    for (let s = 0; s < maxStimuli; s++) {
+    /* Spatial columns only when some bucket has a point */
+    let hasSpatialData = this.recordings.some(bucket => {
+      for (let i = 0; i < bucket.count; i++) if (Number.isFinite(bucket.data[i * 5 + 3]) && Number.isFinite(bucket.data[i * 5 + 4])) return true
+      return false
+    })
+    for (let s = 0; s < maxStimuli && !hasSpatialData; s++) {
       const pBuckets = this.buckets[s]
       if (!pBuckets) continue
       for (let p = 0; p < maxParticipants; p++) {
-        const bucket = pBuckets[p]
-        if (bucket && bucket.hasSpatialData) {
+        if (pBuckets[p]?.hasSpatialData) {
           hasSpatialData = true
           break
         }
       }
-      if (hasSpatialData) break
     }
 
-    // Allocate spatial buffer if needed (stride 2: x, y per segment)
-    const spatialBuffer = hasSpatialData
-      ? new Float32Array(this.totalSegments * 2)
-      : undefined
+    // Evidence columns, sized once to the upper bounds (dedup only shrinks).
+    // Times go to Float64 µs; AOI labels become given spans over their unit.
+    // A unit cut at a section edge is two rows: two edges a section, per unit set.
+    const format = 'import'
+    const cuts = sections.reduce((n, list) => n + list.length * 4, 0)
+    const out = new EvidenceBuilder(this.totalSegments + cuts, this.totalAoiHits, hasSpatialData, 0, format, 0)
+    const { startUs: oStart, endUs: oEnd, category: oCat, x: oX, y: oY } = out
+    const gStart = out.givenStartUs
+    const gEnd = out.givenEndUs
+    const gLabel = out.givenLabel
 
-    let segPtr = 0
-    let poolPtr = 0
-    let spatialPtr = 0
-    let fixPtr = 0
-
-    // Half-open [start, end) range of `aoiPool` written for each stimulus, so
+    // Half-open [start, end) range of given rows written for each stimulus, so
     // the unreferenced-AOI prune below can scan exactly that stimulus's hits.
     const aoiRangeStart = new Uint32Array(maxStimuli)
     const aoiRangeEnd = new Uint32Array(maxStimuli)
 
     // Iterate Stimuli -> Participants
     for (let s = 0; s < maxStimuli; s++) {
-      aoiRangeStart[s] = poolPtr
+      aoiRangeStart[s] = out.givenRows
       const pBuckets = this.buckets[s]
       if (!pBuckets) {
-        aoiRangeEnd[s] = poolPtr
+        aoiRangeEnd[s] = out.givenRows
         continue
       }
 
       for (let p = 0; p < maxParticipants; p++) {
         const bucket = pBuckets[p]
-        // Skip empty buckets and PROVISIONAL groups never committed — the
-        // safe-by-default drop: an unconfirmed gated group is not materialized.
-        if (!bucket || bucket.count === 0 || bucket.state === BUCKET_PROVISIONAL)
-          continue
-
-        const tableIdx = (s * maxParticipants + p) * 2
-        indexTable[tableIdx] = segPtr
-        fixationIndexTable[tableIdx] = fixPtr
+        if (!bucket || bucket.count === 0) continue
 
         // A. Sort Indices locally
         const indices = bucket.getSortedIndices()
 
         // B. Flatten & Deduplicate
-        // Local variables for fast access in loop
         let lastStart = -1,
           lastEnd = -1,
           lastCat = -1
@@ -543,27 +691,11 @@ export class SegmentWriter {
           const end = bData[ptr + 1]
           const cat = bData[ptr + 2]
           const aoiCount = bAoiCounts[idx]
+          const duplicate = !isFirst && start === lastStart && end === lastEnd && cat === lastCat
 
-          // Deduplication Check
-          if (
-            !isFirst &&
-            start === lastStart &&
-            end === lastEnd &&
-            cat === lastCat
-          ) {
+          if (duplicate) {
+            // MERGE: the duplicate's AOIs become more given spans of the kept unit.
             if (joined && fileOf(idx) !== keptFile) identical++
-            // MERGE: Add AOIs to previous segment
-            if (aoiCount > 0) {
-              const prevSegIndex = (segPtr - 1) * SEGMENT_STRIDE
-
-              // Copy AOIs to pool
-              const offset = bAoiOffsets[idx]
-              for (let k = 0; k < aoiCount; k++) {
-                aoiPool[poolPtr++] = bAoiBuf[offset + k]
-              }
-              // Increment count in previous segment
-              finalSegBuffer[prevSegIndex + SegmentField.AOI_COUNT] += aoiCount
-            }
           } else {
             if (joined) {
               // Overlapping the last kept row of another file without being it: a second session, not a split.
@@ -571,108 +703,150 @@ export class SegmentWriter {
               if (!isFirst && file !== keptFile && start < lastEnd) overlapping++
               keptFile = file
             }
-            // NEW SEGMENT
-            const outBase = segPtr * SEGMENT_STRIDE
-            finalSegBuffer[outBase + SegmentField.START_TIME] = start
-            finalSegBuffer[outBase + SegmentField.END_TIME] = end
-            finalSegBuffer[outBase + SegmentField.CATEGORY_ID] = cat
-            finalSegBuffer[outBase + SegmentField.AOI_POINTER] = poolPtr
-            finalSegBuffer[outBase + SegmentField.AOI_COUNT] = aoiCount // Initial count
-
-            if (cat === FIXATION_CATEGORY_ID) fixationIndex[fixPtr++] = segPtr
-
-            // Copy AOIs
-            if (aoiCount > 0) {
-              const offset = bAoiOffsets[idx]
-              for (let k = 0; k < aoiCount; k++) {
-                aoiPool[poolPtr++] = bAoiBuf[offset + k]
-              }
+            // NEW UNIT
+            const at = out.rows++
+            oStart[at] = start * US_PER_MS
+            oEnd[at] = end * US_PER_MS
+            oCat[at] = cat
+            if (oX && oY && bSpatial) {
+              oX[at] = bSpatial[idx * 2]
+              oY[at] = bSpatial[idx * 2 + 1]
             }
-
-            // Copy Spatial Data (stride 2)
-            if (spatialBuffer && bSpatial) {
-              spatialBuffer[spatialPtr * 2] = bSpatial[idx * 2]
-              spatialBuffer[spatialPtr * 2 + 1] = bSpatial[idx * 2 + 1]
-            } else if (spatialBuffer) {
-              // Fill with NaN if spatial buffer allocated but no data for this segment
-              spatialBuffer[spatialPtr * 2] = Number.NaN
-              spatialBuffer[spatialPtr * 2 + 1] = Number.NaN
-            }
-
-            // Update State
             lastStart = start
             lastEnd = end
             lastCat = cat
             isFirst = false
-            segPtr++
-            spatialPtr++
+          }
+
+          // The row's AOI labels: given spans over the unit's interval.
+          if (aoiCount > 0) {
+            const offset = bAoiOffsets[idx]
+            const su = start * US_PER_MS
+            const eu = end * US_PER_MS
+            for (let k = 0; k < aoiCount; k++) {
+              const g = out.givenRows++
+              gStart[g] = su
+              gEnd[g] = eu
+              gLabel[g] = bAoiBuf[offset + k]
+            }
           }
         }
 
-        indexTable[tableIdx + 1] = segPtr
-        fixationIndexTable[tableIdx + 1] = fixPtr
+        out.endRecording(s, p, this.participantNames[p] ?? '')
         if (joined) this.joined.push({ s, p, files: [...new Set(runs.filter((_, at) => at % 2 === 0))], identical, overlapping })
       }
 
-      aoiRangeEnd[s] = poolPtr
+      aoiRangeEnd[s] = out.givenRows
     }
 
-    // Prune AOIs no surviving segment references. A name registers in a
-    // stimulus's AOI list the moment any segment hits it (in addSegmentBytes,
-    // before validity is known), but a never-committed provisional group is
-    // skipped above, leaving names that no remaining segment points at. Keep
-    // only AOIs actually referenced in each stimulus's pool range and remap the
-    // pool ids to the compacted (original-order) list.
+    // Each stimulus's AOIs: the names its units hit, then those the file
+    // declared for it without a hit (zero hits is a result, not a missing AOI).
     const prunedAoiNamesPerStimulus: string[][] = []
     for (let s = 0; s < maxStimuli; s++) {
-      const fullNames = this.aoiNamesPerStimulus[s] ?? []
-      const used = new Uint8Array(fullNames.length)
-      for (let i = aoiRangeStart[s]; i < aoiRangeEnd[s]; i++) used[aoiPool[i]] = 1
-
-      const remap = new Int32Array(fullNames.length)
-      const pruned: string[] = []
-      for (let id = 0; id < fullNames.length; id++) {
-        if (used[id]) {
-          remap[id] = pruned.length
-          pruned.push(fullNames[id])
+      const names = [...(this.aoiNamesPerStimulus[s] ?? [])]
+      const known = new Set(names)
+      for (const name of this.declaredAois.get(stimuliNames[s]) ?? []) if (!known.has(name)) names.push(name)
+      prunedAoiNamesPerStimulus.push(names)
+    }
+    // The import's vendor strings, each once: per-stimulus labels become
+    // indices into them, and every (label, stimulus) a stimulus lists is declared.
+    const labels: string[] = []
+    const labelOf = new Map<string, number>()
+    const declared: number[] = []
+    for (let s = 0; s < maxStimuli; s++) {
+      const names = prunedAoiNamesPerStimulus[s]
+      const local = new Uint32Array(names.length)
+      names.forEach((name, i) => {
+        let label = labelOf.get(name)
+        if (label === undefined) {
+          label = labels.push(name) - 1
+          labelOf.set(name, label)
         }
+        local[i] = label
+        declared.push(label, s)
+      })
+      for (let i = aoiRangeStart[s]; i < aoiRangeEnd[s]; i++) gLabel[i] = local[gLabel[i]]
+    }
+    // The file's units are set 0 when there are any.
+    const unitSets: UnitSet[] = []
+    if (out.rows > 0 || this.recordings.some(bucket => bucket.count > 0)) unitSets.push({ id: 0, name: format, kind: 'fixation', importRecord: 0 })
+    const samples: SampleRecord[] = []
+    // A (label, stimulus) pair once: the cell path's pairs, then those of device hits.
+    const pairs = new Set<number>()
+    for (let i = 0; i + 1 < declared.length; i += 2) pairs.add(declared[i] * (maxStimuli + 1) + declared[i + 1])
+    const deviceLabel = this.deviceLabels.map(name => {
+      let label = labelOf.get(name)
+      if (label === undefined) {
+        label = labels.push(name) - 1
+        labelOf.set(name, label)
       }
-      if (pruned.length !== fullNames.length) {
-        for (let i = aoiRangeStart[s]; i < aoiRangeEnd[s]; i++) {
-          aoiPool[i] = remap[aoiPool[i]]
-        }
+      return label
+    })
+    let outsideEvents = 0
+    // The recordings' events placed in their sections: rows, and ms from the section's start.
+    const placedEvents: PlacedEvent[] = []
+    this.recordings.forEach((bucket, i) => {
+      const id = out.recordings.length
+      writeCut(out, bucket, bucket.rows(), sections[i])
+      out.endRun(0)
+      writeHits(out, bucket, sections[i], deviceLabel, (label, stimulus) => {
+        const key = label * (maxStimuli + 1) + stimulus
+        if (pairs.has(key)) return
+        pairs.add(key)
+        declared.push(label, stimulus)
+      })
+      for (const event of bucket.events) {
+        const section = sections[i].find(x => event.timeUs >= x.startUs && event.timeUs < x.endUs)
+        if (!section) outsideEvents++
+        else placedEvents.push({ stimulus: section.stimulus, participant: bucket.participant, channel: event.channel, startMs: (event.timeUs - section.startUs) / US_PER_MS })
       }
-      prunedAoiNamesPerStimulus.push(pruned)
+      out.endDeviceRecording(bucket.participant, bucket.name, bucket.originUs, sections[i])
+      if (bucket.samples) samples.push({ recording: id, importRecord: 0, ...bucket.samples })
+    })
+    if (outsideEvents > 0) this.warnings.push(`${outsideEvents} event(s) occurred outside any stimulus and were dropped`)
+    const evidence = {
+      ...emptyEvidence(),
+      ...out.finish(),
+      unitSets,
+      samples,
+      importRecords: [
+        {
+          id: 0,
+          files: this.fileNames.map(name => ({ name, bytes: 0 })),
+          format: this.formatId || format,
+          ...(this.software ? { software: this.software } : {}),
+          at: new Date().toISOString(),
+          ...(labels.length > 0 ? { labels, declared } : {}),
+        },
+      ],
     }
 
-    // Naturally sorted order vectors (names were decoded at intern time)
-    const naturalOrder = (names: string[]): number[] =>
-      Array.from({ length: names.length }, (_, i) => i).sort((a, b) =>
-        naturalCompare(names[a], names[b])
-      )
-    const stimuliNames = this.stimuliNames
-    const participantNames = this.participantNames
-    const stimuliOrderVector = naturalOrder(stimuliNames)
-    const participantsOrderVector = naturalOrder(participantNames)
-    const aoisOrderVectors = prunedAoiNamesPerStimulus.map(naturalOrder)
+    // One item per name in natural order (names were decoded at intern
+    // time), twins joined or kept apart by the twin rule.
+    const stimulusAxis = rowTwins(stimuliNames.map(writtenName))
+    const participantAxis = rowTwins(this.participantNames.map(writtenName))
+    this.report.push(...settleTwins(evidence, stimulusAxis, participantAxis))
+    const naturalLibrary = ({ item, name, rowName }: TwinAxis): PartTable => {
+      const order = [...new Set(item)].sort((a, b) => naturalCompare(name[a], name[b]))
+      return new PartTable({
+        itemName: Array.from(item, (_, row) => (item[row] === row ? name[row] : '')),
+        itemColor: Array.from(item, () => ''),
+        order: Uint32Array.from(order),
+        partKind: new Uint8Array(item.length).fill(PART_ROW),
+        partName: [...rowName],
+        partItem: item,
+        except: new Uint32Array(0),
+      })
+    }
+    const aois = tableFromLabels(labels, declared, row => stimuliNames[row] ?? '')
+    this.report.push(...aois.report)
 
-    const categoriesData = this.buildCategoriesData()
+    const categories = this.buildCategories()
 
-    return {
+    const data: DataType = {
       isOrdinalOnly: false,
-      capabilities: {
-        segmented: segPtr > 0,
-        spatial: hasSpatialData,
-        event: false,
-      },
-      stimuli: {
-        data: stimuliNames.map(name => [name]),
-        orderVector: stimuliOrderVector,
-      },
-      participants: {
-        data: participantNames.map(name => [name]),
-        orderVector: participantsOrderVector,
-      },
+      stimuli: naturalLibrary(stimulusAxis),
+      participants: naturalLibrary(participantAxis),
       participantsSelections: [],
       stimuliSelections: [],
       // Seeded here, where Fixation is guaranteed at id 0 (buildCategoriesData);
@@ -680,65 +854,89 @@ export class SegmentWriter {
       // on a fixation-only source: with nothing else on the axis the row would
       // resolve to exactly what "All" resolves to.
       categoriesSelections:
-        categoriesData.length > 1 ? [seededCategoriesSelection(1)] : [],
+        categories.order.length > 1 ? [seededCategoriesSelection(1)] : [],
       eventsSelections: [seededEventsSelection(1)],
       // Deliberately empty: starter seeding happens on the MAIN thread
       // (IngestService.handleDone) so the worker never bundles the metric
       // registry. Fresh datasets are the only thing this writer produces, so
       // the seam is unconditional there.
       metricInstances: [],
-      categories: { data: categoriesData, orderVector: [] },
-      aois: {
-        // Assign each AOI its default color by its NAME-SORTED rank rather than
-        // its encounter-order id, so the color sequence follows the order AOIs
-        // are displayed in (orderVector is the same natural-sort): the
-        // alphabetically-first AOI gets the first palette color, and so on.
-        // Baked here at ingest ("upon upload") so the color stays with the AOI
-        // even if the user later reorders the list.
-        data: prunedAoiNamesPerStimulus.map((names, sIdx) => {
-          const order = aoisOrderVectors[sIdx]
-          const colorRankById = new Array<number>(names.length)
-          for (let rank = 0; rank < order.length; rank++) {
-            colorRankById[order[rank]] = rank
-          }
-          return names.map((name, id) => [
-            name,
-            name,
-            getDefaultColor(colorRankById[id]),
-          ])
-        }),
-        orderVector: aoisOrderVectors,
-      },
-      segments: {
-        segmentBuffer: finalSegBuffer.subarray(0, segPtr * SEGMENT_STRIDE),
-        indexTable,
-        fixationIndex: fixationIndex.subarray(0, fixPtr),
-        fixationIndexTable,
-        aoiPool: aoiPool.subarray(0, poolPtr),
-        hasSpatialData,
-        spatialBuffer: spatialBuffer
-          ? spatialBuffer.subarray(0, spatialPtr * 2)
-          : undefined,
-        maxParticipants,
-        stimuliCount: maxStimuli,
-      },
+      categories,
+      // One AOI per name in the study, one colour per name; one file part per vendor string.
+      aois: aois.table,
+      evidence,
       noAoiTreatment: { ...DEFAULT_NO_AOI_TREATMENT },
-      eventData: {
-        data: Array.from({ length: maxStimuli }, () => []),
-        orderVector: [],
-        events: emptyEventBuffers(maxStimuli),
-      },
+      channels: PartTable.empty(),
+      intervalRecipes: NO_RECIPES,
+      classification: null,
+      events: EventStore.empty(),
+      media: MediaTable.empty(),
     }
+    data.classification = this.classification ?? this.defaultClassification(data)
+    const types = data.classification ? categoryPatch(data.categories, data.classification) : null
+    if (types) data.categories = data.categories.apply(types)
+    this.warnings.push(...this.skippedSegmentWarnings(), ...this.joinedCellWarnings())
+    if (this.events.length > 0 || placedEvents.length > 0) this.warnings.push(...mergeEvents(data, this.events, placedEvents))
+    if (this.markers.length > 0) this.report.push(...declaredIntervals(data, this.markers))
+    if (this.exclusions.length > 0) data.dataExclusions = this.exclusions
+    return data
   }
 
   /**
-   * Build `categories.data` from the interned category names — only the types
-   * actually emitted, in id order, with Fixation guaranteed at id 0. Replaces
-   * the former fixed `[['Fixation'],['Saccade']]` seed.
+   * I-VT with the Fixation preset for an import with gaze samples and no
+   * fixation rows, so the study never opens without fixations; with a note
+   * saying so. Null when the files bring fixations: they are the setting.
    */
-  private buildCategoriesData(): string[][] {
+  private defaultClassification(data: DataType): Classifier | null {
+    if (data.evidence.samples.length === 0 || data.evidence.segments.category.includes(FIXATION_CATEGORY_ID)) return null
+    this.warnings.push('The file has gaze samples and no fixations, so GazePlotter classified them with I-VT, Fixation preset. Change this on the Classification page.')
+    return { method: 'ivt', params: IVT_PRESETS.fixation, version: CLASSIFIERS.ivt.version }
+  }
+
+  /**
+   * The eye-movement types from the interned category names: only the types
+   * actually emitted, part ids the category ids, Fixation part 0, each in
+   * its default colour.
+   */
+  private buildCategories(): PartTable {
     this.ensureCategorySeed()
-    return this.categoryNames.map(name => [name])
+    return rowLibrary(this.categoryNames, this.categoryNames.map((_, id) => getDefaultCategoryColor(id)))
+  }
+
+  /**
+   * The row of a name's `occurrence`-th use in one recording (0 for the
+   * first): the first is the name's row, a later one a row of its own named
+   * alike, for the twin rule to settle.
+   */
+  private internOccurrence(map: ByteDictionary, names: string[], name: string, occurrence: number, isStimulus: boolean): number {
+    const key = encodeString(occurrence === 0 ? name : `${name}\u0000${occurrence}`, this.encoding)
+    const row = this.internName(map, key, names, isStimulus)
+    names[row] = name
+    return row
+  }
+
+  /**
+   * A recording's sections in time order, each on its stimulus row: a
+   * stimulus shown again in one recording is a row of its own, and a section
+   * overlapping the one before is left out with a warning (a row lies in one
+   * section).
+   */
+  private resolveSections(bucket: RecordingBucket): Section[] {
+    const list = [...bucket.sections].sort((a, b) => a.startUs - b.startUs)
+    const shown = new Map<string, number>()
+    const out: Section[] = []
+    let endUs = -Infinity
+    for (const section of list) {
+      if (section.startUs < endUs) {
+        this.warnings.push(`${section.stimulus} overlaps the stimulus before it in a recording of ${this.participantNames[bucket.participant]}, left out`)
+        continue
+      }
+      endUs = section.endUs
+      const occurrence = shown.get(section.stimulus) ?? 0
+      shown.set(section.stimulus, occurrence + 1)
+      out.push({ stimulus: this.internOccurrence(this.stimuli, this.stimuliNames, section.stimulus, occurrence, true), startUs: section.startUs, endUs: section.endUs })
+    }
+    return out
   }
 
   private internName(
@@ -758,5 +956,67 @@ export class SegmentWriter {
       }
     }
     return idx
+  }
+}
+
+
+/**
+ * Writes a unit set's rows of a device recording, cut at section edges
+ * (`cutAtSections`). Rows and sections are in time order.
+ */
+function writeCut(out: EvidenceBuilder, bucket: RecordingBucket, rows: Uint32Array, sections: readonly Section[]): void {
+  const d = bucket.data
+  const put = (startUs: number, endUs: number, at: number) => {
+    const row = out.rows++
+    out.startUs[row] = startUs
+    out.endUs[row] = endUs
+    out.category[row] = d[at + 2]
+    if (out.x && out.y) {
+      out.x[row] = d[at + 3]
+      out.y[row] = d[at + 4]
+    }
+  }
+  let first = 0
+  for (let i = 0; i < rows.length; i++) {
+    const at = rows[i] * 5
+    first = cutAtSections(sections, first, d[at], d[at + 1], at, put)
+  }
+}
+
+/**
+ * Writes the AOI hits of a device recording's file units as given spans:
+ * one per AOI over each part of the unit inside a section, the part a row
+ * `writeCut` wrote. Each (label, section stimulus) pair is `declare`d.
+ */
+function writeHits(
+  out: EvidenceBuilder,
+  bucket: RecordingBucket,
+  sections: readonly Section[],
+  deviceLabel: readonly number[],
+  declare: (label: number, stimulus: number) => void
+): void {
+  const n = bucket.hitUnits.length
+  if (n === 0) return
+  const d = bucket.data
+  const order = Array.from({ length: n }, (_, k) => k).sort((a, b) => d[bucket.hitUnits[a] * 5] - d[bucket.hitUnits[b] * 5] || a - b)
+  let first = 0
+  let section = 0
+  for (const k of order) {
+    const at = bucket.hitUnits[k] * 5
+    first = cutAtSections(sections, first, d[at], d[at + 1], k, (startUs, endUs, hit) => {
+      while (section < sections.length && sections[section].endUs <= startUs) section++
+      const shown = sections[section]
+      if (!shown || startUs < shown.startUs) return
+      out.reserveGiven(bucket.hitStart[hit + 1] - bucket.hitStart[hit])
+      for (let j = bucket.hitStart[hit]; j < bucket.hitStart[hit + 1]; j++) {
+        const label = deviceLabel[bucket.hitLabels[j]]
+        const g = out.givenRows++
+        out.givenStartUs[g] = startUs
+        out.givenEndUs[g] = endUs
+        out.givenLabel[g] = label
+        declare(label, shown.stimulus)
+      }
+    })
+    section = Math.min(section, first)
   }
 }

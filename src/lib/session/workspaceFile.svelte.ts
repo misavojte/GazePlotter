@@ -2,12 +2,14 @@ import type { ErrorService } from '$lib/errors'
 import type { ToastState } from '$lib/toaster/toastState.svelte'
 import type { PickSaveTarget, SaveFile, SaveTarget } from './download'
 import { WORKSPACE_EXTENSION } from '$lib/data/export/controller'
+import { countText } from '$lib/shared/format'
 
 export type SaveIndicator = 'unsaved' | 'saved' | 'new'
 
 type WorkspaceFileDeps = {
-  /** The whole workspace as one `.gazeplotter` file. */
-  build: () => Promise<Blob>
+  /** The whole workspace as one `.gazeplotter` file, and the stimuli whose
+   *  media could not be read and was left out of it. */
+  build: () => Promise<{ content: Blob; leftOutMedia: string[] }>
   history: {
     readonly head: number | null
     readonly isDirty: boolean
@@ -26,7 +28,7 @@ type WorkspaceFileDeps = {
   /** Asked before overwriting a file that changed since our last save. */
   confirmOverwrite: (fileName: string) => boolean
   errorService: Pick<ErrorService, 'report'>
-  toastState: Pick<ToastState, 'addSuccess'>
+  toastState: Pick<ToastState, 'addSuccess' | 'addWarning' | 'details'>
 }
 
 /** The workspace's file: which file Save writes, and whether it is saved.
@@ -139,7 +141,9 @@ export class WorkspaceFile {
           return false
         }
       }
-      await target.write(await this.deps.build())
+      const { content, leftOutMedia } = await this.deps.build()
+      // Cancelled in a dialog the platform showed: nothing was written.
+      if (!(await target.write(content))) return false
       // A new workspace loaded meanwhile: the file holds the old one.
       if (generation !== this.generation) return false
       const written = await target.read()
@@ -148,7 +152,9 @@ export class WorkspaceFile {
       this.target = target
       this.deps.history.markSaved(head)
       this.savedAt = new Date()
-      this.deps.toastState.addSuccess(`${this.canChooseFile ? 'Saved' : 'Downloaded'} ${target.name}`)
+      const verb = this.canChooseFile ? 'Saved' : 'Downloaded'
+      if (leftOutMedia.length === 0) this.deps.toastState.addSuccess(`${verb} ${target.name}`)
+      else this.warnLeftOutMedia(verb, leftOutMedia)
       return true
     } catch (error) {
       if (known && error instanceof DOMException && error.name === 'NotAllowedError') {
@@ -159,6 +165,16 @@ export class WorkspaceFile {
     } finally {
       this.saving = false
     }
+  }
+
+  /** One unreadable media file never blocks a save: the rest is written, and
+   *  the files left out are named. Reopened, the file says so too. */
+  private warnLeftOutMedia(verb: string, names: string[]): void {
+    const details = `Left out of the saved file, because they could not be read (they may have moved): ${names.join(', ')}. Reattach them in Prepare, then save again.`
+    this.deps.toastState.addWarning(
+      `${verb} without ${countText(names.length, 'picture or video', 'pictures or videos')}`,
+      this.deps.toastState.details(() => details)
+    )
   }
 
   private report(error: unknown): void {

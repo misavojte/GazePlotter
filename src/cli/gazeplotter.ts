@@ -4,7 +4,7 @@
  *
  *   commands/    the table of commands (index.ts), and set, inspect, run
  *   options.ts   the options and the rules of their values
- *   help.ts      help metrics, help operations
+ *   help.ts      help metrics, help operations, help capabilities
  *   load.ts      recordings in, `--do` operations applied
  *   entities.ts  participants, stimuli and AOIs asked for by name or selection
  */

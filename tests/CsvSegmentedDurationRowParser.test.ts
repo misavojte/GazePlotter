@@ -416,7 +416,7 @@ S1,P1,200,50,0,A2,30,40`
 
     expect(outputs).toHaveLength(3)
     expect(outputs[0].spatial).toEqual({ x: 10, y: 20 })
-    expect(outputs[1].spatial).toBeNull()
+    expect(outputs[1].spatial).toBeUndefined()
     expect(outputs[2].spatial).toEqual({ x: 30, y: 40 })
   })
 })

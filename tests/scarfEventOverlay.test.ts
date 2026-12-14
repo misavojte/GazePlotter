@@ -21,9 +21,7 @@ function buildEngine(events: number[][][][], channels: string[]) {
     aoiOrderVector: [[], [1]],
     categories: [['Fixation', 'Fixation', '#000']],
     eventData: [[], channels.map(name => [name, name, '#3366cc'])],
-    eventOrderVector: [[], channels.map((_, i) => i)],
     events,
-    aoiMapping: 'group',
   })
 }
 

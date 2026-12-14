@@ -22,17 +22,21 @@ The workspace supports the following file types:
 - [Pupil Cloud](/docs/upload-data/pupil-cloud/)
 - [Custom CSV](/docs/upload-data/custom-csv/)
 
+### Folders
+
+Two programs' own folders are read whole, with no export: a [Tobii Pro Lab project](/docs/upload-data/tobii-pro-lab#load-the-project-folder) and an [SMI BeGaze experiment](/docs/upload-data/smi-begaze#load-the-experiment-folder). Drop the folder, or click **Import** and **Choose folder**. Any other folder is read as the files in it.
+
 ### Workspace import
 
 You can also select a GazePlotter workspace file to restore a saved session, which is useful for sharing analyses. Workspaces are `.gazeplotter` files (see [Workspace Export](/docs/export/workspace/)). Files saved by earlier versions open the same way: a single `.json` file is always treated as a workspace import, and `.gazeplotter.zip` archives carry stimulus reference media.
 
 ### Event files
 
-Include event files (`.xml`, `.json`, or Custom CSV `.csv`) in the same selection. GazePlotter detects them and asks you to map XML and JSON files to stimuli and participants after the eye-tracking data is parsed. Custom CSV files name their own. See [Event Data](/docs/upload-data/events/) for details.
+Include Custom CSV event files (`.csv`) in the same selection. They name their own stimuli and participants. See [Event Data](/docs/upload-data/events/) for details.
 
-### Reference media files
+### Pictures, videos and AOI files
 
-Include image or video files in the same selection to attach them to stimuli as reference media, drawn behind gaze data in the [Scanpath](/docs/visualizations/scanpath/) plot. A file attaches automatically when its name matches a stimulus's original or displayed name, ignoring case. The name may match with or without its extension, so `scene.png` attaches to a stimulus named `scene`, `scene.png`, or `scene.jpg`. Each stimulus takes one file: when several files match the same stimulus, the first attaches and the rest join the unmatched files, which prompt for manual assignment. Media can also be uploaded on their own once eye-tracking data is loaded. Such an upload is one undoable step: if it replaces media a stimulus already had, the confirmation names that stimulus and **Undo** restores the previous file. Media can also be attached per stimulus in the [Stimuli Library](/docs/workspace/stimuli-library/#reference-media).
+Include pictures, videos and AOI files ([SMI BeGaze](/docs/upload-data/smi-begaze#aoi-files) `.xml`, [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab#aoi-files) `.aois` or `.json`) in the same selection, or import them once eye-tracking data is loaded. A file is matched to a stimulus by its name, ignoring case and extension, so `scene.png` attaches to a stimulus named `scene`. A file whose name also holds a participant's name, such as `scene P05.mp4`, is that participant's own; see [Each participant's own video](/docs/workspace/stimuli-library#each-participants-own-video). When a file cannot be placed, is close to a participant's name, or goes to a participant's own screen, **Check files** opens first: it lists what was matched and asks about the rest. The whole upload is one undoable step: a short message says what was attached and replaced ("3 pictures attached, 1 replaced."), and **Undo** restores the previous files. Pictures and videos can also be attached per stimulus in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos).
 
 ## Starting over
 

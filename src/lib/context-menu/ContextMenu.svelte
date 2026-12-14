@@ -77,13 +77,13 @@
     }
   }
 
-  // Type-ahead: typed keys spell one prefix ("P4"), and the first item it starts goes into focus.
+  // Type-ahead: typed keys spell one prefix ("P4"), and the first item whose label it starts goes into focus.
   const typeAhead = createTypeAhead()
 
   const focusTyped = (key: string) => {
     const buttons = menuButtons()
     const idx = buttons.findIndex(b => b === document.activeElement)
-    typeAheadMatch(buttons, idx, typeAhead(key), b => b.textContent?.trim() ?? '')?.focus()
+    typeAheadMatch(buttons, idx, typeAhead(key), b => b.dataset.label ?? '')?.focus()
   }
 
   const menuButtons = (): HTMLButtonElement[] =>
@@ -115,8 +115,9 @@
 <div class="gp-context-menu-portal-root" use:portal>
   {#if contextMenuState.current}
     {@const menu = contextMenuState.current}
-    <!-- Transition Unit: Contains main menu AND submenus, fades as one unit -->
-    <div class="context-menu-transition-unit">
+    <!-- Transition Unit: Contains main menu AND submenus, fades as one unit.
+         A deliberate overlay over the page (data-overlay, for the layout check). -->
+    <div class="context-menu-transition-unit" data-overlay>
       <MenuPanel
         x={menu.x}
         y={menu.y}

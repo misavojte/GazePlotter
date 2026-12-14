@@ -2,13 +2,18 @@
   interface Props {
     title: string
     description?: string
-    onclick: () => void
+    /** Shown, not pickable: a metric the data cannot feed. */
+    disabled?: boolean
+    /** Without it, a disabled card. */
+    onclick?: () => void
+    /** A card that opens or closes the rows below it. */
+    expanded?: boolean
   }
 
-  let { title, description, onclick }: Props = $props()
+  let { title, description, disabled = false, onclick, expanded }: Props = $props()
 </script>
 
-<button type="button" class="pick-card" {onclick}>
+<button type="button" class="pick-card" {onclick} {disabled} aria-expanded={expanded}>
   <span class="pick-card-title">{title}</span>
   {#if description}<p class="pick-card-desc">{description}</p>{/if}
 </button>
@@ -28,9 +33,16 @@
     text-align: left;
     outline: none;
   }
-  .pick-card:hover {
+  .pick-card:hover:enabled {
     border-color: var(--c-brand);
     background: var(--c-white);
+  }
+  .pick-card:disabled {
+    cursor: default;
+    background: none;
+  }
+  .pick-card:disabled .pick-card-title {
+    color: var(--c-darkgrey);
   }
   /* A ring, so keyboard focus differs from the hover border. */
   .pick-card:focus-visible {

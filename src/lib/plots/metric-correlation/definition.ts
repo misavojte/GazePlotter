@@ -19,6 +19,7 @@ export const metricCorrelationDefinition = definePlot<
   keywords: 'Spearman Pearson SPLOM scatterplot',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participants',
     // Entry-field override on the shared schema: this plot correlates 2+
     // metrics, so the section title is plural.
@@ -36,11 +37,6 @@ export const metricCorrelationDefinition = definePlot<
           default: 'heatmap',
         },
       ],
-      // Short names in the collapsed header (the option labels are long).
-      summary: ctx => {
-        const view = ctx.common(s => s.view)
-        return view.mixed ? 'Mixed' : view.value === 'heatmap' ? 'Heatmap' : 'SPLOM'
-      },
     },
     {
       key: 'metricCorrelation:correlationMethod',
@@ -56,7 +52,6 @@ export const metricCorrelationDefinition = definePlot<
         },
       ],
     },
-    'timelineRange',
     'aoi',
   ],
   view: { deriveView: deriveMetricCorrelationView },
@@ -80,6 +75,6 @@ export const metricCorrelationDefinition = definePlot<
       'rqaLam',
     ],
   }),
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   consumesMetrics: METRIC_CORRELATION_CONTRACT,
 })

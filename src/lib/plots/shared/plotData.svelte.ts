@@ -1,4 +1,5 @@
 import { untrack } from 'svelte'
+import { sameValue } from '$lib/data/fields'
 
 /**
  * The reactive/plain boundary for plot data derivation.
@@ -75,7 +76,7 @@ export function createSettingsGate<TSettings extends object>(
         delete (next as Record<string, unknown>)[key]
       }
     }
-    if (last !== undefined && deepEqual(next, last)) return last
+    if (last !== undefined && sameValue(next, last)) return last
     last = deepFreeze(next)
     return next
   }
@@ -128,37 +129,6 @@ export function usePlotData<TSettings extends object, TResult>(
  */
 export function snapshotSettings<T extends object>(settings: T): T {
   return deepFreeze(plainClone(settings))
-}
-
-/** Structural equality over snapshot data (plain objects/arrays/primitives). */
-export function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (typeof a === 'number' && typeof b === 'number') {
-    return Number.isNaN(a) && Number.isNaN(b)
-  }
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
-    return false
-  }
-  const aIsArray = Array.isArray(a)
-  if (aIsArray !== Array.isArray(b)) return false
-  if (aIsArray) {
-    const arrA = a as unknown[]
-    const arrB = b as unknown[]
-    if (arrA.length !== arrB.length) return false
-    for (let i = 0; i < arrA.length; i++) {
-      if (!deepEqual(arrA[i], arrB[i])) return false
-    }
-    return true
-  }
-  const objA = a as Record<string, unknown>
-  const objB = b as Record<string, unknown>
-  const keysA = Object.keys(objA)
-  if (keysA.length !== Object.keys(objB).length) return false
-  for (const key of keysA) {
-    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false
-    if (!deepEqual(objA[key], objB[key])) return false
-  }
-  return true
 }
 
 function deepFreeze<T>(value: T): T {

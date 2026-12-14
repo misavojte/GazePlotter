@@ -206,3 +206,26 @@ describe('typedSelectOption', () => {
     expect(typedSelectOption(options, '1', '?')).toBeNull()
   })
 })
+
+describe('the muted text at a row end', () => {
+  // A lasting event shows its typical duration; "12 s" must never be stepped or typed to.
+  const options: SelectOption[] = [
+    { label: 'Time', value: '' },
+    { label: 'Task 1', value: 't1', aside: '12 s' },
+    { label: 'Task 2', value: 't2', aside: '1 s' },
+    { label: 'Response', value: 'r' },
+  ]
+
+  it('is never what type-ahead matches', () => {
+    expect(typedSelectOption(options, '', '1')).toBeNull()
+    expect(typedSelectOption(options, '', '12 s')).toBeNull()
+    expect(typedSelectOption(options, '', 'task 1')?.value).toBe('t1')
+    expect(typedSelectOption(options, 't2', 'r')?.value).toBe('r')
+  })
+
+  it('leaves arrow stepping in option order', () => {
+    expect(steppedSelectOption(options, '', 1)?.value).toBe('t1')
+    expect(steppedSelectOption(options, 't1', 1)?.value).toBe('t2')
+    expect(steppedSelectOption(options, 'r', -1)?.value).toBe('t2')
+  })
+})

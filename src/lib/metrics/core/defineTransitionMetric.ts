@@ -3,34 +3,33 @@
  * everything but their per-transition contribution and their `finalize`, so
  * only those are supplied per call site.
  */
-import type { ParamDef } from './params'
+import type { ParamDef, ParamOption } from './params'
 import type { MeasurementClass, GroupReduction } from './measurement'
 import { defineMetric } from './defineMetric'
-import { boolParam, enumParam } from './params'
+import { enumParam } from './params'
+import { inSequence, noAoiParam } from './noAoi'
 import {
   initTransitionAcc,
   processFixation,
   type TransitionAcc,
 } from './transitionScan'
 
+/** How transitions are counted, for every transition metric and transition similarity. */
+export const TRANSITION_MODE_OPTIONS: readonly ParamOption<'fixation' | 'visit'>[] = [
+  { value: 'fixation', label: 'Fixation pairs', help: 'Every pair of consecutive fixations is a transition, also a pair in one AOI.' },
+  { value: 'visit', label: 'Visit changes', help: 'Consecutive fixations in one AOI are one visit; a transition is a change of visit.' },
+]
+
 /** Built-in `mode` param shared by every transition metric. */
-const modeParam = enumParam(
-  'mode',
-  'Count mode',
-  'fixation' as 'fixation' | 'visit',
-  [
-    { value: 'fixation', label: 'Fixation pairs' },
-    { value: 'visit', label: 'Visit changes' },
-  ],
-)
+const modeParam = enumParam('mode', 'Count mode', 'fixation' as 'fixation' | 'visit', TRANSITION_MODE_OPTIONS)
 
 /**
- * Built-in for every transition metric: fixations outside every AOI are not
- * there. A → (background) → B is then a transition from A to B, and in visit
- * mode A → (background) → A is one visit. Off by default: the outside is then a
- * row and a column of its own.
+ * Built-in for every transition metric, Keep by default: looking away from
+ * the material is part of where the gaze went. In visit mode A, x, A with x
+ * taken out is one visit. An entry taken out has no row or column (NaN), not
+ * zeros.
  */
-const skipNoAoiParam = boolParam('skip_no_aoi', 'Skip fixations outside AOIs', false)
+const noAoi = noAoiParam('keep')
 
 export interface DefineTransitionMetricSpec<P> {
   id: string
@@ -61,7 +60,7 @@ export interface DefineTransitionMetricSpec<P> {
 export function defineTransitionMetric<P>(
   spec: DefineTransitionMetricSpec<P>,
 ): void {
-  const params = [modeParam, ...(spec.extraParams ?? []), skipNoAoiParam] as const
+  const params = [modeParam, ...(spec.extraParams ?? []), noAoi] as const
   defineMetric({
     id: spec.id,
     label: spec.label,
@@ -69,6 +68,8 @@ export function defineTransitionMetric<P>(
     emptyWhen: spec.emptyWhen,
     unit: spec.unit,
     category: 'transition',
+    // A transition is a step between two fixations' single AOIs.
+    needs: ['partition'],
     rawShape: 'aoi-pair-matrix',
     windowUnit: 'ms',
     // A transition needs BOTH its fixations, so a window emits it only when it sees
@@ -80,18 +81,14 @@ export function defineTransitionMetric<P>(
     defaultReduction: spec.defaultReduction,
     searchTags: spec.searchTags,
     params,
-    // Transition accumulators carry the previous fixation's slots — stateful.
+    // Transition accumulators carry the previous fixation's label: stateful.
     accumulation: 'stateful',
-    init: ({ slots }) => initTransitionAcc(slots.totalSlots, spec.withAux ?? false),
-    onFixation: (acc, fix, { params: p }) => {
-      if ((p as { skip_no_aoi?: boolean }).skip_no_aoi && fix.slots.length === 0) return
-      processFixation(
-        acc,
-        fix,
-        (p as { mode: 'fixation' | 'visit' }).mode,
-        (cellIdx, prevDuration) => spec.onTransition(acc, cellIdx, prevDuration),
-      )
+    init: ({ slots }) => initTransitionAcc(slots, spec.withAux ?? false),
+    onFixation: (acc, fix, { slots, params: p }) => {
+      if (!inSequence(p.no_aoi, fix.label, slots.noAoiSlot)) return
+      processFixation(acc, fix, p.mode, (cellIdx, prevDuration) => spec.onTransition(acc, cellIdx, prevDuration))
     },
+    keptEntries: ({ no_aoi }, layout) => layout.entries.filter(slot => inSequence(no_aoi, slot, layout.noAoiSlot)),
     finalize: (acc, _slots, { params: p }) => spec.finalize(acc, p as unknown as P),
   })
 }

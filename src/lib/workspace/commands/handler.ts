@@ -6,7 +6,8 @@ import {
   createWorkspaceCommandRegistry,
   type WorkspaceCommandRegistryErrorContext,
 } from './registry'
-import { UndoRedoStateStore } from './undoRedoState.svelte'
+import { UndoRedoStateStore, type Surface } from './undoRedoState.svelte'
+import type { StepNote } from '$lib/data/library/stepLog'
 import { getSuccessLabel } from './labels'
 
 /**
@@ -64,55 +65,66 @@ export function createCommandHandler(
     // files attached, which stimuli had media replaced).
     if (command.source.startsWith('ingest.')) return false
 
+    // Edits made in Prepare show themselves there, in the list or on the
+    // picture, and each is one undo step in the tab row.
+    if (command.source.startsWith('prepare.')) return false
+    if (command.type === 'track.put' || command.type === 'track.edit') return false
+
     return true
   }
 
-  function handleCommand(command: WorkspaceCommandChain): void {
-    try {
-      const isUndoRedoOperation = isHistoryCommand(command.source)
-      let reverseCommand: ReturnType<typeof commandRegistry.reverse> = null
+  /**
+   * Runs one command. A new command (not an undo or redo replay) is recorded
+   * with its reverse first; `surface` and `note` name a root's history entry
+   * (where it was made, a library step's note), children join its chain.
+   */
+  function handleCommand(
+    command: WorkspaceCommandChain,
+    surface: Surface = 'workspace',
+    note: StepNote | null = null
+  ): void {
+    const isUndoRedoOperation = isHistoryCommand(command.source)
+    let reverseCommand: ReturnType<typeof commandRegistry.reverse> = null
 
-      if (!isUndoRedoOperation) {
-        // Create reverse command BEFORE executing (to capture current state)
-        // For ALL commands (root and children) unless we're in undo/redo mode.
-        // No inverse -> no execution: refusing the mutation outright is
-        // simpler and safer than applying a change that could never be
-        // undone. The registry already reported the underlying cause.
-        reverseCommand = commandRegistry.reverse(command)
-        if (!reverseCommand) {
-          throw new Error(
-            `Command '${command.type}' was rejected because its undo state could not be captured.`
-          )
-        }
+    const refused = commandRegistry.refusal(command)
+    if (refused) throw new Error(refused)
 
-        // Record the command BEFORE executing so it appears in correct order
-        // (root first, then children)
-        history.recordCommand(command, reverseCommand)
+    if (!isUndoRedoOperation) {
+      // Create reverse command BEFORE executing (to capture current state)
+      // For ALL commands (root and children) unless we're in undo/redo mode.
+      // No inverse -> no execution: refusing the mutation outright is
+      // simpler and safer than applying a change that could never be
+      // undone. The registry already reported the underlying cause.
+      reverseCommand = commandRegistry.reverse(command)
+      if (!reverseCommand) {
+        throw new Error(
+          `Command '${command.type}' was rejected because its undo state could not be captured.`
+        )
       }
 
-      commandRegistry.execute(command, {
-        isUndoRedoOperation,
-        dispatch: handleCommand,
-      })
-
-      // Finalize the command chain if this is a root command
-      // This groups the root + all children together as an atomic operation
-      if (isNormalRootCommand(command, isUndoRedoOperation)) {
-        history.finalizeChain()
-      }
-
-      if (shouldShowSuccessToast(command, isUndoRedoOperation)) {
-        const message = getSuccessLabel(command, reverseCommand)
-        if (message) onSuccess(message, command)
-      }
-
-      // Notify listeners about the command
-      onWorkspaceCommandChain(command)
-    } catch (error) {
-      // Make sure to end undo/redo processing on error
-      history.endUndoRedo()
-      throw error
+      // Record the command BEFORE executing so it appears in correct order
+      // (root first, then children)
+      history.recordCommand(command, reverseCommand, surface, note)
     }
+
+    commandRegistry.execute(command, {
+      isUndoRedoOperation,
+      dispatch: child => handleCommand(child),
+    })
+
+    // Finalize the command chain if this is a root command
+    // This groups the root + all children together as an atomic operation
+    if (isNormalRootCommand(command, isUndoRedoOperation)) {
+      history.finalizeChain()
+    }
+
+    if (shouldShowSuccessToast(command, isUndoRedoOperation)) {
+      const message = getSuccessLabel(command, reverseCommand)
+      if (message) onSuccess(message, command)
+    }
+
+    // Notify listeners about the command
+    onWorkspaceCommandChain(command)
   }
   return handleCommand
 }

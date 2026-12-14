@@ -18,9 +18,11 @@
     actions: ControlAction[]
     disabled?: boolean
     /** Which side tooltips and menus open on (away from the frame edge). */
-    side?: 'left' | 'right' | 'top'
+    side?: 'left' | 'right' | 'top' | 'bottom'
     /** Render the label as text beside the icon instead of a tooltip. */
     showLabel?: boolean
+    /** A short visible name beside the icon; the tooltip keeps `label`. */
+    caption?: string
     /** Text in place of an icon (e.g. the zoom percentage). */
     text?: string
     /** Menu search box placeholder; no search box when unset. */
@@ -36,6 +38,7 @@
     disabled = false,
     side = 'right',
     showLabel = false,
+    caption,
     text,
     search,
     menuWidth,
@@ -63,7 +66,7 @@
 <button
   type="button"
   class="control"
-  class:with-label={showLabel}
+  class:with-label={showLabel || caption !== undefined}
   class:with-text={text !== undefined}
   onclick={handleClick}
   {disabled}
@@ -79,7 +82,7 @@
     horizontalAlign: side === 'top' ? 'center' : 'start',
     verticalAlign: side === 'top' ? 'end' : undefined,
     offset: 14,
-    slideFrom: side === 'top' ? 'top' : 'left',
+    slideFrom: side === 'left' || side === 'right' ? 'left' : 'top',
     search,
     width: menuWidth,
     maxHeight: menuMaxHeight,
@@ -91,20 +94,20 @@
   {:else if Icon}
     <Icon size={16} strokeWidth={1.75} />
   {/if}
-  {#if showLabel}
-    <span class="control-label">{label}</span>
+  {#if showLabel || caption !== undefined}
+    <span class="control-label">{caption ?? label}</span>
   {/if}
 </button>
 
 <style>
-  /* One square button of the workspace rail. */
+  /* One square button of the workspace bar. */
   .control {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    width: 28px;
-    height: 28px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: none;
     border-radius: var(--rounded-md);
@@ -138,11 +141,12 @@
 
   .control.with-label {
     width: auto;
-    padding: 0 10px;
+    padding: 0 12px 0 10px;
+    color: var(--c-black);
   }
 
   .control.with-text {
-    height: 22px;
+    width: 48px;
   }
 
   .control-label {
@@ -152,9 +156,9 @@
   }
 
   .control-text {
-    font-size: var(--text-xs);
-    font-family: var(--font-small);
-    font-weight: 600;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--c-black);
     font-variant-numeric: tabular-nums;
   }
 </style>

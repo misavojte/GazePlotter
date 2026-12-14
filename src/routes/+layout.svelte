@@ -9,8 +9,8 @@
   /** @type {{children?: import('svelte').Snippet}} */
   let { children } = $props()
 
-  // The homepage is the app itself: it docks its own header and status bar,
-  // so the site header and footer are skipped.
+  // The homepage is the app itself: its chrome floats over the field, so
+  // the site header and footer are skipped.
   const isApp = $derived(page.url.pathname === '/')
 
   // The app registers it once its first data load settles (+page.svelte).

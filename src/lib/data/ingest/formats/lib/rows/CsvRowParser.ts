@@ -97,12 +97,6 @@ export class CsvRowParser extends RowParser {
     const aoi = this.mAoiBytes
       ? splitAoiColumn(this.mAoiBytes, this.pipeDelimiterBytes)
       : null
-    const hasSpatialColumns = this.cX !== -1 && this.cY !== -1
-    const spatial = hasSpatialColumns
-      ? this.mSpatialX !== null && this.mSpatialY !== null
-        ? { x: this.mSpatialX, y: this.mSpatialY }
-        : null
-      : undefined
 
     this.onSegment?.(
       start,
@@ -111,7 +105,8 @@ export class CsvRowParser extends RowParser {
       this.mStimulusBytes,
       this.mParticipantBytes,
       aoi,
-      spatial
+      this.mSpatialX ?? Number.NaN,
+      this.mSpatialY ?? Number.NaN
     )
   }
 

@@ -32,8 +32,11 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('./tests/env/noDomSetup.js', import.meta.url)),
       },
     ],
+    // At most 3 workers on a laptop: each holds the whole module graph, and one per core ran a 16 GB Mac out of memory. CI keeps the default.
+    maxWorkers: process.env.CI ? undefined : 3,
     // Keeps compiled modules on disk between runs (keyed by file content, config and lockfile): a warm run is ~2x faster.
-    experimental: { fsModuleCache: true },
+    // The folder ends in .noindex so Spotlight does not index its thousands of files.
+    experimental: { fsModuleCache: true, fsModuleCachePath: 'node_modules/.vitest-cache.noindex' },
   },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),

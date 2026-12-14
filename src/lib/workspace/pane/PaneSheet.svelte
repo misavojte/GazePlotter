@@ -71,9 +71,12 @@
   transition:fade={{ duration: 200, easing: cubicInOut }}
 ></div>
 
+<!-- Modal over the page: the backdrop takes the page's clicks, Escape closes. -->
 <aside
   class="sheet"
   class:settling={!dragging}
+  role="dialog"
+  aria-modal="true"
   aria-label={`${title} settings`}
   style="transform: translateY({pull}px);"
   bind:clientHeight={height}

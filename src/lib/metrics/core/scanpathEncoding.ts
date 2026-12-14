@@ -1,123 +1,58 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { ExtendedInterpretedDataType } from '$lib/data/types'
-import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
+import { getParticipantsIds } from '$lib/data/engine'
+import { CellHitReader, type ResolvedAoiSlots } from './aoiSlots'
+import { makeScanCursor } from './runtime'
+import { symbolOf } from './scanpathAlphabet'
+import { inSequence, type NoAoiHandling } from './noAoi'
+
+/** How fixations become a scanpath string: which fixations in no AOI stay, and whether repeats fold. */
+export interface ScanpathEncoding {
+  /** Taken out first ({@link inSequence}), so A, x, A collapses to A. */
+  noAoi: NoAoiHandling
+  /** Consecutive identical symbols fold: "AABBC" becomes "ABC". */
+  collapsed: boolean
+}
 
 /**
- * Encode one participant's fixation sequence as an AOI-letter scanpath.
- * Each fixation's primary AOI is mapped to a letter (A, B, C…); fixations
- * outside any visible AOI become '#'. With `collapsed=true`, consecutive
- * identical characters are folded so that "AABBC" becomes "ABC".
+ * One participant's fixation sequence as a scanpath string. Each fixation is
+ * its label over the whole fixation ({@link CellHitReader.read}), written by
+ * {@link symbolOf}. The label is one symbol
+ * per fixation only on a partition, so callers ask the gate first (shown AOIs
+ * sharing no fixation on the stimulus). A fixation an outline cannot judge
+ * (Missing: no gaze point) is left out, and so is one `encoding.noAoi` takes
+ * out, before `encoding.collapsed` folds repeats.
  *
- * NOTE: "primary AOI = first visible in buffer order" is ONE of three
- * deliberately different multi-AOI policies — RQA drops multi-AOI fixations
- * entirely (`fixations.extractFixationSequence`), and the recurrence PLOT
- * keeps all AOIs (`plots/recurrence/core/collector`). Do not unify them.
- *
- * Time window: a fixation is encoded when its onset falls in
- * `[timeStart, timeEnd)`. `timeEnd <= 0` means "unbounded above";
- * `timeStart <= 0` means "unbounded below".
+ * Time window: one span (a scanpath is one stretch of gaze; the recipes that
+ * compare them are `oneSpan`). A fixation is encoded when its onset falls in
+ * the span, and then with its whole extent, not clipped to it.
  */
-export function collectScanpath(
-  engine: DataEngine,
-  stimulusId: number,
-  participantId: number,
-  aois: readonly ExtendedInterpretedDataType[],
-  collapsed: boolean,
-  timeStart: number = 0,
-  timeEnd: number = 0,
-): string {
-  return encodeScanpath(
-    engine,
-    stimulusId,
-    participantId,
-    aoiLetterIndex(aois),
-    collapsed,
-    timeStart,
-    timeEnd,
-  )
-}
-
-/** The letter policy: index i in the passed `aois` list encodes as 'A'+i.
- *  The ScanGraph export's legend inverts it with {@link aoiLetterIndexOf} —
- *  change one only through these two helpers. */
-export const aoiLetter = (index: number): string =>
-  String.fromCharCode(65 + index)
-
-export const aoiLetterIndexOf = (letter: string): number =>
-  letter.charCodeAt(0) - 65
-
-/** AOI id → letter index. Depends only on `aois`, so a multi-participant run
- *  builds it once rather than per participant (see {@link collectAllScanpaths}). */
-function aoiLetterIndex(
-  aois: readonly ExtendedInterpretedDataType[],
-): Map<number, number> {
-  const lookup = new Map<number, number>()
-  for (let i = 0; i < aois.length; i++) lookup.set(aois[i].id, i)
-  return lookup
-}
-
-/** The encoder proper; {@link collectScanpath} documents the policy it implements. */
 function encodeScanpath(
-  engine: DataEngine,
-  stimulusId: number,
+  slots: ResolvedAoiSlots,
   participantId: number,
-  aoiLookup: ReadonlyMap<number, number>,
-  collapsed: boolean,
-  timeStart: number,
-  timeEnd: number,
+  { noAoi, collapsed }: ScanpathEncoding,
+  spans: Float64Array,
 ): string {
-  const reader = engine.getReader()
-  if (!reader || !engine.metadata) return ''
-
-  const aoiGroupReader = engine.getAoiGroupReader()
-  if (!aoiGroupReader) return ''
-
-  // Unique mapped AOIs per segment. The reader writes without bounds-checking,
-  // so a segment overlapped by more DISTINCT AOI groups than this would
-  // silently lose the excess. Deliberately NOT sized from `aoiLookup`: under an
-  // AOI SELECTION that map is narrowed, while the reader still resolves against
-  // every group in the stimulus, so its size is a lower bound, not an upper one.
-  const aoiBuffer = new Uint16Array(32)
+  if (spans.length !== 2) throw new Error('[metrics] a scanpath is encoded over one span; the caller must refuse a window of several (oneSpan)')
+  const timeStart = spans[0]
+  const timeEnd = spans[1]
+  const { cells, stimulusId, noAoiSlot } = slots
+  const hitSlots: number[] = []
+  const hitMs: number[] = []
+  const { fixEvent } = makeScanCursor(hitSlots, hitMs)
+  const reader = new CellHitReader(slots, stimulusId, participantId, hitSlots, hitMs)
   let result = ''
   let prevChar = ''
-  const hasUpperBound = timeEnd > 0
 
-  const { startIndex, endIndex } = reader.getSegmentRange(
-    stimulusId,
-    participantId
-  )
-
-  for (let segIdx = startIndex; segIdx < endIndex; segIdx++) {
-    if (reader.getSegmentCategory(segIdx) !== FIXATION_CATEGORY_ID) continue
-
-    const segStart = reader.getSegmentStart(segIdx)
+  const { startIndex, endIndex } = cells.fixationRange(stimulusId, participantId)
+  for (let k = startIndex; k < endIndex; k++) {
+    const row = cells.fixationIndex[k]
+    const segStart = cells.startMs[row]
     if (segStart < timeStart) continue
-    if (hasUpperBound && segStart >= timeEnd) break
+    if (segStart >= timeEnd) break
+    if (!reader.read(fixEvent, row, segStart, cells.endMs[row])) continue
+    if (!inSequence(noAoi, fixEvent.label, noAoiSlot)) continue
 
-    // Already group-mapped and deduplicated: the reader resolves each raw id
-    // through `groupPool`, which is what `getAoiMapping` does. Do not map
-    // again here.
-    const aoiCount = aoiGroupReader.getSegmentAoisUniqueDirect(
-      segIdx,
-      stimulusId,
-      aoiBuffer
-    )
-
-    let ch: string
-    if (aoiCount === 0) {
-      ch = '#'
-    } else {
-      let foundIdx = -1
-      for (let a = 0; a < aoiCount; a++) {
-        const idx = aoiLookup.get(aoiBuffer[a])
-        if (idx !== undefined) {
-          foundIdx = idx
-          break
-        }
-      }
-      ch = foundIdx >= 0 ? aoiLetter(foundIdx) : '#'
-    }
-
+    const ch = symbolOf(fixEvent.label, noAoiSlot)
     if (collapsed && ch === prevChar) continue
     result += ch
     prevChar = ch
@@ -126,26 +61,39 @@ function encodeScanpath(
   return result
 }
 
-/** Collect AOI-letter scanpaths for all given participants in their input order. */
-export function collectAllScanpaths(
+/**
+ * The participants whose scanpaths are compared on a stimulus: the selection's
+ * participants (unset = all) that have a recording there. One without has no
+ * scanpath to compare, so the Scanpath Similarity plot and the ScanGraph export
+ * both leave them out, through this one rule.
+ */
+export const scanpathParticipantIds = (
   engine: DataEngine,
   stimulusId: number,
+  participantSelectionId?: number
+): number[] => getParticipantsIds(engine, { participantSelectionId, hideEmptyParticipants: true }, stimulusId)
+
+/**
+ * Scanpath strings ({@link encodeScanpath}) for the given participants in
+ * their input order, over the plot's shown AOIs `slots` (null: no hits, so
+ * every scanpath is empty).
+ */
+export function collectAllScanpaths(
+  engine: DataEngine,
+  slots: ResolvedAoiSlots | null,
   participantIds: readonly number[],
-  aois: readonly ExtendedInterpretedDataType[],
-  collapsed: boolean,
-  /** The window of the `index`-th participant; default the whole recording. */
-  windowOf: (index: number) => { timeStart: number; timeEnd: number } = () => ({ timeStart: 0, timeEnd: 0 }),
+  encoding: ScanpathEncoding,
+  /** The window of the `index`-th participant, one span. */
+  windowOf: (index: number) => Float64Array,
 ): { participantId: number; label: string; scanpath: string }[] {
   const meta = engine.metadata
   if (!meta) return []
 
-  const aoiLookup = aoiLetterIndex(aois)
   return participantIds.map((pid, index) => {
-    const { timeStart, timeEnd } = windowOf(index)
     return {
       participantId: pid,
-      label: meta.participants.data[pid]?.[1] ?? meta.participants.data[pid]?.[0] ?? `P${pid}`,
-      scanpath: encodeScanpath(engine, stimulusId, pid, aoiLookup, collapsed, timeStart, timeEnd),
+      label: meta.participants.itemName[meta.participants.partItem[pid] ?? pid] || `P${pid}`,
+      scanpath: slots ? encodeScanpath(slots, pid, encoding, windowOf(index)) : '',
     }
   })
 }

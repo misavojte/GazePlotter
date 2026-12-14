@@ -2,10 +2,12 @@ import { type DataType } from '$lib/data/types'
 import { reportProgress, type ExportProgress } from './progress'
 import { writeBlobZip, type ZipWriteEntry } from '$lib/data/zip/blobZip'
 import { mediaEntryName } from '$lib/data/media/mediaEntries'
-import type { StimulusMediaStore } from '$lib/data/media/mediaStore.svelte'
+import type { MediaFileStore } from '$lib/data/media/mediaStore.svelte'
 import { generateScanGraph } from './mappers/scangraph'
-import { generateWorkspaceJson } from './mappers/workspace'
-import { segmentEntries } from '$lib/data/binary/storedSegments'
+import type { ScanpathEncoding } from '$lib/metrics/core/scanpathEncoding'
+import { workspaceEntries } from './mappers/workspace'
+import { batchCsvs, unifiedCsv, type ExportTable } from './mappers/utils'
+import type { CsvFormatOptions } from './encoders/csv'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { WorkspaceLayoutItem } from '$lib/data/types'
 import type { FileMetadataType } from '$lib/data/ingest/types'
@@ -34,7 +36,7 @@ export type ExportPayload = { content: string | Blob; extension: string }
  * Helper to package a batch of generated CSVs into a zip file with progress yielding.
  */
 async function archiveBatch(
-  batch: Array<{ fileName: string; content: string | Blob }>,
+  batch: Array<{ fileName: string; content: Blob }>,
   zipFileName: string,
   onProgress?: ExportProgress
 ): Promise<Blob> {
@@ -69,16 +71,16 @@ export async function buildTabularExport(
   exportType: 'csv' | 'individual-csv',
   fileName: string,
   kind: '' | 'event ',
-  unified: () => string | Blob,
-  batch: () => Array<{ fileName: string; content: string | Blob }>,
+  table: () => ExportTable,
+  csvOptions?: CsvFormatOptions,
   onProgress?: ExportProgress
 ): Promise<ExportPayload> {
   if (exportType === 'csv') {
     await reportProgress(onProgress, 0, 100, `Preparing ${kind}data...`)
-    return { content: unified(), extension: '.csv' }
+    return { content: unifiedCsv(table(), csvOptions), extension: '.csv' }
   }
   await reportProgress(onProgress, 0, 100, `Generating individual ${kind}CSV files...`)
-  const blob = await archiveBatch(batch(), fileName, onProgress)
+  const blob = await archiveBatch(batchCsvs(table(), csvOptions), fileName, onProgress)
   return { content: blob, extension: '.zip' }
 }
 
@@ -88,41 +90,35 @@ export async function buildTabularExport(
 export function buildScanGraph(
   engine: DataEngine,
   stimulusId: number,
-  collapsed: boolean
+  encoding: ScanpathEncoding
 ): ExportPayload {
   return {
-    content: generateScanGraph(engine, stimulusId, collapsed),
+    content: generateScanGraph(engine, stimulusId, encoding),
     extension: '.txt',
   }
 }
 
 /**
  * The workspace as one `.gazeplotter` file: a zip of a compact
- * `workspace.json`, the segment buffers as raw entries, and one stored
- * `media/<stimulusId>.<ext>` entry per medium (referenced, not copied into
- * memory). `skippedMedia` lists the stimuli whose bytes could not be read.
+ * `workspace.json`, `aois/aois.json`, the evidence entries, and one stored
+ * `media/<file position>.<ext>` entry per media file with bytes (referenced,
+ * not copied into memory). `skippedMedia` lists the files whose bytes could
+ * not be read, by id.
  */
 export async function buildWorkspace(
   data: DataType,
   layoutState: WorkspaceLayoutItem[],
-  metadata: FileMetadataType | null,
-  media: Pick<StimulusMediaStore, 'getBlob'>
+  reads: readonly FileMetadataType[],
+  files: Pick<MediaFileStore, 'getBlob'>
 ): Promise<{ content: Blob; extension: string; skippedMedia: number[] }> {
-  const entries: ZipWriteEntry[] = [
-    {
-      name: 'workspace.json',
-      content: generateWorkspaceJson(data, layoutState, metadata, { storedSegments: true }),
-      compress: true,
-    },
-    ...segmentEntries(data.segments),
-  ]
+  const { entries, fileAt } = workspaceEntries(data, layoutState, reads)
   const idByEntry = new Map<string, number>()
-  for (const id of Object.keys(data.stimuliMedia ?? {}).map(Number)) {
-    const blob = media.getBlob(id)
-    // Metadata ⇔ blob is an engine invariant; a missing blob here would mean
-    // a bug upstream: skip the entry rather than export a broken archive.
-    if (!blob) continue
-    const name = mediaEntryName(id, data.stimuliMedia![id])
+  const { media } = data
+  for (let id = 0; id < media.fileIds; id++) {
+    const blob = files.getBlob(id)
+    // A file whose bytes are missing keeps its row: it is written without an entry.
+    if (!media.isFile(id) || !blob) continue
+    const name = mediaEntryName(fileAt[id], media.fileName[id], media.fileMime[id])
     idByEntry.set(name, id)
     entries.push({ name, content: blob })
   }

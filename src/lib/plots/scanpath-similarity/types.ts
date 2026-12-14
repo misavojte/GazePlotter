@@ -1,12 +1,16 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { OutOfBoundsSettings } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 export type ScanpathSimilarityView = 'matrix' | 'scangraph'
 
-export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings & TimelineRangeSettings & {
+/** Participants: a selection only. Those with no recording on the stimulus
+ *  are always left out (no scanpath to compare), so no empty-participant toggle. */
+export type ScanpathSimilaritySettings = Pick<ParticipantScope, 'participantSelectionId'> & OutOfBoundsSettings & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number
@@ -34,10 +38,10 @@ export type ScanpathSimilaritySettings = ParticipantScope & OutOfBoundsSettings 
   colorScale: ColorScale
   /** Per-stimulus color value ranges [min, max] */
   stimuliColorValueRanges: [number, number][]
-  /** Manually highlighted participants (scangraph), by participant ID so the
-   *  emphasis follows the participant across group/stimulus changes; ids not
+  /** Manually highlighted participants (scangraph), as participant refs so the
+   *  emphasis follows the participant across group/stimulus changes; ones not
    *  in the current graph silently don't draw. */
-  highlightedParticipants?: number[]
+  highlights?: HighlightRef[]
   /** Smallest clique the picker offers (and the view highlights); 2 = all. */
   minCliqueSize: number
   /** Highlighted clique: content key of member participant ids ('none' = off).
@@ -55,8 +59,8 @@ export interface ScanpathSimilarityData {
   matrix: ArrayLike<number>
   /** Size of the square matrix */
   size: number
-  /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
-  noMetric?: boolean
+  /** Why no metric draws: the instance is missing, or shown AOIs share fixations on the stimulus. */
+  refusal?: PlotPlaceholderContent
   /** Participants with no time window here (an event their trial lacks), left out. */
   leftOut?: LeftOut
 }

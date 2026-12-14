@@ -1,35 +1,12 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { fixationLayerVisible, getParticipantsIds } from '$lib/data/engine'
+import { getParticipantsIds } from '$lib/data/engine'
 import { scarfKit } from './kit'
 import { buildScarfTooltipContent } from './tooltip'
 import { eventLocked, scarfDataMax, scarfRange, transformDataToScarfPlot } from './transformer'
-import { isAoiLayerHighlight } from '../const'
 import { lockedRows } from '$lib/plots/shared/timeRange'
 import type { ScarfData, ScarfPlotSettings } from '../types'
-
-/**
- * The highlights the current view can honor. A gated fixation layer keeps its
- * styles (indices must not shift), so a stale AOI/No-AOI highlight would dim
- * every remaining band while ringing nothing — and with the Fixations legend
- * group omitted there is no affordance to un-toggle it. Fixation-layer
- * identifiers (AOI-prefixed, not category 'ac') are filtered whenever the
- * layer is gated; view-side only, so re-adding Fixation to the SELECTION
- * restores the highlight.
- */
-export function visibleHighlights(
-  engine: DataEngine,
-  settings: ScarfPlotSettings
-): string[] {
-  const highlights = settings.highlights ?? []
-  if (
-    highlights.length === 0 ||
-    fixationLayerVisible(engine, settings.categorySelectionId)
-  ) {
-    return highlights
-  }
-  return highlights.filter(h => !isAoiLayerHighlight(h))
-}
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 /**
  * The PLOT CURSOR's TIME scope: only 'absolute' x is elapsed ms — 'ordinal' is a
@@ -61,15 +38,13 @@ export function scarfOwnMax(engine: DataEngine, settings: ScarfPlotSettings): nu
 
 /** The scarf segments for the (drafted and synced) settings; null when metadata isn't ready. */
 export function getScarfData(engine: DataEngine, settings: ScarfPlotSettings): ScarfData | null {
-  const meta = engine.metadata
-  if (!meta) return null
+  if (!engine.metadata) return null
   const ids = getParticipantsIds(engine, settings, settings.stimulusId)
   return transformDataToScarfPlot(
     engine,
     settings.stimulusId,
     ids,
     settings,
-    meta.noAoiTreatment,
     eventLocked(settings) ? lockedRows(engine, settings.stimulusId, ids, settings) : undefined
   )
 }
@@ -83,15 +58,15 @@ export function scarfInput(engine: DataEngine, settings: ScarfPlotSettings) {
       settings,
       /** The data's own x extent, before any range or sync: a released pan ending at or past it commits auto. */
       dataMax: scarfOwnMax(engine, settings),
-      getTooltipContent: (participantId: number, segmentOrderId: number) =>
-        buildScarfTooltipContent(engine, settings.stimulusId, participantId, segmentOrderId),
+      getTooltipContent: (participantId: number, segmentOrderId: number, drawnAs: string) =>
+        buildScarfTooltipContent(engine, settings.stimulusId, settings.aoiSelectionId, participantId, segmentOrderId, drawnAs),
     }
   )
 }
 
 /** Plus `highlights`, which the platform merges in (`view.viewOnly`). */
 export type ScarfInput = NonNullable<ReturnType<typeof scarfInput>> & {
-  highlights?: readonly string[]
+  highlights?: readonly HighlightRef[]
 }
 export type ScarfView = PlotView<ScarfInput>
 

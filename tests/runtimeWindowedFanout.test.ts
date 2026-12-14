@@ -21,13 +21,14 @@ import {
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { query, type MetricInstance, type Scope } from '../src/lib/metrics'
 import type { LeafProjection } from '../src/lib/metrics/core/projection'
+import { span } from './helpers/testEngine'
 
 const STIM = 1
 const PID = 0
 
 // Slot layout (2 AOIs): 0=AOI1, 1=AOI2, 2=noAoi, 3=anyFixation
 const scope = (engine: DataEngine, timeStart: number, timeEnd: number): Scope =>
-  makeScope(engine, { timeStart, timeEnd })
+  makeScope(engine, { spans: span(timeStart, timeEnd) })
 
 function windowedInst(
   baseId: string,
@@ -60,7 +61,7 @@ function oracleTimeline(
     timeline.push(wStart)
     // Leaf shapes: 'aoi-vector' exposes `.values`, 'scalar' exposes `.value`.
     if (isVector) {
-      cells.push(r.shape === 'aoi-vector' ? r.values : [])
+      cells.push(r.shape === 'aoi-vector' ? [...r.values] : [])
     } else {
       cells.push([r.shape === 'scalar' ? r.value : Number.NaN])
     }
@@ -108,7 +109,7 @@ describe('runTimeWindowed fan-out == per-window oracle (sliding windows)', () =>
       expect(result.timeline).toEqual(oracle.timeline)
       expect(oracle.timeline.length).toBeGreaterThan(1)
 
-      const gotCells: number[][] = c.vector
+      const gotCells: readonly (readonly number[])[] = c.vector
         ? (result.shape === 'aoi-vector-timeseries' ? result.vectors : [])
         : (result.shape === 'scalar-timeseries' ? result.values.map(v => [v]) : [])
       expect(gotCells).toHaveLength(oracle.cells.length)

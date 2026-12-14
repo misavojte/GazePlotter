@@ -62,17 +62,35 @@
     --c-grey: #e2e8f0;
     --c-midgrey: #cbd5e1;
     --c-darkgrey: #64748b; /* Slate 500 */
+    /* Disabled labels, ruler ticks, the hidden-span hatch: never text that carries information alone (2.6:1). */
+    --c-faint: #94a3b8; /* Slate 400 */
     --c-black: #1e293b; /* Slate 800: the one ink for all text */
     /* Border: translucent ink for a delicate, premium feel */
     --c-border: color-mix(in srgb, var(--c-black) 10%, transparent);
     /* Floating layers (menus, modals, popovers): no shadow, a firmer hairline
        so the layer reads over busy plots. Height is tone, not blur. */
     --c-border-overlay: color-mix(in srgb, var(--c-black) 16%, transparent);
-    /* Dense controls are soft wells: a faint fill and a hairline that firms
-       on hover. A field reads as a field by its fill, value and caret. */
-    --c-well: color-mix(in srgb, var(--c-black) 3%, var(--c-white));
-    --c-well-edge: color-mix(in srgb, var(--c-black) 9%, transparent);
-    --c-well-edge-hover: color-mix(in srgb, var(--c-black) 22%, transparent);
+    /* A picture's placeholder (not yet decoded, none attached), and the soft
+       shadow of the panels that float over pictures (tools, cards, bars). */
+    --c-stage: #e9eef4;
+    /* The canvas: the workspace desk, and the data side of every Prepare
+       library. Halfway between white and the tint, so white bodies lift off
+       it and tinted headers still read; a breath darker toward the edges. */
+    --c-canvas: color-mix(in srgb, var(--c-lightgrey) 50%, var(--c-white));
+    --bg-canvas: radial-gradient(
+      ellipse 120% 100% at 50% 35%,
+      var(--c-canvas) 55%,
+      color-mix(in srgb, var(--c-lightgrey) 85%, var(--c-white)) 100%
+    );
+    --shadow-panel:
+      0 1px 2px color-mix(in srgb, var(--c-black) 8%, transparent),
+      0 4px 12px color-mix(in srgb, var(--c-black) 6%, transparent);
+    /* Dense controls are filled wells, as in Figma's inspector: a tint and no
+       line at rest; a hairline arrives with the pointer. A field reads as a
+       field by its fill, value and caret. */
+    --c-well: color-mix(in srgb, var(--c-black) 5%, var(--c-white));
+    --c-well-edge: transparent;
+    --c-well-edge-hover: color-mix(in srgb, var(--c-black) 16%, transparent);
     --c-well-edge-strong: color-mix(in srgb, var(--c-black) 36%, transparent);
     /* The one "on" colour for checks and chosen states: the brand, the same
        red the menus' chosen radios use. */
@@ -119,6 +137,8 @@
     --rounded-field: 6px;
     --rounded-md: 8px;
     --rounded-lg: 20px;
+    /* Floating panels: 8 px buttons inside 3-4 px padding, concentric. */
+    --rounded-panel: 12px;
     --menu-border-color: var(--c-border);
     --menu-border-width: 1px;
 
@@ -127,11 +147,23 @@
     --transition-slow: 300ms;
     /* Material 3's standard easing: quick out, soft landing. */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    /* Material 3's emphasized easing, and its halves: decelerate for what
+       enters, accelerate for what leaves. Exits are shorter than entries.
+       Motion only uncovers a step, confirms a commit, moves a reordered
+       row or carries a library from one screen to the next. Read by $lib/shared/motion, so these stay the one source. */
+    --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+    --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+    --motion-short: 150ms;
+    --motion-medium: 300ms;
 
     /* State layer: every interactive surface darkens by the ink at these
        opacities, one rule instead of per-component hover colours. */
+    /* The one touch target size for library-local controls with no primitive (pointer: coarse). */
+    --hit-coarse: 44px;
     --state-hover: 0.05;
     --state-pressed: 0.08;
+    --state-focus: 0.1;
 
     /* Spacing Tokens */
     --spacing-xxs: 4px;

@@ -1,4 +1,5 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import type { HighlightRef } from '$lib/data/highlightRef'
 /**
  * Consolidated Scarf Plot Type Definitions
  *
@@ -8,7 +9,7 @@ import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 import type { TimelineDomain } from '$lib/plots/shared'
 import type { ParticipantScope } from '$lib/data/types'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 
 export type ScarfPlotSettings = ParticipantScope & TimelineRangeSettings & {
   stimulusId: number
@@ -22,7 +23,7 @@ export type ScarfPlotSettings = ParticipantScope & TimelineRangeSettings & {
       names turns the overlay off. */
   eventSelectionId?: number
   timeline: 'absolute' | 'relative' | 'ordinal'
-  highlights?: string[]
+  highlights?: HighlightRef[]
   ordinalStart?: number
   ordinalEnd?: number
   /** Exclude fixations with no AOI coverage from timeline rendering. */
@@ -39,12 +40,12 @@ export type ScarfPlotSettings = ParticipantScope & TimelineRangeSettings & {
  * Data-only: no layout or sizing information (heights are computed in presentation layer).
  *
  * @property name - Display name shown in the legend.
- * @property identifier - Unique identifier for this style (used for data binding and highlighting).
+ * @property identifier - The entity's highlight ref.
  * @property color - Fill/stroke color for the segment.
  */
 export interface ScarfStyleItem {
   name: string
-  identifier: string
+  identifier: HighlightRef
   color: string
 }
 
@@ -56,6 +57,8 @@ export interface ScarfStyling {
   aoi: ScarfStyleItem[]
   category: ScarfStyleItem[]
   event: ScarfStyleItem[]
+  /** The AOIs hidden for part of some participant's video: a strip of when each is shown, after the event channels' ("Shown"). */
+  shown: ScarfStyleItem[]
 }
 
 // ============================================================================
@@ -75,8 +78,8 @@ export type ScarfLegendStyleType = 'fixation' | 'nonFixation' | 'event'
  * This is data-only; layout geometry (including heights) is computed in the Svelte component.
  */
 export interface ScarfLegendItem {
-  /** Unique identifier for click handling and highlighting */
-  identifier: string
+  /** The entity's highlight ref, for click handling and highlighting */
+  identifier: HighlightRef
   /** Display name shown next to the icon */
   name: string
   /** Color for the icon */
@@ -122,11 +125,13 @@ export interface ScarfParticipant {
 // Gaze render source (binary, single-pass)
 // ============================================================================
 
-/** Minimal structural view of the binary segment reader the gaze render needs
+/** Minimal structural view of the cell view the gaze render needs
  *  (kept structural so this module doesn't import the data-engine types). */
 export interface FusedSegmentReader {
-  readonly segmentBufferRaw: Float32Array
-  getSegmentRange(
+  readonly startMs: Float64Array
+  readonly endMs: Float64Array
+  readonly category: Uint32Array
+  range(
     stimulusId: number,
     participantId: number
   ): { startIndex: number; endIndex: number }
@@ -136,8 +141,8 @@ export interface FusedSegmentReader {
  * Everything the render/hover/highlight need to reproduce the gaze rects directly
  * from the binary segment store — WITHOUT materializing per-style rect buckets. The
  * gaze geometry is composited in one pass over the binary segments; per-participant
- * `projClip*`/`projScale` project raw start/end to the normalized [0,1] x-axis
- * (clamp-then-normalize), and each segment's AOI/category resolves to style
+ * `projPieces`/`projScale` project raw start/end to the normalized [0,1] x-axis
+ * (clamp-then-normalize, piece by piece), and each segment's AOI/category resolves to style
  * indices through the precomputed maps/slices below.
  */
 export interface ScarfGazeSource {
@@ -146,25 +151,30 @@ export interface ScarfGazeSource {
   stimulusId: number
   /** Ordinal mode uses the segment's local index as its x-position (not time). */
   isOrdinal: boolean
-  /** Per-participant-row visible-window bounds + scale (length = participants). */
-  projClipMin: Float32Array
-  projClipMax: Float32Array
+  /**
+   * Per row, the pieces of its window the axis shows, as triples `[clipMin,
+   * clipMax, x0]`: row p's pieces at `projPieces[3 * projOffsets[p] .. 3 *
+   * projOffsets[p + 1])`. A raw t in `[clipMin, clipMax)` draws at the
+   * normalized x `x0 + (t − clipMin) × projScale[p]`. One piece per row,
+   * except over every occurrence of an event: its spans laid end to end
+   * (covered time), a join between each two.
+   */
+  projOffsets: Uint32Array
+  projPieces: Float64Array
+  /** Per row: normalized x per raw unit. */
   projScale: Float32Array
   /** raw category id → gaze style index; -1 if not mapped. Built from the KEPT
    *  displayed-name groups only, so -1 also encodes everything narrowed away by
    *  the plot's eye-movement-type SELECTION — the ONLY narrowing gate the
    *  paint/hover/highlight loops consult. */
   categoryStyleIdxMap: Int16Array
-  /** Style index of the "no AOI" fixation bucket (= number of visible AOIs), or
-   *  -1 when `hideNoAoi` is set — the style doesn't exist then (the legend omits
-   *  it and category styles occupy its index), so paint/hover/highlight skip
-   *  no-AOI fixations by the index being unrepresentable. */
-  noAoiStyleIdx: number
   /** Frame-invariant resolved AOI slices (CSR; built once per resolution
    *  signature in the transformer): a fixation's visible style indices live in
    *  `resolvedSliceStyles[resolvedSliceStart[slot] .. resolvedSliceStart[slot+1])`
-   *  where `slot = resolvedSlotBase[pIndex] + localSegmentIndex`. An empty
-   *  range = no visible AOI (the no-AOI fallback). */
+   *  where `slot = resolvedSlotBase[pIndex] + localSegmentIndex`. A fixation
+   *  in no shown AOI holds its entry's style (No AOI, Outside the stimulus);
+   *  an empty range draws nothing (a Missing fixation, a hidden entry, a gated
+   *  fixation layer). */
   resolvedSlotBase: Int32Array
   resolvedSliceStart: Uint32Array
   resolvedSliceStyles: Int16Array
@@ -204,8 +214,10 @@ export type ScarfData = {
   timeline: TimelineDomain
   /** Styling data for rendering segments */
   stylingAndLegend: ScarfStyling
-  /** Group-aware legend data - geometry is computed at render time based on viewport */
+  /** Every item the legend can list, by group; geometry is computed at render time. */
   legendData: ScarfLegendData
+  /** Refs the legend lists: every shown AOI, other items only where a row draws them, or a synced group's union. */
+  listed: ReadonlySet<HighlightRef>
 
   /**
    * Combined-mode (overlay) event-strip buffers per style, one array per style

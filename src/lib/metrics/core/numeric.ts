@@ -77,6 +77,25 @@ export function percentileSorted(
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower)
 }
 
+/**
+ * Far from the others: outside Tukey's fences (Q1 minus 1.5 IQR, Q3 plus
+ * 1.5 IQR) over `values`. Under four values the quartiles say little, so
+ * nothing is far.
+ */
+export function farFromOthers(values: readonly number[]): (value: number) => boolean {
+  if (values.length < 4) return () => false
+  const sorted = Float64Array.from(values).sort()
+  const q1 = percentileSorted(sorted, 0.25)
+  const q3 = percentileSorted(sorted, 0.75)
+  const low = q1 - 1.5 * (q3 - q1)
+  const high = q3 + 1.5 * (q3 - q1)
+  return value => value < low || value > high
+}
+
+/** Median of the values in any order; 0 without any. */
+export const median = (values: readonly number[]): number =>
+  values.length === 0 ? 0 : medianSorted([...values].sort((a, b) => a - b))
+
 /** Median of an ASCENDING-sorted array; `NaN` when empty. Not `percentileSorted(…, 0.5)`: its interpolation can differ in the last bit. */
 export function medianSorted(sorted: ArrayLike<number>): number {
   const n = sorted.length

@@ -204,12 +204,15 @@ describe('the same file in any encoding and row ending imports identically', () 
     })
     const job = new IngestJob([name], FORMAT_REGISTRY, {
       prompt: async () => userInput,
-      reportBytes: () => {},
+      reportBytes: () => {}, skipBytes: () => {},
     })
     // An outcome is the dataset or the error; settings legitimately differ.
     try {
       const result = await job.add(streamSource(name, stream))
-      return result && 'data' in result ? { data: result.data } : result
+      if (!result || !('data' in result)) return result
+      // The import record holds when the file was read: the one field that differs by run.
+      const { evidence } = result.data
+      return { data: { ...result.data, evidence: { ...evidence, importRecords: evidence.importRecords.map(r => ({ ...r, at: '' })) } } }
     } catch (error) {
       return { error: (error as Error).message }
     }
@@ -273,8 +276,9 @@ describe('the same file in any encoding and row ending imports identically', () 
   const files: Array<[string, string, string]> = [
     ['plain.csv', csv, ''],
     ['media.tsv', mediaTsv, 'media'],
-    ['interval.tsv', mediaTsv, 'intervals'],
     ['mobile.tsv', testMobileTsvData.trimEnd(), ''],
+    // The glasses export read with its snapshot frame.
+    ['frames.tsv', testMobileTsvData.trimEnd(), 'media'],
   ]
   const variants: Array<[TextEncoding, string, boolean]> = [
     ['utf-8', '\r\n', false],

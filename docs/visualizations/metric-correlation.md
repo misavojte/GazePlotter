@@ -21,7 +21,8 @@ Metric Correlation shows how strongly eye-tracking metrics move together across 
 
 - **Heatmap matrix**: rows and columns are the selected metrics. Each cell holds the correlation coefficient of the pair, printed in the cell and colored from blue (-1) through white (0) to red (+1). The diagonal is each metric against itself.
 - **Scatterplot matrix (SPLOM)**: the diagonal shows each metric's unit (or its label when it has none), the upper triangle prints the coefficient, and the lower triangle is a scatter of the pair with one dot per participant.
-- **Legend title**: the method and the number of participants, for example *Spearman correlation coefficient (N = 13)*. When some participants lack a value for a metric, the smallest number of complete pairs behind any cell is added as *min pairwise n*.
+- **Legend title**: the method and the number of participants, for example *Spearman correlation coefficient (N = 13)*, or *N = 12 of 13* when the time range left one out. When some participants lack a value for a metric, the smallest number of complete pairs behind any cell is added as *min pairwise n*.
+- **AOIs that share fixations**: a transition, scanpath or AOI recurrence metric needs one AOI per fixation. When two shown AOIs share fixations on the stimulus, the plot names them and how many, and offers an AOI selection without the overlap, instead of a matrix. Likewise, Visible time and Time to first fixation counted from when the AOI is visible need to know when each AOI is visible; on a video stimulus where a shown AOI is counted by the marks in your file, the plot says so and offers a selection without it.
 - **Missing coefficients**: a gray cell with *—* means no coefficient exists for the pair: too few participants have values for both metrics, or one metric has the same value for everyone.
 
 ## Add a Metric Correlation
@@ -42,8 +43,9 @@ Choose the stimulus for which metrics are aggregated.
 
 ### Participants
 Filter the analysis to a participant selection. The correlation uses the values of the individual participants in it.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metrics
 Select which metrics to correlate. Each must compute a single value per participant over the selected time range (output shape `scalar`, windowing `forbidden`); for how raw metric shapes become scalar projections (like matrix cell/aggregate or vector pick-aoi), see the [Metrics Library Overview](/docs/metrics) and its category pages.
@@ -72,15 +74,14 @@ Select the statistical algorithm used to calculate correlation coefficients:
 - **Pearson**: Measures the linear relationship between metrics (r). Best for normally distributed, continuous data; sensitive to outliers.
 
 ### Time range
-Filter the temporal range.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+Filter the part of each recording the metrics are computed over.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- Latency metrics (time to first fixation, eye movement, or event) count from Start.
 
 ### Areas of Interest
 Filters which Areas of Interest (AOIs) are active for the metric calculations. No fixations are dropped, and whole-stimulus metrics (the `-any` instances) are unaffected.
-- **AOI selection**: A dropdown containing *All* and saved AOI selections; AOIs outside the picked selection count as no-AOI in this plot.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, merges, and selections.
+- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
+- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
 
 ### Export
 Located at the bottom of the Pane:

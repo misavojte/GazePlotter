@@ -5,7 +5,6 @@ import { typographicMinus } from '$lib/shared/format'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixKit, type MatrixInput } from '$lib/plots/shared/matrixKit'
-import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { getTransitionMatrixData } from './transformer'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { getLegendTitle, TRANSITION_MATRIX_DEFAULTS } from '../const'
@@ -34,8 +33,7 @@ export function deriveTransitionMatrixView(
     settings.hideNoAoi ?? false,
     settings.aoiSelectionId
   )
-  const { matrix, aoiLabels, aoiList } = transitionData
-  const noMetric = transitionData.noMetric ?? false
+  const { matrix, labels, labelIds, compactMarks } = transitionData
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
   const currentStimulusColorRange: [number, number] =
@@ -48,9 +46,8 @@ export function deriveTransitionMatrixView(
     matrixKit,
     {
       matrix,
-      labels: aoiLabels,
-      // No AOI, when shown, is the last label.
-      labelIds: [...aoiList.map(a => String(a.id)), '-1'].slice(0, aoiLabels.length),
+      labels,
+      labelIds,
       xAxisTitle: TRANSITION_MATRIX_DEFAULTS.xLabel,
       yAxisTitle: TRANSITION_MATRIX_DEFAULTS.yLabel,
       colorRamp: resolveScale(settings.colorScale, 'blues'),
@@ -63,31 +60,27 @@ export function deriveTransitionMatrixView(
       nonFiniteColor: settings.belowMinColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
-      hasLastRowSentinel: true,
+      compactMarks,
       formatCellValue: formatCompact,
       hideZeroValues: true,
-      legendTitle: getLegendTitle(
-        resolvedInstance,
-        settings.hideNoAoi ?? false,
-        settings
-      ),
-      placeholder: noMetric
-        ? METRIC_MISSING_MESSAGE
-        : aoiLabels.length === 0
+      legendTitle: getLegendTitle(resolvedInstance, transitionData.hidEntries, settings, transitionData.sample),
+      placeholder:
+        transitionData.refusal ??
+        (labels.length === 0
           ? {
               message: 'No AOIs for this stimulus and AOI selection.',
               steps: ['Pick another Stimulus or a selection in Areas of Interest'],
             }
-          : null,
-      fitSteps: ['Merge some AOIs in Plot Settings > Areas of Interest'],
+          : null),
+      fitSteps: ['Join some AOIs in Prepare'],
       tooltipWidth: 150,
       getCellTooltip: (row, col) => {
-        const value = matrix[row * aoiLabels.length + col] ?? 0
+        const value = matrix[row * labels.length + col] ?? Number.NaN
         // Six significant digits: no float noise, and a tiny probability never reads 0.
         const shown = typographicMinus(Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6))))
         return [
-          { key: 'From', value: aoiLabels[row] },
-          { key: 'To', value: aoiLabels[col] },
+          { key: 'From', value: labels[row] },
+          { key: 'To', value: labels[col] },
           { key: 'Value', value: Number.isFinite(value) ? shown : 'Undefined, not zero' },
         ]
       },

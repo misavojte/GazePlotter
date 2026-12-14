@@ -9,17 +9,6 @@ import type { GridItemSnapshot } from '$lib/workspace'
 // options fall back to the web default.
 
 describe('session wiring of embedding options', () => {
-  it('injected saveFile receives deliveries, extension applied', async () => {
-    const saveFile = vi.fn()
-    const session = createGazePlotterSession({ saveFile })
-    const ok = await session.exportService.exportMetadataReport({
-      fileName: 'Meta',
-      buildContent: () => 'a,b',
-    })
-    expect(ok).toBe(true)
-    expect(saveFile).toHaveBeenCalledWith('a,b', 'Meta.csv', '.csv')
-  })
-
   it('injected openFiles drives uploads; [] means cancelled', async () => {
     const openFiles = vi.fn(async () => [] as File[])
     const session = createGazePlotterSession({ openFiles })
@@ -51,7 +40,7 @@ describe('design tokens', () => {
 
 describe('export delivery goes through saveFile', () => {
   it('exportFigures delivers a single figure via the injected saveFile', async () => {
-    const saveFile = vi.fn()
+    const saveFile = vi.fn(async () => true)
     const service = new ExportService({
       engine: {},
       errorService: { report: vi.fn() },
@@ -70,5 +59,28 @@ describe('export delivery goes through saveFile', () => {
 
     expect(ok).toBe(true)
     expect(saveFile).toHaveBeenCalledWith(content, 'Report.png', '.png')
+  })
+
+  it('a save dialog the user cancelled is no export: no toast, false', async () => {
+    const addSuccess = vi.fn()
+    const report = vi.fn()
+    const service = new ExportService({
+      engine: {},
+      errorService: { report },
+      grid: {},
+      ingest: {},
+      toastState: { addSuccess },
+      saveFile: async () => false,
+    } as any)
+
+    const ok = await service.exportFigures({
+      fileName: 'Report',
+      files: [{ name: 'scarf.png', content: new Blob(['png']) }],
+      requestedCount: 1,
+    })
+
+    expect(ok).toBe(false)
+    expect(addSuccess).not.toHaveBeenCalled()
+    expect(report).not.toHaveBeenCalled()
   })
 })

@@ -1,7 +1,8 @@
+import { toWire } from './kernel/wire'
 import { IngestJob } from './kernel/job'
 import type { IngestContext } from './kernel/context'
 import type { IngestResult } from './kernel/result'
-import { blobSource, bufferSource } from './kernel/source'
+import { blobSource } from './kernel/source'
 import { FORMAT_REGISTRY } from './formats/registry'
 
 /**
@@ -9,8 +10,8 @@ import { FORMAT_REGISTRY } from './formats/registry'
  * Translates inbound file messages into `IngestSource`s for one
  * `IngestJob`, and the job's callbacks into outbound messages.
  *
- * Inbound:  'file-names' | 'file' | 'buffer' | 'prompt-response'
- * Outbound: 'progress' { processedBytes }
+ * Inbound:  'file-names' (paths) | 'file' | 'prompt-response'
+ * Outbound: 'progress' { processedBytes, totalBytes }
  *           'prompt'   { promptId, payload }
  *           'done'     { result: IngestResult }  (binary buffers transferred)
  *           'fail'     { data: Error }
@@ -21,6 +22,9 @@ let fileNames: string[] = []
 let nextSourceIndex = 0
 let promptResolver: ((value: string) => void) | null = null
 let processedBytes = 0
+// The bytes the import reads: the upload's, less what the formats skip. Posted
+// from the first bytes read, once the formats have named what they skip.
+let totalBytes = 0
 let lastProgressMessageAt = 0
 
 const PROGRESS_MESSAGE_INTERVAL_MS = 200
@@ -32,13 +36,14 @@ const isStringArray = (data: unknown): data is string[] => {
 }
 
 const postProgressMessage = (force = false): void => {
+  if (processedBytes === 0) return
   const now = Date.now()
   if (!force && now - lastProgressMessageAt < PROGRESS_MESSAGE_INTERVAL_MS) {
     return
   }
 
   lastProgressMessageAt = now
-  self.postMessage({ type: 'progress', processedBytes })
+  self.postMessage({ type: 'progress', processedBytes, totalBytes })
 }
 
 const ctx: IngestContext = {
@@ -53,8 +58,14 @@ const ctx: IngestContext = {
     processedBytes += byteLength
     postProgressMessage(force)
   },
+  skipBytes(byteLength) {
+    if (!Number.isFinite(byteLength) || byteLength <= 0) return
+    totalBytes -= byteLength
+    postProgressMessage(true)
+  },
 }
 
+/** The next file's path: its name, or its place in a dropped folder. */
 const nextSourceName = (): string => {
   const name = fileNames[nextSourceIndex]
   if (name === undefined) throw new Error('File name is undefined')
@@ -86,27 +97,35 @@ const toCloneableError = (error: unknown): Error => {
 const postDoneMessage = (result: IngestResult): void => {
   postProgressMessage(true)
   // Transfer ALL large binary buffers — anything left off this list is
-  // structured-cloned (spatialBuffer alone is 2 floats per segment).
-  const { segments } = result.data
-  const { events } = result.data.eventData
+  // structured-cloned (the gaze point columns alone are 2 floats per unit).
+  const { segments, given } = result.data.evidence
   const transferBuffers: Transferable[] = []
   for (const view of [
-    segments.segmentBuffer,
-    segments.indexTable,
-    segments.aoiPool,
-    segments.spatialBuffer,
-    segments.fixationIndex,
-    segments.fixationIndexTable,
-    events.occurrenceBuffer,
-    events.channelOffsets,
-    events.indexTable,
+    segments.rowStart,
+    segments.startUs,
+    segments.endUs,
+    segments.category,
+    segments.unitSetRuns,
+    segments.x,
+    segments.y,
+    given.rowStart,
+    given.startUs,
+    given.endUs,
+    given.label,
   ]) {
     if (view && !transferBuffers.includes(view.buffer)) {
       transferBuffers.push(view.buffer)
     }
   }
 
-  self.postMessage({ type: 'done', result }, { transfer: transferBuffers })
+  const wire = toWire(result)
+  const tracks = wire.data.aois.tracks
+  const { entries } = wire.data.events
+  const eventColumns = entries.flatMap(c => [c.stimulus, c.part, c.participant, c.start, c.occurrences]).filter(c => ArrayBuffer.isView(c))
+  for (const view of [...eventColumns, tracks.part, tracks.medium, tracks.kind, tracks.keyStart, tracks.hiddenStart, tracks.timeUs, tracks.geomStart, tracks.flags, tracks.geometry, tracks.hidden]) {
+    if (!transferBuffers.includes(view.buffer)) transferBuffers.push(view.buffer)
+  }
+  self.postMessage({ type: 'done', result: wire }, { transfer: transferBuffers })
 }
 
 const handleJobResult = (result: IngestResult | null): void => {
@@ -129,6 +148,7 @@ async function processEvent(e: MessageEvent): Promise<void> {
         fileNames = data
         nextSourceIndex = 0
         processedBytes = 0
+        totalBytes = 0
         lastProgressMessageAt = 0
         job = new IngestJob(fileNames, FORMAT_REGISTRY, ctx)
         return
@@ -136,16 +156,8 @@ async function processEvent(e: MessageEvent): Promise<void> {
       case 'file': {
         if (!(data instanceof Blob)) throw new Error('File is not a Blob')
         if (job === null) throw new Error('Ingest job is not initialized')
+        totalBytes += data.size
         handleJobResult(await job.add(blobSource(nextSourceName(), data)))
-        return
-      }
-      case 'buffer': {
-        if (job === null) throw new Error('Ingest job is not initialized')
-        handleJobResult(
-          await job.add(
-            bufferSource(nextSourceName(), new Uint8Array(data as ArrayBuffer))
-          )
-        )
         return
       }
       case 'prompt-response': {

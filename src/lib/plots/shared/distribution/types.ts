@@ -1,6 +1,9 @@
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { Scope } from '$lib/metrics'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { HighlightRef } from '$lib/data/highlightRef'
+import type { Sample } from '$lib/plots/shared/labels'
 
 /**
  * The figure's data contract: ONE DISTRIBUTION PER CATEGORY SLOT, drawn as a
@@ -49,8 +52,8 @@ export interface SummaryStatistics {
 export interface DistributionSlot {
   /** Index into the metric's vector — the slot its result is indexed by. */
   slot: number
-  /** The plot's highlight identifier for this slot's entity. */
-  id: string
+  /** The highlight ref of this slot's entity; unset, its label toggles no highlight. */
+  id?: HighlightRef
   label: string
   color: string
 }
@@ -70,11 +73,12 @@ export interface DistributionAxis {
   /** Display names, parallel to `scopes` — the dot-hover attribution. */
   participantNames: readonly string[]
   /**
-   * Set where a slot is a stimulus, not an entry of one stimulus's vector: the
-   * scopes of slot `i` (its participants on that stimulus) and their names.
+   * Set where a slot is a column (a stimulus, or an event of one), not an
+   * entry of one stimulus's vector: the scopes of slot `i` (its participants
+   * with a window there), their names, and whom its range left out.
    * Each scope then gives one scalar, one dot. `slot` is unread.
    */
-  slotScopes?: readonly Pick<DistributionAxis, 'scopes' | 'participantNames'>[]
+  slotScopes?: readonly Pick<DistributionAxis, 'scopes' | 'participantNames' | 'leftOut'>[]
   /** Participants of the selection left out for having no time window here
    *  (an event range whose event their trial lacks), with the first reason. */
   leftOut?: LeftOut
@@ -83,8 +87,8 @@ export interface DistributionAxis {
 /** One category slot: its distribution, its summary, and its chrome. */
 export interface CategoryDistribution {
   value: number
-  /** Highlight identifier; unset, the slot's label does not toggle a highlight. */
-  id?: string
+  /** Highlight ref; unset, the slot's label does not toggle a highlight. */
+  id?: HighlightRef
   label: string
   color: string
   stats: SummaryStatistics | null
@@ -101,12 +105,17 @@ export interface DistributionResult {
    * cross-plot sync can compare apples to apples between plots.
    */
   dataMax: number
-  /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
-  noMetric?: boolean
+  /**
+   * Why no metric draws: the instance is missing or fails the contract, or it
+   * needs one AOI per fixation and the shown AOIs share some on the stimulus.
+   */
+  refusal?: PlotPlaceholderContent
   /** True when the slots exist but no participant in the selection is on the stimulus. */
   noParticipants?: boolean
   /** See `DistributionAxis.leftOut`. */
   leftOut?: LeftOut
+  /** The participants behind the drawn slots: one sample, or one per drawn column (the value axis's N). */
+  samples?: readonly Sample[]
   /**
    * True when the metric aggregates as a `proportion` (e.g. `fixated`): the
    * figure renders a plain proportional bar, not a beeswarm. The value is

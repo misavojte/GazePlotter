@@ -53,6 +53,19 @@ describe('OGAMA Deserializer - Single data', () => {
     ])
   })
 
+  test('#, - and + are a fixation in no AOI; a letter is an AOI', () => {
+    const sut = new OgamaRowParser(header, 'SimilarityXXX.txt', delim)
+    const { outputs, processRow } = createAdapterHarness(sut)
+    processRow('Participant_4,A#-+B')
+    expect(outputs).toEqual([
+      seg('Participant_4', 'A', 0),
+      { ...seg('Participant_4', '', 1), aoi: null },
+      { ...seg('Participant_4', '', 2), aoi: null },
+      { ...seg('Participant_4', '', 3), aoi: null },
+      seg('Participant_4', 'B', 4),
+    ])
+  })
+
   test('Non-ASCII letters are split by code point, not by byte', () => {
     const sut = new OgamaRowParser(header, 'SimilarityXXX.txt', delim)
     const { outputs, processRow } = createAdapterHarness(sut)

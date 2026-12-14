@@ -1,6 +1,6 @@
 import { getContrastTextColor } from '$lib/color'
 import { SYSTEM_SANS_SERIF_SMALL_STACK } from '$lib/shared/textMeasure'
-import { axisTitleLineHeight } from './axisUtils'
+import { axisTitleLineHeight, fillRotatedTitleLines } from './axisUtils'
 import { FONT_PRIMARY, SCALE_TEXT_COLOR } from './const'
 import { markCrosshairStrips, type HighlightRect } from '$lib/plots/shared/canvasUtils'
 import { UI_COLORS } from '$lib/color'
@@ -29,7 +29,8 @@ export type MatrixRenderConfig = {
   /** Cells carrying no information (a similarity matrix's self-pairs): not
    *  drawn, a rounded hole in the field. Unset masks none. */
   maskCell?: (row: number, col: number) => boolean
-  hasLastRowSentinel?: boolean
+  /** Per label, the mark a compact axis shows in place of its index; null keeps the index. */
+  compactMarks?: readonly (string | null)[]
   /**
    * Custom cell-content painter (e.g. the SPLOM's scatter/r-value cells),
    * drawn on top of the shared field in place of the per-cell value text;
@@ -333,11 +334,7 @@ function drawMatrixAxisLabels(
   ctx.rotate(-Math.PI / 2)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'bottom'
-  // After the −90° rotation, local −y points away from the grid, so each extra
-  // wrapped line sits further into the reserved gutter.
-  for (let i = 0; i < yTitleLines.length; i++) {
-    ctx.fillText(yTitleLines[i], 0, -i * lineHeight)
-  }
+  fillRotatedTitleLines(ctx, yTitleLines, lineHeight)
   ctx.restore()
 }
 
@@ -352,7 +349,7 @@ function shouldSkipLabel(
   return false
 }
 
-/** Compact axis: the index (Ø for the sentinel last entry); else the label truncated to its budget. */
+/** Compact axis: the label's mark, else its index; else the label truncated to its budget. */
 function axisLabelText(
   config: MatrixRenderConfig,
   labels: readonly string[],
@@ -364,7 +361,8 @@ function axisLabelText(
   if (!compact) {
     return truncatedAxisLabel(labels[i], layout.fontSize, budget)
   }
-  if (config.hasLastRowSentinel && i === labels.length - 1) return 'Ø'
+  const mark = config.compactMarks?.[i]
+  if (mark) return mark
   return layout.isUltraCompactMode ? i.toString() : (i + 1).toString()
 }
 

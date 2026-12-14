@@ -1,38 +1,29 @@
 /**
- * Shared participant-selection logic for export modals: participants are an
- * EXPLICIT selection (a Set of participant-id strings), and saved participant
- * selections are one-click presets, never an export parameter.
+ * The participant pick of export modals: an explicit list of participant-id
+ * strings; saved participant selections are chips, never an export parameter.
  */
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { ALL_SELECTION_LABEL, type ParticipantsSelection } from '$lib/data/types'
-import {
-  getParticipantOrderVector,
-  getParticipantsIds,
-  getParticipantsSelections,
-} from '$lib/data/engine'
+import { getAllParticipants, getParticipantOrderVector, getParticipantsIds, getParticipantsSelections } from '$lib/data/engine'
+import type { PickItem, PickSelection } from '$lib/shared/components/steps/pick'
 
-/** Selection presets offered as chips: "All", then every non-empty saved selection. */
-export function participantSelectionPresets(engine: DataEngine): ParticipantsSelection[] {
-  return [
-    { id: 0, name: ALL_SELECTION_LABEL, participantsIds: getParticipantOrderVector(engine) },
-    ...getParticipantsSelections(engine),
-  ].filter(g => g.participantsIds.length > 0)
+export function participantItems(engine: DataEngine): PickItem<string>[] {
+  return getAllParticipants(engine).map(p => ({ key: p.id.toString(), name: p.name }))
 }
 
-/** Initial selection: a given selection's members, else every participant. */
-export function defaultParticipantSelection(
-  engine: DataEngine,
-  participantSelectionId?: number
-): Set<string> {
-  return new Set(
-    getParticipantsIds(engine, { participantSelectionId }).map(id => id.toString())
-  )
+/** Every non-empty saved participant selection, as a chip. */
+export function participantSelections(engine: DataEngine): PickSelection<string>[] {
+  return getParticipantsSelections(engine)
+    .filter(s => s.members.length > 0)
+    .map(s => ({ id: s.id, name: s.name, members: s.members.map(id => id.toString()) }))
 }
 
-/** Selected participant ids in engine order, so export rows are stable. */
-export function orderedSelectedParticipantIds(
-  engine: DataEngine,
-  selected: ReadonlySet<string>
-): number[] {
-  return getParticipantOrderVector(engine).filter(id => selected.has(id.toString()))
+/** Initial picks: a given selection's members, else every participant. */
+export function defaultParticipantSelection(engine: DataEngine, participantSelectionId?: number): string[] {
+  return getParticipantsIds(engine, { participantSelectionId }).map(id => id.toString())
+}
+
+/** Picked participant ids in engine order, so export rows are stable. */
+export function orderedSelectedParticipantIds(engine: DataEngine, picked: readonly string[]): number[] {
+  const on = new Set(picked)
+  return getParticipantOrderVector(engine).filter(id => on.has(id.toString()))
 }

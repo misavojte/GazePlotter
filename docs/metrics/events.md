@@ -1,6 +1,6 @@
 # Event Metrics
 
-Event metrics quantify the recording along its event axis: not what the eyes were doing but what was happening around them, as carried by uploaded [event data](/docs/upload-data/events/) (dynamic AOI visibility periods, task markers, derived interval channels). The channel axis follows the [Event Library](/docs/workspace/event-library/): one slot per displayed name, so channels merged under one name are measured as one.
+Event metrics quantify the recording along its event axis: not what the eyes were doing but what was happening around them, as carried by uploaded [event data](/docs/upload-data/events/) (task markers, responses, clicks, events made by pairing start and end events). The event axis follows the [Event Library](/docs/workspace/event-library/): one slot per displayed name, so events joined under one name are measured as one.
 
 Event channels are defined per stimulus, unlike eye-movement types. Every event metric therefore computes against the channel table of the plot's stimulus, and a channel picked by name resolves per stimulus: on a stimulus without that channel the reading reports no value.
 
@@ -27,7 +27,7 @@ You can reduce the vector into a single numerical value:
 Three properties of event data shape every recipe below:
 
 - **Instant markers** (duration 0) are real occurrences. They count in Event Count and Time to First Event, contribute a genuine 0 ms sample to Event Duration, and add nothing to Event Time or Event Time Share.
-- **Overlap is honest, not merged.** Occurrences on one channel may overlap (channels merged under one displayed name concatenate their occurrence lists). Each occurrence counts in full, so a channel's total time can exceed the range and its time share can exceed 100. An occurrence can also outlast the gaze recording, with the same effect on an unbounded share.
+- **Overlap is honest, not merged.** Occurrences on one channel may overlap (a joined channel reads the occurrences of all its parts together). Each occurrence counts in full, so a channel's total time can exceed the range and its time share can exceed 100. An occurrence can also outlast the gaze recording, with the same effect on an unbounded share.
 - **Absence semantics.** A participant with no occurrences on a channel reads 0 for counts and times and no value (NaN) for durations and latency. A stimulus without event channels has an empty axis, and a `pick-event` reading there reports no value.
 
 ## Metric Recipes
@@ -72,7 +72,7 @@ The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from
 
 - **Raw Shape**: `event-vector`
 - **Unit**: `ms`
-- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. With a time range set, the clock starts at the start of the range: the first occurrence in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within an interval that starts at a different moment in each trial.)
+- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. With a time range set, the clock starts at the start of the range: the first occurrence in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within a time range that starts at a different moment in each recording.)
 - **Invariants**: A channel that never occurs for the participant returns NaN, never 0; a value of 0 means an occurrence genuinely starts at time zero. Event files may carry negative onsets, and they are reported as-is.
 - **Measurement class**: Intensive (normalized).
 - **Time-base note**: Event files share the gaze data's timeline, so what time zero means follows the same source rules as [Time to First Eye Movement](/docs/metrics/eye-movement/).

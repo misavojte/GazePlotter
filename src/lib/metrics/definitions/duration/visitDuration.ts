@@ -1,4 +1,5 @@
 import { defineMetric } from '../../core/defineMetric'
+import type { AoiSlotInfo } from '../../core/dsl'
 
 interface Acc {
   dwells: number[][]
@@ -7,6 +8,8 @@ interface Acc {
   wasInNoAoi: boolean
   currentNoAoiDwell: number
   currentAnyFixationDwell: number
+  /** The span of the last fixation: a visit never continues into the next span. */
+  span: number
 }
 
 /**
@@ -18,12 +21,27 @@ interface Acc {
  * Windowing uses any-overlap membership, not the SW-RQA midpoint rule the count
  * metrics use — a visit-level membership rule is not specified yet.
  */
+/** Closes every open visit: at the end of the scan (`flush`) and at the end of a span. */
+function closeVisits(acc: Acc, slots: AoiSlotInfo): void {
+  for (const [idx, d] of acc.activeDwells) acc.dwells[idx].push(d)
+  if (acc.wasInNoAoi) acc.dwells[slots.noAoiSlot].push(acc.currentNoAoiDwell)
+  // Whenever one is OPEN, not only when its dwell is > 0: a zero-duration
+  // visit is real, and anyFixation must summarise the same visits as the
+  // per-AOI slots.
+  if (acc.wasInNoAoi || acc.previousAois.size > 0)
+    acc.dwells[slots.anyFixationSlot].push(acc.currentAnyFixationDwell)
+  // Clearing keeps flush idempotent (its contract).
+  acc.activeDwells.clear()
+  acc.previousAois.clear()
+  acc.wasInNoAoi = false
+}
+
 defineMetric({
   id: 'visitDuration',
   label: 'Visit duration',
   description: 'Per AOI: visit duration (ms) collapsed per participant (mean unless a summary projection chooses otherwise), where a visit accumulates consecutive same-AOI fixations and ends when gaze leaves.',
   unit: 'ms',
-  emptyWhen: 'The AOI has no visit (within the time range or window).',
+  emptyWhen: 'The AOI has no visit (within the time range or bin).',
   category: 'duration',
   rawShape: 'aoi-vector',
   windowUnit: 'ms',
@@ -44,10 +62,16 @@ defineMetric({
     wasInNoAoi: false,
     currentNoAoiDwell: 0,
     currentAnyFixationDwell: 0,
+    span: 0,
   }),
-  onFixation: (acc, { duration, slots }, { slots: info }) => {
+  onFixation: (acc, { duration, slots, frame }, { slots: info }) => {
     // KEEP IN SYNC with visitCount's onFixation — the two co-define a VISIT
     // (see the note there for why it is duplicated, not shared).
+    // A new span of the window (the next occurrence) closes the open visits.
+    if (frame.span !== acc.span) {
+      closeVisits(acc, info)
+      acc.span = frame.span
+    }
     if (slots.length === 0) {
       if (!acc.wasInNoAoi) {
         // Leaving AOIs for off-AOI closes the open any-fixation visit: the set
@@ -105,18 +129,6 @@ defineMetric({
     acc.previousAois.clear()
     for (let i = 0; i < slots.length; i++) acc.previousAois.add(slots[i])
   },
-  flush: (acc, slots) => {
-    for (const [idx, d] of acc.activeDwells) acc.dwells[idx].push(d)
-    if (acc.wasInNoAoi) acc.dwells[slots.noAoiSlot].push(acc.currentNoAoiDwell)
-    // Whenever one is OPEN, not only when its dwell is > 0 — a zero-duration
-    // visit is real, and anyFixation must summarise the same visits as the
-    // per-AOI slots.
-    if (acc.wasInNoAoi || acc.previousAois.size > 0)
-      acc.dwells[slots.anyFixationSlot].push(acc.currentAnyFixationDwell)
-    // Clearing keeps flush idempotent (its contract).
-    acc.activeDwells.clear()
-    acc.previousAois.clear()
-    acc.wasInNoAoi = false
-  },
+  flush: closeVisits,
   individuals: acc => acc.dwells,
 })

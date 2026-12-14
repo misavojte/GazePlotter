@@ -1,17 +1,18 @@
-import type { StimulusMedia } from '../types'
+import type { MediaKind } from './stimulusMedia'
 
 /**
- * Non-reactive byte store for per-stimulus reference media (see
- * {@link StimulusMedia}). The engine's `metadata.stimuliMedia` holds the
- * light metadata inside runes; the Blobs stay out here, the same split as
- * the binary segment buffers, because a 50-minute recording can be GBs and
- * must never be copied into reactive state or base64.
+ * Non-reactive byte store of the media files (`DataType.media`), by file
+ * id. The table holds the light rows inside runes; the Blobs stay out here,
+ * the same split as the binary segment buffers, because a 50-minute
+ * recording can be GBs and must never be copied into reactive state or
+ * base64. A file row whose bytes are missing keeps its row: only the
+ * backdrop is missing.
  *
- * Decoding bytes into drawable elements is the plots' concern
- * (`plots/shared/mediaElements`), keyed off {@link stamp}: a new stamp
+ * Decoding bytes into pictures and video frames is the plots' concern
+ * (`plots/shared/mediaCache`), keyed off {@link stamp}: a new stamp
  * means new bytes to decode.
  */
-export class StimulusMediaStore {
+export class MediaFileStore {
   /** Bumps on every set, remove, and clear: the canvas repaint dep. */
   version = $state(0)
 
@@ -19,37 +20,37 @@ export class StimulusMediaStore {
   private stamps = new Map<number, number>()
   private counter = 0
 
-  setBlob(stimulusId: number, blob: Blob): void {
-    // Same bytes (an alignment edit or its undo): nothing to re-decode.
-    if (this.blobs.get(stimulusId) === blob) return
-    this.blobs.set(stimulusId, blob)
-    this.stamps.set(stimulusId, ++this.counter)
+  setBlob(file: number, blob: Blob): void {
+    // Same bytes (an undo bringing them back): nothing to re-decode.
+    if (this.blobs.get(file) === blob) return
+    this.blobs.set(file, blob)
+    this.stamps.set(file, ++this.counter)
     this.version++
   }
 
   /** Same bytes from a new source (the file a save just wrote). A decoded
    *  image keeps its pixels; a video streams from its source, so it reloads. */
-  rebindBlob(stimulusId: number, blob: Blob, kind: StimulusMedia['kind']): void {
-    if (!this.blobs.has(stimulusId)) return
-    this.blobs.set(stimulusId, blob)
+  rebindBlob(file: number, blob: Blob, kind: MediaKind | null): void {
+    if (!this.blobs.has(file)) return
+    this.blobs.set(file, blob)
     if (kind === 'video') {
-      this.stamps.set(stimulusId, ++this.counter)
+      this.stamps.set(file, ++this.counter)
       this.version++
     }
   }
 
-  getBlob(stimulusId: number): Blob | null {
-    return this.blobs.get(stimulusId) ?? null
+  getBlob(file: number): Blob | null {
+    return this.blobs.get(file) ?? null
   }
 
-  /** Changes whenever the stimulus has new bytes to decode; 0 = none stored. */
-  stamp(stimulusId: number): number {
-    return this.stamps.get(stimulusId) ?? 0
+  /** Changes whenever the file has new bytes to decode; 0 = none stored. */
+  stamp(file: number): number {
+    return this.stamps.get(file) ?? 0
   }
 
-  remove(stimulusId: number): void {
-    this.blobs.delete(stimulusId)
-    this.stamps.delete(stimulusId)
+  remove(file: number): void {
+    this.blobs.delete(file)
+    this.stamps.delete(file)
     this.version++
   }
 

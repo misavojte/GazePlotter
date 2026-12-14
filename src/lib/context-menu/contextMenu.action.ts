@@ -17,6 +17,7 @@ import type {
   SlideFrom,
 } from './types'
 import { DEFAULT_OFFSET, MENU_SELECTOR } from './const'
+import type { GazePlotterSession } from '$lib/session'
 
 interface InternalState {
   anchor: HTMLElement
@@ -45,11 +46,23 @@ const resolveInternalState = (
 /** Session-bound action; resolve at init, use as `use:contextMenuAction`. */
 export function useContextMenuAction(): Action<HTMLElement, ContextMenuOptions> {
   const menu = useContextMenu()
-  return (node, opts) => contextMenuAction(menu, node, opts)
+  return (node, opts) => contextMenuAction(() => menu, node, opts)
+}
+
+/** The same menu for host chrome outside the GazePlotter tree, resolved
+ *  through the session when it opens (it may not exist yet at mount). */
+export function hostContextMenuAction(
+  getSession: () => GazePlotterSession | undefined
+): Action<HTMLElement, ContextMenuOptions> {
+  const resolve = () => {
+    const session = getSession()
+    return session ? useContextMenu(session) : undefined
+  }
+  return (node, opts) => contextMenuAction(resolve, node, opts)
 }
 
 const contextMenuAction = (
-  menu: ContextMenuState,
+  resolveMenu: () => ContextMenuState | undefined,
   node: HTMLElement,
   opts: ContextMenuOptions = {}
 ) => {
@@ -96,11 +109,12 @@ const contextMenuAction = (
 
   const close = () => {
     if (!ownsMenu) return
-    menu.clearOwned(ownerId)
+    resolveMenu()?.clearOwned(ownerId)
   }
 
   const openAt = (rect: DOMRect = state.anchor.getBoundingClientRect()) => {
-    if (state.disabled) return
+    const menu = resolveMenu()
+    if (state.disabled || !menu) return
 
     ownsMenu = true
     const computedZIndex = computeZIndex(state.anchor)

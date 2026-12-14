@@ -8,12 +8,14 @@
  */
 import { untrack } from 'svelte'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { PlotItemContract, PlotView } from '$lib/plots/definePlot'
+import type { PlotItemContract, PlotSyncContext, PlotSyncSpecOf, PlotView } from '$lib/plots/definePlot'
 import { resolvePlotRuntime } from '$lib/plots/registry'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
+import { stimulusItemOf } from '$lib/data/engine/selectors/entitySelectors'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { GridItemMap, PlotType } from '$lib/workspace/grid/types'
 import { getGazePlotterSession } from '$lib/session/context'
+import type { HighlightRef } from '$lib/data/highlightRef'
 import { linkedHighlightUpdates, type HighlightTarget } from './highlightLink'
 import { NO_CURSOR } from './cursorMarks'
 import type { PlotHost } from './kit'
@@ -21,13 +23,7 @@ import { usePlaybackMembership } from './playback.svelte'
 import type { PlaybackSettings } from './playbackFields'
 import { usePlotData, type PlotDataHandle } from './plotData.svelte'
 import { plotCursorPort } from './plotCursor.svelte'
-import { useSyncedMax } from './plotSync.svelte'
-
-function toggleInArray<T>(array: T[], item: T): T[] {
-  return array.includes(item)
-    ? array.filter(v => v !== item)
-    : [...array, item]
-}
+import { useSynced, type SyncKind } from './plotSync.svelte'
 
 export interface PlotItemHost {
   /** The derived view; null while the plot has nothing to draw. */
@@ -62,32 +58,25 @@ export function usePlotHost<K extends PlotType>(options: {
   // Bound below; sync offers read the view only later, from deriveds.
   let data: PlotDataHandle<PlotView | null> | null = null
 
-  const syncs = (definition.sync ?? []).map(spec => ({
-    spec,
-    max: useSyncedMax(live, spec.channel, () => {
-      // Offers may read the engine, whose data changes bump the epoch.
-      void live.item.redrawTimestamp
-      // `view` is read only by offers that ask for it: a settings-route offer
-      // must not, as the view derives from the settings it feeds.
-      return spec.offer({
-        settings,
-        get view() {
-          return data?.current ?? null
-        },
-        item: live.item,
-        engine,
-      })
-    }),
-  }))
-
-  const syncedSettings = $derived.by(() => {
-    let s = settings
-    for (const { spec, max } of syncs) {
-      const m = spec.settings ? max() : null
-      if (m !== null) s = spec.settings!(s, m)
+  const syncContext = () => {
+    // Offers may read the engine, whose data changes bump the epoch.
+    void live.item.redrawTimestamp
+    // `view` is read only by offers that ask for it: a settings-route offer
+    // must not, as the view derives from the settings it feeds.
+    return {
+      settings,
+      get view() {
+        return data?.current ?? null
+      },
+      item: live.item,
+      engine,
     }
-    return s
-  })
+  }
+  const syncs = (definition.sync ?? []).map(spec =>
+    spec.combine === 'union' ? bindSync(live, spec, 'union', syncContext) : bindSync(live, spec, 'max', syncContext)
+  )
+
+  const syncedSettings = $derived(syncs.reduce((s, sync) => sync.settings(s), settings))
 
   const view = usePlotData({
     epoch: () => live.item.redrawTimestamp,
@@ -108,18 +97,17 @@ export function usePlotHost<K extends PlotType>(options: {
     const merged: Record<string, unknown> = { ...v.input }
     const viewOnly = definition.view.viewOnly
     if (viewOnly) Object.assign(merged, viewOnly.input(settings, engine))
-    for (const { spec, max } of syncs) {
-      const m = spec.input ? max() : null
-      if (m !== null) Object.assign(merged, spec.input!(v, m))
-    }
+    for (const sync of syncs) Object.assign(merged, sync.input(v))
     return merged
   })
 
+  // Plots meet on stimulus items: each holds a row of one.
+  const itemOrNull = (row: number | null) => (row === null ? null : stimulusItemOf(engine, row))
   const cursorSpec = definition.cursor
   const port = cursorSpec
     ? plotCursorPort(live.item.id, {
-        timeScope: cursorSpec.time && (() => cursorSpec.time!(settings)),
-        stimulus: cursorSpec.stimulus && (() => cursorSpec.stimulus!(settings)),
+        timeScope: cursorSpec.time && (() => itemOrNull(cursorSpec.time!(settings))),
+        stimulus: cursorSpec.stimulus && (() => itemOrNull(cursorSpec.stimulus!(settings))),
         publishes: cursorSpec.publishes,
       })
     : null
@@ -133,20 +121,25 @@ export function usePlotHost<K extends PlotType>(options: {
       })
     : null
 
-  // A legend click in a multi-selection highlights the same entity in the other
-  // selected plots that declare `highlights`: one command, one undo step.
+  // A click in a multi-selection highlights the same entity in the other
+  // selected plots that show its kind: one command, one undo step.
   const { grid } = getGazePlotterSession()
-  function toggleHighlight(spec: HighlightTarget['spec'], identifier: string) {
+  // Linked on the stimulus item each plot's row counts for.
+  const target = (id: number, settings: object, kinds: HighlightTarget['kinds']): HighlightTarget => {
+    const { stimulusId, highlights } = settings as HighlightTarget['settings']
+    return { id, kinds, settings: { highlights, stimulusId: stimulusId === undefined ? undefined : stimulusItemOf(engine, stimulusId) } }
+  }
+  function toggleHighlight(ref: HighlightRef) {
+    const kinds = definition.highlights
+    if (!kinds) return
     const { id } = live.item
-    const settings = live.item.settings as HighlightTarget['settings']
     const others = grid.selectionMates(id).flatMap(i => {
-      const other = resolvePlotRuntime(i.type).highlights
-      // Only plots with a stimulus declare `highlights`.
-      return other ? [{ id: i.id, settings: i.settings, spec: other } as HighlightTarget] : []
+      const theirs = resolvePlotRuntime(i.type).highlights
+      return theirs ? [target(i.id, i.settings, theirs)] : []
     })
     workspace.apply({
       type: 'updateSettings',
-      updates: linkedHighlightUpdates({ id, settings, spec }, identifier, others),
+      updates: linkedHighlightUpdates(target(id, live.item.settings, kinds), ref, others),
       source: source(),
     })
   }
@@ -155,17 +148,7 @@ export function usePlotHost<K extends PlotType>(options: {
     cursor: () => (port ? { times: port.times, participants: port.participants } : NO_CURSOR),
     publish: at => port?.publish(at),
     settings: () => settings,
-    toggle(key, value) {
-      if (key === 'highlights' && definition.highlights) {
-        return toggleHighlight(definition.highlights as HighlightTarget['spec'], String(value))
-      }
-      const current = (live.item.settings as Record<string, unknown>)[key] ?? []
-      workspace.updateItemsSettings(
-        [live.item.id],
-        { [key]: toggleInArray(current as (string | number)[], value) },
-        source()
-      )
-    },
+    toggleHighlight,
     draft(patch) {
       settings = { ...settings, ...patch }
     },
@@ -190,6 +173,30 @@ export function usePlotHost<K extends PlotType>(options: {
     },
     host,
     playback: definition.playback ?? false,
+  }
+}
+
+/**
+ * One sync channel joined in its kind, so its group value reaches only its own
+ * spec: `settings` lands it before deriving, `input` over the view after.
+ */
+function bindSync<S, W extends PlotView<object>, V extends SyncKind>(
+  live: { readonly item: { id: number } },
+  spec: PlotSyncSpecOf<S, W, V>,
+  kind: V,
+  context: () => PlotSyncContext<S, W>
+) {
+  const value = useSynced(live, kind, spec.channel, () => spec.offer(context()))
+  const { settings: toSettings, input: toInput } = spec
+  return {
+    settings: (s: S): S => {
+      const v = toSettings ? value() : null
+      return toSettings && v !== null ? toSettings(s, v) : s
+    },
+    input: (view: W) => {
+      const v = toInput ? value() : null
+      return toInput && v !== null ? toInput(view, v) : null
+    },
   }
 }
 

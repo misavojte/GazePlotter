@@ -83,24 +83,6 @@ export const trimEndSpaces = (
   return bytes.subarray(0, end)
 }
 
-export const lastIndexOfSubarray = (
-  value: Uint8Array,
-  search: Uint8Array
-): number => {
-  if (search.length === 0 || value.length < search.length) return -1
-  for (let i = value.length - search.length; i >= 0; i--) {
-    let match = true
-    for (let j = 0; j < search.length; j++) {
-      if (value[i + j] !== search[j]) {
-        match = false
-        break
-      }
-    }
-    if (match) return i
-  }
-  return -1
-}
-
 export const splitByDelimiterBytes = (
   value: Uint8Array,
   delimiter: Uint8Array

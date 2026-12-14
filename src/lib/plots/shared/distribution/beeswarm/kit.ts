@@ -17,7 +17,6 @@ import {
 } from '$lib/plots/shared/canvasUtils'
 import { FONT_PRIMARY, PLOT_BORDER_PX, PLOT_TICK_LABEL_GAP } from '$lib/plots/shared/const'
 import {
-  METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
   cannotFitPlaceholder,
   type PlotPlaceholderContent,
@@ -29,6 +28,7 @@ import { highlightTooltip } from '$lib/plots/shared/legendRendering'
 import { TICK_LENGTH, fillPlotAreaBackground } from '$lib/plots/shared/plotArea'
 import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
+import type { HighlightRef } from '$lib/data/highlightRef'
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import {
   drawCategoryDelimiters,
@@ -58,7 +58,8 @@ export interface BeeswarmInput {
   axisLabel: string
   orientation: 'horizontal' | 'vertical'
   statisticalOverlay?: StatisticalOverlayType
-  noMetric?: boolean
+  /** Why no metric draws (see `DistributionResult.refusal`); said before anything else. */
+  refusal?: PlotPlaceholderContent | null
   /** No participant in the selection is on this stimulus. */
   noParticipants?: boolean
   proportion?: boolean
@@ -73,14 +74,14 @@ export interface BeeswarmInput {
   cannotFitHints?: string[]
   emptyPlaceholder?: PlotPlaceholderContent
   /** Why nobody has a time window (an event range): said before any plot's own empty text. */
-  noWindow?: PlotPlaceholderContent
+  noRange?: PlotPlaceholderContent
   ariaLabel?: string
   /**
    * Highlighted slot ids. The category labels are the legend: a label toggles
    * its slot, and while a drawn slot is highlighted the others fade, label
    * included, as legend items do.
    */
-  highlights?: readonly string[]
+  highlights?: readonly HighlightRef[]
 }
 
 /** The hovered row and the pointer's position along the value axis, or a hovered category label. */
@@ -138,10 +139,10 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
     // Value ticks chosen for the axis's real length (Extended Wilkinson).
     const labelled = timelineTicksFor(timeline, isVertical ? { orientation: 'vertical', invert: true } : {})
     return {
-      placeholder: input.noMetric
-        ? METRIC_MISSING_MESSAGE
+      placeholder: input.refusal
+        ? input.refusal
         : input.noParticipants
-          ? (input.noWindow ?? NO_PARTICIPANTS_MESSAGE)
+          ? (input.noRange ?? NO_PARTICIPANTS_MESSAGE)
           : data.length === 0
             ? (input.emptyPlaceholder ?? 'Nothing to compare on this stimulus')
             : null,
@@ -412,7 +413,7 @@ export const beeswarmKit = defineKit<BeeswarmInput, BeeswarmHover>()({
   click: (hover, act) => {
     if (hover === null || !('label' in hover)) return
     const id = act.scene()?.layout.items[hover.label]?.data.id
-    if (id !== undefined) act.toggle('highlights', id)
+    if (id !== undefined) act.toggleHighlight(id)
   },
 
   // The data rect, plus the clickable label band beside it.

@@ -1,3 +1,4 @@
+import { tableOfRows } from './helpers/libraryTables'
 import { describe, it, expect } from 'vitest'
 import { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { getAois } from '../src/lib/data/engine'
@@ -7,15 +8,17 @@ import {
   METRIC_EXPORT_CONTRACT_LONG,
   METRIC_EXPORT_CONTRACT_WIDE,
   KEY_COLUMNS,
+  CLASSIFIED_BY_COLUMN,
   wideFormatColumnPatterns,
   type MetricDataExportOptions,
 } from '../src/lib/data/export/mappers/metrics'
 import { instanceMatchesContract, type MetricInstance } from '../src/lib/metrics'
 import type { DataType } from '../src/lib/data/types'
 import { makeDataType } from './helpers/dataTypeFixtures'
-import { aoiChecklistItems, tickedAoiNames } from '../src/lib/modals/export/shared/aois'
+import { mediaTable } from './helpers/media'
+import { aoiItems, tickedAoiNames } from '../src/lib/modals/export/shared/aois'
 
-function createTestData(): DataType {
+function createTestData(navName = 'Nav'): DataType {
   // Segment rows are [startTime, endTime, categoryId, ...aoiIds], nested as
   // [stimulus][participant][segment].
   const segments = [
@@ -45,25 +48,19 @@ function createTestData(): DataType {
     ],
   ]
   return makeDataType(segments, {
-    stimuli: {
-      data: [
+    stimuli: tableOfRows([
         ['S1', 'StimulusOne'],
         ['S2', 'StimulusTwo'],
-      ],
-      orderVector: [0, 1],
-    },
-    participants: {
-      data: [
+      ], [0, 1]),
+    participants: tableOfRows([
         ['P1', 'ParticipantOne'],
         ['P2', 'ParticipantTwo'],
-      ],
-      orderVector: [0, 1],
-    },
+      ], [0, 1]),
     participantsSelections: [
       {
         id: 1,
         name: 'Group 1',
-        participantsIds: [0, 1],
+        members: [0, 1],
       },
     ],
     metricInstances: [
@@ -100,26 +97,21 @@ function createTestData(): DataType {
         projection: { kind: 'identity-participant-pair-matrix' as const },
       },
     ],
-    aois: {
-      data: [
-        // S1 AOIs: index 0 dummy, index 1 Nav, index 2 CTA
-        [
-          ['dummy', 'dummy', 'gray'],
-          ['Nav', 'Nav', 'red'],
-          ['CTA', 'CTA', 'blue'],
-        ],
-        // S2 AOIs: index 0 dummy, index 1 Logo
-        [
-          ['dummy', 'dummy', 'gray'],
-          ['Logo', 'Logo', 'green'],
-        ],
+  }, {
+    rows: [
+      // S1 AOIs: index 0 points at no AOI, index 1 Nav, index 2 CTA
+      [
+        ['dummy', ''],
+        ['Nav', navName, 'red'],
+        ['CTA', 'CTA', 'blue'],
       ],
-      orderVector: [
-        [1, 2],
-        [1],
+      // S2 AOIs: index 0 points at no AOI, index 1 Logo
+      [
+        ['dummy', ''],
+        ['Logo', 'Logo', 'green'],
       ],
-      selections: [{ id: 1, name: 'Nav only', names: ['Nav'] }],
-    },
+    ],
+    selections: [{ id: 1, name: 'Nav only', members: ['Nav'] }],
   })
 }
 
@@ -150,7 +142,7 @@ describe('Metric Data Export Mapping', () => {
     const windowed = engine.metadata!.metricInstances.find(i => i.id === 'absoluteTime-windowed-inst')!
     const relational = engine.metadata!.metricInstances.find(i => i.id === 'participantPairSimilarity-inst')!
 
-    const caps = engine.capabilities
+    const caps = engine.studyBits
 
     // Long contract allows all shapes and windowed
     expect(instanceMatchesContract(plain, METRIC_EXPORT_CONTRACT_LONG, caps)).toBe(true)
@@ -171,15 +163,23 @@ describe('Metric Data Export Mapping', () => {
 
     const lines = res.dataContent.split('\n')
     const header = lines[0]
-    expect(header).toBe('Participant_ID,Participant,Stimulus,AOI,Metric,Unit,Value')
+    expect(header).toBe('Participant_ID,Participant,Stimulus,Classified_By,AOI,Metric,Unit,Value')
 
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,Nav,Absolute Dwell Time,ms,1000')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,CTA,Absolute Dwell Time,ms,1000')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,No_AOI,Absolute Dwell Time,ms,0')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,Any_Fixation,Absolute Dwell Time,ms,2000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,Nav,Absolute Dwell Time,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,CTA,Absolute Dwell Time,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,No_AOI,Absolute Dwell Time,ms,0')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,Any_Fixation,Absolute Dwell Time,ms,2000')
 
-    expect(lines).toContain('1,ParticipantTwo,StimulusOne,Nav,Absolute Dwell Time,ms,500')
-    expect(lines).toContain('1,ParticipantTwo,StimulusOne,CTA,Absolute Dwell Time,ms,0')
+    expect(lines).toContain('1,ParticipantTwo,StimulusOne,The file,Nav,Absolute Dwell Time,ms,500')
+    expect(lines).toContain('1,ParticipantTwo,StimulusOne,The file,CTA,Absolute Dwell Time,ms,0')
+  })
+
+  it('keeps an AOI the user named Outside apart from the Outside_Stimulus slot', async () => {
+    // A video of known size: Outside can occur without gaze positions (a fixation before or after it).
+    const data = { ...createTestData('Outside'), media: mediaTable([{ stimulus: 0, kind: 'video', width: 1920, height: 1080 }]) }
+    const lines = (await exportWith(loadedEngine(data), { metricInstanceIds: ['absoluteTime-inst'] })).dataContent.split('\n')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,Outside,Absolute Dwell Time,ms,1000')
+    expect(lines.filter(l => l.startsWith('0,ParticipantOne,StimulusOne,The file,Outside_Stimulus,'))).toHaveLength(1)
   })
 
   it('writes Any_Fixation only for metrics with a whole-stimulus value', async () => {
@@ -193,9 +193,9 @@ describe('Metric Data Export Mapping', () => {
     const ids = ['absoluteTime-inst', 'fixated-inst', 'share-inst']
 
     const long = (await exportWith(loadedEngine(data), { metricInstanceIds: ids })).dataContent.split('\n')
-    const anyFixation = long.filter(l => l.split(',')[3] === 'Any_Fixation').map(l => l.split(',')[4])
+    const anyFixation = long.filter(l => l.split(',')[4] === 'Any_Fixation').map(l => l.split(',')[5])
     expect(new Set(anyFixation)).toEqual(new Set(['Absolute Dwell Time']))
-    expect(long).toContain('0,ParticipantOne,StimulusOne,Nav,Fixated,%,100')
+    expect(long).toContain('0,ParticipantOne,StimulusOne,The file,Nav,Fixated,%,100')
 
     const wide = (await exportWith(loadedEngine(data), { metricInstanceIds: ids, format: 'wide' })).dataContent
     const header = wide.split('\n')[0].split(',')
@@ -210,10 +210,10 @@ describe('Metric Data Export Mapping', () => {
 
     const lines = res.dataContent.split('\n')
     const header = lines[0]
-    expect(header).toBe('Participant_ID,Participant,Stimulus,Window_Start,Window_End,AOI,Metric,Unit,Value')
+    expect(header).toBe('Participant_ID,Participant,Stimulus,Classified_By,Window_Start,Window_End,AOI,Metric,Unit,Value')
 
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,0,1000,Nav,Time on AOI Windowed,ms,1000')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,1000,2000,CTA,Time on AOI Windowed,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,0,1000,Nav,Time on AOI Windowed,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,1000,2000,CTA,Time on AOI Windowed,ms,1000')
   })
 
   it('exports long format with relational instance, adding Participant_B column', async () => {
@@ -223,10 +223,10 @@ describe('Metric Data Export Mapping', () => {
 
     const lines = res.dataContent.split('\n')
     const header = lines[0]
-    expect(header).toBe('Participant_ID,Participant,Stimulus,Participant_B,Metric,Unit,Value')
+    expect(header).toBe('Participant_ID,Participant,Stimulus,Classified_By,Participant_B,Metric,Unit,Value')
 
     // P1 vs P2 exactly once (i < j)
-    expect(lines.find(l => l.startsWith('0,ParticipantOne,StimulusOne,ParticipantTwo'))).toBeDefined()
+    expect(lines.find(l => l.startsWith('0,ParticipantOne,StimulusOne,The file,ParticipantTwo'))).toBeDefined()
   })
 
   it('exports wide format with case-per-row, sanitizing and de-duplicating column names', async () => {
@@ -267,8 +267,8 @@ describe('Metric Data Export Mapping', () => {
     const res = await exportWith(engine, { metricInstanceIds: ['timeToFirstFixation-inst'] })
 
     const lines = res.dataContent.split('\n')
-    expect(lines).toContain('1,ParticipantTwo,StimulusOne,CTA,Time To First Fixation,ms,')
-    expect(lines).not.toContain('1,ParticipantTwo,StimulusOne,CTA,Time To First Fixation,ms,-1')
+    expect(lines).toContain('1,ParticipantTwo,StimulusOne,The file,CTA,Time To First Fixation,ms,')
+    expect(lines).not.toContain('1,ParticipantTwo,StimulusOne,The file,CTA,Time To First Fixation,ms,-1')
   })
 
   it('computes ticked AOIs as a plot selection does: other AOIs count as No AOI', async () => {
@@ -280,13 +280,13 @@ describe('Metric Data Export Mapping', () => {
     })
     // CTA is not ticked: no row of its own, its 1000 ms joins No_AOI.
     expect(res.dataContent.split('\n')).toEqual([
-      'Participant_ID,Participant,Stimulus,AOI,Metric,Unit,Value',
-      '0,ParticipantOne,StimulusOne,Nav,Absolute Dwell Time,ms,1000',
-      '0,ParticipantOne,StimulusOne,No_AOI,Absolute Dwell Time,ms,1000',
-      '0,ParticipantOne,StimulusOne,Any_Fixation,Absolute Dwell Time,ms,2000',
-      '1,ParticipantTwo,StimulusOne,Nav,Absolute Dwell Time,ms,500',
-      '1,ParticipantTwo,StimulusOne,No_AOI,Absolute Dwell Time,ms,1000',
-      '1,ParticipantTwo,StimulusOne,Any_Fixation,Absolute Dwell Time,ms,1500',
+      'Participant_ID,Participant,Stimulus,Classified_By,AOI,Metric,Unit,Value',
+      '0,ParticipantOne,StimulusOne,The file,Nav,Absolute Dwell Time,ms,1000',
+      '0,ParticipantOne,StimulusOne,The file,No_AOI,Absolute Dwell Time,ms,1000',
+      '0,ParticipantOne,StimulusOne,The file,Any_Fixation,Absolute Dwell Time,ms,2000',
+      '1,ParticipantTwo,StimulusOne,The file,Nav,Absolute Dwell Time,ms,500',
+      '1,ParticipantTwo,StimulusOne,The file,No_AOI,Absolute Dwell Time,ms,1000',
+      '1,ParticipantTwo,StimulusOne,The file,Any_Fixation,Absolute Dwell Time,ms,1500',
     ])
     expect(res.codebookContent).toContain(',full,Nav,')
 
@@ -309,11 +309,11 @@ describe('Metric Data Export Mapping', () => {
       includeCodebook: true,
     })
     expect(res.dataContent.split('\n')).toEqual([
-      'Participant_ID,Participant,Stimulus,AOI,Metric,Unit,Value',
-      '0,ParticipantOne,StimulusOne,Nav,Absolute Dwell Time,ms,1000',
-      '0,ParticipantOne,StimulusOne,Any_Fixation,Absolute Dwell Time,ms,2000',
-      '1,ParticipantTwo,StimulusOne,Nav,Absolute Dwell Time,ms,500',
-      '1,ParticipantTwo,StimulusOne,Any_Fixation,Absolute Dwell Time,ms,1500',
+      'Participant_ID,Participant,Stimulus,Classified_By,AOI,Metric,Unit,Value',
+      '0,ParticipantOne,StimulusOne,The file,Nav,Absolute Dwell Time,ms,1000',
+      '0,ParticipantOne,StimulusOne,The file,Any_Fixation,Absolute Dwell Time,ms,2000',
+      '1,ParticipantTwo,StimulusOne,The file,Nav,Absolute Dwell Time,ms,500',
+      '1,ParticipantTwo,StimulusOne,The file,Any_Fixation,Absolute Dwell Time,ms,1500',
     ])
     expect(res.codebookContent).toContain(',full,Nav (No_AOI left out),')
 
@@ -324,9 +324,79 @@ describe('Metric Data Export Mapping', () => {
     })
     const [header, p1] = wide.dataContent.split('\n')
     expect(header).toBe(
-      'Participant_ID,Participant,Stimulus,Absolute_Dwell_Time_Nav,Absolute_Dwell_Time_CTA,Absolute_Dwell_Time_Any_Fixation'
+      'Participant_ID,Participant,Stimulus,Classified_By,Absolute_Dwell_Time_Nav,Absolute_Dwell_Time_CTA,Absolute_Dwell_Time_Any_Fixation'
     )
-    expect(p1).toBe('0,ParticipantOne,StimulusOne,1000,1000,2000')
+    expect(p1).toBe('0,ParticipantOne,StimulusOne,The file,1000,1000,2000')
+  })
+
+  it('leaves out No_AOI and Outside_Stimulus alike under AOIs only', async () => {
+    // A video of known size tells Outside apart: the stimulus carries the entry.
+    const data = { ...createTestData(), media: mediaTable([{ stimulus: 0, kind: 'video', width: 1920, height: 1080 }]) }
+    const engine = loadedEngine(data)
+    const shown = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'] })
+    expect(shown.dataContent).toContain(',No_AOI,')
+    expect(shown.dataContent).toContain(',Outside_Stimulus,')
+
+    const res = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'], hideNoAoi: true, includeCodebook: true })
+    const aois = res.dataContent.split('\n').slice(1).map(l => l.split(',')[4])
+    expect(new Set(aois)).toEqual(new Set(['Nav', 'CTA', 'Any_Fixation']))
+    expect(res.codebookContent).toContain(',full,All (No_AOI and Outside_Stimulus left out),')
+
+    const wide = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'], format: 'wide', hideNoAoi: true })
+    expect(wide.dataContent.split('\n')[0]).toBe(
+      'Participant_ID,Participant,Stimulus,Classified_By,Absolute_Dwell_Time_Nav,Absolute_Dwell_Time_CTA,Absolute_Dwell_Time_Any_Fixation'
+    )
+  })
+
+  it('writes a transition matrix by slot, with Outside_Stimulus cells only where the result carries the entry', async () => {
+    const withMatrix = (media: Parameters<typeof mediaTable>[0]) => {
+      const data = { ...createTestData(), media: mediaTable(media) }
+      data.metricInstances.push({
+        id: 'transitionCount-inst',
+        baseId: 'transitionCount',
+        params: { mode: 'fixation' },
+        label: 'Transitions',
+        projection: { kind: 'identity-aoi-pair-matrix' as const },
+      })
+      return loadedEngine(data)
+    }
+    const rowsOf = async (engine: DataEngine) =>
+      (await exportWith(engine, { metricInstanceIds: ['transitionCount-inst'], participantIds: [1] })).dataContent.split('\n').slice(1)
+
+    // No picture or video: Nav, CTA and No AOI, 3 x 3 cells.
+    const plain = await rowsOf(withMatrix([]))
+    expect(plain).toHaveLength(9)
+    expect(plain.some(l => l.includes('Outside_Stimulus'))).toBe(false)
+    expect(plain.some(l => l.includes(',Nav,No_AOI,'))).toBe(true)
+
+    // A video of known size: Outside_Stimulus is a row and a column too, 4 x 4.
+    const video = await rowsOf(withMatrix([{ stimulus: 0, kind: 'video', width: 1920, height: 1080 }]))
+    expect(video).toHaveLength(16)
+    expect(video.filter(l => l.includes('Outside_Stimulus'))).toHaveLength(7)
+    // P2 goes Nav then No AOI: the count sits in its (Nav, No_AOI) cell.
+    expect(video.find(l => l.includes(',Nav,No_AOI,'))?.endsWith(',1')).toBe(true)
+  })
+
+  it('gives the wide table an Outside_Stimulus column only where a result carries the entry', async () => {
+    const wideHeader = async (media: Parameters<typeof mediaTable>[0]) =>
+      (
+        await exportWith(loadedEngine({ ...createTestData(), media: mediaTable(media) }), {
+          metricInstanceIds: ['absoluteTime-inst'],
+          stimulusIds: [0, 1],
+          format: 'wide',
+        })
+      ).dataContent.split('\n')
+    // A picture of known size, but the recordings have no gaze positions: Outside cannot occur.
+    const [pictureHeader] = await wideHeader([{ stimulus: 0, width: 1920, height: 1080 }])
+    expect(pictureHeader).toContain('Absolute_Dwell_Time_No_AOI')
+    expect(pictureHeader).not.toContain('Outside_Stimulus')
+
+    // A video on the first stimulus: its rows fill the column, the second stimulus's stay empty.
+    const [header, ...rows] = await wideHeader([{ stimulus: 0, kind: 'video', width: 1920, height: 1080 }])
+    const col = header.split(',').indexOf('Absolute_Dwell_Time_Outside_Stimulus')
+    expect(col).toBeGreaterThan(header.split(',').indexOf('Absolute_Dwell_Time_No_AOI'))
+    expect(rows.find(l => l.startsWith('0,ParticipantOne,StimulusOne'))?.split(',')[col]).toBe('0')
+    expect(rows.find(l => l.startsWith('0,ParticipantOne,StimulusTwo'))?.split(',')[col]).toBe('')
   })
 
   it('generates a descriptive sidecar codebook CSV', async () => {
@@ -342,11 +412,11 @@ describe('Metric Data Export Mapping', () => {
     const cbLines = res.codebookContent!.split('\n')
     const cbHeader = cbLines[0]
     expect(cbHeader).toBe(
-      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Empty_When,Time_Range,AOIs,Participants,Stimuli,AOI_Missing,Precision'
+      'Metric,Metric_ID,Base_Metric,Base_Id,Unit,Measurement_Class,Parameters,Projection,Window,Output_Shape,Empty_When,Time_Range,AOIs,Participants,Stimuli,AOI_Missing,Precision,Classification'
     )
 
     expect(cbLines).toContain(
-      'Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,Never: what was not observed counts as 0.,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false,7 significant digits'
+      `Absolute Dwell Time,absoluteTime-inst,Absolute dwell time,absoluteTime,ms,extensive,,,,aoi-vector,Never: what was not observed counts as 0.,full,All,"ParticipantOne, ParticipantTwo","StimulusOne, StimulusTwo",false,7 significant digits,"Eye movements are those classified by the eye tracker's software, as exported."`
     )
   })
 
@@ -360,8 +430,8 @@ describe('Metric Data Export Mapping', () => {
 
     const lines = res.dataContent.split('\n')
     // A BOM, so Excel reads the names as UTF-8.
-    expect(lines[0]).toBe('﻿Participant_ID;Participant;Stimulus;AOI;Metric;Unit;Value')
-    expect(lines).toContain('0;ParticipantOne;StimulusOne;Nav;Absolute Dwell Time;ms;1000')
+    expect(lines[0]).toBe('﻿Participant_ID;Participant;Stimulus;Classified_By;AOI;Metric;Unit;Value')
+    expect(lines).toContain('0;ParticipantOne;StimulusOne;The file;Nav;Absolute Dwell Time;ms;1000')
   })
 
   it('clamps windowed timelines to each participant own recording end (ragged, no fabricated rows)', async () => {
@@ -371,11 +441,11 @@ describe('Metric Data Export Mapping', () => {
 
     const lines = res.dataContent.split('\n')
     // P1 recorded to 2000 ms → windows [0,1000) and [1000,2000)
-    expect(lines.some(l => l.startsWith('0,ParticipantOne,StimulusOne,1000,2000'))).toBe(true)
+    expect(lines.some(l => l.startsWith('0,ParticipantOne,StimulusOne,The file,1000,2000'))).toBe(true)
     // P2 recorded to 1500 ms → only [0,1000) fits; the second window must NOT
     // be fabricated from the stimulus-global end time
-    expect(lines.some(l => l.startsWith('1,ParticipantTwo,StimulusOne,0,1000'))).toBe(true)
-    expect(lines.some(l => l.startsWith('1,ParticipantTwo,StimulusOne,1000,'))).toBe(false)
+    expect(lines.some(l => l.startsWith('1,ParticipantTwo,StimulusOne,The file,0,1000'))).toBe(true)
+    expect(lines.some(l => l.startsWith('1,ParticipantTwo,StimulusOne,The file,1000,'))).toBe(false)
   })
 
   it('rejects contract-incompatible instances at the mapper, not only in the modal UI', async () => {
@@ -424,17 +494,14 @@ describe('Metric Data Export Mapping', () => {
     expect(wideHeader).not.toContain('Levenshtein_similarity_ParticipantOne')
   })
 
-  it('gives a participant with no fixation on a stimulus no rows, and lists the trial', async () => {
+  it('gives a participant with no fixation on a stimulus no rows, and lists the recording', async () => {
     // The same rule for the app and the CLI: unrecorded is not zero.
     const data = makeDataType([[[[0, 1000, 0, 1]], []]], {
-      stimuli: { data: [['S1', 'StimulusTwo']], orderVector: [0] },
-      participants: {
-        data: [
+      stimuli: tableOfRows([['S1', 'StimulusTwo']], [0]),
+      participants: tableOfRows([
           ['P1', 'ParticipantOne'],
           ['P2', 'ParticipantTwo'],
-        ],
-        orderVector: [0, 1],
-      },
+        ], [0, 1]),
       metricInstances: [
         {
           id: 'absoluteTime-inst',
@@ -444,11 +511,10 @@ describe('Metric Data Export Mapping', () => {
           projection: { kind: 'identity-aoi-vector' as const },
         },
       ],
-      aois: { data: [[['dummy', 'dummy', 'gray'], ['Logo', 'Logo', 'green']]], orderVector: [[1]] },
-    })
+    }, { rows: [[['dummy', ''], ['Logo', 'Logo', 'green']]] })
     const res = await exportWith(loadedEngine(data), { metricInstanceIds: ['absoluteTime-inst'] })
     const lines = res.dataContent.split('\n')
-    expect(lines.some(l => l.includes(',ParticipantOne,StimulusTwo,'))).toBe(true)
+    expect(lines.some(l => l.includes(',ParticipantOne,StimulusTwo,The file,'))).toBe(true)
     expect(lines.some(l => l.includes(',ParticipantTwo,'))).toBe(false)
     expect(res.noFixation).toEqual([{ participant: 'ParticipantTwo', stimulus: 'StimulusTwo' }])
   })
@@ -458,13 +524,13 @@ describe('Metric Data Export Mapping', () => {
 
     const base = { metricInstanceIds: ['absoluteTime-inst'] }
     await expect(
-      exportWith(engine, { ...base, timeStart: Number.NaN })
+      exportWith(engine, { ...base, ranges: [{ start: Number.NaN }] })
     ).rejects.toThrow(/Time range/)
     await expect(
-      exportWith(engine, { ...base, timeStart: -5 })
+      exportWith(engine, { ...base, ranges: [{ start: -5 }] })
     ).rejects.toThrow(/Time range/)
     await expect(
-      exportWith(engine, { ...base, timeStart: 1000, timeEnd: 500 })
+      exportWith(engine, { ...base, ranges: [{ start: 1000, end: 500 }] })
     ).rejects.toThrow(/Time end/)
   })
 
@@ -483,9 +549,8 @@ describe('Metric Data Export Mapping', () => {
   })
 
   it('keeps a real AOI displayed-named No_AOI distinct from the synthetic column in wide format', async () => {
-    const data = createTestData()
-    // Rename S1's "Nav" so its displayed name collides with the synthetic slot.
-    data.aois.data[0][1] = ['Nav', 'No_AOI', 'red']
+    // "Nav" named so its name collides with the synthetic slot.
+    const data = createTestData('No_AOI')
     const engine = loadedEngine(data)
 
     const res = await exportWith(engine, { metricInstanceIds: ['absoluteTime-inst'], format: 'wide' })
@@ -527,6 +592,7 @@ describe('wide-format header dedup', () => {
       'Participant_ID',
       'Participant',
       'Stimulus',
+      'Classified_By',
       'Participant_2',
       'Stimulus_2',
       'Mean_dwell',
@@ -565,9 +631,9 @@ describe('wide-format column preview', () => {
       i => i.label
     )
     const header = res.dataContent.split('\n')[0].split(',')
-    expect(header.slice(0, KEY_COLUMNS.length)).toEqual([...KEY_COLUMNS])
+    expect(header.slice(0, KEY_COLUMNS.length + 1)).toEqual([...KEY_COLUMNS, CLASSIFIED_BY_COLUMN])
     expect(pattern).toBe('Absolute_Dwell_Time_<AOI>')
-    expect(header[KEY_COLUMNS.length].startsWith(pattern.replace('<AOI>', ''))).toBe(true)
+    expect(header[KEY_COLUMNS.length + 1].startsWith(pattern.replace('<AOI>', ''))).toBe(true)
   })
 })
 
@@ -576,7 +642,7 @@ describe('ticked AOI names', () => {
     const engine = loadedEngine()
     const bySelection = getAois(engine, 0, 1)
     expect(getAois(engine, 0, new Set(['Nav']))).toBe(bySelection)
-    expect(bySelection.map(aoi => aoi.displayedName)).toEqual(['Nav'])
+    expect(bySelection.map(aoi => aoi.name)).toEqual(['Nav'])
   })
 
   it('work without any saved selection holding them', async () => {
@@ -585,21 +651,21 @@ describe('ticked AOI names', () => {
       aoiNames: new Set(['CTA']),
     })
     const lines = res.dataContent.split('\n')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,CTA,Absolute Dwell Time,ms,1000')
-    expect(lines).toContain('0,ParticipantOne,StimulusOne,No_AOI,Absolute Dwell Time,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,CTA,Absolute Dwell Time,ms,1000')
+    expect(lines).toContain('0,ParticipantOne,StimulusOne,The file,No_AOI,Absolute Dwell Time,ms,1000')
     expect(lines.some(line => line.includes(',Nav,'))).toBe(false)
   })
 })
 
-describe('export AOI checklist', () => {
-  it("lists only the chosen stimuli's AOIs and sends only listed ticks", () => {
+describe('export AOI pick', () => {
+  it("lists only the chosen stimuli's AOIs and sends only listed picks", () => {
     const engine = loadedEngine()
-    const names = (items: { value: string }[]) => items.map(item => item.value)
-    expect(names(aoiChecklistItems(engine))).toEqual(['Nav', 'CTA', 'Logo'])
-    const s1 = aoiChecklistItems(engine, new Set(['0']))
+    const names = (items: { key: string }[]) => items.map(item => item.key)
+    expect(names(aoiItems(engine))).toEqual(['Nav', 'CTA', 'Logo'])
+    const s1 = aoiItems(engine, ['0'])
     expect(names(s1)).toEqual(['Nav', 'CTA'])
-    // A tick on an AOI the chosen stimuli lack neither narrows nor leaks.
-    expect(tickedAoiNames(s1, new Set(['Nav', 'CTA', 'Logo']))).toBeUndefined()
-    expect([...tickedAoiNames(s1, new Set(['Nav', 'Logo']))!]).toEqual(['Nav'])
+    // A pick on an AOI the chosen stimuli lack neither narrows nor leaks.
+    expect(tickedAoiNames(s1, ['Nav', 'CTA', 'Logo'])).toBeUndefined()
+    expect([...(tickedAoiNames(s1, ['Nav', 'Logo']) ?? [])]).toEqual(['Nav'])
   })
 })

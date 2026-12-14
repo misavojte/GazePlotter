@@ -11,6 +11,9 @@ import type { SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { recordingContext } from './helpers/canvasRecorder'
 import { renderPlot } from '$lib/plots/shared/plotRender'
+import { highlightRef } from '$lib/data/highlightRef'
+
+const aoi = (id: number) => highlightRef('aoi', id)
 
 const SCALE = smoothRamp(['#ffffff', '#000000'])
 
@@ -134,21 +137,21 @@ describe('matrix kit', () => {
   })
 
   it('fades cells off the highlighted AOIs and toggles from an axis label', () => {
-    const { scene } = sceneOf(input({ labelIds: ['1', '-1'], highlights: ['1', '9'] }))
+    const { scene } = sceneOf(input({ labelIds: [aoi(1), aoi(-1)], highlights: [aoi(1), aoi(9)] }))
     // Row or column A (id 1) keeps its colour; only B to B fades.
     expect(scene.render.dimCell!(0, 1)).toBe(false)
     expect(scene.render.dimCell!(1, 0)).toBe(false)
     expect(scene.render.dimCell!(1, 1)).toBe(true)
     // A highlight this matrix does not draw fades nothing.
-    expect(sceneOf(input({ labelIds: ['1', '-1'], highlights: ['9'] })).scene.render.dimCell).toBeUndefined()
+    expect(sceneOf(input({ labelIds: [aoi(1), aoi(-1)], highlights: [aoi(9)] })).scene.render.dimCell).toBeUndefined()
 
     const { layout } = scene
     const rowLabel = matrixKit.hit!(scene, layout.xOffset - layout.individualLabelMargin - 2, layout.yOffset + layout.cellHeight * 1.5, scene as never, scene.input)
     expect(rowLabel?.data).toEqual({ label: 1 })
     expect(rowLabel?.content).toEqual([{ key: '', value: 'Highlight B' }])
     const toggled: unknown[] = []
-    matrixKit.click!({ label: 1 }, { input: () => scene.input, toggle: (k: string, v: string) => toggled.push(k, v) } as never)
-    expect(toggled).toEqual(['highlights', '-1'])
+    matrixKit.click!({ label: 1 }, { input: () => scene.input, toggleHighlight: (ref: number) => toggled.push(ref) } as never)
+    expect(toggled).toEqual([aoi(-1)])
     // A column label: just above its column's foot (upright or rotated).
     const foot = layout.yOffset - layout.individualLabelMargin
     const colLabel = matrixKit.hit!(scene, layout.xOffset + layout.cellWidth * 0.5 + 6, foot - 6, scene as never, scene.input)

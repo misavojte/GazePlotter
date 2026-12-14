@@ -7,11 +7,12 @@ import {
   buildMetricLabel,
   formatInstanceLabel,
   resolvePickedInstance,
+  sampleQualifier,
 } from '$lib/plots/shared'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import {
-  METRIC_MISSING_MESSAGE,
   NO_PARTICIPANTS_MESSAGE,
+  type PlotPlaceholderContent,
 } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { memoByRef } from '$lib/plots/shared/kit'
 import { scangraphKit } from './kit'
@@ -24,9 +25,14 @@ import {
   scangraphCliques,
 } from './transformer'
 import type { ScanpathSimilarityData, ScanpathSimilaritySettings } from '../types'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 /** The scangraph's input; the graph is built at the resolved threshold (Auto included), which the kit styles links by. */
-export function scangraphInput(settings: ScanpathSimilaritySettings, similarityData: ScanpathSimilarityData) {
+export function scangraphInput(
+  settings: ScanpathSimilaritySettings,
+  similarityData: ScanpathSimilarityData,
+  refusal: PlotPlaceholderContent | null
+) {
   const threshold = resolvedThreshold(similarityData, settings)
   // Same min-members floor as the picker, so a selection the pane reads as
   // 'none' never silently keeps highlighting.
@@ -42,7 +48,8 @@ export function scangraphInput(settings: ScanpathSimilaritySettings, similarityD
     /** The resolved p (Auto included): links clear it, their width encodes the excess. */
     threshold,
     data: buildScangraphData(similarityData, threshold),
-    noMetric: similarityData.noMetric ?? false,
+    /** Why no metric draws (no instance, or shown AOIs sharing fixations); null when one does. */
+    refusal,
     /** The selected clique's nodes (indices): members and their intra-clique edges pop, everything else dims. */
     cliqueMembers: clique?.nodeIndices ?? [],
     /** Participant id per node index: the PLOT CURSOR's participant channel and what a node click toggles. */
@@ -50,9 +57,9 @@ export function scangraphInput(settings: ScanpathSimilaritySettings, similarityD
   }
 }
 
-/** Plus `highlightedParticipants` (`view.viewOnly`): clicked nodes' participant ids; ids off the graph mark nothing. */
+/** Plus `highlights` (`view.viewOnly`): clicked nodes' participant refs; ones off the graph mark nothing. */
 export type ScangraphInput = ReturnType<typeof scangraphInput> & {
-  highlightedParticipants?: readonly number[]
+  highlights?: readonly HighlightRef[]
 }
 
 export type ScanpathSimilarityView = PlotView<ScangraphInput> | PlotView<MatrixInput>
@@ -66,10 +73,10 @@ export function deriveScanpathSimilarityView(
   settings: ScanpathSimilaritySettings
 ): ScanpathSimilarityView {
   const similarityData = similarityDataFor(engine, settings)
-  const noMetric = similarityData.noMetric ?? false
-  const hasData = similarityData.size > 0 || noMetric
+  const refusal = similarityData.refusal ?? null
+  const hasData = similarityData.size > 0 || refusal !== null
   if (settings.view === 'scangraph') {
-    return plotView(scangraphKit, scangraphInput(settings, similarityData), { hasData })
+    return plotView(scangraphKit, scangraphInput(settings, similarityData, refusal), { hasData })
   }
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
@@ -109,13 +116,9 @@ export function deriveScanpathSimilarityView(
       legendTitle: buildMetricLabel(resolvedInstance, {
         fallback: 'Similarity',
         projection: 'full',
-        extra: [rangeQualifierOf(settings)],
+        extra: [sampleQualifier([{ used: labels.length, leftOut: similarityData.leftOut?.count ?? 0 }]), rangeQualifierOf(settings)],
       }),
-      placeholder: noMetric
-        ? METRIC_MISSING_MESSAGE
-        : labels.length === 0
-          ? NO_PARTICIPANTS_MESSAGE
-          : null,
+      placeholder: refusal ?? (labels.length === 0 ? NO_PARTICIPANTS_MESSAGE : null),
       fitSteps: [
         'Reduce the number of participants in Plot Settings > Participants',
       ],

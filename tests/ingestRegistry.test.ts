@@ -71,21 +71,11 @@ Map_A,P1,Click,100,0`
     expect(detectTypeId(probe)).toBe('unknown')
   })
 
-  test('xml files are claimed by legacy-aoi-events by extension', () => {
-    const probe = probeFromText('<AoiVisibility/>', { fileName: 'aois.xml' })
-    expect(detectEnrichmentFormat(probe)?.id).toBe('legacy-aoi-events')
-  })
-
-  test('tobii AOI json is claimed; arbitrary json is not', () => {
-    const tobii = probeFromText(
-      JSON.stringify({ Aois: { A1: { KeyFrames: { 0: {} } } } }),
-      { fileName: 'aois.json' }
-    )
-    expect(detectEnrichmentFormat(tobii)?.id).toBe('legacy-aoi-events')
-
-    const other = probeFromText(JSON.stringify({ version: 4, data: {} }), {
-      fileName: 'workspace.json',
-    })
+  test('vendor AOI files are no event format: XML and Tobii AOI json are left to the AOI file readers', () => {
+    expect(detectEnrichmentFormat(probeFromText('<ArrayOfDynamicAOI/>', { fileName: 'aois.xml' }))).toBeNull()
+    const tobii = probeFromText(JSON.stringify({ Aois: { A1: { KeyFrames: { 0: {} } } } }), { fileName: 'aois.json' })
+    expect(detectEnrichmentFormat(tobii)).toBeNull()
+    const other = probeFromText(JSON.stringify({ version: 4, data: {} }), { fileName: 'workspace.json' })
     expect(detectEnrichmentFormat(other)).toBeNull()
   })
 

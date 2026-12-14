@@ -26,7 +26,7 @@ describe('translateLayout', () => {
       engine: new DataEngine(),
       errorService: { report: vi.fn() },
       grid,
-      toastState: { addSuccess: vi.fn() },
+      toastState: { addSuccess: vi.fn(), remove: vi.fn() },
     })
     shifts = []
     ws.setCommandListener((command: WorkspaceCommandChain) => {

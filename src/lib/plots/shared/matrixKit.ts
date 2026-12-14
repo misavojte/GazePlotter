@@ -42,6 +42,7 @@ import {
   type MatrixRenderConfig,
 } from './matrixRenderer'
 import { highlightTooltip } from './legendRendering'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 export interface MatrixInput {
   /** Flat row-major values (rowCount × colCount); non-finite marks an undefined cell. */
@@ -64,8 +65,8 @@ export interface MatrixInput {
    * toggle `highlights` like legend items, and cells whose row and column are
    * both un-highlighted turn a flat grey, keeping their values.
    */
-  labelIds?: readonly string[]
-  highlights?: readonly string[]
+  labelIds?: readonly HighlightRef[]
+  highlights?: readonly HighlightRef[]
   xAxisTitle: string
   yAxisTitle: string
   /** The ramp for the shared value→color mapping. */
@@ -85,7 +86,8 @@ export interface MatrixInput {
   nonFiniteColor?: string
   showBelowMinLabels?: boolean
   showAboveMaxLabels?: boolean
-  hasLastRowSentinel?: boolean
+  /** Per label, a mark a compact axis shows in place of its index (a square matrix's No AOI `Ø`, Outside `+`); null keeps the index. Hovering the label names it. */
+  compactMarks?: readonly (string | null)[]
   formatCellValue?: (value: number) => string
   /** Leave exact zeros unlabelled (their colour still shows the zero): in a
    *  sparse count matrix the eye then goes straight to the non-empty cells. */
@@ -230,7 +232,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
       },
       dimCell: fade ? (row, col) => !lit[row] && !lit[col] : undefined,
       maskCell: maskDiagonal ? isMasked : undefined,
-      hasLastRowSentinel: input.hasLastRowSentinel ?? false,
+      compactMarks: input.compactMarks,
       drawCells: input.drawCells,
     }
 
@@ -321,6 +323,8 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
     }
   },
 
+  hoverKey: hover => ('row' in hover ? `${hover.row},${hover.col}` : `label ${hover.label}`),
+
   // A cell designates whoever its axes carry: one participant on a participant
   // x stimulus matrix, a PAIR on a participant x participant one. The other axis
   // (a stimulus, an AOI, a metric) is in no channel. Read live, so a data change
@@ -342,7 +346,7 @@ export const matrixKit = defineKit<MatrixInput, Hover>()({
 
   click: (hover, act) => {
     const ids = act.input().labelIds
-    if (hover && 'label' in hover && ids) act.toggle('highlights', ids[hover.label])
+    if (hover && 'label' in hover && ids) act.toggleHighlight(ids[hover.label])
   },
 
   // The matrix body is blocked, and so are clickable axis labels; the legend

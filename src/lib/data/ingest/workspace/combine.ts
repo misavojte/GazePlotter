@@ -1,113 +1,224 @@
-import type { AttributeDataType, DataType, EntitySelection, NameSelection } from '$lib/data/types'
-import { FIXATION_CATEGORY_ID, SEGMENT_STRIDE, SegmentField, type BinarySegmentBuffers } from '$lib/data/binary/schema'
-import { binaryEventsToJson, jsonEventsToBinary } from '$lib/data/binary/reader.event'
-import { displayedNameOf } from '$lib/data/merge/shared'
+import type { StoredSelection } from '$lib/data/types'
+import { cellRecordingTable, isDerivedSet, joinEvidence } from '$lib/data/evidence/store'
+import type { Evidence } from '$lib/data/evidence/types'
+import type { EventStore } from '$lib/data/events/store'
+import { mergeAoiTables } from '$lib/data/aois/catalog'
+import type { AoiTable } from '$lib/data/aois/table'
+import { NONE, mergeParts, nameKey, type PartTable } from '$lib/data/parts/table'
+import { relead } from '$lib/data/parts/library'
+import { SHARED, type MediaFileRecord, type MediaTable } from '$lib/data/media/table'
+import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { IngestResult } from '../kernel/result'
+import { CLASSIFIERS, categoryPatch, classifiable, classifierLabel, derivedSetName, sameRows } from '$lib/data/eyeMovements/methods'
+import type { Classifier } from '$lib/data/eyeMovements/setting'
+import { derivedRecordings, replaceDerivedRows } from '$lib/data/evidence/derivedRows'
+import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
+import { countText } from '$lib/shared/format'
 
 type Workspace = Extract<IngestResult, { kind: 'workspace' }>
 
 /**
- * Where a combined recording comes from: a cell of one file's segment store,
- * with that file's category and AOI ids mapped into the combined ones (none:
- * the base file's own ids).
+ * One file's evidence as the combine joins it: its ids mapped into the
+ * combined ones (identity for the base).
  */
-type CellSource = { from: BinarySegmentBuffers; s: number; p: number; category?: number[]; aoi?: number[] }
+type EvidencePart = Parameters<typeof joinEvidence>[0][number]
+
+const identity = (id: number) => id
+
+/** Whether a recording holds participant `p` on stimulus `s` with rows. */
+function recordedCells(evidence: Evidence, stimuli: number, participants: number): (s: number, p: number) => boolean {
+  const table = cellRecordingTable(evidence, stimuli, participants)
+  return (s, p) => {
+    const id = s >= 0 && s < stimuli && p >= 0 && p < participants ? table[s * participants + p] : -1
+    return id >= 0 && evidence.segments.rowStart[id + 1] > evidence.segments.rowStart[id]
+  }
+}
+
+/**
+ * The (stimulus row, participant row) pairs any event entry names, as
+ * `"s p"`: those holding an occurrence, and those a deletion emptied, so an
+ * incoming deletion never reaches the other file's recording.
+ */
+function occurringCells(store: EventStore): Set<string> {
+  const out = new Set<string>()
+  for (const cells of store.entries) for (let c = 0; c < cells.part.length; c++) out.add(`${cells.stimulus[c]} ${cells.participant[c]}`)
+  return out
+}
+
+/**
+ * A library of the base joined with an incoming one (`mergeParts`): items by
+ * name, the base's record winning; parts by kind and name, an incoming part
+ * keeping the base's item when both have it. Membership is never decided by
+ * the incoming file for a part both have, and no exceptions are made. An
+ * incoming item none of whose parts is new is left out; a lead-id library
+ * gets its ids from its parts again. Returns the table and incoming part id
+ * to combined part id.
+ */
+function mergeLibrary(key: LibraryKey, base: PartTable, incoming: PartTable): { table: PartTable; partTo: Uint32Array } {
+  const { table, partTo } = mergeParts(base, incoming, s => s, [], false)
+  return { table: LIBRARIES[key].ids === 'lead' ? relead(table) : table, partTo }
+}
+
+/** The incoming id to combined id of a library's parts, as an array (a dropped part, NONE, keeps its id). */
+const remapOf = (partTo: Uint32Array): number[] => Array.from(partTo, (to, id) => (to === NONE ? id : to))
+
+/** A library's item names by name key, written as the library writes them. */
+function itemNames(table: PartTable, kind: number | null): Map<string, string> {
+  const out = new Map<string, string>()
+  for (let part = 0; part < table.partIds; part++) {
+    if (!table.isPart(part) || (kind !== null && table.partKind[part] !== kind)) continue
+    const name = table.itemName[table.partItem[part]] ?? table.partName[part]
+    if (name) out.set(nameKey(name), name)
+  }
+  return out
+}
+
+/**
+ * The names that are a stimulus in one workspace and an interval channel in
+ * the other (a 1.x reading of interval markers as stimuli beside a reading of
+ * them as intervals): the two stay apart, which the record says once a name.
+ */
+function stimulusIntervalClashes(a: Workspace['data'], b: Workspace['data']): string[] {
+  const out: string[] = []
+  for (const [stimuli, channels] of [
+    [a.stimuli, b.channels],
+    [b.stimuli, a.channels],
+  ]) {
+    const intervals = itemNames(channels, CHANNEL_INTERVAL)
+    for (const [key, name] of itemNames(stimuli, null)) if (intervals.has(key)) out.push(name)
+  }
+  return out
+}
 
 /**
  * Several saved workspaces as one: separate data collections of one study.
- * Stimuli, participants, categories, AOIs and event channels match by
- * ORIGINAL name (the recording's identity, as a multi-file parse keys them);
- * the rest append. The earliest collection (by when its data was parsed,
- * whatever the upload order) is the base: its ids, names, layout and settings
- * stay as they were, and later collections follow it. A (stimulus, participant) cell held by two
- * files is refused, never overwritten or concatenated. A new participant or
- * stimulus shown under a name an earlier file uses gets a numbered one, so
- * the combine never merges by display name; renaming them alike does.
+ * The four libraries join items by name and parts by kind and name
+ * (`mergeLibrary`): a participant, stimulus, eye-movement type or event
+ * channel recorded under the same name in two files is one part; an
+ * incoming item named like a base item is that item. AOIs join by name and
+ * their parts by kind and name, the base's AOI (colour, counting source,
+ * place) winning (`mergeAoiTables`); import records are carried verbatim, so
+ * no given span is relabelled. The earliest collection (by when its data was
+ * parsed, whatever the upload order) is the base: its ids, names, layout and
+ * settings stay as they were, and later collections follow it. A (stimulus,
+ * participant) pair held by two files is refused, never overwritten or
+ * concatenated.
  */
 export function combineWorkspaces(
   files: { name: string; workspace: IngestResult }[],
-  /** `first`: the first is the base whatever the dates say (a study and the recordings added to it). */
-  { base: chosen }: { base?: 'earliest' | 'first' } = {}
+  /**
+   * `first`: the first is the base whatever the dates say (a study and the
+   * recordings added to it). `reimport`: the later files are fresh imports,
+   * whose AOI names decide nothing and follow the base's parts.
+   */
+  { base: chosen, reimport = false }: { base?: 'earliest' | 'first'; reimport?: boolean } = {}
 ): Workspace {
   const checked = files.map(({ name, workspace }) => {
     if (workspace.kind !== 'workspace') throw new Error(`${name} is not a GazePlotter workspace`)
-    if (workspace.data.merges?.length)
-      throw new Error(`${name} has merged stimuli or participants. Unmerge them and save it before combining.`)
     return { name, workspace }
   })
   const [first, ...rest] = chosen === 'first' ? checked : checked.sort((a, b) => compareParseDates(a.workspace, b.workspace))
   const base = first.workspace
   const data = base.data
-  // Each combined cell's source; the store is written once, after every file.
-  const cells: (CellSource | undefined)[][] = data.stimuli.data.map((_, s) =>
-    data.participants.data.map((_, p) => ({ from: data.segments, s, p }))
-  )
-  // Coordinates are kept if any file has them; a recording without reads as none.
-  let spatial = data.segments.hasSpatialData
-  // Occurrences are joined nested (a file's channels are remapped into the combined ones), stored binary after.
-  const events = binaryEventsToJson(data.eventData.events)
+  // Each file's evidence with its id maps; joined once, after every file.
+  const parts: EvidencePart[] = [
+    { evidence: data.evidence, participantOf: identity, stimulusOf: identity, categoryOf: identity, fileOf: identity, keep: () => true },
+  ]
+  // Each later file's media, placed once the recordings are joined: own media follow their recording.
+  const pending: { name: string; media: MediaTable; aois: AoiTable; decides: boolean; stim: number[]; fileTo: Map<number, number>; part: number }[] = []
+  // The combined row cells with a recording or an occurrence.
+  const held = new Set<string>()
+  const baseRecorded = recordedCells(data.evidence, data.stimuli.partIds, data.participants.partIds)
+  for (let s = 0; s < data.stimuli.partIds; s++)
+    for (let p = 0; p < data.participants.partIds; p++) if (baseRecorded(s, p)) held.add(`${s} ${p}`)
+  // Each file's event entries follow the base's, rows and channel parts remapped into the combined ones.
+  let events = data.events
   const warnings: string[] = []
   const mediaBlobs = { ...base.mediaBlobs }
-  let fileMetadata = base.fileMetadata
+  // Each file's reads follow the base's: every workspace keeps the record of what it was read from.
+  const reads = [...base.reads]
+  // Each part's classification setting and what its recordings hold: one setting a study is settled after the join.
+  const settings: PartSetting[] = [partSetting(first.name, data.classification, data.evidence)]
+  // Names said once as both a stimulus and an interval.
+  const clashes = new Set<string>()
 
   for (const { name, workspace } of rest) {
     const inc = workspace.data
     if (inc.isOrdinalOnly !== data.isOrdinalOnly)
       throw new Error(`${first.name} and ${name} cannot combine: only one of them has timing`)
 
-    const stimulusCountBefore = data.stimuli.data.length
-    const participantCountBefore = data.participants.data.length
-    const stim = combineAttribute(data.stimuli, inc.stimuli)
-    const part = combineAttribute(data.participants, inc.participants)
-    warnings.push(...renameNotice('Participants', disambiguate(data.participants, participantCountBefore), name))
-    warnings.push(...renameNotice('Stimuli', disambiguate(data.stimuli, stimulusCountBefore), name))
-    const cat = combineAttribute(data.categories, inc.categories)
-    const stimuli = data.stimuli.data.length
-    const participants = data.participants.data.length
-
-    // Per-stimulus dictionaries: a matched stimulus unifies, a new one copies.
-    const aoi = combinePerStimulus(data.aois, inc.aois, stim, stimulusCountBefore, stimuli)
-    const channel = combinePerStimulus(data.eventData, inc.eventData, stim, stimulusCountBefore, stimuli)
-
-    const incEvents = binaryEventsToJson(inc.eventData.events)
-    for (let s = 0; s < stimuli; s++) {
-      const channels = (events[s] ??= [])
-      for (let c = 0; c < data.eventData.data[s].length; c++) {
-        const byParticipant = (channels[c] ??= [])
-        for (let p = byParticipant.length; p < participants; p++) byParticipant[p] = []
-      }
+    for (const clash of stimulusIntervalClashes(data, inc)) {
+      if (clashes.has(nameKey(clash))) continue
+      clashes.add(nameKey(clash))
+      warnings.push(`${clash} is a stimulus in one workspace and an event in the other: the two are analyzed apart.`)
     }
-    for (let s = 0; s < inc.stimuli.data.length; s++) {
+    const stimuliMerge = mergeLibrary('stimuli', data.stimuli, inc.stimuli)
+    const participantsMerge = mergeLibrary('participants', data.participants, inc.participants)
+    const categoriesMerge = mergeLibrary('categories', data.categories, inc.categories)
+    const channelsMerge = mergeLibrary('channels', data.channels, inc.channels)
+    const stim = remapOf(stimuliMerge.partTo)
+    const part = remapOf(participantsMerge.partTo)
+    const cat = remapOf(categoriesMerge.partTo)
+    const channel = remapOf(channelsMerge.partTo)
+    data.stimuli = stimuliMerge.table
+    data.participants = participantsMerge.table
+    data.categories = categoriesMerge.table
+    data.channels = channelsMerge.table
+    // An incoming interval channel brings its recipe; one the base has by name keeps the base's.
+    const recipes = new Map(data.intervalRecipes)
+    for (const [p, recipe] of inc.intervalRecipes) if (!recipes.has(channel[p])) recipes.set(channel[p], recipe)
+    data.intervalRecipes = recipes
+
+    const baseOccurring = occurringCells(events)
+    const incOccurring = occurringCells(inc.events)
+    const incRecorded = recordedCells(inc.evidence, inc.stimuli.partIds, inc.participants.partIds)
+    const rowName = (table: PartTable, row: number) => table.itemName[table.partItem[row]] ?? table.partName[row] ?? ''
+    for (let s = 0; s < inc.stimuli.partIds; s++) {
       const S = stim[s]
-      for (let p = 0; p < inc.participants.data.length; p++) {
+      for (let p = 0; p < inc.participants.partIds; p++) {
         const P = part[p]
-        const cellEvents = (incEvents[s] ?? []).map(byParticipant => byParticipant?.[p] ?? [])
-        const recorded = cellLength({ from: inc.segments, s, p }) > 0
-        if (!recorded && cellEvents.every(e => e.length === 0)) continue
-        if (holdsCell(events, cells, S, P)) {
+        const recorded = incRecorded(s, p)
+        if (!recorded && !incOccurring.has(`${s} ${p}`)) continue
+        const clash = held.has(`${S} ${P}`) || baseOccurring.has(`${S} ${P}`)
+        if (clash) {
           throw new Error(
-            `${name} and ${first.name} both hold ${displayedNameOf(data.participants.data[P])} on ${displayedNameOf(data.stimuli.data[S])}: a participant's recording of a stimulus is joined to a study once, never twice.`
+            `${name} and ${first.name} both hold ${rowName(data.participants, P)} on ${rowName(data.stimuli, S)}: a participant's recording of a stimulus is joined to a study once, never twice.`
           )
         }
-        if (recorded) (cells[S] ??= [])[P] = { from: inc.segments, s, p, category: cat, aoi: aoi[s] }
-        cellEvents.forEach((occurrences, c) => {
-          if (occurrences.length > 0) events[S][channel[s][c]][P] = occurrences
-        })
+        if (recorded) held.add(`${S} ${P}`)
       }
     }
-    spatial ||= inc.segments.hasSpatialData
+    events = inc.events.mapped({ stimulus: s => stim[s], part: c => channel[c], participant: p => part[p] }).after(events)
+    // Incoming media files are appended with their bytes; identical files are not shared.
+    const fileTo = new Map<number, number>()
+    const files: { id: number; row: MediaFileRecord }[] = []
+    for (let f = 0; f < inc.media.fileIds; f++) {
+      const row = inc.media.fileRecord(f)
+      if (!row) continue
+      const id = data.media.fileIds + files.length
+      fileTo.set(f, id)
+      files.push({ id, row })
+      const blob = workspace.mediaBlobs?.[f]
+      if (blob) mediaBlobs[id] = blob
+    }
+    if (files.length > 0) data.media = data.media.apply({ files })
+    // Media and the outlines on them land once the recordings have their combined ids.
+    pending.push({ name, media: inc.media, aois: inc.aois, decides: !reimport, stim, fileTo, part: parts.length })
+    settings.push(partSetting(name, inc.classification, inc.evidence))
+    parts.push({
+      evidence: inc.evidence,
+      participantOf: p => part[p],
+      stimulusOf: s => stim[s],
+      categoryOf: c => cat[c] ?? c,
+      fileOf: f => fileTo.get(f) ?? NONE,
+      keep: () => true,
+    })
 
-    data.participantsSelections = appendSelections(
-      data.participantsSelections,
-      inc.participantsSelections,
-      s => ({ ...s, participantsIds: s.participantsIds.map(id => part[id]) }),
-      s => s.participantsIds
-    )
-    data.stimuliSelections = appendIdSelections(data.stimuliSelections, inc.stimuliSelections, stim)
-    data.categoriesSelections = appendIdSelections(data.categoriesSelections, inc.categoriesSelections, cat)
-    data.eventsSelections = appendNameSelections(data.eventsSelections, inc.eventsSelections)
-    data.aois.selections = appendNameSelections(data.aois.selections, inc.aois.selections)
+    data.participantsSelections = appendSelections(data.participantsSelections, inc.participantsSelections, id => part[id])
+    data.stimuliSelections = appendSelections(data.stimuliSelections, inc.stimuliSelections, id => stim[id])
+    data.categoriesSelections = appendSelections(data.categoriesSelections, inc.categoriesSelections, id => cat[id])
+    data.eventsSelections = appendSelections(data.eventsSelections, inc.eventsSelections)
 
     const instanceIds = new Map(data.metricInstances.map(i => [i.id, JSON.stringify(i)]))
     for (const instance of inc.metricInstances) {
@@ -130,255 +241,235 @@ export function combineWorkspaces(
     }
 
     if (inc.dataExclusions?.length) data.dataExclusions = [...(data.dataExclusions ?? []), ...inc.dataExclusions]
-    for (const [id, media] of Object.entries(inc.stimuliMedia ?? {})) {
-      const S = stim[Number(id)]
-      if (data.stimuliMedia?.[S]) continue
-      data.stimuliMedia = { ...data.stimuliMedia, [S]: media }
-      const blob = workspace.mediaBlobs?.[Number(id)]
-      if (blob) mediaBlobs[S] = blob
-    }
 
-    const incMeta = workspace.fileMetadata
-    if (!fileMetadata) fileMetadata = incMeta
-    else if (incMeta)
-      fileMetadata = {
-        ...fileMetadata,
-        fileNames: [...fileMetadata.fileNames, ...incMeta.fileNames],
-        fileSizes: [...fileMetadata.fileSizes, ...incMeta.fileSizes],
-      }
+    reads.push(...workspace.reads)
   }
 
-  data.segments = joinCells(cells, data.stimuli.data.length, data.participants.data.length, spatial)
-  data.eventData = { ...data.eventData, events: jsonEventsToBinary(events) }
-  data.capabilities = {
-    segmented: data.segments.segmentBuffer.length > 0,
-    spatial: data.segments.hasSpatialData,
-    event: events.some(channels => channels.some(cells => cells.some(e => e?.length > 0))),
+  const joined = joinEvidence(parts)
+  data.classification = combinedSetting(settings, warnings)
+  data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, warnings)
+  const types = data.classification ? categoryPatch(data.categories, data.classification) : null
+  if (types) data.categories = data.categories.apply(types)
+  for (const { name, media, aois, decides, stim, fileTo, part } of pending) {
+    assertOutlinesFit(data.media, media, aois, stim, joined.recordingTo[part], data.stimuli, `${first.name} and ${name}`)
+    const mediumTo = placeMedia(data, media, stim, fileTo, joined.recordingTo[part], mediaBlobs)
+    data.aois = mergeAoiTables(data.aois, aois, stim, m => mediumTo.get(m) ?? NONE, decides)
   }
+  assertOnePerPair(data.evidence, data.stimuli, data.participants)
+  data.events = events
   return {
     ...base,
     data,
-    fileMetadata,
+    reads,
+    ...(checked.some(c => c.workspace.fromV6) ? { fromV6: true } : {}),
     ...(Object.keys(mediaBlobs).length > 0 ? { mediaBlobs } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   }
 }
 
-/** Earlier parse first; a file without a date goes last (the sort is stable, so ties keep upload order). */
-function compareParseDates(a: Workspace, b: Workspace): number {
-  const dateA = a.fileMetadata?.parseDate ?? '￿'
-  const dateB = b.fileMetadata?.parseDate ?? '￿'
-  return dateA < dateB ? -1 : dateA > dateB ? 1 : 0
+/** One combined file's classification setting and what its recordings hold. */
+interface PartSetting {
+  name: string
+  setting: Classifier | null
+  /** Some recording has gaze samples. */
+  samples: boolean
+  /** Some recording has gaze samples and no fixations in its file's rows. */
+  rawOnly: boolean
 }
 
-/** Display order as a full id list: the stored vector (empty = identity) plus any id it leaves out. */
-function fullOrder(order: readonly number[] | undefined, count: number): number[] {
-  const out = [...new Set(order ?? [])].filter(id => id >= 0 && id < count)
-  const listed = new Set(out)
-  for (let id = 0; id < count; id++) if (!listed.has(id)) out.push(id)
-  return out
-}
-
-/** Appends `incoming` rows `target` lacks (by original name); incoming id -> combined id. */
-function unify(target: string[][], incoming: readonly string[][]): number[] {
-  const byName = new Map(target.map((row, id) => [row[0], id]))
-  return incoming.map(row => {
-    let id = byName.get(row[0])
-    if (id === undefined) {
-      id = target.push([...row]) - 1
-      byName.set(row[0], id)
-    }
-    return id
-  })
-}
-
-/** `order` (over `countBefore` rows) followed by the rows `remap` appended, in their own order. */
-function extendOrder(order: readonly number[] | undefined, countBefore: number, incOrder: readonly number[] | undefined, remap: number[]): number[] {
-  const out = fullOrder(order, countBefore)
-  for (const id of fullOrder(incOrder, remap.length)) if (remap[id] >= countBefore) out.push(remap[id])
-  return out
-}
-
-function combineAttribute(target: AttributeDataType, incoming: AttributeDataType): number[] {
-  const before = target.data.length
-  const remap = unify(target.data, incoming.data)
-  target.orderVector = extendOrder(target.orderVector, before, incoming.orderVector, remap)
-  return remap
-}
-
-/** AOIs or event channels: `[incoming stimulus][incoming id]` -> combined id. */
-function combinePerStimulus(
-  target: { data: string[][][]; orderVector: number[][] },
-  incoming: { data: string[][][]; orderVector: number[][] },
-  stim: number[],
-  stimulusCountBefore: number,
-  stimuli: number
-): number[][] {
-  const orderVector = target.data.map((rows, s) => fullOrder(target.orderVector[s], rows.length))
-  const remaps = stim.map((S, s) => {
-    const rows = incoming.data[s] ?? []
-    if (S >= stimulusCountBefore) {
-      target.data[S] = rows.map(row => [...row])
-      orderVector[S] = fullOrder(incoming.orderVector[s], rows.length)
-      return rows.map((_, id) => id)
-    }
-    const before = (target.data[S] ??= []).length
-    const remap = unify(target.data[S], rows)
-    orderVector[S] = extendOrder(orderVector[S], before, incoming.orderVector[s], remap)
-    return remap
-  })
-  for (let S = 0; S < stimuli; S++) {
-    target.data[S] ??= []
-    orderVector[S] ??= fullOrder(undefined, target.data[S].length)
+function partSetting(name: string, setting: Classifier | null, evidence: Evidence): PartSetting {
+  // Per recording, whether its file's rows (not GazePlotter's) hold a fixation.
+  const { rowStart, unitSetRuns: runs, category } = evidence.segments
+  const fixations = new Uint8Array(evidence.recordings.length)
+  let r = 0
+  for (let i = 0; i + 2 < runs.length; i += 3) {
+    while (r + 1 < rowStart.length - 1 && rowStart[r + 1] <= runs[i]) r++
+    if (isDerivedSet(evidence.unitSets[runs[i + 2]])) continue
+    for (let row = runs[i]; row < runs[i + 1] && !fixations[r]; row++) if (category[row] === FIXATION_CATEGORY_ID) fixations[r] = 1
   }
-  target.orderVector = orderVector
-  return remaps
-}
-
-function holdsCell(events: number[][][][], cells: (CellSource | undefined)[][], s: number, p: number): boolean {
-  const source = cells[s]?.[p]
-  return (!!source && cellLength(source) > 0) || events[s].some(byParticipant => (byParticipant[p]?.length ?? 0) > 0)
-}
-
-/** A source cell's [start, end) in its store; a cell outside the store's tables is empty. */
-function cellRange({ from, s, p }: CellSource): [number, number] {
-  if (s >= from.stimuliCount || p >= from.maxParticipants) return [0, 0]
-  const i = (s * from.maxParticipants + p) * 2
-  return [from.indexTable[i], from.indexTable[i + 1]]
-}
-
-const cellLength = (source: CellSource) => {
-  const [start, end] = cellRange(source)
-  return end - start
+  return { name, setting, samples: evidence.samples.length > 0, rawOnly: evidence.samples.some(record => !fixations[record.recording]) }
 }
 
 /**
- * One segment store of the combined recordings, cell by cell in stimulus then
- * participant order: counted in one pass, copied straight from each file's
- * typed arrays in the next, category and AOI ids mapped on the way.
+ * The combined study's one setting: the earliest file's that holds gaze
+ * samples (a file without them was never offered a choice). When that is
+ * the files' own and another file has recordings with samples and no
+ * fixations of their own, the earliest method setting wins instead, so no
+ * recording with samples is left without fixations; a note says so.
  */
-function joinCells(
-  cells: (CellSource | undefined)[][],
-  stimuli: number,
-  participants: number,
-  hasSpatialData: boolean
-): BinarySegmentBuffers {
-  const each = (visit: (source: CellSource, segment: number) => void, onCell?: (s: number, p: number) => void) => {
-    for (let s = 0; s < stimuli; s++)
-      for (let p = 0; p < participants; p++) {
-        onCell?.(s, p)
-        const source = cells[s]?.[p]
-        if (!source) continue
-        const [start, end] = cellRange(source)
-        for (let i = start; i < end; i++) visit(source, i)
-      }
-  }
-  const field = (source: CellSource, i: number, f: SegmentField) => source.from.segmentBuffer[i * SEGMENT_STRIDE + f]
-  const categoryOf = (source: CellSource, i: number) => {
-    const raw = field(source, i, SegmentField.CATEGORY_ID)
-    return source.category?.[raw] ?? raw
-  }
-
-  let segmentCount = 0
-  let aoiCount = 0
-  let fixationCount = 0
-  each((source, i) => {
-    segmentCount++
-    aoiCount += field(source, i, SegmentField.AOI_COUNT)
-    if (categoryOf(source, i) === FIXATION_CATEGORY_ID) fixationCount++
-  })
-
-  const segmentBuffer = new Float32Array(segmentCount * SEGMENT_STRIDE)
-  const aoiPool = new Uint16Array(aoiCount)
-  const fixationIndex = new Uint32Array(fixationCount)
-  const indexTable = new Uint32Array(stimuli * participants * 2)
-  const fixationIndexTable = new Uint32Array(stimuli * participants * 2)
-  const spatialBuffer = hasSpatialData ? new Float32Array(segmentCount * 2).fill(Number.NaN) : undefined
-  let segment = 0
-  let pool = 0
-  let fixation = 0
-  // Each cell's range closes where the next one opens; the last closes after the loop.
-  const close = (cell: number) => {
-    if (cell < 0) return
-    indexTable[cell * 2 + 1] = segment
-    fixationIndexTable[cell * 2 + 1] = fixation
-  }
-  let cell = -1
-  each(
-    (source, i) => {
-      const at = segment * SEGMENT_STRIDE
-      const category = categoryOf(source, i)
-      const count = field(source, i, SegmentField.AOI_COUNT)
-      const pointer = field(source, i, SegmentField.AOI_POINTER)
-      segmentBuffer[at + SegmentField.START_TIME] = field(source, i, SegmentField.START_TIME)
-      segmentBuffer[at + SegmentField.END_TIME] = field(source, i, SegmentField.END_TIME)
-      segmentBuffer[at + SegmentField.CATEGORY_ID] = category
-      segmentBuffer[at + SegmentField.AOI_COUNT] = count
-      segmentBuffer[at + SegmentField.AOI_POINTER] = pool
-      for (let k = 0; k < count; k++) {
-        const raw = source.from.aoiPool[pointer + k]
-        aoiPool[pool++] = source.aoi?.[raw] ?? raw
-      }
-      if (spatialBuffer && source.from.spatialBuffer) {
-        spatialBuffer[segment * 2] = source.from.spatialBuffer[i * 2]
-        spatialBuffer[segment * 2 + 1] = source.from.spatialBuffer[i * 2 + 1]
-      }
-      if (category === FIXATION_CATEGORY_ID) fixationIndex[fixation++] = segment
-      segment++
-    },
-    (s, p) => {
-      close(cell)
-      cell = s * participants + p
-      indexTable[cell * 2] = segment
-      fixationIndexTable[cell * 2] = fixation
-    }
+function combinedSetting(parts: readonly PartSetting[], warnings: string[]): Classifier | null {
+  const winner = parts.find(p => p.samples)
+  if (!winner) return null
+  if (winner.setting) return winner.setting
+  const raw = parts.find(p => p.rawOnly)
+  const method = parts.find(p => p.setting !== null)?.setting ?? null
+  if (!raw || !method) return null
+  warnings.push(
+    `Fixations now come from GazePlotter ${CLASSIFIERS[method.method].name} for every recording with gaze samples, since ${raw.name} has no fixations of its own.`
   )
-  close(cell)
-  return {
-    segmentBuffer,
-    indexTable,
-    fixationIndex,
-    fixationIndexTable,
-    aoiPool,
-    hasSpatialData,
-    spatialBuffer,
-    maxParticipants: participants,
-    stimuliCount: stimuli,
+  return method
+}
+
+/**
+ * The joined evidence under the study's one setting: GazePlotter's rows of
+ * files made with another method, other values or another algorithm version
+ * go, so the engine classifies those recordings again on load, as it does
+ * recordings with samples and no such rows; the files' sets become one. One
+ * report line says how many recordings are classified again.
+ */
+function settleClassification(
+  evidence: Evidence,
+  recordingTo: readonly ReadonlyMap<number, number>[],
+  parts: readonly PartSetting[],
+  setting: Classifier | null,
+  warnings: string[]
+): Evidence {
+  const held = derivedRecordings(evidence)
+  const drop = new Map<number, null>()
+  parts.forEach(({ setting: own }, part) => {
+    if (sameRows(own, setting)) return
+    for (const id of recordingTo[part].values()) if (held[id]) drop.set(id, null)
+  })
+  const settled = held.some(Boolean) ? replaceDerivedRows(evidence, drop, new Uint32Array(0), setting ? derivedSetName(setting) : '') : evidence
+  if (setting) {
+    const classified = derivedRecordings(settled)
+    const again = classifiable(
+      setting,
+      settled.samples.filter(record => !classified[record.recording])
+    ).length
+    const verb = again === 1 ? 'is' : 'are'
+    // Under another build's setting the engine classifies nothing, so those recordings wait for Run again.
+    if (again > 0)
+      warnings.push(
+        setting.version === CLASSIFIERS[setting.method].version
+          ? `${countText(again, 'recording')} ${verb} classified again with this study's setting, ${classifierLabel(setting)}.`
+          : `${countText(again, 'recording')} ${verb} left without GazePlotter's eye movements: this study's were made by another GazePlotter version. Run the classification again to classify every recording with this one.`
+      )
+  }
+  return settled
+}
+
+/**
+ * Refuses an incoming file whose outlines sit on a screen the base already
+ * has in another pixel space or on another clock (size or start differ):
+ * they would count the wrong region or time.
+ */
+function assertOutlinesFit(
+  base: MediaTable,
+  media: MediaTable,
+  aois: AoiTable,
+  stim: readonly number[],
+  recordingTo: ReadonlyMap<number, number>,
+  stimuli: Workspace['data']['stimuli'],
+  files: string
+): void {
+  const checked = new Set<number>()
+  for (const row of aois.tracks) {
+    if (checked.has(row.medium)) continue
+    checked.add(row.medium)
+    const rec = media.mediumRecord(row.medium)
+    const recording = rec && (rec.recording === SHARED ? SHARED : recordingTo.get(rec.recording))
+    if (!rec || recording === undefined || recording === null) continue
+    const stimulus = stim[rec.stimulus]
+    const there = base.mediumRecord(base.mediumAt(stimulus, recording))
+    if (!there) continue
+    if (Object.is(there.width, rec.width) && Object.is(there.height, rec.height) && there.startUs === rec.startUs) continue
+    throw new Error(
+      `${files} cannot combine: ${stimuli.itemName[stimuli.partItem[stimulus]] ?? 'a stimulus'} shows a picture or video of another size or start in each, so the outlines drawn on it would land in the wrong place. Attach the same picture or video in both, then combine.`
+    )
   }
 }
 
-/** Rows from `before` on that show a name an earlier row shows get the next free "name (n)"; returns "old -> new". */
-function disambiguate(target: AttributeDataType, before: number): string[] {
-  const earlier = new Set(target.data.slice(0, before).map(row => displayedNameOf(row)))
-  const taken = new Set(target.data.map(row => displayedNameOf(row)))
-  const renames: string[] = []
-  for (const row of target.data.slice(before)) {
-    const name = displayedNameOf(row)
-    if (name === '' || !earlier.has(name)) continue
-    row[1] = withFreeSuffix(name, candidate => taken.has(candidate))
-    taken.add(row[1])
-    renames.push(`${name} to ${row[1]}`)
+/**
+ * An incoming file's media and mappings in the combined tables: on its
+ * stimuli's combined rows, own ones on their recording's combined id. A
+ * screen and its placement travel together: where the base already has a
+ * medium for that row and recording, the base's medium and placement stay
+ * and the incoming ones are dropped. Incoming files no medium shows in the
+ * end are taken out again, with their bytes. Returns where each incoming
+ * medium went (the base's where it stayed), for the outlines on it.
+ */
+function placeMedia(
+  data: Workspace['data'],
+  media: MediaTable,
+  stim: readonly number[],
+  fileTo: ReadonlyMap<number, number>,
+  recordingTo: ReadonlyMap<number, number>,
+  blobs: Record<number, Blob>
+): Map<number, number> {
+  const mediumTo = new Map<number, number>()
+  const recordingOf = (r: number) => (r === SHARED ? SHARED : recordingTo.get(r))
+  // The base's screens, before any incoming one lands.
+  const before = data.media
+  for (let m = 0; m < media.mediumIds; m++) {
+    const row = media.mediumRecord(m)
+    const recording = row && recordingOf(row.recording)
+    if (!row || recording === undefined || recording === null) continue
+    const stimulus = stim[row.stimulus]
+    const there = data.media.mediumAt(stimulus, recording)
+    if (there !== NONE) {
+      mediumTo.set(m, there)
+      continue
+    }
+    const file = fileTo.get(row.file) ?? NONE
+    mediumTo.set(m, data.media.mediumIds)
+    data.media = data.media.apply({ media: [{ id: data.media.mediumIds, row: { ...row, stimulus, recording, file } }] })
   }
-  return renames
+  for (let g = 0; g < media.mappingIds; g++) {
+    const row = media.mappingRecord(g)
+    const recording = row && recordingOf(row.recording)
+    if (!row || recording === undefined || recording === null) continue
+    const stimulus = stim[row.stimulus]
+    if (before.mediumAt(stimulus, recording) !== NONE || data.media.mappingAt(stimulus, recording) !== NONE) continue
+    data.media = data.media.apply({ mappings: [{ id: data.media.mappingIds, row: { ...row, stimulus, recording } }] })
+  }
+  const unused = [...fileTo.values()].filter(f => data.media.usesOf(f) === 0)
+  if (unused.length > 0) {
+    data.media = data.media.apply({ files: unused.map(id => ({ id, row: null })) })
+    for (const id of unused) delete blobs[id]
+  }
+  return mediumTo
 }
 
-function renameNotice(axis: string, renames: string[], name: string): string[] {
-  if (renames.length === 0) return []
-  const listed = renames.length > 3 ? `${renames.slice(0, 3).join(', ')} and ${renames.length - 3} more` : renames.join(', ')
-  return [`${axis} in ${name} renamed ${listed}: those names belong to other recordings. Give two the same name to make them one.`]
+/** Earlier parse first; a file without a date goes last (the sort is stable, so ties keep upload order). */
+function compareParseDates(a: Workspace, b: Workspace): number {
+  const dateA = a.reads[0]?.parseDate ?? '￿'
+  const dateB = b.reads[0]?.parseDate ?? '￿'
+  return dateA < dateB ? -1 : dateA > dateB ? 1 : 0
 }
 
-/** Incoming selections with fresh ids, skipping exact copies and renaming name clashes. */
-function appendSelections<T extends { id: number; name: string }>(
-  target: T[] | undefined,
-  incoming: T[] | undefined,
-  remap: (s: T) => T,
-  members: (s: T) => readonly (number | string)[]
-): T[] {
+/**
+ * A participant item and a stimulus item gather one recording: two files
+ * whose items joined by name both hold one pair are refused.
+ */
+function assertOnePerPair(evidence: Evidence, stimuli: PartTable, participants: PartTable): void {
+  const byRow = cellRecordingTable(evidence, stimuli.partIds, participants.partIds)
+  const { rowStart } = evidence.segments
+  const s = stimuli.members
+  const p = participants.members
+  for (const si of stimuli.order)
+    for (const pi of participants.order) {
+      let found = 0
+      for (let a = s.start[si]; a < s.start[si + 1]; a++)
+        for (let b = p.start[pi]; b < p.start[pi + 1]; b++) {
+          const id = byRow[s.parts[a] * participants.partIds + p.parts[b]]
+          if (id >= 0 && rowStart[id + 1] > rowStart[id]) found++
+        }
+      if (found > 1)
+        throw new Error(`${participants.itemName[pi]} has two recordings of ${stimuli.itemName[si]} once the files are combined: a participant's recording of a stimulus is joined to a study once, never twice.`)
+    }
+}
+
+/** Incoming selections with members through `remap`, fresh ids, skipping exact copies and renaming name clashes. */
+function appendSelections<M extends number | string>(
+  target: StoredSelection<M>[] | undefined,
+  incoming: readonly StoredSelection<M>[] | undefined,
+  remap: (member: M) => M = m => m
+): StoredSelection<M>[] {
   const out = [...(target ?? [])]
-  const key = (s: T) => JSON.stringify([...members(s)].sort())
+  const key = (s: StoredSelection<M>) => JSON.stringify([...s.members].sort())
   for (const selection of incoming ?? []) {
-    const mapped = remap(selection)
+    const mapped = { ...selection, members: selection.members.map(remap) }
     if (out.some(s => s.name === mapped.name && key(s) === key(mapped))) continue
     const clashes = (name: string) => out.some(s => s.name === name)
     const name = clashes(mapped.name) ? withFreeSuffix(mapped.name, clashes) : mapped.name
@@ -386,9 +477,3 @@ function appendSelections<T extends { id: number; name: string }>(
   }
   return out
 }
-
-const appendIdSelections = (target: EntitySelection[] | undefined, incoming: EntitySelection[] | undefined, remap: number[]) =>
-  appendSelections(target, incoming, s => ({ ...s, memberIds: s.memberIds.map(id => remap[id]) }), s => s.memberIds)
-
-const appendNameSelections = (target: NameSelection[] | undefined, incoming: NameSelection[] | undefined) =>
-  appendSelections(target, incoming, s => s, s => s.names)

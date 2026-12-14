@@ -9,8 +9,11 @@ import {
   resolveMetric,
   type MetricResolutionEngine,
 } from '$lib/plots/shared/metricResolver'
+import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
 import { applySorting, valueAxisTimeline } from './data'
 import { computeSummaryStatistics } from './summaryStatistics'
+import type { Sample } from '$lib/plots/shared/labels'
 import type {
   CategoryDistribution,
   DistributionAxis,
@@ -31,12 +34,23 @@ export interface DistributionSettings {
 /**
  * The pooling where every slot has scopes of its own (a slot per stimulus): one
  * scalar per participant, one dot. As in `queryPooledIndividuals`, a non-finite
- * value leaves the distribution and a real 0 stays.
+ * value leaves the distribution and a real 0 stays. A stimulus whose AOIs
+ * refuse the metric (`unmetNeed`) gets no value (its row is left out, and
+ * the subtitle says so); `refused` holds the first.
  */
 function pooledScalars(instance: MetricInstance, slots: NonNullable<DistributionAxis['slotScopes']>) {
   const values: number[][] = []
   const names: string[][] = []
+  let refused: PlotPlaceholderContent | null = null
   for (const { scopes, participantNames } of slots) {
+    const first = scopes[0]
+    const refusal = first ? refusalOf(first.engine, instance, first.stimulusId, first.aoiSelectionId) : null
+    if (refusal) {
+      refused ??= refusal
+      values.push([])
+      names.push([])
+      continue
+    }
     const slotValues: number[] = []
     const slotNames: string[] = []
     scopes.forEach((scope, i) => {
@@ -48,7 +62,7 @@ function pooledScalars(instance: MetricInstance, slots: NonNullable<Distribution
     values.push(slotValues)
     names.push(slotNames)
   }
-  return { values, names }
+  return { values, names, refused }
 }
 
 /**
@@ -56,7 +70,8 @@ function pooledScalars(instance: MetricInstance, slots: NonNullable<Distribution
  * every comparison plot. The plot supplies only its contract and its axis; this
  * owns the whole rest of the pipeline, so the plots cannot drift on any of it:
  *
- *  - metric resolution + the `noMetric` placeholder path;
+ *  - metric resolution + the `refusal` placeholder path, including the
+ *    per-stimulus refusal of a metric that needs one AOI per fixation;
  *  - the PROPORTION rule (a `[0,1]` rate renders as a plain proportional bar,
  *    never a beeswarm of 0/1 dots) read off the metric's declared class;
  *  - the beeswarm pooling rule (see `queryPooledIndividuals`): one scan per
@@ -89,7 +104,7 @@ export function collectDistribution(args: {
     id: args.settings.metricInstanceIds?.[0] ?? null,
     contract: args.contract,
   })
-  if (!resolved.ok) return { ...emptyResult(), noMetric: true }
+  if (!resolved.ok) return { ...emptyResult(), refusal: METRIC_MISSING_MESSAGE }
   const { instance } = resolved
   const proportion =
     getMetric(instance.baseId)?.meta.measurementClass === 'proportion'
@@ -98,16 +113,22 @@ export function collectDistribution(args: {
   if (axis.slots.length === 0) return emptyResult()
   const leftOut = axis.leftOut ? { leftOut: axis.leftOut } : {}
   if (axis.scopes.length === 0) return { ...emptyResult(), noParticipants: true, ...leftOut }
+  // On one stimulus, a metric the shown AOIs refuse refuses the whole plot.
+  if (!axis.slotScopes) {
+    const { engine, stimulusId, aoiSelectionId } = axis.scopes[0]
+    const refusal = refusalOf(engine, instance, stimulusId, aoiSelectionId)
+    if (refusal) return { ...emptyResult(), refusal }
+  }
 
   const pooled = axis.slotScopes
     ? pooledScalars(instance, axis.slotScopes)
-    : queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot))
+    : { ...queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot)), refused: null }
 
   // A stimulus on which nobody has a value has no row: a bar at 0 there would
   // read as a measured zero. (An AOI or a type with no values keeps its row,
   // it is part of the stimulus shown.)
   const drawn = axis.slots.map((slot, i) => ({ slot, i })).filter(({ i }) => !axis.slotScopes || pooled.values[i].length > 0)
-  if (drawn.length === 0) return { ...emptyResult(), noParticipants: true }
+  if (drawn.length === 0) return pooled.refused ? { ...emptyResult(), refusal: pooled.refused } : { ...emptyResult(), noParticipants: true }
   const data: CategoryDistribution[] = drawn.map(({ slot, i }) => {
     const values = pooled.values[i]
     const stats = computeSummaryStatistics(values, pooled.names[i])
@@ -140,6 +161,9 @@ export function collectDistribution(args: {
     }
   }
 
+  // The N of the value axis: per drawn column where slots are columns, else the one selection.
+  const { slotScopes } = axis
+  const samples = slotScopes ? drawn.map(({ i }) => sampleOf(slotScopes[i])) : [sampleOf(axis)]
   return {
     data: applySorting(
       data,
@@ -150,5 +174,11 @@ export function collectDistribution(args: {
     dataMax,
     proportion,
     ...leftOut,
+    samples,
   }
 }
+
+const sampleOf = (part: Pick<DistributionAxis, 'scopes' | 'leftOut'>): Sample => ({
+  used: part.scopes.length,
+  leftOut: part.leftOut?.count ?? 0,
+})

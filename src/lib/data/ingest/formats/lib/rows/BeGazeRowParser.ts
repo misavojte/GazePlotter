@@ -1,4 +1,5 @@
 import { RowParser } from './RowParser'
+import { countText } from '$lib/shared/format'
 import { bytesEqual, encodeString } from '$lib/data/ingest/utils/byteUtils'
 
 /** Ignores case and spaces: BeGaze versions write `X [px]` or `X[px]`. */
@@ -51,6 +52,15 @@ export class BeGazeRowParser extends RowParser {
   private lastStart = NaN
   private lastEnd = NaN
 
+  /**
+   * Rows not read, by category, with the first cell that failed: a start or
+   * end that is not a number, such as `3.IX`, a decimal a spreadsheet turned
+   * into a date. It is not guessed back. An end of `-` is no failure: BeGaze
+   * writes it for an event without length, read as a point event.
+   */
+  private readonly notNumber = new Map<string, number>()
+  private firstNotNumber = ''
+
   constructor(
     header: string[],
     columnDelimiter: string,
@@ -81,9 +91,17 @@ export class BeGazeRowParser extends RowParser {
   }
 
   protected override deserializeFromBytes(): void {
+    if (this.cellEquals(this.pCategory, this.separatorBytes)) return
     const startNum = this.getNumber(this.pStart)
     const endNum = this.getNumber(this.pEnd)
-    if (!Number.isFinite(startNum) || !Number.isFinite(endNum)) return
+    if (Number.isFinite(startNum) && !Number.isFinite(endNum) && this.cellEquals(this.pEnd, this.dashBytes)) {
+      this.pointEvent(startNum)
+      return
+    }
+    if (!Number.isFinite(startNum) || !Number.isFinite(endNum)) {
+      this.skip(Number.isFinite(startNum) ? this.pEnd : this.pStart)
+      return
+    }
 
     if (!this.keepEye(startNum, endNum)) return
 
@@ -91,8 +109,6 @@ export class BeGazeRowParser extends RowParser {
     const participantBytes = this.getBytes(this.pParticipant)
     const categoryBytes = this.getBytes(this.pCategory)
     const aoiBytes = this.getBytes(this.pAoi)
-
-    if (bytesEqual(categoryBytes, this.separatorBytes)) return
 
     let aoi: Uint8Array[] | null = null
     if (
@@ -117,8 +133,39 @@ export class BeGazeRowParser extends RowParser {
       stimulusBytes,
       participantBytes,
       aoi,
-      this.getSpatial(this.cX, this.cY, this.pX, this.pY)
+      this.getCoordinate(this.cX, this.pX),
+      this.getCoordinate(this.cY, this.pY)
     )
+  }
+
+  /** Counts a row of the read eye whose `cell` (start or end) is not a number. */
+  private skip(cell: number): void {
+    if (this.otherEye()) return
+    const text = this.text(cell)
+    if (this.firstNotNumber === '') this.firstNotNumber = text || '(empty)'
+    const category = this.text(this.pCategory) || '(no category)'
+    this.notNumber.set(category, (this.notNumber.get(category) ?? 0) + 1)
+  }
+
+  /** A row with a start and no length (`-` for its end, as BeGaze writes a click): a point event in a channel named by its category. */
+  private pointEvent(start: number): void {
+    if (this.otherEye()) return
+    this.onEvent?.({
+      stimulus: this.text(this.pStimulus),
+      participant: this.text(this.pParticipant),
+      channel: this.text(this.pCategory) || '(no category)',
+      start,
+      duration: 0,
+    })
+  }
+
+  /** Whether the row belongs to the eye not read. */
+  private otherEye(): boolean {
+    return this.eye !== null && this.cellEquals(this.pEye, this.eye === 'left' ? this.rightBytes : this.leftBytes)
+  }
+
+  private text(cell: number): string {
+    return new TextDecoder(this.encoding).decode(this.getBytes(cell)).trim()
   }
 
   /** False for the other eye's rows; without `Eye L/R` every row is kept. */
@@ -138,9 +185,16 @@ export class BeGazeRowParser extends RowParser {
   }
 
   override finalize(): void {
+    const file = this.fileName ? `${this.fileName}: ` : ''
+    if (this.notNumber.size > 0) {
+      const total = [...this.notNumber.values()].reduce((a, b) => a + b, 0)
+      const list = [...this.notNumber].map(([category, n]) => `${count(n)} ${category}`).join(', ')
+      this.onWarning?.(
+        `${file}${countText(total, 'row')} not read (${list}): a start or end time is not a number, such as "${this.firstNotNumber}". A spreadsheet may have turned decimals into dates; export the file from BeGaze again.`
+      )
+    }
     const { left, right } = this.fixations
     if (left === 0 || right === 0) return
-    const file = this.fileName ? `${this.fileName}: ` : ''
     this.onWarning?.(
       this.eye === null
         ? `${file}both eyes are in the file, but its first rows hold only one, so no eye was asked for and both were read: where the eyes differ, a fixation is counted twice.`

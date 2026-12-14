@@ -1,29 +1,33 @@
+import { PART_FILE } from '$lib/data/aois/table'
 import { type DataType } from '$lib/data/types'
-import { AoiGroupReader, BinaryBufferReader, FIXATION_CATEGORY_ID } from '$lib/data/binary'
-import { getAoiRaw, getCategoryRaw } from '$lib/data/engine/utils/interpreters'
+import { CellView } from '$lib/data/engine/cellView'
+import { HitIndex } from '$lib/data/hits/hitIndex'
+import { itemSlotsOf, RowHits } from '$lib/data/hits/rowHits'
+import { classifiedByRecording } from '$lib/data/eyeMovements/provenance'
 import type { ExportNaming } from '../types'
-import {
-  type CsvFormatOptions,
-  resolveCsvFormatOptions,
-  formatNumberForCsv,
-} from '../encoders/csv'
-import { batchCsvs, unifiedCsv, type RowSource } from './utils'
+import type { ExportTable, RowSource } from './utils'
 
 const BATCH_HEADER = ['timestamp', 'duration', 'eyemovementtype', 'AOI']
 
 const BATCH_HEADER_WITH_SPATIAL = [...BATCH_HEADER, 'x', 'y']
 
+/** Last: who classified the recording's eye movements (`recordingClassifiedBy`), on each of its rows. */
+const CLASSIFIED_BY = 'classifiedby'
+
 /**
- * The segments as CSV rows, written straight from the binary store one
+ * The segments as CSV rows, written straight from the evidence one
  * recording at a time (stimulus, then participant): no row is kept.
  *
  * `naming` selects how categories and AOIs are named:
- * - 'displayed' (default): the eye movement type and AOIs use their displayed
- *   names, and AOIs are grouped + deduplicated by displayed name (the on-screen
- *   form). Hidden AOIs are excluded.
- * - 'raw': the eye movement type and AOIs use their original imported names, and
- *   every AOI the segment references is listed individually (no grouping, hidden
- *   AOIs included).
+ * - 'displayed' (default): stimuli, participants, eye movement types and AOIs
+ *   use their names in the libraries (the on-screen form), one recording per
+ *   stimulus and participant item.
+ * - 'raw': each uses the name the imported file gave it (the stimulus and
+ *   participant rows the recording was imported under), and every label the
+ *   file gave the segment is listed individually (outlines do not count here).
+ *
+ * Every row ends with who classified its recording's eye movements
+ * (`classifiedby`): "Tobii Pro Lab", "GazePlotter I-VT", "GazePlotter I2MC".
  *
  * `keepAoiNames` narrows the AOI column to AOIs with those DISPLAYED names, in
  * both modes, as an AOI selection does: every segment stays, and one left with
@@ -31,132 +35,100 @@ const BATCH_HEADER_WITH_SPATIAL = [...BATCH_HEADER, 'x', 'y']
  */
 const segmentRows = (
   data: DataType,
-  stimulusIds: Set<string> | undefined,
-  participantIds: Set<string> | undefined,
-  filterCategoryIds: Set<number> | boolean | undefined,
-  keepAoiNames: ReadonlySet<string> | undefined,
-  options: CsvFormatOptions | undefined,
-  naming: ExportNaming
+  { stimulusIds, participantIds, filterCategoryIds, keepAoiNames, naming }: SegmentSelection
 ): RowSource => sink => {
   const displayed = naming !== 'raw'
-  const { decimalSeparator } = resolveCsvFormatOptions(options)
-  const number = (value: number) => formatNumberForCsv(value, decimalSeparator)
 
-  let activeCategoryIds: Set<number> | null = null
-  if (typeof filterCategoryIds === 'boolean') {
-    if (filterCategoryIds) {
-      activeCategoryIds = new Set([FIXATION_CATEGORY_ID])
-    }
-  } else if (filterCategoryIds) {
-    activeCategoryIds = filterCategoryIds
+  const { stimuli, participants, categories } = data
+  const cells = new CellView(data.evidence, stimuli, participants, data.media)
+  const includeSpatial = hasPoints(data)
+  const classifiedBy = classifiedByRecording(data.evidence, data.classification)
+  // Displayed mode writes the counted AOIs (outlines included) by slot; raw
+  // mode the file's own strings: every file part resolves to itself.
+  const hits = new HitIndex(cells, data.evidence, data.aois, data.media)
+  const rowHits = new RowHits()
+  const { aois } = data
+  const { parts } = aois
+  const aoiNames = aois.list.map(entry => entry.name)
+  const rawSlots = itemSlotsOf(Int32Array.from(parts.partKind, (kind, p) => (kind === PART_FILE ? p : -1)), null)
+  /** A file part's AOI name on a stimulus, '' for none. */
+  const aoiOfPart = (s: number, p: number) => {
+    const id = parts.itemOf(s, p)
+    return aois.parts.isItem(id) ? aois.parts.itemName[id] : ''
   }
 
-  const includeSpatial = data.capabilities.spatial
-  const reader = new BinaryBufferReader(data.segments)
-  // Grouping (merge AOIs by displayed name, drop hidden) is a displayed-mode
-  // concern only — raw mode reads the segment's stored AOI ids directly.
-  const aoiGroupReader = displayed ? new AoiGroupReader(reader) : null
-  if (aoiGroupReader) aoiGroupReader.updateMap(data)
-  const aoiBuffer = displayed ? new Uint16Array(32) : null
-
+  // A segment's category is a part: its type's name, or the file's name for it.
   const categoryName = (categoryId: number): string => {
-    if (!data.categories.data[categoryId]) return String(categoryId)
-    const category = getCategoryRaw(categoryId, data)
-    return displayed ? category.displayedName : category.originalName
+    if (!categories.isPart(categoryId)) return String(categoryId)
+    return displayed ? (categories.itemName[categories.partItem[categoryId]] ?? '') : (categories.partName[categoryId] ?? '')
   }
 
-  for (
-    let stimulusIndex = 0;
-    stimulusIndex < data.segments.stimuliCount;
-    stimulusIndex++
-  ) {
-    const stimulusName = displayed
-      ? (data.stimuli.data[stimulusIndex][1] ?? data.stimuli.data[stimulusIndex][0])
-      : data.stimuli.data[stimulusIndex][0]
-    const stimulusId = stimulusIndex.toString() // id is index
+  for (const stimulusIndex of stimuli.order) {
+    if (stimulusIds && !stimulusIds.has(stimulusIndex.toString())) continue
 
-    if (stimulusIds && !stimulusIds.has(stimulusId)) continue
-
-    for (
-      let participantIndex = 0;
-      participantIndex < data.participants.data.length;
-      participantIndex++
-    ) {
-      // id is index, mirroring the stimulus filter above
-      if (participantIds && !participantIds.has(participantIndex.toString()))
-        continue
+    for (const participantIndex of participants.order) {
+      if (participantIds && !participantIds.has(participantIndex.toString())) continue
+      // Raw names are the rows the recording was imported under.
+      const recordingId = cells.recording(stimulusIndex, participantIndex)
+      const recording = data.evidence.recordings[recordingId]
+      const by = classifiedBy[recordingId] ?? ''
+      const stimulusRow = cells.sourceStimulus(stimulusIndex, participantIndex)
       sink.recording(
-        stimulusName,
-        displayed
-          ? (data.participants.data[participantIndex][1] ?? data.participants.data[participantIndex][0])
-          : data.participants.data[participantIndex][0]
+        displayed || stimulusRow < 0 ? stimuli.itemName[stimulusIndex] : stimuli.partName[stimulusRow],
+        displayed || !recording ? participants.itemName[participantIndex] : participants.partName[recording.participant]
       )
-      reader.forEachSegment(stimulusIndex, participantIndex, segmentIndex => {
-        const start = reader.getSegmentStart(segmentIndex)
-        const end = reader.getSegmentEnd(segmentIndex)
-        const category = reader.getSegmentCategory(segmentIndex)
+      const itemToSlot = displayed ? hits.remap(stimulusIndex) : rawSlots
+      // Built for this cell only and dropped after it: live memory stays about one cell.
+      const block = hits.block(stimulusIndex, participantIndex, false)
+      const r0 = cells.rowStart(stimulusIndex, participantIndex)
+      const r1 = cells.rowEnd(stimulusIndex, participantIndex)
+      for (let row = r0; row < r1; row++) {
+        const start = cells.startMs[row]
+        const end = cells.endMs[row]
+        const category = cells.category[row]
 
-        if (activeCategoryIds && !activeCategoryIds.has(category)) return
+        // The filter holds eye-movement types (items); a segment's category is a part of one.
+        if (filterCategoryIds && !filterCategoryIds.has(categories.isPart(category) ? categories.partItem[category] : category)) continue
 
-        let aoiNames: string[] | null
-        if (aoiGroupReader && aoiBuffer) {
-          const aoiCount = aoiGroupReader.getSegmentAoisUniqueDirect(
-            segmentIndex,
-            stimulusIndex,
-            aoiBuffer
-          )
-          const names = Array.from(
-            { length: aoiCount },
-            (_, index) =>
-              getAoiRaw(stimulusIndex, aoiBuffer[index], data).displayedName
-          ).filter(name => !keepAoiNames || keepAoiNames.has(name))
-          aoiNames = names.length > 0 ? names : null
-        } else {
-          const names = Array.from(reader.getRawAois(segmentIndex), id =>
-            getAoiRaw(stimulusIndex, id, data)
-          )
-            .filter(aoi => !keepAoiNames || keepAoiNames.has(aoi.displayedName))
-            .map(aoi => aoi.originalName)
-          aoiNames = names.length > 0 ? names : null
-        }
+        rowHits.resolve(block, row - r0, itemToSlot, start, end, start, end)
+        const ids = rowHits.slots.slice(0, rowHits.count).sort((a, b) => a - b)
+        const names = displayed
+          ? ids.map(slot => aoiNames[slot]).filter(name => !keepAoiNames || keepAoiNames.has(name))
+          : ids.filter(p => !keepAoiNames || keepAoiNames.has(aoiOfPart(stimulusIndex, p))).map(p => parts.partName[p])
 
-        const spatial = reader.getSegmentSpatial(segmentIndex)
+        const spatial = cells.point(row)
 
         // '|' is the import's multi-AOI separator (custom CSV), so the file re-imports.
-        const cells = [number(start), number(end - start), categoryName(category), aoiNames ? aoiNames.join('|') : '']
-        if (includeSpatial) cells.push(spatial ? number(spatial.x) : '', spatial ? number(spatial.y) : '')
-        sink.row(cells)
-      })
+        const out: (number | string)[] = [start, end - start, categoryName(category), names.join('|')]
+        if (includeSpatial) out.push(spatial ? spatial.x : '', spatial ? spatial.y : '')
+        out.push(by)
+        sink.row(out)
+      }
     }
   }
 }
 
-const header = (data: DataType) => (data.capabilities.spatial ? BATCH_HEADER_WITH_SPATIAL : BATCH_HEADER)
-
-/** One CSV of every exported segment. */
-export function generateUnifiedCsv(
-  data: DataType,
-  stimulusIds?: Set<string>,
-  participantIds?: Set<string>,
-  filterCategoryIds?: Set<number> | boolean,
-  keepAoiNames?: ReadonlySet<string>,
-  options?: CsvFormatOptions,
-  naming: ExportNaming = 'displayed'
-): Blob {
-  const rows = segmentRows(data, stimulusIds, participantIds, filterCategoryIds, keepAoiNames, options, naming)
-  return unifiedCsv(header(data), rows, options)
+/** Whether some row has a gaze point (capability `gazePositions` somewhere): then every file has x and y columns. */
+function hasPoints(data: DataType): boolean {
+  const { x, y } = data.evidence.segments
+  return !!x && !!y && x.some(v => !Number.isNaN(v))
 }
 
-/** One CSV per participant/stimulus recording, for the ZIP export. */
-export function generateMetadataForBatchCsv(
-  data: DataType,
-  stimulusIds?: Set<string>,
-  participantIds?: Set<string>,
-  filterCategoryIds?: Set<number> | boolean,
-  keepAoiNames?: ReadonlySet<string>,
-  options?: CsvFormatOptions,
-  naming: ExportNaming = 'displayed'
-): { fileName: string; content: Blob }[] {
-  const rows = segmentRows(data, stimulusIds, participantIds, filterCategoryIds, keepAoiNames, options, naming)
-  return batchCsvs(header(data), rows, options)
+/** Which segments a segment table holds (item ids; unset = all), and how it names and writes them. */
+export type SegmentSelection = {
+  stimulusIds?: ReadonlySet<string>
+  participantIds?: ReadonlySet<string>
+  /** Eye-movement types (items) whose segments are kept. */
+  filterCategoryIds?: ReadonlySet<number>
+  /** Displayed AOI names the AOI column keeps. */
+  keepAoiNames?: ReadonlySet<string>
+  naming?: ExportNaming
+}
+
+/** The exported segments, one recording at a time. */
+export function segmentTable(data: DataType, selection: SegmentSelection = {}): ExportTable {
+  return {
+    header: [...(hasPoints(data) ? BATCH_HEADER_WITH_SPATIAL : BATCH_HEADER), CLASSIFIED_BY],
+    rows: segmentRows(data, selection),
+  }
 }

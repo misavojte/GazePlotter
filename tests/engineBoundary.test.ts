@@ -2,11 +2,14 @@ import { posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The engine behind the CLI is src/lib/data, src/lib/metrics,
-// src/lib/version.ts, the pure shared/math, shared/format, shared/namePattern and shared/naturalCompare, and the palette constants (dataset default colours).
+// src/lib/version.ts, the pure shared/math, shared/format, shared/namePattern, shared/naturalCompare and shared/camera/core (the view maths), the palette constants (dataset default colours),
+// and the pure video demuxers with their frame timeline (media/demux, media/source/timeline), which a Pro Lab project import reads its videos' frame timing with.
 // It imports nothing else of ours, no component, and no DOM API, so it runs in Node.
+// A type-only import is erased before it runs, so it may name a type from
+// outside: the AOI library's data contract, which the screens own.
 
-const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/format/', '/src/lib/shared/namePattern/', '/src/lib/shared/naturalCompare/']
-const PACKAGES = ['jszip']
+const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/format/', '/src/lib/shared/namePattern/', '/src/lib/shared/naturalCompare/', '/src/lib/shared/camera/core/', '/src/lib/media/demux/', '/src/lib/media/source/timeline/']
+const PACKAGES: string[] = []
 
 const sources = import.meta.glob(
   ['/src/lib/data/**/*.ts', '/src/lib/metrics/**/*.ts', '/src/lib/version.ts', '/src/lib/color/palettes.ts'],
@@ -28,7 +31,8 @@ describe('engine boundary', () => {
   it('imports only the engine and its packages', () => {
     const violations: string[] = []
     for (const [file, content] of Object.entries(sources)) {
-      for (const [, raw] of content.matchAll(SPECIFIER)) {
+      for (const [statement, raw] of content.matchAll(SPECIFIER)) {
+        if (/^\s*(?:import|export)\s+type\b/.test(statement)) continue
         const spec = raw.split('?')[0]
         const target = spec.startsWith('$lib')
           ? '/src/lib' + spec.slice(4)

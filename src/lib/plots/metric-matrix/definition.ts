@@ -2,6 +2,7 @@ import { deriveMetricMatrixView } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
 import { paletteScale } from '$lib/color/scale'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
+import { COLUMN_DEFAULTS, COLUMN_RANGE_SECTION } from '$lib/plots/shared/columns'
 import {
   METRIC_MATRIX_CONTRACT,
   METRIC_MATRIX_DEFAULTS,
@@ -26,8 +27,9 @@ export const metricMatrixDefinition = definePlot<
   group: 'metric',
   keywords: 'participants stimuli grid',
   paneSections: [
-    'participants',
     'stimuli',
+    COLUMN_RANGE_SECTION,
+    'participants',
     'metric',
     {
       key: 'metricMatrix:visualization',
@@ -45,7 +47,6 @@ export const metricMatrixDefinition = definePlot<
         },
         ...outOfBoundsFields({ range: (s: { scaleRange: readonly number[] }) => s.scaleRange }),
       ],
-      summary: () => 'Matrix',
     },
   ],
   view: { deriveView: deriveMetricMatrixView },
@@ -61,7 +62,8 @@ export const metricMatrixDefinition = definePlot<
     // registration throws for the whole registry.
     scaleRange: [0, 0],
     ...OUT_OF_BOUNDS_DEFAULTS,
+    ...COLUMN_DEFAULTS,
   }),
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   consumesMetrics: METRIC_MATRIX_CONTRACT,
 })

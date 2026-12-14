@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { readdirSync, statSync } from 'node:fs'
 import { totalmem } from 'node:os'
+import { join } from 'node:path'
 import { getHeapStatistics } from 'node:v8'
 
 /** Input this large may need more than Node's default heap. */
@@ -28,13 +29,14 @@ export function heapToRaise(f: HeapFacts): number | null {
   return wanted > f.limitMB * 1.1 ? wanted : null
 }
 
-/** Total bytes of the paths that are files. */
+/** Total bytes of the paths that are files, and of every file in the paths that are folders. */
 export function inputBytes(paths: string[]): number {
   let sum = 0
   for (const path of paths) {
     try {
       const s = statSync(path)
       if (s.isFile()) sum += s.size
+      else if (s.isDirectory()) sum += inputBytes(readdirSync(path).map(name => join(path, name)))
     } catch {
       // not a file: the command reports it
     }

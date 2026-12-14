@@ -1,34 +1,24 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import {
-  SEGMENT_STRIDE,
-  SegmentField,
-  type BinaryBufferReader,
-} from '$lib/data/binary'
+import type { CellView } from '$lib/data/engine/cellView'
 import { getAllCategories } from '$lib/data/engine'
-import {
-  groupByDisplayedName,
-  type GroupedByDisplayedName,
-} from '$lib/data/engine/utils/grouping'
-import type { ExtendedInterpretedDataType } from '$lib/data/types'
-import { getRecipe } from './defineMetric'
-import type { MetricRecipe } from './dsl'
+import type { PartTable } from '$lib/data/parts/table'
+import type { ColouredItemView } from '$lib/data/types'
+import type { MetricRecipe, ScanSource } from './dsl'
 
 /**
- * THE canonical eye-movement-type axis: one entry per displayed-name group of
- * the category table, in first-occurrence order (Fixation leads, by id 0's
- * reserved name). The ORDER CONTRACT between category-vector recipes, whose
+ * THE canonical eye-movement-type axis: the eye-movement type items, in the
+ * library's order. The ORDER CONTRACT between category-vector recipes, whose
  * finalize vector is indexed by it, the `pick-category` projection, which
- * resolves names against it, and every consumer labeling per-type values.
+ * resolves names against it, and every consumer labeling per-type values. A
+ * segment's category is a part; it counts for `categories.partItem[part]`.
  */
-export function categoryGroups(
-  engine: DataEngine
-): GroupedByDisplayedName<ExtendedInterpretedDataType>[] {
-  return groupByDisplayedName(getAllCategories(engine))
+export function categoryGroups(engine: DataEngine): ColouredItemView[] {
+  return getAllCategories(engine)
 }
 
 /** The axis's display names, in `categoryGroups` order. */
 export function categoryGroupNames(engine: DataEngine): string[] {
-  return categoryGroups(engine).map(g => g.displayedName)
+  return categoryGroups(engine).map(g => g.name)
 }
 
 /**
@@ -47,7 +37,7 @@ export interface ScanIndexRange {
 }
 
 /**
- * Default (`scanSource` unset): the reader's prebuilt fixation index — zero
+ * Default (`scanSource` unset): the cell view's prebuilt fixation index: zero
  * extra work, no type axis.
  *
  * `'categories'`: EVERY segment in range, each carrying its type slot. Segment
@@ -57,14 +47,14 @@ export interface ScanIndexRange {
 export function resolveScanIndex(
   recipe: MetricRecipe<any, any>,
   engine: DataEngine,
-  reader: BinaryBufferReader,
+  cells: CellView,
   stimulusId: number,
   participantId: number,
 ): ScanIndexRange {
   if (recipe.scanSource !== 'categories') {
-    const { startIndex, endIndex } = reader.getFixationRange(stimulusId, participantId)
+    const { startIndex, endIndex } = cells.fixationRange(stimulusId, participantId)
     return {
-      idx: reader.fixationIndexRaw,
+      idx: cells.fixationIndex,
       start: startIndex,
       end: endIndex,
       catSlots: null,
@@ -72,40 +62,47 @@ export function resolveScanIndex(
     }
   }
 
-  const groups = categoryGroups(engine)
-  // Raw category id → slot on the canonical axis.
-  let maxId = 0
-  for (const g of groups) for (const id of g.memberIds) if (id > maxId) maxId = id
-  const slotOfId = new Int16Array(maxId + 1).fill(-1)
-  for (let s = 0; s < groups.length; s++) {
-    for (const id of groups[s].memberIds) slotOfId[id] = s
-  }
+  const table = engine.metadata?.categories
+  // Category part → slot of its item on the canonical axis.
+  const slotOfId = new Int16Array(table?.partIds ?? 0).fill(-1)
+  if (table) for (let p = 0; p < slotOfId.length; p++) if (table.isPart(p)) slotOfId[p] = table.slotOf[table.partItem[p]] ?? -1
+  const slotCount = table?.order.length ?? 0
 
-  const { startIndex, endIndex } = reader.getSegmentRange(stimulusId, participantId)
-  const segBuf = reader.segmentBufferRaw
+  const { startIndex, endIndex } = cells.range(stimulusId, participantId)
+  const category = cells.category
   const count = endIndex - startIndex
   const idx = new Uint32Array(count)
   const catSlots = new Int16Array(count)
   for (let k = 0; k < count; k++) {
     const i = startIndex + k
     idx[k] = i
-    const cat = segBuf[i * SEGMENT_STRIDE + SegmentField.CATEGORY_ID] | 0
+    const cat = category[i]
     catSlots[k] = cat >= 0 && cat < slotOfId.length ? slotOfId[cat] : -1
   }
-  return { idx, start: 0, end: count, catSlots, categorySlotCount: groups.length }
+  return { idx, start: 0, end: count, catSlots, categorySlotCount: slotCount }
 }
 
 /**
  * These results depend on the category table (a MERGE fold or rename changes
- * the type axis) — state the reader-keyed bucket cannot see, unlike AOI edits,
+ * the type axis), state the hit-keyed bucket cannot see, unlike AOI edits,
  * which ride the slot signatures. Empty for every other recipe, so category
- * edits never evict fixation-metric entries.
+ * edits never evict fixation-metric entries. Built once per table: a
+ * PartTable is immutable (every edit makes a new one), so its identity is the
+ * token's version and the cache can intern the one string.
  */
-export function categoryCacheToken(engine: DataEngine, baseId: string): string {
-  if (getRecipe(baseId)?.scanSource !== 'categories') return ''
-  // '\x1f' separators (the slotSignatures convention) — displayed names are
-  // free text, so a typable delimiter could make two tables collide.
-  return `c${getAllCategories(engine)
-    .map(c => `${c.id}\x1f${c.displayedName}`)
-    .join('\x1f')}|`
+export function categoryCacheToken(engine: DataEngine, scanSource: ScanSource | undefined): string {
+  if (scanSource !== 'categories') return ''
+  const table = engine.metadata?.categories
+  if (!table) return 'c||'
+  let token = _categoryTokens.get(table)
+  if (token === undefined) {
+    // '\x1f' separators (the slotSignatures convention): displayed names are
+    // free text, so a typable delimiter could make two tables collide.
+    const items = Array.from(table.order, id => `${id}\x1f${table.itemName[id] ?? ''}`).join('\x1f')
+    // Membership moves the axis too: each part's item.
+    token = `c${items}|${table.partItem.join(',')}|`
+    _categoryTokens.set(table, token)
+  }
+  return token
 }
+const _categoryTokens = new WeakMap<PartTable, string>()

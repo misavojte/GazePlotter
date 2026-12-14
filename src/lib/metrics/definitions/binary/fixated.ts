@@ -11,13 +11,13 @@ import { integerParam, numberParam } from '../../core/params'
 const minFixationCount = integerParam('minFixationCount', 'Min fixations', 1, {
   min: 1,
   description:
-    'Minimum number of fixations on the AOI to count as fixated — within the window when windowed, else within the recording.',
+    'Minimum number of fixations on the AOI to count as fixated, within the window when windowed, else within the recording.',
 })
 const minDwellMs = numberParam('minDwellMs', 'Min dwell', 0, {
   min: 0,
   unit: 'ms',
   description:
-    'Minimum total dwell time (ms) on the AOI to count as fixated — within the window when windowed, else within the recording.',
+    'Minimum total dwell time (ms) on the AOI to count as fixated, within the window when windowed, else within the recording.',
 })
 
 defineMetric({
@@ -45,7 +45,7 @@ defineMetric({
     minFix: params.minFixationCount,
     minDwell: params.minDwellMs,
   }),
-  onFixation: (acc, { frame, slots }, { slots: info }) => {
+  onFixation: (acc, { frame, slots, hitMs }, { slots: info }) => {
     // Presence question, so ANY overlap counts: gating on the midpoint reported
     // "not fixated" for an AOI the participant fixated for the WHOLE window, which
     // deflates the same noticed rate the header protects. `frame.duration` is the
@@ -56,9 +56,10 @@ defineMetric({
       acc.dwell[info.noAoiSlot] += dur
       return
     }
+    // Dwell in an AOI is its hit interval inside the frame.
     for (let i = 0; i < slots.length; i++) {
       acc.count[slots[i]]++
-      acc.dwell[slots[i]] += dur
+      acc.dwell[slots[i]] += hitMs[i]
     }
   },
   // No `individuals`: the per-participant value IS the single observation, and

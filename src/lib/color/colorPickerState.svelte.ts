@@ -14,6 +14,10 @@ export class ColorPickerState {
   popupElement = $state<HTMLElement | null>(null)
   /** The calculated viewport-relative position of the popup. */
   position = $state({ top: 0, left: 0 })
+  /** Where the popup opens beside its trigger: under it (kept inside a panel marked data-popover-edge), or to its right (so it covers no rows under the well). */
+  placement: 'bottom' | 'right' = 'bottom'
+  /** Esc closed the popup: what was only previewed goes. */
+  onescape: (() => void) | null = null
 
   /** Toggles the popup state and recalculates position if opening. */
   async toggle() {
@@ -40,14 +44,21 @@ export class ColorPickerState {
     const popupHeight = this.popupElement?.offsetHeight ?? 0
     const floatingSize = { width: popupWidth, height: popupHeight }
 
+    // Opening to the right, the popup clears the panel the trigger sits in
+    // (an ancestor marked data-popover-edge), so it covers none of its rows.
+    const edge = this.placement === 'right' ? this.triggerElement.closest('[data-popover-edge]')?.getBoundingClientRect().right : undefined
+    const offset = this.placement === 'right' ? Math.max(8, (edge ?? 0) + 8 - triggerRect.right) : 5
     const { left, top } = placeInViewport(triggerRect, floatingSize, {
-      position: 'bottom',
-      offset: 5,
+      position: this.placement,
+      offset,
       hAlign: 'start',
       vAlign: 'start',
     })
 
-    this.position = { top, left }
+    // Opening under, the popup stays inside the panel the trigger sits in (it never covers what is beside the panel).
+    const panel = this.placement === 'bottom' ? this.triggerElement.closest('[data-popover-edge]')?.getBoundingClientRect() : undefined
+    const inside = panel ? Math.max(panel.left + 8, Math.min(left, panel.right - popupWidth - 8)) : left
+    this.position = { top, left: inside }
   }
 
   /**
@@ -66,6 +77,11 @@ export class ColorPickerState {
         trigger === target ||
         Boolean(trigger?.contains(target)),
       onDismiss: () => this.close(),
+      onEscape: () => {
+        this.onescape?.()
+        this.close()
+        trigger?.focus()
+      },
       // Scrolling anywhere but within the popup itself closes it.
       ...(trigger
         ? {

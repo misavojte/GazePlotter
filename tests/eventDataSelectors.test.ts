@@ -1,21 +1,17 @@
 /**
- * Event-channel selectors backing the Create-intervals step: the
- * cross-stimulus channel summary (names, counts, onsets, interval
- * marker) and the per-stimulus replacement payloads that drop channels
- * by original name (used to delete derived interval channels).
+ * Event-channel reads: the channel items a stimulus shows (in the channel
+ * library's order, narrowed by a name selection), and the study-wide
+ * channel summary behind the Create-intervals step (names, stimuli, counts,
+ * onsets, interval parts).
  */
 
 import { describe, expect, test } from 'vitest'
-import {
-  buildEventDataWithoutChannels,
-  getEventChannelSummary,
-} from '$lib/data/engine/selectors/eventDataSelectors'
-import { INTERVAL_CHANNEL_MARKER } from '$lib/data/engine/eventIntervals'
+import { getEventChannels, getSelectedEventChannels } from '$lib/data/engine/selectors/eventDataSelectors'
+import { getEventChannelSummary } from '$lib/data/engine/eventIntervals'
 import { makeTestEngine } from './helpers/testEngine'
 
 // Occurrences go to the engine's binary reader, as in production.
-const engineWith = ({ data, events }: { data: string[][][]; events: number[][][][] }) =>
-  makeTestEngine([], { eventData: data, events })
+const engineWith = ({ data, events }: { data: string[][][]; events: number[][][][] }) => makeTestEngine([], { eventData: data, events, eventsSelections: [{ id: 3, name: 'Clicks', members: ['Click'] }] })
 
 const twoStimuli = () =>
   engineWith({
@@ -43,49 +39,55 @@ const twoStimuli = () =>
     ],
   })
 
+describe('getEventChannels', () => {
+  test('the channel items on a stimulus, in the library order, by item id', () => {
+    const engine = twoStimuli()
+    expect(getEventChannels(engine, 0)).toEqual([
+      { id: 0, name: 'Click', color: '#888888' },
+      { id: 1, name: 'Task', color: '#888888' },
+    ])
+    expect(getEventChannels(engine, 1)).toEqual([{ id: 0, name: 'Click', color: '#888888' }])
+  })
+
+  test('a selection narrows by name; an unknown selection does not narrow', () => {
+    const engine = twoStimuli()
+    expect(getSelectedEventChannels(engine, 0, 3).map(c => c.name)).toEqual(['Click'])
+    expect(getSelectedEventChannels(engine, 0, 99).map(c => c.name)).toEqual(['Click', 'Task'])
+  })
+})
+
 describe('getEventChannelSummary', () => {
-  test('aggregates by original name across stimuli', () => {
+  test('one entry per channel item across stimuli', () => {
     expect(getEventChannelSummary(twoStimuli())).toEqual([
-      {
-        name: 'Click',
-        stimulusCount: 2,
-        occurrenceCount: 4,
-        firstOnset: 5,
-        isInterval: false,
-      },
-      {
-        name: 'Task',
-        stimulusCount: 1,
-        occurrenceCount: 1,
-        firstOnset: 100,
-        isInterval: false,
-      },
+      { name: 'Click', stimulusCount: 2, occurrenceCount: 4, firstOnset: 5, isInterval: false },
+      { name: 'Task', stimulusCount: 1, occurrenceCount: 1, firstOnset: 100, isInterval: false },
     ])
   })
 
-  test('a channel with no occurrences reports an Infinity first onset', () => {
-    expect(
-      getEventChannelSummary(
-        engineWith({ data: [[['Empty', 'Empty', '#888888']]], events: [[[]]] })
-      )
-    ).toEqual([
-      {
-        name: 'Empty',
-        stimulusCount: 1,
-        occurrenceCount: 0,
-        firstOnset: Infinity,
-        isInterval: false,
-      },
+  test('two parts of one item count together', () => {
+    const summary = getEventChannelSummary(
+      engineWith({
+        data: [[['click_a', 'Click', '#888888']], [['click_b', 'Click', '#888888']]],
+        events: [[[[10, 0]]], [[[3, 0]]]],
+      })
+    )
+    expect(summary).toEqual([{ name: 'Click', stimulusCount: 2, occurrenceCount: 2, firstOnset: 3, isInterval: false }])
+  })
+
+  test('a channel with no occurrences reports an Infinity first onset, on no stimulus', () => {
+    // The event store keeps only cells that hold occurrences: a channel without any is on no stimulus.
+    expect(getEventChannelSummary(engineWith({ data: [[['Empty', 'Empty', '#888888']]], events: [[[]]] }))).toEqual([
+      { name: 'Empty', stimulusCount: 0, occurrenceCount: 0, firstOnset: Infinity, isInterval: false },
     ])
   })
 
-  test('flags derived interval channels via the def marker', () => {
+  test('flags an item holding an interval part', () => {
     const summary = getEventChannelSummary(
       engineWith({
         data: [
           [
             ['task-0', 'task-0', '#888888'],
-            ['task', 'task', '#888888', INTERVAL_CHANNEL_MARKER],
+            ['task', 'task', '#888888', 'interval'],
           ],
         ],
         events: [[[[1, 0]], [[1, 5]]]],
@@ -98,74 +100,6 @@ describe('getEventChannelSummary', () => {
   })
 
   test('empty engine yields empty summary', () => {
-    expect(
-      getEventChannelSummary(engineWith({ data: [[], []], events: [[], []] }))
-    ).toEqual([])
-  })
-})
-
-describe('buildEventDataWithoutChannels', () => {
-  test('drops the named channel everywhere, omits untouched stimuli', () => {
-    const updates = buildEventDataWithoutChannels(
-      twoStimuli(),
-      new Set(['Task'])
-    )
-    expect(updates).toEqual([
-      {
-        stimulusId: 0,
-        channelDefs: [['Click', 'Click', '#888888']],
-        eventBuffers: [
-          [
-            [10, 0, 20, 0],
-            [30, 0],
-          ],
-        ],
-      },
-    ])
-  })
-
-  test('name matching is exact — prefixed names survive removal', () => {
-    const engine = engineWith({
-      data: [
-        [
-          ['task-0', 'task-0', '#888888'],
-          ['Click', 'Click', '#888888'],
-          ['task-1', 'task-1', '#888888'],
-          ['task', 'task', '#888888'],
-        ],
-      ],
-      events: [[[[]], [[]], [[]], [[]]]],
-    })
-    const [update] = buildEventDataWithoutChannels(engine, new Set(['task']))
-    expect(update.channelDefs.map(def => def[0])).toEqual([
-      'task-0',
-      'Click',
-      'task-1',
-    ])
-  })
-
-  test('removing a cross-stimulus channel updates every stimulus', () => {
-    const updates = buildEventDataWithoutChannels(
-      twoStimuli(),
-      new Set(['Click'])
-    )
-    expect(updates.map(u => u.stimulusId)).toEqual([0, 1])
-    expect(updates[0].channelDefs).toEqual([['Task', 'Task', '#888888']])
-    expect(updates[1].channelDefs).toEqual([])
-    expect(updates[1].eventBuffers).toEqual([])
-  })
-
-  test('unknown name produces no updates', () => {
-    expect(
-      buildEventDataWithoutChannels(twoStimuli(), new Set(['Nope']))
-    ).toEqual([])
-  })
-
-  test('payloads are deep copies, not views into engine state', () => {
-    const engine = twoStimuli()
-    const [update] = buildEventDataWithoutChannels(engine, new Set(['Task']))
-    update.eventBuffers[0][0][0] = 999
-    // Click (kept channel) S0/P0 first occurrence start must be untouched.
-    expect(engine.getEventReader().getOccurrences(0, 0, 0)[0]).toBe(10)
+    expect(getEventChannelSummary(engineWith({ data: [[], []], events: [[], []] }))).toEqual([])
   })
 })

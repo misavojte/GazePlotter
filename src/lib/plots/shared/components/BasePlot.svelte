@@ -71,7 +71,7 @@
         <PlotPlaceholder
           width={dimensions.width}
           height={dimensions.height}
-          message={'Loading visualization...'}
+          message="Loading visualization..."
           loading={true}
         />
       </div>

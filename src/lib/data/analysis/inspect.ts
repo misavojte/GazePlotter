@@ -3,6 +3,7 @@
  * to choose stimuli, participants and selections, and the recording spans
  * the metrics will range over. The metrics are `metricInstances`.
  */
+import { fileRows } from '../aois/catalog'
 import type { DataEngine } from '../engine/dataEngine.svelte'
 import {
   getAllCategories,
@@ -10,10 +11,15 @@ import {
   getAois,
   getEventChannels,
   getNumberOfFixations,
+  getParticipant,
   getParticipantEndTime,
+  getParticipantsIds,
   getStimuli,
 } from '../engine/selectors'
-import type { DataCapabilities, DataType, DatasetHistoryEntry, StudyDesign } from '../types'
+import { lastingEvents } from '../engine/lastingEvents'
+import { countText } from '$lib/shared/format'
+import type { DataType, DatasetHistoryEntry, StudyDesign } from '../types'
+import { bitOf, capability, lacking, type CapabilitiesDocument, type CapabilityKey } from '../capabilities'
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import { soundReductions } from '$lib/metrics/core/measurement'
@@ -24,18 +30,24 @@ import {
   type LeafProjection,
 } from '$lib/metrics/core/projection'
 import { recipeSupports } from '$lib/metrics/core/validation'
-import { datasetCanFeed, instanceMatchesContract } from '$lib/metrics/filters'
+import { datasetCanFeed, instanceMatchesContract, instanceNeeds } from '$lib/metrics/filters'
 import { METRIC_EXPORT_CONTRACT_LONG, baseEmptyWhen } from '../export/mappers/metrics'
 import { significant } from '../export/encoders/csv'
 import type { OutputShape } from '$lib/metrics/core/dsl'
 import { createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
-import { acceptedProjections, exportAnalysis, type Analysis } from './analysis'
+import { acceptedProjections, exportAnalysis, partRows, type Analysis } from './analysis'
 import { printMetric, scopesFor } from './metricWords'
+import { classificationSources, eyesFound } from '../eyeMovements/provenance'
+import { CLASSIFIERS, presetOf, recordingRefusal, refusalText, requiredMask } from '../eyeMovements/methods'
+import type { Classifier, ClassifierMethod } from '../eyeMovements/setting'
+import { summarizeComparison, type ComparedMeasures, type SideMeasures } from '../eyeMovements/compare'
+import { classificationLine } from './classificationWords'
 
 export interface Inspection {
   gazeplotter: string
-  capabilities: DataCapabilities
+  /** What the data can feed: totals of participants, stimuli, recordings and trials, then per capability who has it, who lacks it and how to get it. */
+  capabilities: CapabilitiesDocument
   participants: string[]
   /** The AOIs and the event channels, once, when every stimulus has the same; else each stimulus lists its own. */
   aois?: string[]
@@ -46,12 +58,20 @@ export interface Inspection {
     events?: string[]
     /** Participants with no fixation on this stimulus: not recorded on it. Left out when there are none. */
     missing?: string[]
+    /**
+     * Its events that last, in the order the Start menu lists them, each as
+     * `Task 5: 29 of 30, 2 markers skipped (P19)`: how many of the
+     * participants recorded here have a range during it, when not all, and
+     * the markers its pairing skipped, with whose (`--during` leaves those
+     * recordings out). Left out when it has none.
+     */
+    lastingEvents?: string[]
     /** Latest recording end on this stimulus, in ms. */
     endMs: number
+    /** Fixations off its picture or video are told apart: it has Outside_Stimulus rows, and no_aoi=skip_outside acts on it (elsewhere it works as keep). Left out where they are not. */
+    outside?: true
   }[]
   categories: string[]
-  /** Why a table has fewer rows than participants × stimuli: a trial with no fixation has none. */
-  trials: { total: number; withoutFixation: number }
   selections: Analysis['selections']
   /**
    * Per axis, a name shown that is not just its name in the file, with the
@@ -68,6 +88,168 @@ export interface Inspection {
   design?: StudyDesign
   /** Every `set` on this study, oldest first; absent in files made elsewhere. */
   history?: DatasetHistoryEntry[]
+  /** Who classified the eye movements, recording by recording, and the gaze samples behind them. */
+  classification: ClassificationInspection
+}
+
+/** The classification as `inspect` prints it. */
+export interface ClassificationInspection {
+  /** The operation line of the setting: `classification = ivt ...`, or `classification = file`. */
+  setting: string
+  /** The preset the method's values are, or custom; absent for the files. */
+  preset?: string
+  /** Said when the rows were made by another algorithm version: write the line again to classify with this build. */
+  note?: string
+  /**
+   * One row per recording: its participant, who classified its eye
+   * movements and the software that made a file's; with gaze samples, the
+   * nominal rate, the eyes and the share of samples each eye was found in;
+   * the capability it lacks for the method (its remedy is in
+   * `capabilities.keys`), or why the method refused it.
+   */
+  recordings: InspectedRecording[]
+  /** The methods paragraph; absent without eye movements. */
+  methods?: string
+  /** With `--classification <line>`: that classification beside the study's. */
+  compared?: ComparedInspection
+}
+
+/** A value of the study's classification and of the compared one, in that order; null where a side did not classify the recording. */
+export type ComparedPair = [number | null, number | null]
+
+/** The measures of both classifications over some recordings. */
+export interface ComparedRow {
+  fixations: ComparedPair
+  meanDurationMs: ComparedPair
+  /** Share of recorded time in fixations. */
+  timeInFixations: ComparedPair
+  /** Share of the samples with no eye found that each labels fixation; absent without a sample table. */
+  lostAsFixation?: ComparedPair
+  /** Cohen's kappa over every recorded sample, fixation or not; null where not defined; absent without a sample table. */
+  kappa?: number | null
+}
+
+/** `inspect --classification`: another classification of the same recordings beside the study's. */
+export interface ComparedInspection {
+  /** The compared classification's line, every value written out: `classification = <it>` right after this installs its rows without classifying again. */
+  setting: string
+  /** How to read the figures. */
+  note: string
+  /** Per recording either classifies; `lacking` or `refusal` say why the compared one left it unclassified. */
+  recordings: (ComparedRow & { participant: string; lacking?: CapabilityKey; refusal?: string })[]
+  /** Medians over the recordings both classify. */
+  median: ComparedRow
+  /** Those recordings pooled: fixations summed, mean duration over every fixation, time over all recorded time, kappa from the summed sample tables. */
+  all: ComparedRow
+}
+
+/** A recording as `inspect` lists it under classification. */
+export interface InspectedRecording {
+  participant: string
+  from: 'file' | ClassifierMethod | null
+  software?: string
+  hz?: number
+  eyes?: string
+  leftFound?: number | null
+  rightFound?: number | null
+  lacking?: CapabilityKey
+  refusal?: string
+}
+
+const COMPARED_NOTE =
+  'Pairs are [the study\'s classification, the compared one]. Recordings are cut at their stimulus sections; time in fixations is a share of recorded time. ' +
+  'Kappa: Cohen\'s kappa of fixation or not over every recorded sample, given only where both sides lie on the samples\' clock; null where not defined (every sample in one class). ' +
+  'With most samples fixation on both sides kappa swings with small changes: read it beside the counts. lostAsFixation: the share of samples with no eye found that each side calls fixation (gap interpolation).'
+
+const rounded = (v: number | null, digits: number): number | null => (v === null ? null : Number(v.toFixed(digits)))
+
+function comparedRow({ current, compared, kappa }: ComparedMeasures): ComparedRow {
+  const pair = (of: (side: SideMeasures) => number | null, digits: number): ComparedPair => [
+    current ? rounded(of(current), digits) : null,
+    compared ? rounded(of(compared), digits) : null,
+  ]
+  return {
+    fixations: pair(side => side.fixations, 1),
+    meanDurationMs: pair(side => side.meanDurationMs, 1),
+    timeInFixations: pair(side => side.timeInFixations, 4),
+    ...(kappa !== undefined ? { lostAsFixation: pair(side => side.lostAsFixation, 4), kappa: rounded(kappa, 3) } : {}),
+  }
+}
+
+/** The study's classification and `compared` (null: the files) side by side, per recording and overall. */
+async function comparedOf(engine: DataEngine, data: DataType, compared: Classifier | null, participantName: (row: number) => string): Promise<ComparedInspection> {
+  const comparisons = (await engine.compareClassification(compared)) ?? []
+  const summary = summarizeComparison(comparisons)
+  const { evidence } = data
+  const samples = new Map(evidence.samples.map(record => [record.recording, record]))
+  const bits = engine.recordingCapabilities
+  return {
+    setting: classificationLine(compared),
+    note: COMPARED_NOTE,
+    recordings: summary.recordings.map(({ recording, measures }) => {
+      const record = samples.get(recording)
+      const why =
+        measures.compared !== null
+          ? null
+          : compared === null
+            ? { lacking: 'eyeMovements' as const }
+            : record
+              ? recordingRefusal(compared, record)
+              : { lacking: lacking(bits[recording] ?? 0, requiredMask(compared))?.key ?? ('gazeSamples' as const), refusal: null }
+      return {
+        participant: participantName(evidence.recordings[recording].participant),
+        ...comparedRow(measures),
+        ...(why?.lacking ? { lacking: why.lacking } : {}),
+        ...(why && 'refusal' in why && why.refusal ? { refusal: refusalText(why.refusal) } : {}),
+      }
+    }),
+    median: comparedRow(summary.median),
+    all: comparedRow(summary.all),
+  }
+}
+
+/**
+ * The classification block of `inspect`: the setting, each recording's
+ * source and samples, and the methods paragraph; with `compareWith`, that
+ * classification beside the study's (`compared`).
+ */
+async function classificationOf(engine: DataEngine, data: DataType, compareWith?: { setting: Classifier | null }): Promise<ClassificationInspection> {
+  const { evidence, classification: setting } = data
+  const sources = classificationSources(evidence, setting, engine.recordingCapabilities)
+  const participantName = (row: number) => data.participants.itemName[data.participants.partItem[row]] ?? data.participants.partName[row] ?? ''
+  const samples = new Map(evidence.samples.map(record => [record.recording, record]))
+  const share = (n: number, of: number) => (of > 0 ? Number((n / of).toFixed(4)) : 0)
+  const recordings: InspectedRecording[] = []
+  for (const recording of evidence.recordings) {
+    const source = sources.recordings[recording.id]
+    const record = samples.get(recording.id)
+    const found = record ? (await eyesFound(record, recording)).whole : null
+    recordings.push({
+      participant: participantName(recording.participant),
+      from: source.from === 'derived' ? (setting?.method ?? null) : source.from,
+      ...(source.software !== null ? { software: source.software } : {}),
+      ...(record && found
+        ? {
+            hz: record.nominalHz,
+            eyes: record.eyes,
+            leftFound: record.eyes === 'right' ? null : share(found.left, found.samples),
+            rightFound: record.eyes === 'left' ? null : share(found.right, found.samples),
+          }
+        : {}),
+      ...(source.lacking ? { lacking: source.lacking } : {}),
+      ...(source.refusal ? { refusal: refusalText(source.refusal) } : {}),
+    })
+  }
+  return {
+    setting: classificationLine(setting),
+    ...(setting ? { preset: presetOf(setting) ?? 'custom' } : {}),
+    ...(setting && setting.version !== CLASSIFIERS[setting.method].version
+      ? { note: 'Made by an earlier GazePlotter. Write the classification line again to classify with this one.' }
+      : {}),
+    recordings,
+    ...(sources.methods ? { methods: sources.methods } : {}),
+    ...(compareWith ? { compared: await comparedOf(engine, data, compareWith.setting, participantName) } : {}),
+  }
 }
 
 /** A dataset's metric instances, less what these files cannot feed
@@ -86,14 +268,53 @@ export interface MetricInstances {
   }[]
 }
 
-export function inspect(engine: DataEngine): Inspection {
+/** A stimulus's lasting events as `inspect` lists them; nothing when it has none. */
+function lastingEventLines(engine: DataEngine, stimulusId: number): { lastingEvents?: string[] } {
+  const rows = lastingEvents(engine, stimulusId)
+  const meta = engine.metadata
+  if (rows.length === 0 || !meta) return {}
+  const recorded = getParticipantsIds(engine, {}, stimulusId)
+  const derivation = engine.intervals
+  const stimulusRows = new Set(meta.stimuli.partsOf(meta.stimuli.partItem[stimulusId]))
+  return {
+    lastingEvents: rows.map(row => {
+      const defined = recorded.filter(id => row.defined[id] === 1).length
+      // The markers skipped on this stimulus's rows, by participant, over every interval part of the name.
+      let skipped = 0
+      const who = new Set<string>()
+      for (const channel of getEventChannels(engine, stimulusId)) {
+        if (channel.name.trim() !== row.name) continue
+        for (const part of meta.channels.partsOf(channel.id)) {
+          for (const key of derivation.byPart.get(part)?.skippedCells ?? []) {
+            if (!stimulusRows.has(Math.floor(key / derivation.participants))) continue
+            skipped++
+            who.add(getParticipant(engine, meta.participants.partItem[key % derivation.participants]).name)
+          }
+        }
+      }
+      const facts = [
+        ...(defined < recorded.length ? [`${defined} of ${recorded.length}`] : []),
+        ...(skipped > 0 ? [`${countText(skipped, 'marker')} skipped (${[...who].join(', ')})`] : []),
+      ]
+      return facts.length > 0 ? `${row.name}: ${facts.join(', ')}` : row.name
+    }),
+  }
+}
+
+/**
+ * What a loaded dataset contains. `compareWith`: another classification
+ * (null: the files') to compare with the study's, recording by recording
+ * (`classification.compared`); its rows are held, so setting it next
+ * installs them without classifying again.
+ */
+export async function inspect(engine: DataEngine, compareWith?: { setting: Classifier | null }): Promise<Inspection> {
   const data = engine.toDataType()
   if (!data) throw new Error('No dataset loaded')
   const participants = getAllParticipants(engine)
   const stimuli = getStimuli(engine).map(s => ({
     s,
-    aois: getAois(engine, s.id).map(a => a.displayedName),
-    events: getEventChannels(engine, s.id).map(c => c.displayedName),
+    aois: getAois(engine, s.id).map(a => a.name),
+    events: getEventChannels(engine, s.id).map(c => c.name),
   }))
   // A list every stimulus shares is said once; stimuli that differ each say theirs, when it is not empty.
   const same = (of: (row: (typeof stimuli)[number]) => string[]) =>
@@ -103,44 +324,48 @@ export function inspect(engine: DataEngine): Inspection {
   const rows = stimuli.map(({ s, aois, events }) => {
     const missing = participants
       .filter(p => getNumberOfFixations(engine, s.id, p.id) === 0)
-      .map(p => p.displayedName)
+      .map(p => p.name)
     return {
-      name: s.displayedName,
+      name: s.name,
       ...(!sharedAois && aois.length > 0 ? { aois } : {}),
       ...(!sharedEvents && events.length > 0 ? { events } : {}),
       ...(missing.length > 0 ? { missing } : {}),
+      ...lastingEventLines(engine, s.id),
       // To the digits float32 storage holds, as the tables write it.
       endMs: Number(significant(Math.max(0, ...participants.map(p => getParticipantEndTime(engine, s.id, p.id))))),
+      ...((engine.bitsOver([s.id]) & bitOf('stimulusSize')) !== 0 ? { outside: true as const } : {}),
     }
   })
+  const classification = await classificationOf(engine, data, compareWith)
   return {
     gazeplotter: GAZEPLOTTER_VERSION,
     capabilities: engine.capabilities,
-    participants: participants.map(p => p.displayedName),
+    participants: participants.map(p => p.name),
     ...(sharedAois && stimuli[0].aois.length > 0 ? { aois: stimuli[0].aois } : {}),
     ...(sharedEvents && stimuli[0].events.length > 0 ? { events: stimuli[0].events } : {}),
     stimuli: rows,
-    categories: getAllCategories(engine).map(c => c.displayedName),
-    trials: { total: participants.length * rows.length, withoutFixation: rows.reduce((n, row) => n + (row.missing?.length ?? 0), 0) },
+    categories: getAllCategories(engine).map(c => c.name),
     selections: exportAnalysis(data).selections,
     ...renamedOf(data),
     metrics: metricInstances(engine).map(({ id, shape, table }) => ({ id, shape, ...(table === false ? { table } : {}) })),
     ...(data.design ? { design: data.design } : {}),
     ...(data.history ? { history: data.history } : {}),
+    classification,
   }
 }
 
 /** `renamed`: each name shown with the names in the file under it, where those are not just itself. */
 function renamedOf(data: DataType): Pick<Inspection, 'renamed'> {
   const rowsOf = {
-    participants: [data.participants.data],
-    stimuli: [data.stimuli.data],
-    categories: [data.categories.data],
-    aois: data.aois.data,
-    events: data.eventData.data,
+    participants: [partRows(data.participants)],
+    stimuli: [partRows(data.stimuli)],
+    categories: [partRows(data.categories)],
+    // A row that points at no AOI shows no name.
+    aois: fileRows(data.aois, data.evidence, data.stimuli.partIds).rows.map(rows => rows.filter(row => row[1] !== '')),
+    events: [partRows(data.channels).map(row => (row && row[1] !== '' ? row : null))],
   }
   const renamed: NonNullable<Inspection['renamed']> = {}
-  for (const [axis, tables] of Object.entries(rowsOf) as [keyof typeof rowsOf, (string[][] | null | undefined)[]][]) {
+  for (const [axis, tables] of Object.entries(rowsOf) as [keyof typeof rowsOf, (string[] | null)[][]][]) {
     const files = new Map<string, Set<string>>()
     for (const row of tables.flatMap(rows => rows ?? [])) {
       if (!row) continue
@@ -157,7 +382,7 @@ export function metricInstances(engine: DataEngine): MetricInstances['metrics'] 
   const data = engine.toDataType()
   if (!data) throw new Error('No dataset loaded')
   return data.metricInstances
-    .filter(inst => datasetCanFeed(inst, engine.capabilities))
+    .filter(inst => datasetCanFeed(inst, engine.studyBits))
     .map(inst => ({
       id: inst.id,
       label: inst.label,
@@ -166,7 +391,9 @@ export function metricInstances(engine: DataEngine): MetricInstances['metrics'] 
       unit: getMetric(inst.baseId)?.meta.unit ?? '',
       params: inst.params,
       projection: inst.projection,
-      ...(instanceMatchesContract(inst, METRIC_EXPORT_CONTRACT_LONG, engine.capabilities) ? {} : { table: false as const }),
+      // What this instance asks of the AOIs on a stimulus (its metric's needs and its switches').
+      ...(instanceNeeds(inst).length > 0 ? { needs: instanceNeeds(inst) } : {}),
+      ...(instanceMatchesContract(inst, METRIC_EXPORT_CONTRACT_LONG, engine.studyBits) ? {} : { table: false as const }),
     }))
 }
 
@@ -181,6 +408,10 @@ export function metricCatalog() {
     params: meta.params.map(p => p.id),
   }))
 }
+
+/** Sentences keyed by the capability they apply to, keyed by what it is in words instead. */
+const factsInWords = (sentences: Partial<Record<CapabilityKey, string>>): Record<string, string> =>
+  Object.fromEntries((Object.entries(sentences) as [CapabilityKey, string][]).map(([key, sentence]) => [capability(key).what, sentence]))
 
 const WINDOW = { windowSize: 1000, stepSize: 1000 }
 const NAMELESS: LeafProjection['kind'][] = ['pick-any-fixation', 'aggregate-aoi', 'matrix-diagonal', 'matrix-aggregate']
@@ -210,11 +441,49 @@ export function metricDetail(id: string) {
       label: p.label,
       type: p.type,
       default: p.default,
-      ...(p.options ? { options: p.options.map(o => o.value) } : {}),
+      // Each choice with its help; a fact a sentence or an offer depends on is named in words.
+      ...(p.options
+        ? {
+            options: p.options.map(o => ({
+              value: o.value,
+              label: o.label,
+              help: o.help,
+              ...(o.helpWith ? { helpWith: factsInWords(o.helpWith) } : {}),
+              ...(o.helpWithout ? { helpWithout: factsInWords(o.helpWithout) } : {}),
+              ...(o.onlyWith ? { onlyWith: capability(o.onlyWith).what } : {}),
+              ...(o.worksAs ? { worksAs: o.worksAs } : {}),
+            })),
+          }
+        : {}),
       ...(p.min !== undefined ? { min: p.min } : {}),
       ...(p.max !== undefined ? { max: p.max } : {}),
       ...(p.description ? { description: p.description } : {}),
+      ...(p.descriptionWith ? { descriptionWith: factsInWords(p.descriptionWith) } : {}),
+      // What the switch asks when true: needs it adds (see `needs`), and scopes it rules out.
+      ...(p.whenOn
+        ? {
+            whenTrue: {
+              ...(p.whenOn.needs ? { needs: [...p.whenOn.needs] } : {}),
+              ...(p.whenOn.refusesLeaves ? { rulesOut: scopesFor(id).filter(s => p.whenOn?.refusesLeaves?.includes(s.kind)).map(s => `of ${s.words}`) } : {}),
+            },
+          }
+        : {}),
     })),
+    /**
+     * What it asks of the AOIs shown on a stimulus, whatever its parameters
+     * (`partition`: no two share a fixation; `known-visibility`: when each is
+     * visible is known). A stimulus that does not meet one has no values for
+     * it, and the table says why.
+     */
+    needs: [...meta.needs],
+    /**
+     * Over a time range that takes every occurrence (`#every`): `first`, the
+     * value comes from the first occurrence only (latencies, first fixations);
+     * `refused`, the metric has no value there (it compares one stretch of
+     * gaze per participant); absent, every occurrence counts, the time between
+     * them left out.
+     */
+    ...(meta.oneSpan ? { everyOccurrence: 'refused' } : meta.firstSpanOnly ? { everyOccurrence: 'first' } : {}),
     /** What follows `of` in a metric line, and what each gives. Without `of`: the metric's own shape. */
     scopes: [...new Set(scopesFor(id).map(s => s.kind))].map(kind => ({
       of: scopesFor(id).filter(s => s.kind === kind).map(s => s.words).join(' | '),

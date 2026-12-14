@@ -29,6 +29,8 @@ export interface ScanpathFixation {
   start: number
   /** Fixation duration in the workspace's native time units (ms). */
   duration: number
+  /** The span of the time window it lies in (0 for a window of one span). */
+  span: number
 }
 
 export interface ScanpathBBox {
@@ -41,6 +43,8 @@ export interface ScanpathBBox {
 export interface ScanpathData {
   /** The participant's time window, recording ms (end 0 = to the end): the play span. */
   window: { start: number; end: number }
+  /** The participant's range, recording ms in pairs (`resolveRange`). */
+  spans: Float64Array
   fixations: ScanpathFixation[]
   bbox: ScanpathBBox
   /** min/max duration across rendered fixations (≥ 0; equal if N === 1). */

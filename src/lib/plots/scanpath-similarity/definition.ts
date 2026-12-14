@@ -78,6 +78,7 @@ export const scanpathSimilarityDefinition = definePlot<
   keywords: 'ScanGraph Levenshtein string edit distance clusters',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participants',
     'metric',
     {
@@ -94,7 +95,6 @@ export const scanpathSimilarityDefinition = definePlot<
             { label: 'ScanGraph', value: 'scangraph' },
           ],
           default: 'matrix',
-          summary: true,
         },
         {
           kind: 'enum',
@@ -170,7 +170,6 @@ export const scanpathSimilarityDefinition = definePlot<
         ...outOfBoundsFields({ showWhen: viewIs('matrix') }),
       ],
     },
-    'timelineRange',
     'aoi',
   ],
   view: {
@@ -178,18 +177,17 @@ export const scanpathSimilarityDefinition = definePlot<
     // A node click only repaints: re-deriving would re-run the similarity and
     // the force layout.
     viewOnly: {
-      settings: ['highlightedParticipants'],
-      input: s =>
-        s.view === 'scangraph' ? { highlightedParticipants: s.highlightedParticipants ?? [] } : {},
+      settings: ['highlights'],
+      input: s => (s.view === 'scangraph' ? { highlights: s.highlights ?? [] } : {}),
     },
   },
+  highlights: ['participant'],
   // Both views mark participants (matrix rows and columns, graph nodes); no time
   // axis, so no time channel.
   cursor: { stimulus: s => s.stimulusId },
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     metricInstanceIds: ['participantPairSimilarity-lev'],
     view: 'matrix',
     orderBy: 'participant',
@@ -201,7 +199,7 @@ export const scanpathSimilarityDefinition = definePlot<
     stimuliColorValueRanges: [],
     ...OUT_OF_BOUNDS_DEFAULTS,
   }),
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   consumesMetrics: {
     outputShape: 'participant-pair-matrix',
     windowing: 'forbidden',

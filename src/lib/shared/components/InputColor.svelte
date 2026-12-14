@@ -5,6 +5,7 @@
   import { untrack } from 'svelte'
   import { fade } from 'svelte/transition'
   import { useTooltipAction } from '$lib/tooltip'
+  import Pencil from 'lucide-svelte/icons/pencil'
 
   /**
    * Color picker input component wrapper.
@@ -24,7 +25,21 @@
     mixed?: boolean
     /** The colors they disagree on: the Mixed swatch shows them as stripes. */
     mixedColors?: readonly string[]
+    /** A small square swatch, for a list row's leading color. */
+    swatch?: boolean
+    /** Swatch only: a dotted ring in the color, for a thing not drawn yet. */
+    hollow?: boolean
+    /** A page's colour: a square the height of the name beside it, a pencil on it saying it changes. */
+    tile?: boolean
     oninput?: (event: CustomEvent<string>) => void
+    /** The picker closed: the choice is done (after its last input). */
+    onclose?: () => void
+    /** Opens to the right of the well instead of under it. */
+    placement?: 'bottom' | 'right'
+    /** Esc closed the picker. */
+    onescape?: () => void
+    /** The presets under the free picker, in palette order (a library's colours); absent, the default palette. */
+    palette?: readonly string[] | null
   }
 
   let {
@@ -37,7 +52,14 @@
     compact = false,
     mixed = false,
     mixedColors = [],
+    swatch = false,
+    hollow = false,
+    tile = false,
     oninput = () => {},
+    onclose = () => {},
+    placement = 'bottom',
+    onescape,
+    palette = null,
   }: Props = $props()
 
   const tooltipAction = useTooltipAction()
@@ -53,12 +75,22 @@
 
   // Controller for the color picker popup logic
   const picker = new ColorPickerState()
+  $effect(() => {
+    picker.placement = placement
+    picker.onescape = onescape ?? null
+  })
+  let wasOpen = false
+  $effect(() => {
+    const open = picker.isOpen
+    if (wasOpen && !open) onclose()
+    wasOpen = open
+  })
 
   // Ensure minimum width constraint is met
   const actualWidth = $derived(Math.max(35, width))
 
   // Determine if there's enough space to display the hex code
-  const showHexCode = $derived(actualWidth >= 100)
+  const showHexCode = $derived(!swatch && !tile && actualWidth >= 100)
 
   // Handle color picker input
   const handleColorInput = (newColor: string) => {
@@ -90,12 +122,16 @@
       type="button"
       class="color-preview"
       class:compact={compact}
+      class:swatch
+      class:tile
+      class:hollow={swatch && hollow && !mixed}
       onclick={() => picker.toggle()}
       aria-label={ariaLabel ?? (!showLabel ? label : undefined)}
       class:mixed={mixed && !stripes}
-      style:background-color={mixed ? 'var(--c-lightgrey)' : formatColorValue}
+      style:background-color={mixed ? 'var(--c-lightgrey)' : swatch && hollow ? 'transparent' : formatColorValue}
+      style:color={swatch && hollow && !mixed ? formatColorValue : undefined}
       style:background-image={stripes}
-      style:width="{actualWidth}px"
+      style:width={swatch || tile ? undefined : `${actualWidth}px`}
       bind:this={picker.triggerElement}
       use:tooltipAction={{
         content: `Mixed: ${mixedColors.length} colors. Picking a color applies it to all.`,
@@ -103,7 +139,9 @@
       }}
     >
       <!-- Stripes speak for themselves; the label is for the plain grey swatch. -->
-      {#if mixed && !stripes}
+      {#if tile}
+        <Pencil size={15} strokeWidth={2} color={contrastTextColor} aria-hidden="true" />
+      {:else if mixed && !stripes && !swatch}
         <span class="color-value mixed-label">Mixed</span>
       {:else if !mixed && showHexCode}
         <span class="color-value" style:color={contrastTextColor}>
@@ -123,7 +161,11 @@
         in:fade={{ duration: 100 }}
         out:fade={{ duration: 100 }}
       >
-        <ColorPicker {value} oninput={handleColorInput} />
+        {#if palette}
+          <ColorPicker {value} oninput={handleColorInput} palette={[...palette]} />
+        {:else}
+          <ColorPicker {value} oninput={handleColorInput} />
+        {/if}
       </div>
     {/if}
   </div>
@@ -164,6 +206,42 @@
 
   .color-preview.compact:hover {
     box-shadow: inset 0 0 0 1px var(--c-well-edge-strong);
+  }
+
+  .color-preview.swatch {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-black) 14%, transparent);
+  }
+
+  /* A page's colour: 36 px, the name's height, the pencil drawn in a colour that reads on it. */
+  .color-preview.tile {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--rounded-md);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-black) 14%, transparent);
+  }
+  .color-preview.tile:hover {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--c-black) 14%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--c-black) 10%, transparent);
+  }
+
+  .color-preview.swatch.hollow {
+    border: 2px dotted currentColor;
+    border-radius: 50%;
+    box-shadow: none;
+  }
+
+  .color-preview.swatch:hover {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--c-black) 14%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--c-black) 8%, transparent);
   }
 
   .color-preview:focus-visible {

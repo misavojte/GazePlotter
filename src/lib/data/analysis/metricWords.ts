@@ -5,7 +5,7 @@
  *                        [window <n>ms|<n>fix [step <n>ms|<n>fix]] [across mean|sum] [label <text>]
  *
  *   metric medianFixation = fixationDuration of any fixation stat median across mean
- *   metric switches = transitionCount mode=visit skip_no_aoi=false of total sum excluding self-transitions across sum
+ *   metric switches = transitionCount mode=visit no_aoi=keep of total sum excluding self-transitions across sum
  *   metric logoDwell = absoluteTime of aoi Logo stat mean across mean
  *
  * The scope words are the app's own labels for a projection ("any fixation",
@@ -23,7 +23,7 @@
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { effectiveReduction } from '$lib/metrics/core/aggregation'
 import { soundReductions } from '$lib/metrics/core/measurement'
-import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
+import { RETIRED_PARAMS, SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import {
   MATRIX_REDUCERS,
   identityFor,
@@ -34,7 +34,7 @@ import {
   type LeafProjection,
   type Projection,
 } from '$lib/metrics/core/projection'
-import { recipeSupports } from '$lib/metrics/core/validation'
+import { leafRuledOutBy, recipeSupports } from '$lib/metrics/core/validation'
 import { createMetricInstance, type MetricInstance } from '$lib/metrics/instances'
 import { acceptedProjections, didYouMean, type AnalysisInput } from './analysis'
 import { quote, quoted, type Tok } from './words'
@@ -178,7 +178,7 @@ const scopeError = (baseId: string, got: string) => {
 function baseShapeWord(baseId: string): string {
   const shape = getRecipe(baseId)?.rawShape ?? ''
   return (
-    { 'aoi-vector': 'AOI', 'aoi-pair-matrix': 'AOI pair', 'category-vector': 'eye-movement type', 'event-vector': 'event channel', scalar: 'trial', 'participant-pair-matrix': 'participant pair' } as Record<string, string>
+    { 'aoi-vector': 'AOI', 'aoi-pair-matrix': 'AOI pair', 'category-vector': 'eye-movement type', 'event-vector': 'event', scalar: 'recording', 'participant-pair-matrix': 'participant pair' } as Record<string, string>
   )[shape] ?? shape
 }
 
@@ -237,7 +237,7 @@ function parseScope(toks: Tok[], at: number, baseId: string): { leaf: LeafProjec
           return `${t.text} is a keyword: write the name in quotes, ${form.phrase.join(' ')} '${t.text}'`
         // A position would point at another AOI after a merge, or on files that list AOIs in another order, and say nothing.
         if (slot.as === 'aoi' && !t.quoted && /^#\d+$/.test(t.text))
-          return `${t.text} is a position, and positions change when AOIs are merged or files are replayed: name the AOI (or write '${t.text}' for an AOI of that name)`
+          return `${t.text} is a position, and positions change when AOIs are joined or files are replayed: name the AOI (or write '${t.text}' for an AOI of that name)`
         leaf[slot.field] = slot.as === 'text' ? t.text : { by: 'name', name: t.text }
       }
       i++
@@ -277,6 +277,16 @@ export function parseMetric(input: Tok[]): ParsedMetric {
     const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(toks[i].text)
     if (!m) return { error: `${toks[i].text}: expected name=value (a parameter of ${baseId}), or one of ${CLAUSES.filter(c => c !== 'step').join(', ')}` }
     const def = meta.params.find(p => p.id === m[1])
+    const retired = RETIRED_PARAMS[m[1]]
+    const now = retired && !def ? meta.params.find(p => p.id === retired.now) : undefined
+    if (retired && now) {
+      const value = retired.values[m[2]]
+      return {
+        error: value
+          ? `${m[1]}=${m[2]} is now written ${now.id}=${value}`
+          : `${m[1]} is now written ${now.id}${now.options ? ` (one of ${now.options.map(o => o.value).join(', ')})` : ''}`,
+      }
+    }
     if (!def) return { error: `no parameter ${m[1]} (it has ${meta.params.map(p => p.id).join(', ') || 'none'})` }
     if (def.type === 'boolean' && m[2] !== 'true' && m[2] !== 'false') return { error: `${m[1]} is true or false, not ${m[2]}` }
     if (def.type === 'integer' || def.type === 'number') {
@@ -394,6 +404,10 @@ export function parseMetric(input: Tok[]): ParsedMetric {
           `help metrics ${baseId} lists them`,
       }
   }
+  // A switch that is on may rule a scope out (`ParamDef.whenOn`).
+  const ruledOut = leaf && leafRuledOutBy(recipe.params, leaf.kind, params)
+  if (leaf && ruledOut)
+    return { error: `of ${printScope(leaf)?.join(' ') ?? leaf.kind} does not apply to ${baseId} with ${ruledOut.id}=true: help metrics ${baseId} says what each parameter rules out` }
   let projection: Projection | undefined = leaf
   if (window) {
     projection = inWindow(leaf ?? identityFor(recipe.rawShape), window)

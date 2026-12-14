@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte'
-  import { fade } from 'svelte/transition'
+  import { onDestroy, untrack, type Snippet } from 'svelte'
   import { IndicatorEmpty, IndicatorLoading } from './'
+  import { loadingProgress } from './loadingProgress'
   import Grid from './grid/Grid.svelte'
   import { getGazePlotterSession } from '$lib/session'
   import WorkspaceControls from './controls/WorkspaceControls.svelte'
@@ -29,12 +29,12 @@
     gridGestureAction,
     itemIdsTouchedByMarquee,
   } from './grid/interaction'
-  import type { WorkspaceCamera, GridBounds } from './camera.svelte'
-  import { cameraTouchAction, cameraWheelAction } from './cameraGestures'
+  import type { Camera } from '$lib/shared/camera/camera.svelte'
+  import type { Bounds } from '$lib/shared/camera/core'
+  import { enterLayout, openLayout, zoomToSelection } from './camera'
   import { FileDropTarget } from './fileDrop.svelte'
   import {
     isTextEntryTarget,
-    MODIFIER_LABEL,
     resolveWorkspaceShortcut,
     shortcutLabel,
   } from './keys'
@@ -43,11 +43,15 @@
   interface Props {
     onWorkspaceCommandChain: (command: WorkspaceCommandChain) => void
     /** The view onto the grid; owned by GazePlotter so hosts can drive it. */
-    camera: WorkspaceCamera
+    camera: Camera
     /** How the wheel and one finger behave (see GazePlotter). */
     gestures?: 'cooperative' | 'canvas'
     /** Show the built-in floating controls (see GazePlotter). */
     controls?: boolean
+    /** The host's island before the controls (see GazePlotter). */
+    lead?: Snippet
+    /** The host's bottom-left line (see GazePlotter). */
+    corner?: Snippet
   }
 
   const {
@@ -55,6 +59,8 @@
     camera,
     gestures = 'cooperative',
     controls = true,
+    lead,
+    corner,
   }: Props = $props()
   const session = getGazePlotterSession()
   const { engine, ingest, grid, workspace, modalState } = session
@@ -63,7 +69,6 @@
   // Single upload owner: the drag-drop handler below and the click entry
   // points (the host's import trigger, the empty-state button) all feed
   // ingest.
-  const triggerUpload = () => ingest.openAndLoadFiles()
 
   function handleWorkspaceBackgroundClick(event: MouseEvent): void {
     // Clicking anywhere in the workspace that isn't a grid item deselects
@@ -105,7 +110,7 @@
   // canvases that declare their own drag keep their pointer semantics.
   // The middle button pans from anywhere, plots included, like a design
   // canvas. Touch never drag-pans here: one finger scrolls the page, and
-  // two-finger pan and pinch are the frame's own (cameraTouchAction).
+  // two-finger pan and pinch are the frame's own (cameraSurface).
   const MIDDLE_BUTTON = 1
   function shouldStartPan(event: PointerEvent): boolean {
     if (event.pointerType === 'touch') return false
@@ -151,7 +156,9 @@
 
   // "No grid on screen": ingest owns this state, and it is read straight from
   // there. A mirror on GridState would lag it by a flush for no other reader.
-  const isLoading = $derived(ingest.isLoading)
+  /** Plots cannot draw while data loads or the study's eye movements are classified: the loading card stands in for them. */
+  const isLoading = $derived(ingest.isLoading || engine.classifyProgress !== null)
+  const loading = $derived(loadingProgress(ingest, engine.classifyProgress))
   const hasGrid = $derived(!grid.isEmpty && !isLoading)
 
   let workspaceContainer: HTMLElement | null = $state(null)
@@ -186,12 +193,12 @@
           { isDivider: true as const },
           {
             label: 'Select all plots',
-            shortcut: shortcutLabel('select-all'),
+            aside: shortcutLabel('select-all'),
             onAction: () => grid.setSelection(grid.items.map(item => item.id)),
           },
           {
             label: 'Zoom to fit',
-            shortcut: shortcutLabel('zoom-fit'),
+            aside: shortcutLabel('zoom-fit'),
             icon: Scan,
             onAction: () => camera.fit(),
           },
@@ -218,7 +225,7 @@
 
   // The layout's extent in grid px (live previews included, so a dragged
   // plot can pull the view with it): the camera's soft wall and "fit" use it.
-  const contentBounds = $derived<GridBounds | null>(
+  const contentBounds = $derived<Bounds | null>(
     gridBoundsOf(positionsWithPreview, gridConfig)
   )
 
@@ -243,14 +250,10 @@
   $effect(() => {
     if (!gridSurface) return
     untrack(() => {
-      if (entrance) camera.enter()
-      else camera.open()
+      if (entrance) enterLayout(camera, contentBounds)
+      else openLayout(camera, contentBounds)
       entrance = false
     })
-  })
-
-  $effect(() => {
-    camera.setFrame(workspaceContainer)
   })
 
   // A layout shift (a plot dropped past the origin, or its undo) moves every
@@ -264,28 +267,11 @@
     )
   }
 
-  const isFrameTarget = (target: Node) =>
-    !!workspaceContainer?.contains(target)
-
-  // Canvas-first: one finger pans the canvas, the way it moves a map. With
+  // Canvas-first: one finger and the wheel pan the canvas, the way they move a map. With
   // nothing loaded there is nothing to pan.
   const touchPanTarget = $derived(
     gestures === 'canvas' && hasGrid ? canTouchPan : null
   )
-
-  // Cooperative gestures: a plain wheel scrolls the page, so say how to zoom
-  // instead, as an embedded map does.
-  let wheelHintVisible = $state(false)
-  let wheelHintTimer: ReturnType<typeof setTimeout> | undefined
-  function showWheelHint(event: WheelEvent): void {
-    if (grid.isEmpty || isLoading) return
-    if (!workspaceContainer?.contains(event.target as Node)) return
-    // Sideways wheels (Shift+wheel, horizontal swipes) are not page scrolls.
-    if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return
-    wheelHintVisible = true
-    clearTimeout(wheelHintTimer)
-    wheelHintTimer = setTimeout(() => (wheelHintVisible = false), 1200)
-  }
 
   $effect(() => {
     workspace.setCommandListener(command => {
@@ -300,24 +286,28 @@
 
   onDestroy(() => {
     interaction.cancel()
-    clearTimeout(wheelHintTimer)
   })
 
   // ---------------------------------------------------
   // Keyboard Shortcuts (Global)
   // ---------------------------------------------------
 
-  // History acts on the grid, so it waits for the screen that shows it: the
-  // load replaces grid and history, a modal is in front, a field owns its own
-  // undo. Zoom answers always — it is the workspace's own state, and skipping
-  // its `preventDefault` would hand Ctrl+-/0 to the browser's page zoom.
-  const canEditHistory = $derived(!isLoading && !modalState.activeModal)
+  // Shift+1 is a bare key: it waits while a load runs or a dialog is in front.
+  // The zoom chords answer always: they act on the workspace's own state, and
+  // skipping their `preventDefault` would hand Ctrl+-/0 to the page zoom.
+  const fitKey = $derived(!isLoading && !modalState.blocksShortcuts)
 
   function handleGlobalKeydown(event: KeyboardEvent): void {
+    // Undo and Redo go to the history router, which acts on the surface in
+    // front (the workspace, or a library in its dialog) and leaves a focused
+    // text or number field its own typing undo.
+    if (workspace.router.key(event)) return
     const shortcut = resolveWorkspaceShortcut(event)
     // Saving and opening are the session's (GazePlotter.svelte), selection the grid's.
     if (
       shortcut === null ||
+      shortcut === 'undo' ||
+      shortcut === 'redo' ||
       shortcut === 'save' ||
       shortcut === 'save-as' ||
       shortcut === 'open' ||
@@ -329,19 +319,15 @@
     )
       return
 
-    if (shortcut === 'zoom-fit') {
-      // A bare key, unlike the chords below: a field or a modal keeps it.
-      if (!canEditHistory || isTextEntryTarget(event)) return
-      event.preventDefault()
-      camera.fit()
-      return
-    }
+    // A library's dialog sits in front: the workspace's keys wait.
+    if (session.prepare.isOpen) return
 
-    if (shortcut === 'undo' || shortcut === 'redo') {
-      if (!canEditHistory || isTextEntryTarget(event)) return
+    if (shortcut === 'zoom-fit' || shortcut === 'zoom-selection') {
+      // A bare key, unlike the chords below: a field or a modal keeps it.
+      if (!fitKey || isTextEntryTarget(event)) return
       event.preventDefault()
-      if (shortcut === 'undo') workspace.undo()
-      else workspace.redo()
+      if (shortcut === 'zoom-fit') camera.fit()
+      else zoomToSelection(grid, camera)
       return
     }
 
@@ -357,11 +343,6 @@
       document.removeEventListener('keydown', handleGlobalKeydown)
     }
   })
-
-  async function handleDrop(event: DragEvent): Promise<void> {
-    const files = fileDrop.drop(event)
-    if (files) await ingest.loadFiles(files)
-  }
 
   const styleProps = $derived(
     `--min-workspace-height: ${MIN_WORKSPACE_HEIGHT}px; --sticky-banner-height: ${stickyBanner.height}px;`
@@ -387,21 +368,8 @@
   </div>
 {/snippet}
 
-<div
-  class="workspace-wrapper"
-  style={styleProps}
-  use:cameraWheelAction={{
-    camera,
-    // Canvas-first: a plain wheel over the frame pans (never over the pane,
-    // which scrolls its own settings). Cooperative: the page keeps it.
-    panTarget: gestures === 'canvas' ? isFrameTarget : null,
-    onPlainWheel: showWheelHint,
-  }}
->
+<div class="workspace-wrapper" style={styleProps}>
   <div class="workspace-body">
-    {#if controls && !responsive.isMobile}
-      <WorkspaceControls {camera} />
-    {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
@@ -412,7 +380,7 @@
       ondragenter={fileDrop.enter}
       ondragover={fileDrop.over}
       ondragleave={fileDrop.leave}
-      ondrop={handleDrop}
+      ondrop={fileDrop.drop}
       onclick={handleWorkspaceBackgroundClick}
       oncontextmenucapture={noteMenuCell}
       use:contextMenuAction={{
@@ -420,7 +388,11 @@
         items: canvasMenuItems,
         disabled: isLoading || !engine.hasValidData || responsive.isMobile,
       }}
-      use:cameraTouchAction={{ camera, panTarget: touchPanTarget }}
+      {@attach camera.surface({
+        // The grid's drag controller pans; canvas-first adds one finger and the plain wheel.
+        pan: false,
+        panTarget: touchPanTarget,
+      })}
       onmousedown={event => {
         // The browser's middle-click autoscroll would fight the pan.
         if (hasGrid && event.button === MIDDLE_BUTTON) event.preventDefault()
@@ -456,9 +428,9 @@
              centred at inset 0, and there are no plots here to preserve. -->
         {@render dropHint()}
       {:else if grid.isEmpty && !isLoading}
-        <IndicatorEmpty onUpload={triggerUpload} />
+        <IndicatorEmpty />
       {:else if isLoading}
-        <IndicatorLoading />
+        <IndicatorLoading progress={loading} />
       {:else}
         <!-- Lives with the grid it points into, so no branch can strand it.
              Outside .zoom-surface: a transformed ancestor would become the
@@ -471,7 +443,7 @@
         <div
           class="grid-surface"
           bind:this={gridSurface}
-          style="transform: translate({screenX}px, {screenY}px) scale({camera.zoom}); width: {gridWidth}px; height: {gridHeight}px;"
+          style="transform: translate({screenX}px, {screenY}px) scale({camera.zoom}); width: {gridWidth}px; height: {gridHeight}px; --board-zoom: {camera.zoom};"
         >
           <Grid
             gridItems={grid.items}
@@ -484,12 +456,6 @@
             {camera}
           />
         </div>
-        {#if wheelHintVisible}
-          <div class="wheel-hint" transition:fade={{ duration: 150 }}>
-            Hold {MODIFIER_LABEL} and scroll to zoom, or press {shortcutLabel('zoom-fit')} to
-            fit all plots. Drag empty space to move around.
-          </div>
-        {/if}
         <!-- Overlays the plots, never replaces them: dragging a file across
              the way must not unmount every canvas and lose the view. -->
         {#if dropOffered}
@@ -498,7 +464,24 @@
       {/if}
     </div>
 
-    <Pane />
+    <!-- The chrome floats over the field, as in a map: the bar at the top
+         left, the credits in the bottom-left corner, the pane over the
+         right edge. The camera keeps the plots clear of it (its insets). -->
+    {#if lead || (controls && !responsive.isMobile)}
+      <div class="float bar" data-block-select data-panel>
+        {@render lead?.()}
+        {#if controls && !responsive.isMobile}
+          <WorkspaceControls {camera} />
+        {/if}
+      </div>
+    {/if}
+    {#if corner && !responsive.isMobile}
+      <!-- As wide as the field left of the pane: the credits drop pieces by
+           the room they have (a container), never run under the pane. -->
+      <div class="float corner" data-panel style:right="{camera.insets.right - 24}px">{@render corner()}</div>
+    {/if}
+
+    <Pane {camera} />
   </div>
 
   {#if controls && responsive.isMobile}
@@ -538,14 +521,30 @@
     /* The frame never scrolls: the camera moves the grid inside it. */
     overflow: hidden;
     cursor: grab;
-    /* Halfway between white and the tint, so white plot bodies lift off it and
-       tinted headers still read; a breath darker toward the edges. */
-    background-color: color-mix(in srgb, var(--c-lightgrey) 50%, var(--c-white));
-    background-image: radial-gradient(
-      ellipse 120% 100% at 50% 35%,
-      color-mix(in srgb, var(--c-lightgrey) 50%, var(--c-white)) 55%,
-      color-mix(in srgb, var(--c-lightgrey) 85%, var(--c-white)) 100%
-    );
+    background-color: var(--c-canvas);
+    background-image: var(--bg-canvas);
+  }
+
+  /* Inert itself, so the field still pans between the islands; each
+     island takes pointer events back (pointer-events: auto). */
+  .float {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .bar {
+    top: 12px;
+    left: 12px;
+  }
+
+  .corner {
+    left: 0;
+    bottom: 0;
+    container-type: inline-size;
   }
 
   .grid-surface {
@@ -554,25 +553,6 @@
     left: 0;
     transform-origin: top left;
     will-change: transform;
-  }
-
-  .wheel-hint {
-    position: absolute;
-    left: 50%;
-    bottom: 24px;
-    transform: translateX(-50%);
-    z-index: 20;
-    padding: 8px 14px;
-    border-radius: var(--rounded-md);
-    background-color: color-mix(in srgb, var(--c-black) 85%, transparent);
-    color: var(--c-lightgrey);
-    font-size: var(--text-md);
-    /* One line where it fits, wrapped (never clipped) on a narrow canvas. */
-    width: max-content;
-    max-width: calc(100% - 32px);
-    box-sizing: border-box;
-    text-align: center;
-    pointer-events: none;
   }
 
   /* ---- drag-and-drop indicator ---- */

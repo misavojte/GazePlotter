@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
+import type { Evidence } from '$lib/data/evidence/types'
 import type { RawIngestPayload } from '$lib/data/types'
 import { makeDataType } from './helpers/dataTypeFixtures'
 
-// A .gazeplotter file stores stimuliCount, maxParticipants and the index
-// table as separate entries, and every reader loop is sized by them. A
-// damaged count used to hang the import for good; the validator now refuses
-// the file instead.
+// Every reader loop is sized by the evidence's row ranges and records. A
+// damaged range or a record pointing past the dataset would hang or crash
+// the import; the validator refuses the file instead.
 
-type Segments = ReturnType<typeof makeDataType>['segments']
-
-function payload(tamper: (segments: Segments) => void): RawIngestPayload {
+function payload(tamper: (evidence: Evidence) => void): RawIngestPayload {
   const data = makeDataType([
     [
       [
@@ -21,66 +19,49 @@ function payload(tamper: (segments: Segments) => void): RawIngestPayload {
     ],
     [[[0, 80, 0, 0]]],
   ])
-  tamper(data.segments)
-  return data as unknown as RawIngestPayload
+  tamper(data.evidence)
+  return { ...data }
 }
 
 const invalid = /Invalid workspace file/
 
-describe('workspace segment tables must agree with the stored counts', () => {
-  it('accepts buffers whose counts match the tables', () => {
+describe('workspace evidence tables must agree with their records', () => {
+  it('accepts evidence whose ranges match the rows', () => {
     expect(() => processAndValidateData(payload(() => {}))).not.toThrow()
   })
 
-  it('refuses a stimuliCount that does not size the index table', () => {
+  it('refuses row ranges that reach past the rows or run backwards', () => {
+    expect(() => processAndValidateData(payload(e => (e.segments.rowStart[1] = 4_000_000_000)))).toThrow(invalid)
     expect(() =>
       processAndValidateData(
-        payload(s => {
-          s.stimuliCount = 1_000_000_000
-        })
-      )
-    ).toThrow(invalid)
-    expect(() =>
-      processAndValidateData(
-        payload(s => {
-          s.maxParticipants = 3
-        })
-      )
-    ).toThrow(invalid)
-    expect(() =>
-      processAndValidateData(
-        payload(s => {
-          s.stimuliCount = 1.5
+        payload(e => {
+          e.segments.rowStart[1] = 2
+          e.segments.rowStart[2] = 1
         })
       )
     ).toThrow(invalid)
   })
 
-  it('refuses index ranges that reach past the segment buffer or run backwards', () => {
+  it('refuses a range table of another length than the recordings', () => {
+    expect(() => processAndValidateData(payload(e => (e.segments.rowStart = e.segments.rowStart.slice(0, 2))))).toThrow(invalid)
+  })
+
+  it('refuses a recording of a participant or stimulus the dataset has not', () => {
+    expect(() => processAndValidateData(payload(e => (e.recordings[0].participant = 9)))).toThrow(invalid)
+    expect(() => processAndValidateData(payload(e => (e.recordings[0].sections[0].stimulus = 9)))).toThrow(invalid)
+  })
+
+  it('refuses two recordings of one participant on one stimulus', () => {
     expect(() =>
       processAndValidateData(
-        payload(s => {
-          s.indexTable[1] = 4_000_000_000
-        })
-      )
-    ).toThrow(invalid)
-    expect(() =>
-      processAndValidateData(
-        payload(s => {
-          s.indexTable[0] = 2
-          s.indexTable[1] = 1
+        payload(e => {
+          e.recordings[1].participant = 0
         })
       )
     ).toThrow(invalid)
   })
 
-  it('refuses a fixation index table of another size', () => {
-    expect(() =>
-      processAndValidateData(
-        payload(s => {
-          s.fixationIndexTable = new Uint32Array(2)
-        })
-      )
-    ).toThrow(invalid)
+  it('refuses columns of another length than the rows', () => {
+    expect(() => processAndValidateData(payload(e => (e.segments.category = new Uint32Array(1))))).toThrow(invalid)
   })
 })

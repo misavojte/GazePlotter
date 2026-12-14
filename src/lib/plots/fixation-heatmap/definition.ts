@@ -1,7 +1,7 @@
 import { deriveFixationHeatmapView, heatmapUnit, type FixationHeatmapView } from './core/view'
 import { autoRadiusFor } from '$lib/metrics/core/fixationDensity'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
-import { formatGaze, stimulusParticipantsSubtitle } from '$lib/plots/shared'
+import { formatGaze, stimulusParticipantsGazeSubtitle } from '$lib/plots/shared'
 import { paletteScale } from '$lib/color/scale'
 import { stimulusBackgroundField } from '$lib/plots/shared/stimulusBackground'
 import { playbackPaneFields } from '$lib/plots/shared/playbackFields'
@@ -25,22 +25,12 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
   keywords: 'heat map attention map opacity map density',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participants',
     {
       key: 'fixationHeatmap:method',
       title: 'Method',
       stage: 'calculation',
-      // Doubles as the reportable one-liner: what was accumulated, how, with
-      // which kernel, naming the radius actually used so it can be reproduced.
-      summary: ctx => {
-        const method = ctx.common(s => {
-          const h = s as FixationHeatmapPlotSettings
-          const auto = autoRadiusFor(ctx.engine, h.stimulusId ?? 0)
-          const radius = h.radius > 0 ? `R = ${formatGaze(h.radius)}` : auto === null ? 'R auto' : `R = ${formatGaze(auto)} (auto)`
-          return `${h.accumulate === 'count' ? 'Count' : 'Duration'}, ${h.normalization === 'mean' ? 'mean' : 'share'} per participant, ${radius}`
-        })
-        return method.mixed ? 'Mixed (varies)' : method.value
-      },
       fields: [
         {
           kind: 'enum',
@@ -105,7 +95,6 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
               detail: 'A mask over the stimulus that clears where people looked',
             },
           ],
-          summary: true,
         },
         {
           kind: 'color',
@@ -157,7 +146,6 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
         ...playbackPaneFields,
       ],
     },
-    'timelineRange',
   ],
   view: { deriveView: deriveFixationHeatmapView },
   // A cell's set is "who looked HERE", meaningless on another stimulus.
@@ -175,7 +163,7 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     },
   ],
   playback: true,
-  getSubtitle: stimulusParticipantsSubtitle,
+  getSubtitle: stimulusParticipantsGazeSubtitle,
   // A Scale max is typed in the map's unit; when the unit changes it no longer
   // means anything (5000 ms as a count blanks the map), so it returns to Auto.
   onCommand: (command, item, _engine, dispatch): void => {
@@ -208,5 +196,5 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
     playbackSpeed: 1,
   }),
   size: { min: { w: 12, h: 10 }, w: 16, h: 13 },
-  requireCapabilities: ['segmented', 'spatial'],
+  requires: ['eyeMovements', 'gazePositions'],
 })

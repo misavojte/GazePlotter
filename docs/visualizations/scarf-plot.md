@@ -23,10 +23,10 @@ In eye-tracking research, a scarf plot (also called a sequence chart) shows whic
 
 - **Rows**: one per participant, labeled on the left.
 - **Horizontal axis**: elapsed time in milliseconds. *Relative* and *Ordinal* modes change it, see [Timeline mode](#visualization).
-- **Tall bands**: fixations, colored by AOI. *No AOI* (gray) is a fixation outside every AOI.
+- **Tall bands**: fixations, colored by AOI. A fixation in no AOI is *No AOI* (light gray by default), or *Outside the stimulus* (dark gray) when it lies off the picture or video; see [No AOI, Outside the stimulus and No gaze position](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position). A fixation without a gaze position where an AOI outline needs one is not drawn.
 - **Thin lines**: the other eye-movement types, such as saccades and *EyesNotFound*, each in its own shade of gray.
 - **Empty space**: no data for that time.
-- **Legend**: grouped into **Fixations** (one entry per AOI), **Non-fixations**, and **Event channels**. A time range set in the pane is noted in the axis title, for example *t ≤ 20087 ms*.
+- **Legend**: grouped into **Fixations** (every shown AOI, then No AOI and Outside the stimulus), **Non-fixations**, and **Event channels**. Apart from the AOIs, it lists only what some row draws within the time range. Scarf Plots of the same card width and timeline mode, with the range on Auto, share one timeline end and list the same items: those any of them draws. A time range set in the pane is noted in the axis title, for example *t ≤ 20087 ms*.
 
 ## Add a Scarf Plot
 
@@ -46,8 +46,9 @@ Choose the stimulus to analyze. Each stimulus has its own set of AOIs.
 
 ### Participants
 Filter the eye-tracking data by a participant selection.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Visualization
 Configure the timeline representation mode.
@@ -58,18 +59,15 @@ Configure the timeline representation mode.
 
 ### Time range / Ordinal range
 Defines temporal or index boundaries. The section follows the active timeline mode:
-- *Absolute* or *Relative*: **Time range**:
-  - **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-  - **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-  - **Locked on the event**: with an event at the start on the *Absolute* timeline, time 0 of the x-axis is that event, and each row is drawn from its own participant's onset, so all rows line up on it; the axis title says so, for example *Time from Task start / ms*. Each row ends at its own end of the range. On the *Relative* timeline each row's 0 to 100 % is its own window. Dragging to pan, linked hovering and the shared timeline end pause while the plot is locked.
-  - A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. When nobody has a window, the plot says so instead.
-- *Ordinal*: **Ordinal range**, with **Start** and **End (0 = Auto)** limiting sequence start and end fixation indices. Events do not bound an ordinal range.
+- *Absolute* or *Relative*: **Time range**, described under [Time range](/docs/visualizations/#time-range).
+  - The x-axis counts from Start: with an event at Start on the *Absolute* timeline, time 0 is that event, and each row is drawn from its own participant's Start, so all rows line up on it; the axis title says so, for example *Time from Task start / ms*. Each row ends at its own end of the range. On the *Relative* timeline each row's 0 to 100 % is its own range. Dragging to pan, linked hovering and the shared timeline end pause while the axis counts from an event.
+- *Ordinal*: **Ordinal range**, with **Start** and **End** (empty is *Auto*) limiting sequence start and end fixation indices. Events do not bound an ordinal range.
 
 ### Areas of Interest
 Narrows which AOIs this plot ranges over.
-- **AOI selection**: A dropdown containing *All* and saved AOI selections; AOIs outside the picked selection count as no-AOI in this plot.
-- **Hide No AOI data**: Leaves fixations outside every AOI undrawn and drops *No AOI* from the legend.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, merges, and selections.
+- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
+  - **AOIs only**: Leaves fixations in no AOI undrawn and drops *No AOI* and *Outside the stimulus* from the legend.
+- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
 
 ### Eye movements
 Narrows which eye-movement types this plot draws. Fixation is one of them: a selection without it hides the fixation layer (the tall AOI bands).
@@ -78,7 +76,7 @@ Narrows which eye-movement types this plot draws. Fixation is one of them: a sel
 
 ### Events
 Narrows which event channels this plot draws under each row, in *Absolute* and *Relative* modes, whenever the stimulus has event data.
-- **Event selection**: A dropdown containing *All* and the saved event selections (matched by displayed channel name, portable across stimuli). The library ships *No events*, which holds no channels, so picking it hides the event strips.
+- **Included**: A dropdown containing *All* and the saved event selections (matched by displayed channel name, portable across stimuli). The library ships *No events*, which holds no channels, so picking it hides the event strips.
 - **Edit events & selections**: Opens the [Event Library](/docs/workspace/event-library/) to customize event names, colors, ordering, and selections.
 
 ### Export
@@ -88,15 +86,19 @@ Located at the bottom of the Pane:
 
 ## Interactivity
 
-- **Sequence details**: Hovering over any fixation, saccade, or event strip displays a tooltip with details (e.g. duration, start/end times, and AOI or event name).
-- **Highlighting**: Hovering over a category (fixation, saccade, or specific AOI/event channel) in the legend temporarily highlights all matching segments across all participants and dims the rest. Clicking a legend category toggles a persistent highlight. With several plots selected, the click sets the same highlight in every selected Scarf Plot, [AOI Timeline](/docs/visualizations/aoi-timeline), [Transition Matrix](/docs/visualizations/transition-matrix), and the [AOI](/docs/visualizations/aoi-comparison), [Event](/docs/visualizations/event-comparison) and [Eye-movement](/docs/visualizations/eye-movement-comparison) Comparison that shows it; AOIs, No AOI and event channels only carry over to plots on the same stimulus.
+- **Sequence details**: Hovering over any fixation, saccade, or event strip displays a tooltip with details (e.g. duration, start/end times, and AOI or event name). A fixation names the AOIs of the plot's AOI selection it falls in, as its band draws them, or *No AOI* or *Outside the stimulus*.
+- **Highlighting**: Hovering over a category (fixation, saccade, or specific AOI/event channel) in the legend temporarily highlights all matching segments across all participants and dims the rest. Clicking a legend category toggles a persistent highlight. With several plots selected, the click sets the same highlight in every selected Scarf Plot, [AOI Timeline](/docs/visualizations/aoi-timeline), [Transition Matrix](/docs/visualizations/transition-matrix), and the [AOI](/docs/visualizations/aoi-comparison), [Event](/docs/visualizations/event-comparison) and [Eye-movement](/docs/visualizations/eye-movement-comparison) Comparison that shows it; AOIs, No AOI, Outside the stimulus and event channels only carry over to plots on the same stimulus.
 - **Linked hovering**: The hovered moment and participant are marked in the other plots of the workspace, see [Linked Hovering Across Plots](/docs/visualizations/#linked-hovering-across-plots).
 
 ## Event Channels and Dynamic AOIs
 
-When the stimulus has [event data](/docs/upload-data/events/), such as the visibility intervals of dynamic AOIs in a video, each event channel runs as a colored strip under every participant's gaze row. Overlapping events stack into lanes, and a thin gray line divides participants. Event strips are drawn only in *Absolute* and *Relative* modes.
+When the stimulus has [event data](/docs/upload-data/events/), such as task markers or clicks, each event channel runs as a colored strip under every participant's gaze row. Overlapping events stack into lanes, and a thin gray line divides participants. Event strips are drawn only in *Absolute* and *Relative* modes.
 
-![Scarf Plot of the Promo video stimulus with dynamic AOIs: the visibility interval of each AOI runs as an event channel strip under every participant row.](/docs/images/scarf-plot-events.webp)
+![Scarf Plot of the Promo video stimulus with dynamic AOIs: the span each AOI is shown runs as a strip under every participant row.](/docs/images/scarf-plot-events.webp)
+
+### When AOIs are shown
+
+On a video, an AOI whose outlines are hidden for part of some participant's video gets a strip of when it is shown, in its own color, under the legend group **Shown**. The spans come from the AOI's outlines on each participant's video, drawn in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) or read from an [AOI file](/docs/upload-data/smi-begaze#aoi-files). An AOI shown the whole time gets no strip, and neither does one counted by the marks in your file with no outline, since when it was shown is not known. Like event strips, they are drawn only in *Absolute* and *Relative* modes.
 
 ## Related
 

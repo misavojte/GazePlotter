@@ -12,7 +12,7 @@ import { clamp } from '$lib/shared/math'
 import { sampleRamp } from '$lib/color'
 import { bandIndex, paletteScale, resolveScale, type ColorScale } from '$lib/color/scale'
 import { percentileSorted } from '$lib/metrics/core/numeric'
-import { msText, windowRow } from '$lib/plots/shared/labels'
+import { msText, binRow } from '$lib/plots/shared/labels'
 import { toFixedMinus } from '$lib/shared/format'
 import {
   AXIS_CONFIG,
@@ -34,10 +34,7 @@ import {
 } from '$lib/plots/shared/canvasUtils'
 import { PLOT_BORDER_PX, PLOT_EDGE_PAD_TOP, PLOT_LEGEND_GAP } from '$lib/plots/shared/const'
 import { timeCursor } from '$lib/plots/shared/cursorMarks'
-import {
-  METRIC_MISSING_MESSAGE,
-  cannotFitPlaceholder,
-} from '$lib/plots/shared/drawCanvasPlaceholder'
+import { cannotFitPlaceholder } from '$lib/plots/shared/drawCanvasPlaceholder'
 import {
   resolveFrameLayout,
   trackOnlyHit,
@@ -57,11 +54,12 @@ import { timelineTicksFor } from '$lib/plots/shared/ticks'
 import {
   timelineDomain,
   intervalAt,
+  paintJoinTicks,
 } from '$lib/plots/shared/timelineUtils'
 import { rasterizeOverlayDensity, packOverlayDensity } from './overlayDensity'
 import type { EvolvingMetricsInput } from './view'
 import type { EvolvingMetricsResult, EvolvingMetricsWindow } from '../types'
-import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
+import { noRangePlaceholder } from '$lib/plots/shared/timeRange'
 
 /** The hovered instant, the pointer's pixel, and the row (heatmap) or nearest line (overlay). */
 export interface EvolvingMetricsHover {
@@ -227,11 +225,9 @@ function evolvingChrome(input: EvolvingMetricsInput, size: CanvasSize) {
     : null
 
   return {
-    placeholder: data.noMetric
-      ? METRIC_MISSING_MESSAGE
-      : data.participants.length === 0 && data.leftOut
-        ? noWindowPlaceholder(data.leftOut.reason)
-        : null,
+    placeholder:
+      data.refusal ??
+      (data.participants.length === 0 && data.leftOut ? noRangePlaceholder(data.leftOut.reason) : null),
     axes,
     gutters: gutters(isCompact ? participantIndexAxisWidth(participantCount) : undefined),
     gradientLegend,
@@ -297,9 +293,10 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
     }
   },
 
-  // Heatmap rows: names, or the index axis in compact mode.
+  // Heatmap rows: names, or the index axis in compact mode; joins on a covered axis.
   drawAboveAxes: (ctx, scene, frame) => {
     const n = scene.data.participants.length
+    if (n > 0 && scene.data.joins) paintJoinTicks(ctx, frame, scene.data.timeline, scene.data.joins)
     if (scene.overlay || n === 0 || frame.height <= 0) return
     ctx.save()
     drawParticipantRowAxis(
@@ -391,7 +388,7 @@ export const evolvingMetricsKit = defineKit<EvolvingMetricsInput, EvolvingMetric
         // The WINDOW, so the number matches the band drawn behind the pointer —
         // the paint span is narrower than the measurement and reading it as the
         // measurement understates it by up to windowSize/stepSize.
-        w ? windowRow(w.windowStartMs, w.windowEndMs) : { key: 'Time', value: msText(t) },
+        w ? binRow(w.windowStartMs, w.windowEndMs) : { key: 'Time', value: msText(t) },
         { key: data.yAxisLabel, value: w ? toFixedMinus(w.value, 2) : 'No data' },
       ],
       anchorX: mx,

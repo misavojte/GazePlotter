@@ -32,11 +32,12 @@ describe('AOI Stream Plot Transformer (Integration)', () => {
 
     const result = run(engine)
 
-    // Outside (No AOI) should be present since hideNoAoi is undefined (defaults to false)
-    expect(result.series).toHaveLength(3)
-    expect(result.series[0].label).toBe('AOI A')
-    expect(result.series[1].label).toBe('AOI B')
-    expect(result.series[2].label).toBe('Outside')
+    // Every AOI is a series. The No AOI entry ("Outside" in this fixture) is
+    // one the plot can draw, but it is a series only where some bin holds a
+    // value, and this fixture's windows hold none.
+    expect(result.series.map(s => s.label)).toEqual(['AOI A', 'AOI B'])
+    expect(result.entries.map(s => s.label)).toEqual(['Outside'])
+    expect(result.listed.size).toBe(0)
   })
 
   it('exposes the metric native unit so the bin tooltip can show real values (not a fabricated %)', () => {

@@ -24,6 +24,7 @@ import {
 import { alignToPixelCenter } from '$lib/plots/shared/canvasUtils'
 import { dimmedColor } from '$lib/color'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 // ============================================================================
 // TYPES
@@ -31,8 +32,8 @@ import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
 
 /** A single legend item */
 export interface LegendItem {
-  /** Unique identifier for click handling and highlighting */
-  identifier: string
+  /** The entity's highlight ref, for click handling and highlighting */
+  identifier: HighlightRef
   /** Display name shown next to the icon */
   name: string
   /** Color for the icon */
@@ -84,7 +85,7 @@ export interface LegendConfig {
 
 /** Pre-computed geometry for a single legend item */
 export interface LegendItemGeometry {
-  identifier: string
+  identifier: HighlightRef
   name: string
   color: string
   height: number
@@ -531,7 +532,7 @@ export function drawLegend(
   ctx: CanvasRenderingContext2D,
   geometry: LegendGeometry,
   config: LegendConfig,
-  highlightedIds: ReadonlySet<string> | readonly string[] | null = null
+  highlightedIds: ReadonlySet<HighlightRef> | readonly HighlightRef[] | null = null
 ): void {
   const {
     iconWidth,

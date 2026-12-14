@@ -21,6 +21,8 @@ import { STARTING_METRICS } from '../src/lib/metrics/startingMetrics'
 const UNSEEDED: Record<string, string> = {
   transitionDwellSum:
     'documented in its definition: transitionDwellMean is the conventional reading, raw totals are added by hand',
+  visibleTime:
+    'owner decision 2026-12-07: on most studies it equals Trial duration for every AOI; added by hand to check where TTFF from when the AOI is visible starts',
 }
 
 const seededBaseIds = (): Set<string> =>

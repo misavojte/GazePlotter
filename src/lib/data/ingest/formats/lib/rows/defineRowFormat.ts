@@ -7,6 +7,7 @@ import type { IngestContext } from '../../../kernel/context'
 import type { DatasetSink } from '../../../kernel/sink'
 import type { SourceProbe } from '../../../kernel/source'
 import type { ParseSettings } from '../../../types'
+import type { SuffixPair } from '$lib/data/events/intervals'
 import { RowParser } from './RowParser'
 import { LeadingRows, type RowScanFeed } from './rowScan'
 
@@ -15,7 +16,7 @@ import { LeadingRows, type RowScanFeed } from './rowScan'
  * Covers the constructor variance across vendors: most take
  * (header, delimiter, encoding); some add the file name (GazePoint, Ogama,
  * Varjo derive the stimulus from it); Tobii and BeGaze also take the answer
- * to their question, Tobii the raw header bytes.
+ * to their question, Tobii the raw header bytes and the sink.
  */
 export interface RowParserContext {
   header: string[]
@@ -23,16 +24,20 @@ export interface RowParserContext {
   fileName: string
   settings: ParseSettings
   answer: Answer | null
+  /** The import's sink, for a parser that writes device recordings (Tobii) rather than cells. */
+  sink: DatasetSink
 }
 
 export interface RowFormatSpec {
   ids: readonly string[]
   displayName: string
+  software: StreamFormatDefinition['software']
+  brings: StreamFormatDefinition['brings']
   detect(probe: SourceProbe): string | null
   columnDelimiter: string | ((probe: SourceProbe) => string)
   headerRowId?: number
   ask?: StreamFormatDefinition['ask']
-  emptyDatasetError?(answer: Answer | null): string | null
+  intervalMarkers?: SuffixPair
   createRowParser(ctx: RowParserContext): RowParser
 }
 
@@ -47,11 +52,13 @@ export function defineRowFormat(spec: RowFormatSpec): StreamFormatDefinition {
     kind: 'stream',
     ids: spec.ids,
     displayName: spec.displayName,
+    software: spec.software,
+    brings: spec.brings,
     detect: spec.detect,
     columnDelimiter: spec.columnDelimiter,
     headerRowId: spec.headerRowId,
     ask: spec.ask,
-    emptyDatasetError: spec.emptyDatasetError,
+    intervalMarkers: spec.intervalMarkers,
     read: (input, sink, ctx) => readRows(spec, input, sink, ctx),
   }
 }
@@ -82,19 +89,14 @@ async function readRows(
       fileName: opened.name,
       settings,
       answer,
+      sink,
     })
     // Bind once; the per-row call stays monomorphic (see DatasetSink).
     created.onSegment = sink.addSegmentBytes
     created.internCategory = sink.internCategory
     created.onEvent = event => sink.addEvent(event)
     created.onWarning = message => sink.addWarning(message)
-    created.onBeginProvisionalGroup = (stimulus, participant) =>
-      sink.beginProvisionalGroup(stimulus, participant)
-    created.onCommitProvisionalGroup = handle =>
-      sink.commitProvisionalGroup(handle)
-    created.onDropProvisionalGroup = handle => sink.dropProvisionalGroup(handle)
-    created.onRecordExclusion = (stimulus, participant, issues) =>
-      sink.recordExclusion(stimulus, participant, issues)
+    created.onDeclareAoi = (stimulus, aoi) => sink.declareAoi(stimulus, aoi)
     return created
   }
 
@@ -127,6 +129,8 @@ async function readRows(
       const chunk = value ?? new Uint8Array()
       processChunk(chunk, false)
       ctx.reportBytes(chunk.byteLength)
+      // A recording that ended in this chunk is encoding: read on only while few are.
+      await sink.samplesRoom()
     }
   }
 

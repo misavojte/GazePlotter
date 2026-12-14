@@ -9,7 +9,7 @@ defineTransitionMetric<Params>({
   description:
     'Per AOI pair (from → to): sum of pre-transition dwell times before each from → to transition. ' +
     'In fixation mode that\'s the duration of the single preceding fixation; in visit mode, the duration ' +
-    'of the preceding visit (consecutive same-AOI fixations merged).',
+    'of the preceding visit (consecutive fixations on one AOI taken together).',
   unit: 'ms',
   measurementClass: 'extensive',
   // Totals scale with the cohort; use transitionDwellMean for a mean.

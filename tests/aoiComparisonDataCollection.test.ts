@@ -4,7 +4,7 @@ import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { query, queryIndividualsAllSlots, type MetricInstance, type Scope } from '../src/lib/metrics'
 
 // Stimulus 1 has 2 AOIs (raw IDs 1 and 2)
-// Slot layout: 0=AOI1, 1=AOI2, 2=noAoi, 3=anyFixation
+// Slot layout: 0=AOI1, 1=AOI2, 2=noAoi, 3=outside, 4=anyFixation
 function createMockEngine(segments: number[][][][]) {
   return makeTestEngine(segments, {
     participants: Array.from({ length: 103 }, (_, i) => [`P${i}`, `P${i}`]),
@@ -17,8 +17,7 @@ function inst(baseId: string): MetricInstance {
   return { id: 't1', baseId, params: {}, label: '', projection: { kind: 'identity-aoi-vector' } }
 }
 
-const scope = (engine: DataEngine, participantId: number, tStart = 0, tEnd = 0): Scope =>
-  makeScope(engine, { participantId, timeStart: tStart, timeEnd: tEnd })
+const scope = (engine: DataEngine, participantId: number): Scope => makeScope(engine, { participantId })
 
 function values(result: ReturnType<typeof query>): readonly number[] {
   if (result.shape === 'aoi-vector') return result.values
@@ -47,8 +46,8 @@ describe('Metric definitions — segment data collection', () => {
     expect(result[1]).toBe(350)
     // slot 2 = noAoi: segment [300,350] → 50
     expect(result[2]).toBe(50)
-    // slot 3 = anyFixation: all fixation segments → 500
-    expect(result[3]).toBe(500)
+    // slot 4 = anyFixation: all fixation segments → 500
+    expect(result[4]).toBe(500)
   })
 
   it('fixationCount: counts fixations per AOI slot', () => {
@@ -65,7 +64,7 @@ describe('Metric definitions — segment data collection', () => {
     expect(result[0]).toBe(2) // AOI1: 2 fixations
     expect(result[1]).toBe(2) // AOI2: 2 fixations
     expect(result[2]).toBe(1) // noAoi: 1 fixation
-    expect(result[3]).toBe(4) // anyFixation: 4
+    expect(result[4]).toBe(4) // anyFixation: 4
   })
 
   it('visitCount: consecutive segments in same AOI count as one visit', () => {
@@ -120,7 +119,7 @@ describe('Metric definitions — segment data collection', () => {
 
     const result = values(query(inst('timeToFirstFixation'), scope(engine, 101)))
     expect(result[0]).toBe(50)  // AOI1 TTFF
-    expect(result[3]).toBe(50)  // anyFixation TTFF
+    expect(result[4]).toBe(50)  // anyFixation TTFF
   })
 
   it('timeToFirstFixation: noAoi fixation before AOI fixation', () => {
@@ -134,7 +133,7 @@ describe('Metric definitions — segment data collection', () => {
     const result = values(query(inst('timeToFirstFixation'), scope(engine, 101)))
     expect(result[2]).toBe(0)   // noAoi TTFF = 0
     expect(result[0]).toBe(50)  // AOI1 TTFF = 50
-    expect(result[3]).toBe(0)   // anyFixation TTFF = 0
+    expect(result[4]).toBe(0)   // anyFixation TTFF = 0
   })
 
   it('absoluteTime: returns zeros for participants with no data', () => {
@@ -146,7 +145,7 @@ describe('Metric definitions — segment data collection', () => {
     const result = values(query(inst('absoluteTime'), scope(engine, 101)))
     expect(result[0]).toBe(0)
     expect(result[1]).toBe(0)
-    expect(result[3]).toBe(0)
+    expect(result[4]).toBe(0)
   })
 
   it('timeToFirstFixation: returns NaN for participants with no data', () => {

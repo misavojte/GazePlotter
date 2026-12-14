@@ -1,6 +1,6 @@
 import './init'
 import { getMetric, getRecipe } from './core/defineMetric'
-import { resolveParams, paramToLabel } from './core/params'
+import { paramToLabel, RETIRED_PARAMS, storedParams } from './core/params'
 import {
   identityFor,
   inWindow,
@@ -16,6 +16,7 @@ import {
 import { STARTING_METRICS } from './startingMetrics'
 import { soundReductions, type GroupReduction } from './core/measurement'
 import { effectiveReduction, reductionLabel } from './core/aggregation'
+import { isRecord } from '$lib/data/fields'
 
 export type { Projection } from './core/projection'
 
@@ -42,7 +43,7 @@ export interface MetricInstance {
 /**
  * The single constructor — every creation path routes through here, so an
  * instance always carries resolved params, a valid projection, and a non-empty
- * label. Defaults: a UUID `id` (starters pass their slug), `resolveParams`
+ * label. Defaults: a UUID `id` (starters pass their slug), `storedParams`
  * over `params`, the recipe's identity leaf, `defaultInstanceLabel`.
  *
  * `null` when `baseId` names no registered recipe; callers handle the miss.
@@ -58,7 +59,7 @@ export function createMetricInstance(opts: {
   const recipe = getRecipe(opts.baseId)
   if (!recipe) return null
   const projection = opts.projection ?? identityFor(recipe.rawShape)
-  const params = resolveParams(recipe.params, opts.params) as Record<string, unknown>
+  const params = storedParams(recipe.params, opts.params)
   const label = opts.label?.trim() || defaultInstanceLabel(opts.baseId)
   return {
     id: opts.id ?? crypto.randomUUID(),
@@ -100,9 +101,6 @@ export function resolveInstance(
   if (id == null) return undefined
   return instances.find(i => i.id === id)
 }
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 type RawInstance = Record<string, unknown> & { baseId: string; projection: Projection }
 
@@ -169,6 +167,28 @@ export function carrySummaryStatistic(inst: unknown): unknown {
     params,
     projection: inWindow(next, windowOf(proj)),
   }
+}
+
+/**
+ * Load-time normalization: a retired parameter ({@link RETIRED_PARAMS})
+ * becomes the one that replaced it, then drops again where it equals the
+ * recipe's default, the form a fresh instance stores. Each retired value's old
+ * default maps to its family's default, so a migrated instance computes what
+ * it did. Idempotent. Raw untyped JSON.
+ */
+export function carryNoAoiParam(inst: unknown): unknown {
+  if (!isRecord(inst) || !isRecord(inst.params)) return inst
+  const recipe = getRecipe(String(inst.baseId))
+  const retired = Object.keys(inst.params).filter(key => Object.hasOwn(RETIRED_PARAMS, key))
+  if (!recipe || retired.length === 0) return inst
+  const params: Record<string, unknown> = { ...inst.params }
+  for (const key of retired) {
+    const { now, values } = RETIRED_PARAMS[key]
+    const value = String(params[key])
+    delete params[key]
+    if (Object.hasOwn(values, value)) params[now] = values[value]
+  }
+  return { ...inst, params: storedParams(recipe.params, params) }
 }
 
 // ─── Label / readout helpers ─────────────────────────────────────────────────
@@ -276,18 +296,41 @@ export function instanceReadout(
 }
 
 /**
- * The one-line DETAIL text under an instance's name: unit, chips, projection.
- * The projection is suppressed when the user's own label already contains it —
- * renaming to "Dwell · One AOI" must not print "One AOI" twice. That echo rule
- * lives here so the pane selector and the library card cannot disagree.
+ * Qualifiers joined the one way the app prints them: semicolons, blanks
+ * dropped. A projection readout joins its own parts with a mid-dot
+ * ("max across AOIs, 500 ms bins"); here each part is a qualifier of its
+ * own, so no mid-dot reaches the screen. Plot labels wrap the same join in
+ * their parenthetical (`withQualifiers`).
+ */
+export function joinQualifiers(
+  qualifiers: readonly (string | null | undefined | false)[],
+): string {
+  return qualifiers
+    .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    .flatMap(q => q.split(' · '))
+    .join('; ')
+}
+
+/**
+ * Everything derived that shapes an instance beyond its name: params,
+ * summary statistic, reduction, projection. The projection is suppressed when
+ * the user's own label already contains it: renaming to "Dwell, One AOI" must
+ * not print "One AOI" twice. That echo rule lives here so the pane selector
+ * and the library card cannot disagree. The unit is not among them.
  *
- * The SHARED composition, not the only one — the export modal orders and
+ * The SHARED composition, not the only one: the export modal orders and
  * filters differently on purpose.
  */
-export function instanceDetailLine(instance: MetricInstance): string {
-  const unit = getMetric(instance.baseId)?.meta.unit ?? ''
+export function instanceQualifiers(instance: MetricInstance): string[] {
   const projection = formatProjectionReadout(instance)
   const shown = projection && !instance.label.includes(projection) ? projection : null
-  return [unit, ...instanceReadout(instance), shown].filter(Boolean).join(' · ')
+  return shown ? [...instanceReadout(instance), shown] : instanceReadout(instance)
+}
+
+/** The one-line DETAIL text under an instance's name in a list: its unit,
+ *  then its qualifiers. */
+export function instanceDetailLine(instance: MetricInstance): string {
+  const unit = getMetric(instance.baseId)?.meta.unit ?? ''
+  return joinQualifiers([unit, ...instanceQualifiers(instance)])
 }
 

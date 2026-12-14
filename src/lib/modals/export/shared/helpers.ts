@@ -1,17 +1,8 @@
-import type { DecimalSeparator } from '$lib/data/export'
+import type { DecimalSeparator } from '$lib/data/export/encoders/csv'
 import type { ExportFileType } from '$lib/plots/shared/figureExport'
 import { PLOT_BASE_CHROME_HEIGHT } from '$lib/plots/shared/const'
 import { calculatePlotDimensionsWithHeader } from '$lib/plots/shared/plotSizeUtility'
 import type { GridConfig } from '$lib/workspace/grid'
-
-type SelectableOption<T extends string = string> = {
-  value: T
-  label: string
-  sublabel?: string
-  disabled?: boolean
-  /** Shown next to the sublabel when the item is disabled — says WHY. */
-  reason?: string
-}
 
 export const DEFAULT_CANVAS_EXPORT_MARGIN = 20
 
@@ -54,10 +45,10 @@ export const IMAGE_TYPE_OPTIONS: Array<{
 ]
 
 export const DPI_PRESET_OPTIONS = [
-  { value: 96, label: '96 DPI (Screen)' },
-  { value: 150, label: '150 DPI (Medium)' },
-  { value: 300, label: '300 DPI (Print)' },
-  { value: 600, label: '600 DPI (High Quality)' },
+  { value: 96, label: '96 DPI, screen' },
+  { value: 150, label: '150 DPI' },
+  { value: 300, label: '300 DPI, print' },
+  { value: 600, label: '600 DPI' },
 ]
 
 export function getWorkspaceCanvasExportDimensions(
@@ -84,44 +75,4 @@ export function getWorkspaceCanvasExportDimensions(
     width: contentWidth + totalMargin,
     height: contentHeight + totalMargin,
   }
-}
-
-/**
- * One-line selection readout for a collapsed step header: `None selected`,
- * `All (5)`, the single selected item's name, or `3 of 12`.
- */
-export function listSummary(
-  count: number,
-  total: number,
-  single?: string
-): string {
-  if (count === 0) return 'None selected'
-  if (count === total && total > 0) return `All (${total})`
-  if (count === 1 && single) return single
-  return `${count} of ${total}`
-}
-
-export function toggleSetValue<T>(
-  values: ReadonlySet<T>,
-  value: T,
-  checked: boolean
-) {
-  const next = new Set(values)
-  if (checked) next.add(value)
-  else next.delete(value)
-  return next
-}
-
-export function mapSelectableItems<T extends string>(
-  options: readonly SelectableOption<T>[],
-  selected: ReadonlySet<T>
-) {
-  return options.map(({ value, label, sublabel, disabled, reason }) => ({
-    key: value,
-    label,
-    sublabel,
-    checked: selected.has(value),
-    disabled,
-    reason,
-  }))
 }

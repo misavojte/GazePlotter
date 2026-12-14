@@ -2,28 +2,23 @@ import { clamp } from '$lib/shared/math'
 import { detectColorFormat } from './validation'
 
 /**
- * Converts hex color to RGB(A)
+ * The 0-255 channels of a colour the app accepts: hex (#rgb, #rrggbb, # optional)
+ * or rgb()/rgba() (alpha dropped). Anything else reads as black.
  */
-export function hexToRgb(hex: string): {
-  r: number
-  g: number
-  b: number
-  a: number
-} {
-  // Remove # if present
-  hex = hex.replace(/^#/, '')
-
-  // Expand shorthand form (e.g., "03F") to full form (e.g., "0033FF")
-  if (hex.length === 3) {
-    hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
-  }
-
-  const r = parseInt(hex.substring(0, 2), 16)
-  const g = parseInt(hex.substring(2, 4), 16)
-  const b = parseInt(hex.substring(4, 6), 16)
-
-  return { r, g, b, a: 1 }
+export function colorToRgb(color: string): { r: number; g: number; b: number } {
+  const c = color.trim()
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(c)
+  if (rgb) return { r: +rgb[1], g: +rgb[2], b: +rgb[3] }
+  let hex = c.replace(/^#/, '')
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return { r: 0, g: 0, b: 0 }
+  const n = parseInt(hex, 16)
+  return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }
 }
+
+/** Channels packed little-endian into one int, as ImageData's Uint32 view reads them: alpha high, red low. */
+export const packRgba = (c: { r: number; g: number; b: number }, a = 0): number =>
+  ((a << 24) | (c.b << 16) | (c.g << 8) | c.r) >>> 0
 
 /**
  * Converts RGB components to hex string
@@ -40,31 +35,11 @@ export function rgbToHex(r: number, g: number, b: number): string {
   )
 }
 
-/**
- * Converts any valid color string to hex
- */
+/** Any valid colour string as #rrggbb; `defaultValue` for anything else. */
 export function convertToHex(color: string, defaultValue = '#000000'): string {
-  const format = detectColorFormat(color)
-
-  switch (format) {
-    case 'hex': {
-      let hex = color.replace(/^#/, '')
-      if (hex.length === 3) {
-        hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]
-      }
-      return '#' + hex
-    }
-    case 'rgb':
-    case 'rgba': {
-      // detectColorFormat already validated the form; alpha is dropped
-      const [, r, g, b] = color.match(
-        /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/
-      )!
-      return rgbToHex(+r, +g, +b)
-    }
-  }
-
-  return defaultValue
+  if (detectColorFormat(color) === 'invalid') return defaultValue
+  const { r, g, b } = colorToRgb(color)
+  return rgbToHex(r, g, b)
 }
 
 /**

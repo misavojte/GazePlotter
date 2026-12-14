@@ -43,15 +43,15 @@ Choose the stimulus to analyze. GazePlotter will compile the letter-coded scanpa
 
 ### Participants
 Filter the analysis to a participant selection.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out; the legend title gives the number compared (*N = 14*, or *N = 13 of 14* when the time range left one out).
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 Select the sequence alignment algorithm from the Metric Library.
 - **Select metric**: A dropdown of the library's similarity metrics:
   - *Levenshtein similarity*: Measures sequence similarity based on the minimum edit operations (insertions, deletions, substitutions) required to transform one sequence into another (see [Scanpath Similarity Metrics](/docs/metrics/scanpath-similarity)).
   - *Levenshtein similarity* with *collapsed* on its detail line: Collapses consecutive fixations within the same AOI into a single letter before comparing, focusing on the order of visited AOIs rather than dwell duration.
-  - *Needleman-Wunsch similarity*: A global sequence alignment method scored exactly as in the ScanGraph article, so thresholds are comparable with the original tool.
+  - *Needleman-Wunsch similarity*: A global sequence alignment method scored exactly as in the ScanGraph article, so thresholds carry over to the original tool when it reads the same strings.
   - *Needleman-Wunsch similarity* with *collapsed* on its detail line: Collapses consecutive same-AOI fixations before global alignment.
   - *Heatmap overlap*: How much two participants' heatmaps overlap. Needs fixation coordinates (see [Heatmap Overlap](/docs/metrics/scanpath-similarity#heatmap-overlap)).
   - *Transition similarity*: How alike two participants' AOI-to-AOI moves are (see [Transition Similarity](/docs/metrics/scanpath-similarity#transition-similarity)).
@@ -77,14 +77,12 @@ Configure the rendering layout and thresholding. The view decides which further 
 
 ### Time range
 Limit the analysis to fixations that begin within this time range.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
 
 ### Areas of Interest
-Filters which Areas of Interest (AOIs) get their own letter in the scanpath strings. Fixations outside every active AOI are encoded as `#` (no AOI), exactly as in the exported ScanGraph strings.
-- **AOI selection**: A dropdown containing *All* and saved AOI selections; AOIs outside the picked selection count as no-AOI in this plot.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, merges, and selections.
+Filters which Areas of Interest (AOIs) get their own letter in the scanpath strings. A fixation in No AOI is written `-` and one Outside the stimulus `+`, as in the [ScanGraph export](/docs/export/scangraph); the metric's **Fixations in no AOI** decides which stay (see [Scanpath String Encoding](/docs/metrics/scanpath-similarity#scanpath-string-encoding)).
+- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
+- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
 
 ### Export
 Located at the bottom of the Pane:

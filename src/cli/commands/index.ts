@@ -9,8 +9,9 @@ import { VERBS } from '$lib/data/analysis/operations'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { helpTopic } from '../help'
 import type { Io } from '../io'
-import { promptProblems, runProblems, type Option, type Values } from '../options'
+import { classificationProblems, promptProblems, runProblems, type Option, type Values } from '../options'
 import { inspectCommand } from './inspect'
+import { planCommand } from './plan'
 import { runCommand } from './run'
 import { setCommand } from './set'
 
@@ -38,16 +39,23 @@ export const COMMANDS = {
     check: promptProblems,
     run: setCommand,
   },
+  plan: {
+    ...COMMAND_TEXT.plan,
+    args: 'study',
+    options: ['do'],
+    run: planCommand,
+  },
   inspect: {
     ...COMMAND_TEXT.inspect,
     args: 'study',
-    options: [],
+    options: ['classification'],
+    check: classificationProblems,
     run: inspectCommand,
   },
   run: {
     ...COMMAND_TEXT.run,
     args: 'study',
-    options: ['metrics', 'participants', 'stimuli', 'aois', 'hide-no-aoi', 'start', 'end', 'format', 'out', 'codebook', 'decimal', 'lenient'],
+    options: ['metrics', 'participants', 'stimuli', 'aois', 'hide-no-aoi', 'start', 'end', 'during', 'rows', 'format', 'out', 'codebook', 'decimal', 'lenient'],
     check: runProblems,
     run: runCommand,
   },
@@ -94,14 +102,15 @@ ${Object.entries(COMMANDS)
   .map(([name, c]) => `${name}:\n${c.help}`)
   .join('')}Any command: --help says what it takes (gazeplotter run --help); --version
 
-Long table: Participant_ID, Participant, Stimulus, design columns, Metric, Unit, Value, plus as needed AOI, From_AOI,
-To_AOI, Window_Start, Window_End, Participant_B. Wide: column per metric and cell. Metric = name asked by (all: instance id).
-AOI rows include No_AOI and Any_Fixation: drop before summing. Empty Value = undefined (help metrics <metric> says when).
+Long table: Participant_ID, Participant, Stimulus, design columns, Classified_By, Metric, Unit, Value, plus as needed AOI,
+From_AOI, To_AOI, Window_Start, Window_End, Participant_B. Classified_By: who classified the recording's eye movements. Wide: column per metric and cell. Metric = name asked by (all: instance id).
+AOI rows include No_AOI, Outside_Stimulus (on a stimulus with a picture or video of known size) and Any_Fixation: drop before summing. Empty Value = undefined (help metrics <metric> says when).
 Trial without fixation: no rows (run record lists it).
 
 --metrics: study instance as defined, else base metric in default form. Other forms (number per trial, median, one AOI,
 switch count) = a metric operation for set; help metrics <metric> gives parameters, scopes, a line to copy.
 Operations (set --do): ${VERBS.join(', ')}; help operations has the grammar and examples.
+What the data must have for a plot, metric or export: help capabilities.
 <noun> <key> = <definition> defines or replaces; remove <noun> <key> removes; rename gives a name. Quote names in '':
   rename aois 'Logo *' Logo
   selection participants Experts = P03 P07       (then: run --participants Experts; the same for aois, stimuli)

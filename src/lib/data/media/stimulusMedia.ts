@@ -1,4 +1,5 @@
-import type { StimulusMedia } from '../types'
+import type { FrameSource } from './table'
+import type { FrameRuns } from './frameRuns'
 
 /**
  * Reference media as data: what counts as media, the gaze rectangle a medium
@@ -12,7 +13,11 @@ const MEDIA_EXTENSIONS = new Set([
 ])
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', 'ogv'])
 
-export function mediaKindOf(file: File): StimulusMedia['kind'] | null {
+/** A media file's kind: a picture or a video. */
+export type MediaKind = 'image' | 'video'
+
+/** A file's kind from its mime type, else its extension; null when it is not media. */
+export function mediaKindOf(file: { readonly type: string; readonly name: string }): MediaKind | null {
   // Mime can be absent (drag-drop from some sources, test doubles).
   const mime = file.type ?? ''
   if (mime.startsWith('image/')) return 'image'
@@ -24,74 +29,54 @@ export function mediaKindOf(file: File): StimulusMedia['kind'] | null {
   return null
 }
 
-/** The gaze-coordinate rectangle a medium covers (see StimulusMedia.region). */
-export function mediaRegionOf(media: StimulusMedia): {
-  x: number
-  y: number
-  width: number
-  height: number
-} {
-  return (
-    media.region ?? {
-      x: 0,
-      y: 0,
-      width: media.naturalWidth,
-      height: media.naturalHeight,
-    }
-  )
+/** A video's frame timing as read from its file: what its medium's frame time and the file's length are filled from. */
+export interface VideoTiming {
+  /** One frame's time in µs. */
+  frameUs: number
+  frameSource: FrameSource
+  /** The length in µs; absent where it could not be read. */
+  lengthUs?: number
+  /** Where the first frame shows on the recording, µs, where the file's source states it (a BeGaze frame table); absent otherwise. */
+  startUs?: number
+  /** When each new picture shows, from the first frame; null where the file gives no frame table. */
+  frames: FrameRuns | null
 }
+
+/**
+ * Gaze coordinates to a medium's pixels: `pixel = (gaze - origin) * scale`
+ * per axis, the inverse of the mapping's rectangle. A medium without a
+ * mapping keeps gaze coordinates (identity).
+ */
+export interface MediumTransform {
+  originX: number
+  originY: number
+  scaleX: number
+  scaleY: number
+}
+
+export const IDENTITY_TRANSFORM: MediumTransform = { originX: 0, originY: 0, scaleX: 1, scaleY: 1 }
+
+/** The transform of a medium of the given pixel size placed over `region` (gaze coordinates). */
+export function regionTransform(
+  region: { x: number; y: number; width: number; height: number },
+  naturalWidth: number,
+  naturalHeight: number
+): MediumTransform {
+  const { x, y, width, height } = region
+  if (![x, y, width, height, naturalWidth, naturalHeight].every(Number.isFinite) || !(width > 0) || !(height > 0))
+    return IDENTITY_TRANSFORM
+  return { originX: x, originY: y, scaleX: naturalWidth / width, scaleY: naturalHeight / height }
+}
+
+export const gazeToMediumX = (t: MediumTransform, x: number) => (x - t.originX) * t.scaleX
+export const gazeToMediumY = (t: MediumTransform, y: number) => (y - t.originY) * t.scaleY
 
 /** A stimulus name without a trailing media extension (`scene.jpg` ->
     `scene`); any other dot is kept, so `Trial 1.5` stays whole. */
-function stripMediaExtension(name: string): string {
+export function stripMediaExtension(name: string): string {
   const dot = name.lastIndexOf('.')
   if (dot <= 0) return name
   return MEDIA_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
     ? name.slice(0, dot)
     : name
-}
-
-const nameKey = (name: string) => name.trim().toLowerCase()
-
-/**
- * Match media files to stimuli by name, trimmed and case-insensitive, against
- * each stimulus's original or displayed name. Exporters often name a stimulus
- * after its file (`scene.jpg`), so a file matches on its full name first, then
- * with its extension stripped, against stimulus names taken both as-is and
- * with a media extension stripped (`scene.png` still finds `scene.jpg`).
- * Deliberately no fuzzy magic. Pass the VISIBLE stimuli only: a merged-away
- * member would take the file into a stimulus no plot shows.
- *
- * One medium per stimulus: the first file to claim a stimulus keeps it, and a
- * later file naming the same stimulus lands in `unmatched` with the files
- * that matched nothing, so the caller can hand both to the manual picker.
- */
-export function matchMediaFilesToStimuli(
-  files: File[],
-  stimuli: readonly { id: number; originalName: string; displayedName: string }[]
-): { matches: Map<number, File>; unmatched: File[] } {
-  // Exact names win over extension-stripped ones, whatever the stimulus order.
-  const exact = new Map<string, number>()
-  const stripped = new Map<string, number>()
-  for (const s of stimuli) {
-    for (const name of [s.originalName, s.displayedName]) {
-      if (!name) continue
-      if (!exact.has(nameKey(name))) exact.set(nameKey(name), s.id)
-      const bare = nameKey(stripMediaExtension(name))
-      if (!stripped.has(bare)) stripped.set(bare, s.id)
-    }
-  }
-  const lookup = (key: string) => exact.get(key) ?? stripped.get(key)
-
-  const matches = new Map<number, File>()
-  const unmatched: File[] = []
-  for (const file of files) {
-    // The file IS media, so whatever follows its last dot is its extension.
-    const dot = file.name.lastIndexOf('.')
-    const base = dot > 0 ? file.name.slice(0, dot) : file.name
-    const id = lookup(nameKey(file.name)) ?? lookup(nameKey(base))
-    if (id === undefined || matches.has(id)) unmatched.push(file)
-    else matches.set(id, file)
-  }
-  return { matches, unmatched }
 }

@@ -3,10 +3,12 @@
  * straight from the binary segment store (`renderer.ts`), the event band hanging
  * below each row in combined mode, and the grouped interactive legend below the
  * x-axis. Up to millions of segments, so the draw allocates nothing it can build
- * once: style arrays, identifier maps and the label column are memoised by the
+ * once: style arrays and the label column are memoised by the
  * data's identity, the highlight mask and the render context live in the scene.
  */
 import { clamp } from '$lib/shared/math'
+import { UI_COLORS } from '$lib/color'
+import type { HighlightRef } from '$lib/data/highlightRef'
 import { drawParticipantRowAxis } from '$lib/plots/shared/axisUtils'
 import {
   alignToPixelCenter,
@@ -44,7 +46,6 @@ import {
   calculateOverlayLayout,
   calculateOverlayMinRowPitch,
   calculatePlotLayout,
-  getScarfIdentifierSystem,
   getXAxisLabel,
   scarfFrameGutters,
   scarfLabelColumn,
@@ -59,13 +60,12 @@ import {
 import { buildScarfEventTooltipContent } from './tooltip'
 import {
   calculateHighlightMask,
-  createStyleArrays,
   eventLocked,
-  mapDataToLegendGroups,
+  listedLegendGroups,
   scarfRange,
 } from './transformer'
 import type { ScarfInput } from './view'
-import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
+import { noRangePlaceholder } from '$lib/plots/shared/timeRange'
 import type {
   ScarfData,
   ScarfEventStyle,
@@ -88,7 +88,8 @@ const LEGEND_GAP = PLOT_LEGEND_GAP + SCARF_LAYOUT.LEGEND_GAP_DELTA
 type LabelColumn = ReturnType<typeof scarfLabelColumn>
 
 interface ScarfDataStyles {
-  identifierSystem: ReturnType<typeof getScarfIdentifierSystem>
+  /** Every style in style-index order: the AOI layer, the eye-movement types, the event channels. */
+  styleItems: ScarfStyleItem[]
   rectStyleArray: ScarfRectStyle[]
   eventStyleArray: ScarfEventStyle[]
   legendGroups: LegendGroup[]
@@ -98,35 +99,41 @@ interface ScarfDataStyles {
   labelColumns: { compact?: LabelColumn; full?: LabelColumn }
 }
 
-function styleMap<S extends object>(items: ScarfStyleItem[], base: (color: string) => S) {
-  const map = new Map<string, { normal: S; dimmed: S & { opacity: number } }>()
-  for (const { identifier, color } of items) {
-    const normal = base(color)
-    map.set(identifier, { normal, dimmed: { ...normal, opacity: 0.15 } })
-  }
-  return map
-}
+const dimmable = <S extends object>(normal: S) => ({ normal, dimmed: { ...normal, opacity: 0.15 } })
+const RECT_FALLBACK: ScarfRectStyle = dimmable({ fill: UI_COLORS.FALLBACK_MARK })
+const EVENT_FALLBACK: ScarfEventStyle = dimmable({
+  fill: UI_COLORS.FALLBACK_MARK,
+  stroke: UI_COLORS.FALLBACK_MARK,
+  strokeWidth: 1,
+})
 
 const stylesOf = memoByRef((data: ScarfData): ScarfDataStyles => {
   const styling = data.stylingAndLegend
-  const identifierSystem = getScarfIdentifierSystem(styling)
-  const { rectStyles, eventStyles } = createStyleArrays(
-    identifierSystem,
-    styleMap(styling ? [...styling.aoi, ...styling.category] : [], color => ({ fill: color })),
-    styleMap(styling?.event ?? [], color => ({ fill: color, stroke: color, strokeWidth: 1 })),
-    // One rect style per identifier: the gaze render resolves styleIdx inline.
-    identifierSystem.indexToId.size,
-    data.visualEventBuckets.length
-  )
+  const styleItems = styling ? [...styling.aoi, ...styling.category, ...styling.event, ...styling.shown] : []
+  const eventBase = styling ? styling.aoi.length + styling.category.length : 0
   return {
-    identifierSystem,
-    rectStyleArray: rectStyles,
-    eventStyleArray: eventStyles,
-    legendGroups: mapDataToLegendGroups(data.legendData?.groups ?? []),
+    styleItems,
+    // One style per style index: the gaze render resolves styleIdx inline.
+    rectStyleArray: styleItems.map((item, i) => (i < eventBase ? dimmable({ fill: item.color }) : RECT_FALLBACK)),
+    eventStyleArray: Array.from({ length: data.visualEventBuckets.length }, (_, i) => {
+      const item = i >= eventBase ? styleItems[i] : undefined
+      return item ? dimmable({ fill: item.color, stroke: item.color, strokeWidth: 1 }) : EVENT_FALLBACK
+    }),
+    legendGroups: listedLegendGroups(data),
     participantIds: data.participants.map(p => p.id),
     labelColumns: {},
   }
 })
+
+/**
+ * The highlights of items the legend lists. One of an item the plot does not
+ * draw (a linked plot's, or one the fixation layer's gate hides) would dim
+ * every band while ringing nothing, with no legend item to undo it.
+ */
+function listedHighlights(input: ScarfInput): readonly HighlightRef[] {
+  const { listed } = input.data
+  return (input.highlights ?? []).filter(h => listed.has(h))
+}
 
 function labelColumnOf(data: ScarfData, compact: boolean): LabelColumn {
   const columns = stylesOf(data).labelColumns
@@ -169,9 +176,9 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
 
   chrome: (input, size) => {
     const { data, settings } = input
-    const xAxisLabel = getXAxisLabel(settings)
+    const xAxisLabel = getXAxisLabel(settings, { used: data.participants.length, leftOut: data.leftOut?.count ?? 0 })
     const legendWidth = Math.max(0, size.width - 2 * size.margin)
-    const legendHeight = calculateLegendStructuralHeight(data.legendData?.groups ?? [], legendWidth)
+    const legendHeight = calculateLegendStructuralHeight(stylesOf(data).legendGroups, legendWidth)
     const legendSpace = legendHeight > 0 ? LEGEND_GAP + legendHeight : 0
 
     const axes: FrameAxes = {
@@ -228,14 +235,14 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
       legendWidth,
       // Nobody has a window over the event range: say why instead of empty rows.
       ...(data.participants.length === 0 && data.leftOut
-        ? { placeholder: noWindowPlaceholder(data.leftOut.reason) }
+        ? { placeholder: noRangePlaceholder(data.leftOut.reason) }
         : {}),
     }
   },
 
   scene: (input, { frame, size, chrome, pixelRatio }) => {
     const { data } = input
-    const highlights = input.highlights ?? []
+    const highlights = listedHighlights(input)
     const styles = stylesOf(data)
     const { layout, participantBarsHeight } = chrome
 
@@ -290,7 +297,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
       deviceScale: pixelRatio,
     }
 
-    const highlightMask = calculateHighlightMask(highlights, styles.identifierSystem)
+    const highlightMask = calculateHighlightMask(highlights, styles.styleItems)
     const markers: ScarfHighlightMarkerOptions = {
       rectStyleArray: styles.rectStyleArray,
       highlightMask,
@@ -308,7 +315,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
       legendGeometry,
       highlightMask,
       markers,
-      identifierSystem: styles.identifierSystem,
+      styleItems: styles.styleItems,
       rectStyleArray: styles.rectStyleArray,
       eventStyleArray: styles.eventStyleArray,
       /** The total canvas width the drag step scales by. */
@@ -413,7 +420,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
     if (!seg) return trackOnlyHit({ row, x: mx })
 
     return {
-      content: input.getTooltipContent(seg.participantId, seg.orderId),
+      content: input.getTooltipContent(seg.participantId, seg.orderId, data.stylingAndLegend.aoi[seg.styleIdx]?.name ?? ''),
       anchorX: frame.x + (seg.x + seg.width) * frame.width,
       anchorY: seg.y * rowHeight + rowHeight + plotTop,
       tooltipWidth: SCARF_LAYOUT.TOOLTIP_WIDTH,
@@ -428,7 +435,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
   legend: {
     geometry: scene => (scene.data.stylingAndLegend ? scene.legendGeometry : null),
     config: LEGEND_CONFIG,
-    highlights: input => input.highlights ?? [],
+    highlights: listedHighlights,
   },
 
   // The legend items' blocked rects come from the harness legend band.
@@ -445,7 +452,7 @@ export const scarfKit = defineKit<ScarfInput, ScarfHover, ScarfPlotSettings>()({
         drafted = false
         const scene = act.scene()
         const item = scene && legendItemAt(scene, p.x, p.y)
-        if (item) act.toggle('highlights', item.identifier)
+        if (item) act.toggleHighlight(item.identifier)
       },
       onDrag: d => {
         const scene = act.scene()
@@ -510,7 +517,7 @@ interface HitScene {
   layout: ReturnType<typeof rowLayout>
   rowBand: RowBand
   legendGeometry: LegendGeometry
-  identifierSystem: ScarfDataStyles['identifierSystem']
+  styleItems: ScarfDataStyles['styleItems']
 }
 
 function legendItemAt(scene: HitScene, mouseX: number, mouseY: number): LegendItemGeometry | null {
@@ -546,10 +553,14 @@ function findEventStripAt(
   const pRight = pLeft + pWidth
   const minInterval = SCARF_LAYOUT.MIN_INTERVAL_PX
   const hw = SCARF_LAYOUT.MIN_POINT_PX / 2
-  const clipMin = gs.projClipMin[rowIndex]
   // Inverse of the row's projection scale (its clip span differs on an event-locked axis).
   const clipRange = 1 / (gs.projScale[rowIndex] || 1)
-  const { indexToId } = scene.identifierSystem
+  // The raw time at a normalized x: through the row's piece holding it (the last that starts at or before x).
+  const timeAt = (xNorm: number): number => {
+    let piece = gs.projOffsets[rowIndex] * 3
+    for (let k = piece + 3; k < gs.projOffsets[rowIndex + 1] * 3 && gs.projPieces[k + 2] <= xNorm; k += 3) piece = k
+    return gs.projPieces[piece] + (xNorm - gs.projPieces[piece + 2]) * clipRange
+  }
 
   for (let styleIdx = 0; styleIdx < buckets.length; styleIdx++) {
     const buffer = buckets[styleIdx]
@@ -574,12 +585,9 @@ function findEventStripAt(
         if (w <= 0 || mouseX < x || mouseX > x + w) continue
         anchorX = x + w
       }
-      const identifier = indexToId.get(styleIdx) ?? ''
-      const start = clipMin + xNorm * clipRange
+      const start = timeAt(xNorm)
       return {
-        name:
-          data.stylingAndLegend?.event.find(e => e.identifier === identifier)
-            ?.name ?? '',
+        name: scene.styleItems[styleIdx]?.name ?? '',
         start,
         end: start + wNorm * clipRange,
         isPoint,
@@ -604,5 +612,6 @@ function findSegmentAtRowAndTime(data: ScarfData, rowIndex: number, mouseX: numb
     width: hit.width,
     participantId: data.participants[rowIndex]?.id ?? rowIndex,
     orderId: hit.orderId,
+    styleIdx: hit.styleIdx,
   }
 }

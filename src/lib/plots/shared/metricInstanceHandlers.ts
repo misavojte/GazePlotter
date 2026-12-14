@@ -19,18 +19,11 @@ export type CreateInstanceHandler = (
   forkOf?: string,
 ) => void
 
-interface BaseHandlers {
+interface MetricHandlers {
+  onchange: (ids: string[]) => void
   onrenameInstance: (id: string, label: string) => void
   oncreateInstance: CreateInstanceHandler
   ondeleteInstance: (id: string) => void
-}
-
-export interface SingleSelectMetricHandlers extends BaseHandlers {
-  onchange: (ids: string[]) => void
-}
-
-export interface MultiSelectMetricHandlers extends BaseHandlers {
-  onchange: (ids: string[]) => void
 }
 
 // Every mutation is a delta of the full instances array dispatched as ONE
@@ -63,13 +56,21 @@ function uniqueLabel(instances: MetricInstance[], label: string): string {
   return withFreeSuffix(base, name => taken.has(name))
 }
 
-function baseHandlers(
+/**
+ * The metric library's handlers for one selection. A single-select plot holds
+ * at most one id: a new instance replaces it. A multi-select plot appends a new
+ * instance, and a fork ("Save as new") swaps in for its original on this plot
+ * only. Deleting an instance drops it from the selection.
+ */
+export function metricHandlers(
   engine: DataEngine,
   workspace: WorkspaceCommandBus,
-  onCreated: (newId: string, forkOf?: string) => void,
-  onDeleted: (id: string) => void,
-): BaseHandlers {
+  multiSelect: boolean,
+  getSelected: () => string[],
+  setSelected: (ids: string[]) => void,
+): MetricHandlers {
   return {
+    onchange: ids => setSelected(multiSelect ? ids : ids.slice(0, 1)),
     onrenameInstance: (id, label) => {
       const next = renamed(currentInstances(engine), id, label)
       if (next) {
@@ -82,7 +83,6 @@ function baseHandlers(
     },
     // Replacing keeps the id and the list position, so every plot pointing at
     // the instance follows the edit.
-    // A fork ("Save as new") swaps in for its original on this plot only.
     oncreateInstance: (baseId, params, label, projection, replacingId, reduction, forkOf) => {
       const current = currentInstances(engine)
       const inst = createMetricInstance({
@@ -103,7 +103,11 @@ function baseHandlers(
         instances: next,
         source: 'metricLibrary.create',
       })
-      if (replacingId == null) onCreated(inst.id, forkOf)
+      if (replacingId != null) return
+      const selected = getSelected()
+      if (!multiSelect) setSelected([inst.id])
+      else if (forkOf != null && selected.includes(forkOf)) setSelected(selected.map(id => (id === forkOf ? inst.id : id)))
+      else setSelected([...selected, inst.id])
     },
     ondeleteInstance: id => {
       workspace.apply({
@@ -111,50 +115,8 @@ function baseHandlers(
         instances: currentInstances(engine).filter(i => i.id !== id),
         source: 'metricLibrary.delete',
       })
-      onDeleted(id)
+      const selected = getSelected()
+      if (selected.includes(id)) setSelected(selected.filter(x => x !== id))
     },
-  }
-}
-
-export function singleSelectMetricHandlers(
-  engine: DataEngine,
-  workspace: WorkspaceCommandBus,
-  getSelected: () => string | null,
-  setSelected: (id: string | null) => void,
-): SingleSelectMetricHandlers {
-  return {
-    onchange: ids => setSelected(ids[0] ?? null),
-    ...baseHandlers(
-      engine,
-      workspace,
-      newId => setSelected(newId),
-      id => {
-        if (getSelected() === id) setSelected(null)
-      },
-    ),
-  }
-}
-
-export function multiSelectMetricHandlers(
-  engine: DataEngine,
-  workspace: WorkspaceCommandBus,
-  getSelected: () => string[],
-  setSelected: (ids: string[]) => void,
-): MultiSelectMetricHandlers {
-  return {
-    onchange: ids => setSelected(ids),
-    ...baseHandlers(
-      engine,
-      workspace,
-      (newId, forkOf) => {
-        const current = getSelected()
-        setSelected(
-          forkOf != null && current.includes(forkOf)
-            ? current.map(id => (id === forkOf ? newId : id))
-            : [...current, newId],
-        )
-      },
-      id => setSelected(getSelected().filter(x => x !== id)),
-    ),
   }
 }

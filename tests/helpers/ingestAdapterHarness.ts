@@ -1,6 +1,10 @@
 import { decodeBytes, encodeString } from '$lib/data/ingest/utils/byteUtils'
 import { TobiiRowParser } from '$lib/data/ingest/formats/lib/rows/TobiiRowParser'
-import type { EventContribution } from '$lib/data/ingest/kernel/sink'
+import { SegmentWriter } from '$lib/data/ingest/kernel/segmentWriter'
+import type { ParseSettings } from '$lib/data/ingest/types'
+import type { DataType } from '$lib/data/types'
+import { EventBufferReader } from '$lib/data/binary'
+import { TestRows } from './evidenceFixtures'
 import type { TobiiParsingConfig } from '$lib/data/ingest/formats/lib/rows/tobiiParsingConfig'
 
 export type EmittedSegment = {
@@ -10,7 +14,7 @@ export type EmittedSegment = {
   stimulus: string
   participant: string
   aoi: string[] | null
-  spatial?: { x: number; y: number } | null
+  spatial?: { x: number; y: number }
 }
 
 type SegmentHandler = (
@@ -20,7 +24,8 @@ type SegmentHandler = (
   stimulus: Uint8Array,
   participant: Uint8Array,
   aoi: Uint8Array[] | null,
-  spatial?: { x: number; y: number } | null
+  x?: number,
+  y?: number
 ) => void
 
 type SegmentEmittingAdapter = {
@@ -42,7 +47,8 @@ export function collectAdapterOutputs<T extends SegmentEmittingAdapter>(
     stimulus,
     participant,
     aoi,
-    spatial
+    x = Number.NaN,
+    y = Number.NaN
   ) => {
     const output: EmittedSegment = {
       start,
@@ -53,9 +59,8 @@ export function collectAdapterOutputs<T extends SegmentEmittingAdapter>(
       aoi: aoi ? aoi.map(value => decodeBytes(value, decoder)) : null,
     }
 
-    if (spatial !== undefined) {
-      output.spatial = spatial
-    }
+    // The parser's point; absent when the segment has none.
+    if (Number.isFinite(x) && Number.isFinite(y)) output.spatial = { x, y }
 
     outputs.push(output)
   }
@@ -138,22 +143,89 @@ export function tobiiRow(
   return cells.join('\t')
 }
 
-/** Runs a TobiiRowParser over the rows (finalized), collecting all it emits. */
-export function runTobiiParser(
-  rows: string[],
-  config: TobiiParsingConfig = {},
-  header: string[] = TOBII_HEADER
-): {
-  outputs: EmittedSegment[]
-  events: EventContribution[]
-  warnings: string[]
-} {
-  const parser = new TobiiRowParser(header, config, '\t')
-  const outputs = collectAdapterOutputs(parser)
-  const events: EventContribution[] = []
-  const warnings: string[] = []
-  parser.onEvent = event => events.push(event)
-  parser.onWarning = message => warnings.push(message)
+/** A unit of a Tobii import as its cell reads it: times in ms from the section's start. */
+export type TobiiUnit = EmittedSegment & { recording: string }
+
+/** A discrete event of a Tobii import, as its cell holds it. */
+export type TobiiEvent = { stimulus: string; participant: string; channel: string; start: number; duration: number }
+
+const TOBII_SETTINGS: ParseSettings = {
+  type: 'tobii-with-event',
+  rowDelimiter: '\n',
+  columnDelimiter: '\t',
+  encoding: 'utf-8',
+  userInputSetting: '',
+  headerRowId: 0,
+}
+
+type TobiiRun = { outputs: TobiiUnit[]; events: TobiiEvent[]; warnings: string[]; data: DataType }
+
+function parseTobii(rows: string[], config: TobiiParsingConfig, header: string[]): SegmentWriter {
+  const sink = new SegmentWriter()
+  sink.beginFile(TOBII_SETTINGS)
+  const parser = new TobiiRowParser(header, config, sink, '\t')
   processAdapterRows(parser, rows, { finalize: true })
-  return { outputs, events, warnings }
+  return sink
+}
+
+/**
+ * Runs a TobiiRowParser over the rows (finalized) into a real dataset and
+ * reads it back through the cell view: every unit in a cell, in recording
+ * and time order; every event; the warnings and exclusions.
+ */
+export function runTobiiParser(rows: string[], config: TobiiParsingConfig = {}, header: string[] = TOBII_HEADER): TobiiRun {
+  return readTobiiRun(parseTobii(rows, config, header))
+}
+
+/** `runTobiiParser` for rows with gaze samples: they finish encoding before the dataset is built. */
+export async function runTobiiParserWithSamples(rows: string[], config: TobiiParsingConfig = {}, header: string[] = TOBII_HEADER): Promise<TobiiRun> {
+  const sink = parseTobii(rows, config, header)
+  await sink.samplesPacked()
+  return readTobiiRun(sink)
+}
+
+function readTobiiRun(sink: SegmentWriter): TobiiRun {
+  const data = sink.buildFinalData()
+  const reader = new TestRows(data)
+  const { stimuli, participants, evidence } = data
+  const found: { row: number; unit: TobiiUnit }[] = []
+  // Two rows of one participant (a second recording, a frame recording) read one cell: each unit once.
+  const seen = new Set<number>()
+  for (let s = 0; s < stimuli.partIds; s++) {
+    for (let p = 0; p < participants.partIds; p++) {
+      const recording = evidence.recordings[reader.cells.recording(s, p)]
+      reader.forEachSegment(s, p, row => {
+        if (seen.has(row)) return
+        seen.add(row)
+        const names = reader.getLabelNames(row)
+        const point = reader.getSegmentSpatial(row)
+        const unit: TobiiUnit = {
+          start: reader.getSegmentStart(row),
+          end: reader.getSegmentEnd(row),
+          categoryId: reader.getSegmentCategory(row),
+          stimulus: stimuli.partName[s],
+          participant: participants.partName[p],
+          recording: recording?.name ?? '',
+          aoi: names.length ? [...names] : null,
+        }
+        if (point) unit.spatial = point
+        found.push({ row, unit })
+      })
+    }
+  }
+  const events: TobiiEvent[] = []
+  const eventReader = new EventBufferReader(data.events.current(stimuli.partIds, participants.partIds))
+  for (let s = 0; s < stimuli.partIds; s++) {
+    for (let c = 0; c < eventReader.channelCount(s); c++) {
+      const channel = data.channels.partName[eventReader.channelPart(s, c)]
+      for (let p = 0; p < participants.partIds; p++) {
+        const run = eventReader.occurrences(s, c, p)
+        for (let k = 0; k + 1 < run.length; k += 2) {
+          events.push({ stimulus: stimuli.partName[s], participant: participants.partName[p], channel, start: run[k], duration: run[k + 1] })
+        }
+      }
+    }
+  }
+  events.sort((a, b) => a.participant.localeCompare(b.participant) || a.start - b.start)
+  return { outputs: found.sort((a, b) => a.row - b.row).map(f => f.unit), events, warnings: sink.warnings, data }
 }

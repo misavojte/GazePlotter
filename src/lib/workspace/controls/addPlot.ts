@@ -1,32 +1,29 @@
 import { plotRegistry } from '$lib/plots/registry'
 import { generateUniqueId } from '$lib/shared/uniqueId'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { DataCapabilities } from '$lib/data/types'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { GridState } from '$lib/workspace/grid/gridState.svelte'
 import type { PlotType } from '$lib/workspace/grid/types'
+import { lacking, maskOf, needsWords } from '$lib/data/capabilities'
+import { remedyOf } from '$lib/data/ingest/formats/registry'
 import { responsive } from '../responsive.svelte'
 import type { ControlVisualization } from './config'
 
-// What a plot is missing, named by the first requirement the dataset fails.
-const NEEDS: Record<keyof DataCapabilities, string> = {
-  segmented: 'Needs fixation data',
-  spatial: 'Needs fixation coordinates',
-  event: 'Needs event data',
-}
-
-/** Every plot for the Add Visualization menus, with why the dataset cannot feed it. */
+/** Every plot for the Add Visualization menus; one no trial can feed is unavailable, with what it needs and how to get it. */
 export function addablePlots(engine: DataEngine): ControlVisualization[] {
+  const study = engine.studyBits
   return (Object.keys(plotRegistry) as PlotType[]).map(id => {
     const def = plotRegistry[id]
-    const missing = def.requireCapabilities?.find(req => !engine.hasCapabilities([req]))
+    const missing = engine.capable(def.requiresMask) ? null : (lacking(study, def.requiresMask) ?? lacking(0, def.requiresMask))
+    const remedy = missing && remedyOf(missing)
+    const way = remedy && (remedy.needs === undefined || engine.capable(maskOf([remedy.needs]))) ? ` ${remedy.text}` : ''
     return {
       id,
       label: def.name,
       detail: def.tagline,
       group: def.group,
       keywords: def.keywords,
-      unavailable: missing && NEEDS[Array.isArray(missing) ? missing[0] : missing],
+      unavailable: missing ? `${needsWords(missing)}.${way}` : undefined,
     }
   })
 }
@@ -39,7 +36,7 @@ function inheritedSettings(grid: GridState, vizType: PlotType) {
   const def = plotRegistry[vizType]
   const hasParticipants = def.paneSections.includes('participants')
   const inherits = (key: string) =>
-    key === 'stimulusId' ? key in def.getDefaultSettings() : hasParticipants
+    key === 'participantSelectionId' ? hasParticipants : key in def.getDefaultSettings()
   const settings: Record<string, unknown> = {}
   for (const key of ['stimulusId', 'participantSelectionId', 'hideEmptyParticipants']) {
     if (source[key] !== undefined && inherits(key)) settings[key] = source[key]

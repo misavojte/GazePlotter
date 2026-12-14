@@ -1,10 +1,10 @@
+import { aoisFromRows } from './helpers/aoiTable'
+import { tableOfNames, tableOfRows } from './helpers/libraryTables'
 import { describe, it, expect } from 'vitest'
-import {
-  parseCsvEventText,
-  resolveContributionsForEngine,
-  describeUnmatchedEvents,
-  mergeIntoStimulusMap,
-} from '$lib/data/ingest/formats/csvEvent'
+import { parseCsvEventText } from '$lib/data/ingest/formats/csvEvent'
+import { ChannelChange, describeUnmatchedEvents, resolveEvents, type EventContribution } from '$lib/data/ingest/kernel/sink'
+import { PartTable } from '$lib/data/parts/table'
+import type { AoiTable } from '$lib/data/aois/table'
 import { csvDelimiterOfHeader } from '$lib/data/ingest/formats/lib/rows/csvDelimiter'
 
 // --- delimiter rule ---
@@ -150,84 +150,67 @@ describe('parseCsvEventText', () => {
   })
 })
 
-// --- resolveContributionsForEngine ---
+// --- resolveEvents on a loaded dataset ---
 
-describe('resolveContributionsForEngine', () => {
-  // Simulated engine metadata
-  const stimuliData = [
-    ['Image1', 'Image1', '#ff0000'],
-    ['Image2', 'Image2', '#00ff00'],
-  ]
-  const participantsData = [
-    ['P01', 'P01'],
-    ['P02', 'P02'],
-    ['P03', 'P03'],
-  ]
+describe('resolveEvents', () => {
+  // A loaded dataset's axes.
+  const stimuliData = tableOfNames(['Image1', 'Image2'])
+  const participantsData = tableOfNames(['P01', 'P02', 'P03'])
   const participantCount = 3
-  const aoiData = [
-    [['AOI_Face', 'AOI_Face', '#aabbcc'], ['AOI_Hand', 'AOI_Hand', '#ddeeff']],
-    [],
-  ]
+  const aoiData = aoisFromRows([[['AOI_Face', 'AOI_Face', '#aabbcc'], ['AOI_Hand', 'AOI_Hand', '#ddeeff']], []]).aois
 
-  it('resolves stimulus and participant names to IDs', () => {
-    const rows = [
-      { stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
-      { stimulus: 'Image1', participant: 'P02', channel: 'AOI_Face', start: 100, duration: 200 },
-    ]
+  /** The rows resolved: each channel's colour by name, occurrences as stimulus row, channel name, participant row and run. */
+  function resolve(rows: EventContribution[], aois?: AoiTable, stimuli = stimuliData) {
+    const { change, unmatched } = resolveEvents(stimuli, participantsData, PartTable.empty(), rows, { aois })
+    const table = PartTable.empty().apply(change.patch)
+    const nameOf = (part: number) => table.partName[part]
+    const color = (name: string) => table.itemColor[table.itemNamed(name)]
+    const cells = change.cells()
+    const run = (stimulus: number, channel: string, participant: number): number[] => {
+      for (let c = 0; c < cells.stimulus.length; c++) {
+        if (cells.stimulus[c] === stimulus && nameOf(cells.part[c]) === channel && cells.participant[c] === participant) return Array.from(cells.occurrences.subarray(cells.start[c], cells.start[c + 1]))
+      }
+      return []
+    }
+    return { unmatched, color, run, stimuli: new Set(cells.stimulus), channels: [...table.partName] }
+  }
 
-    const { stimulusMap, unmatched } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount, aoiData
+  it('resolves stimulus and participant names to rows', () => {
+    const { unmatched, run } = resolve(
+      [
+        { stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
+        { stimulus: 'Image1', participant: 'P02', channel: 'AOI_Face', start: 100, duration: 200 },
+      ],
+      aoiData
     )
     expect(unmatched.rows).toBe(0)
-    expect(stimulusMap.has(0)).toBe(true)
+    expect(run(0, 'AOI_Face', 0)).toEqual([0, 500])
+    expect(run(0, 'AOI_Face', 1)).toEqual([100, 200])
+    expect(run(0, 'AOI_Face', 2)).toEqual([])
+  })
 
-    const channel = stimulusMap.get(0)!.get('AOI_Face')!
-    // P01 (index 0) should have [0, 500]
-    expect(channel.perParticipant[0]).toEqual([0, 500])
-    // P02 (index 1) should have [100, 200]
-    expect(channel.perParticipant[1]).toEqual([100, 200])
-    // P03 (index 2) should be empty
-    expect(channel.perParticipant[2]).toEqual([])
+  it('matches a stimulus by its item name when the item was renamed', () => {
+    const { unmatched, run } = resolve([{ stimulus: 'Renamed', participant: 'P01', channel: 'Ch', start: 5, duration: 0 }], undefined, tableOfRows([['Image1', 'Renamed']]))
+    expect(unmatched.rows).toBe(0)
+    expect(run(0, 'Ch', 0)).toEqual([5, 0])
   })
 
   it('applies * participant to all participants', () => {
-    const rows = [
-      { stimulus: 'Image1', participant: '*', channel: 'Marker', start: 2000, duration: 0 },
-    ]
-
-    const { stimulusMap, unmatched } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount
-    )
+    const { unmatched, run } = resolve([{ stimulus: 'Image1', participant: '*', channel: 'Marker', start: 2000, duration: 0 }])
     expect(unmatched.rows).toBe(0)
-
-    const channel = stimulusMap.get(0)!.get('Marker')!
-    for (let p = 0; p < participantCount; p++) {
-      expect(channel.perParticipant[p]).toEqual([2000, 0])
-    }
+    for (let p = 0; p < participantCount; p++) expect(run(0, 'Marker', p)).toEqual([2000, 0])
   })
 
   it('counts and names rows with an unmatched stimulus', () => {
-    const rows = [
-      { stimulus: 'Unknown', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
-    ]
-
-    const { stimulusMap, unmatched } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount
-    )
+    const { unmatched, channels } = resolve([{ stimulus: 'Unknown', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 }])
     expect(unmatched).toEqual({ rows: 1, stimuli: ['Unknown'], participants: [] })
-    expect(stimulusMap.size).toBe(0)
+    expect(channels).toEqual([])
   })
 
   it('counts and names rows with an unmatched participant', () => {
-    const rows = [
-      { stimulus: 'Image1', participant: 'P99', channel: 'AOI_Face', start: 0, duration: 500 },
-    ]
-
-    const { stimulusMap, unmatched } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount
-    )
+    const { unmatched, channels } = resolve([{ stimulus: 'Image1', participant: 'P99', channel: 'AOI_Face', start: 0, duration: 500 }])
     expect(unmatched).toEqual({ rows: 1, stimuli: [], participants: ['P99'] })
-    expect(stimulusMap.size).toBe(0)
+    expect(channels).toEqual([])
   })
 
   it.each([
@@ -243,96 +226,49 @@ describe('resolveContributionsForEngine', () => {
   })
 
   it('inherits AOI color when channel name matches', () => {
-    const rows = [
-      { stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
-    ]
-
-    const { stimulusMap } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount, aoiData
-    )
-    const channel = stimulusMap.get(0)!.get('AOI_Face')!
-    expect(channel.def[2]).toBe('#aabbcc')
+    const { color } = resolve([{ stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 }], aoiData)
+    expect(color('AOI_Face')).toBe('#aabbcc')
   })
 
-  it('defaults to #888888 when no AOI match', () => {
-    const rows = [
-      { stimulus: 'Image1', participant: 'P01', channel: 'Custom', start: 0, duration: 500 },
-    ]
-
-    const { stimulusMap } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount, aoiData
+  it('takes the event colour, else #888888, when no AOI matches', () => {
+    const { color } = resolve(
+      [
+        { stimulus: 'Image1', participant: 'P01', channel: 'Custom', start: 0, duration: 500 },
+        { stimulus: 'Image1', participant: 'P01', channel: 'Red', start: 0, duration: 500, color: '#ff0000' },
+      ],
+      aoiData
     )
-    const channel = stimulusMap.get(0)!.get('Custom')!
-    expect(channel.def[2]).toBe('#888888')
+    expect(color('Custom')).toBe('#888888')
+    expect(color('Red')).toBe('#ff0000')
   })
 
   it('accumulates multiple events for same channel and participant', () => {
-    const rows = [
+    const { run } = resolve([
       { stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 0, duration: 500 },
       { stimulus: 'Image1', participant: 'P01', channel: 'AOI_Face', start: 1200, duration: 300 },
-    ]
-
-    const { stimulusMap } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount
-    )
-    const channel = stimulusMap.get(0)!.get('AOI_Face')!
-    // Stride-2: [start, dur, start, dur]
-    expect(channel.perParticipant[0]).toEqual([0, 500, 1200, 300])
+    ])
+    expect(run(0, 'AOI_Face', 0)).toEqual([0, 500, 1200, 300])
   })
 
   it('handles multiple stimuli in one file', () => {
-    const rows = [
+    const { run, stimuli } = resolve([
       { stimulus: 'Image1', participant: 'P01', channel: 'Ch1', start: 0, duration: 100 },
       { stimulus: 'Image2', participant: 'P01', channel: 'Ch2', start: 50, duration: 200 },
-    ]
-
-    const { stimulusMap } = resolveContributionsForEngine(
-      rows, stimuliData, participantsData, participantCount
-    )
-    expect(stimulusMap.has(0)).toBe(true)
-    expect(stimulusMap.has(1)).toBe(true)
-    expect(stimulusMap.get(0)!.has('Ch1')).toBe(true)
-    expect(stimulusMap.get(1)!.has('Ch2')).toBe(true)
-  })
-})
-
-// --- mergeIntoStimulusMap ---
-
-describe('mergeIntoStimulusMap', () => {
-  it('merges non-overlapping stimuli', () => {
-    const target = new Map([
-      [0, new Map([['Ch1', { def: ['Ch1', 'Ch1', '#aaa'], perParticipant: [[10, 20]] }]])],
     ])
-    const source = new Map([
-      [1, new Map([['Ch2', { def: ['Ch2', 'Ch2', '#bbb'], perParticipant: [[30, 40]] }]])],
-    ])
-
-    mergeIntoStimulusMap(target, source)
-    expect(target.size).toBe(2)
-    expect(target.get(1)!.get('Ch2')!.perParticipant[0]).toEqual([30, 40])
+    expect(stimuli).toEqual(new Set([0, 1]))
+    expect(run(0, 'Ch1', 0)).toEqual([0, 100])
+    expect(run(1, 'Ch2', 0)).toEqual([50, 200])
   })
 
-  it('merges overlapping stimulus + channel by concatenating buffers', () => {
-    const target = new Map([
-      [0, new Map([['Ch1', { def: ['Ch1', 'Ch1', '#aaa'], perParticipant: [[10, 20]] }]])],
-    ])
-    const source = new Map([
-      [0, new Map([['Ch1', { def: ['Ch1', 'Ch1', '#aaa'], perParticipant: [[30, 40]] }]])],
-    ])
-
-    mergeIntoStimulusMap(target, source)
-    expect(target.get(0)!.get('Ch1')!.perParticipant[0]).toEqual([10, 20, 30, 40])
-  })
-
-  it('merges overlapping stimulus with different channels', () => {
-    const target = new Map([
-      [0, new Map([['Ch1', { def: ['Ch1', 'Ch1', '#aaa'], perParticipant: [[10, 20]] }]])],
-    ])
-    const source = new Map([
-      [0, new Map([['Ch2', { def: ['Ch2', 'Ch2', '#bbb'], perParticipant: [[30, 40]] }]])],
-    ])
-
-    mergeIntoStimulusMap(target, source)
-    expect(target.get(0)!.size).toBe(2)
+  it('resolves several files into one change, occurrences of one cell joined', () => {
+    const change = new ChannelChange(PartTable.empty(), participantsData.partIds)
+    const unmatched = { rows: 0, stimuli: [], participants: [] }
+    resolveEvents(stimuliData, participantsData, PartTable.empty(), [{ stimulus: 'Image1', participant: 'P01', channel: 'Ch1', start: 30, duration: 40 }], { change, unmatched })
+    resolveEvents(stimuliData, participantsData, PartTable.empty(), [{ stimulus: 'Image1', participant: 'P01', channel: 'Ch1', start: 10, duration: 20 }, { stimulus: 'Nope', participant: 'P01', channel: 'Ch1', start: 0, duration: 0 }], { change, unmatched })
+    const cells = change.cells()
+    expect(cells.stimulus.length).toBe(1)
+    expect(Array.from(cells.occurrences)).toEqual([10, 20, 30, 40])
+    expect(change.patch.parts).toHaveLength(1)
+    expect(unmatched).toEqual({ rows: 1, stimuli: ['Nope'], participants: [] })
   })
 })

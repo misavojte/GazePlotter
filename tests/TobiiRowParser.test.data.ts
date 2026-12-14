@@ -162,4 +162,8 @@ export const testMobileTsvData = `Recording timestamp	Sensor	Participant name	Re
 1052517416	Eye Tracker	Y1	Recording 16	50:23.6	1324752		Fixation	1	1213	735	Fixation	922	1681	962	647		1	0	0	0	0	0
 1052520514	Gyroscope	Y1	Recording 16	50:23.6	1324752		Fixation	1	1213	735	Fixation	922	1681	962	647		1	0	0	0	0	0
 1052520514	Accelerometer	Y1	Recording 16	50:23.6	1324752		Fixation	1	1213	735	Fixation	922	1681	962	647		1	0	0	0	0	0
-1052529009	Gyroscope	Y1	Recording 16	50:23.6	1324752		Saccade	1			Saccade	60	2347				0	0	0	0	0	0`
+1052529009	Gyroscope	Y1	Recording 16	50:23.6	1324752		Saccade	1			Saccade	60	2347				0	0	0	0	0	0
+1052529010		Y1	Recording 16	50:23.6	1324752	geostul_snap IntervalEnd																`
+
+/** The export above without the row that closes its interval: an interval that never ends. */
+export const unclosedMobileTsvData = testMobileTsvData.slice(0, testMobileTsvData.lastIndexOf('\n'))

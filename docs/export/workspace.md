@@ -7,11 +7,15 @@ GazePlotter does not save automatically and keeps nothing of your study in the b
 ## What it includes
 
 - The full dataset (parsed gaze segments, AOIs, events).
+- The gaze samples of sources that have them, and the [classification setting](/docs/workspace/classification/) with the eye movements GazePlotter made, so opening does not classify again. Samples take 56 bytes each with both eyes, and are compressed without loss to about 40 % of that (23.5 MB instead of 60 MB for 13 recordings of about 4.5 minutes at 300 Hz). Opening a workspace does not read them into memory: I-VT and I2MC read one recording at a time when they run. Other programs can read them too: see [Gaze sample format](/docs/advanced/sample-format/).
 - Grid layout: each plot's position and size.
 - Every plot's settings (group, stimulus, metric, axis bounds, colors, view modes).
-- Library customizations: [participant selections](/docs/workspace/participant-library/#participant-selections), [AOI names and colors](/docs/workspace/aoi-library/), [participant names](/docs/workspace/participant-library/), and [stimulus names](/docs/workspace/stimuli-library/).
-- [Reference media](/docs/workspace/stimuli-library/#reference-media) attached to stimuli, as the original image and video files.
-- [Merges](/docs/workspace/participant-library/#merging-participants) of participants or stimuli, kept reversible: the file stores the original data and re-applies the merges on open.
+- Library customizations: names, colors, order and selections of [participants](/docs/workspace/participant-library/), [stimuli](/docs/workspace/stimuli-library/), [AOIs](/docs/workspace/aoi-library/), [event channels](/docs/workspace/event-library/) and [eye-movement types](/docs/workspace/eye-movement-type-library/).
+- AOIs drawn in Prepare: their outlines, with keyframes and hidden spans on videos, and how each AOI is counted (by outlines or by the marks in your file).
+- [Paired events](/docs/workspace/event-library/#pair-start-and-end-events), as the start and end events they are made from, so they are made again when those change.
+- The record of every read the data was made from, shown under **Current data** in [Import](/docs/advanced/source-metadata/#current-data).
+- [Reference media](/docs/workspace/stimuli-library/#pictures-and-videos) attached to stimuli, as the original image and video files, with where each picture or video sits and when a video starts.
+- Joined participants, stimuli, eye-movement types and event channels: each name in the files is kept with the one it counts for, so every join can be taken apart again after opening.
 
 Because the data is embedded, file size scales with your dataset and its media. The segment data is stored in binary form rather than as text, which keeps the file compact.
 
@@ -24,7 +28,7 @@ Because the data is embedded, file size scales with your dataset and its media. 
 
 The first **Save** asks where to put the file. After that, every **Save** writes into the same file without asking, and a short confirmation names it. **Save as** always asks for a new file, and later saves go into that new file.
 
-You can also save from the **Workspace** section of the **Export** dialog. It shows the file you are saving into, whether everything is saved, and the time of the last save.
+You can also save from the **Workspace file** section of the **Export** dialog. It shows the file you are saving into, whether everything is saved, and the time of the last save.
 
 Opening a `.gazeplotter` file does not make it the save target. The first **Save** after opening asks where to save, suggesting the same name, so a shared or archived file is never overwritten by accident.
 
@@ -47,7 +51,10 @@ Undoing back to the last save counts as saved again.
 - Closing or reloading the tab with unsaved changes asks for confirmation first.
 - Opening new data while there are unsaved changes asks before replacing them.
 - If the saved file was changed elsewhere since your last save (for example in another tab), GazePlotter asks before overwriting it.
-- If a save fails, for example because an attached media file was moved, nothing is written and the changes stay marked as unsaved. Reattach the media in the [Stimuli Library](/docs/workspace/stimuli-library/#reference-media), then save again.
+- If a save fails or you cancel its dialog, the changes stay marked as unsaved.
+- If an attached picture or video cannot be read, for example because its file was moved, the workspace is still saved without it, and a notice (*Saved without 2 pictures or videos*) offers **Copy details** with the stimuli concerned. The workspace keeps where each sits; reattach the file in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos), then save again.
+- If new files cannot be read, the study you have open stays as it was, and the error names the problem.
+- A workspace saved by a newer GazePlotter does not open ("Made with a newer GazePlotter. Update to open it.").
 
 ## Opening
 
@@ -56,8 +63,10 @@ Undoing back to the last save counts as saved again.
 
 Opening replaces the current workspace with the saved data, plots, settings, and layout.
 
-Workspaces saved by earlier versions open as before: a single `.json` file, or a `.gazeplotter.zip` archive with media.
+Workspaces saved by earlier versions open as before: a single `.json` file, or a `.gazeplotter.zip` archive with media. GazePlotter 2.0 saves in a new layout, which earlier versions cannot open; keep a copy saved by the earlier version if colleagues still use it.
+
+A workspace saved by 1.11 or earlier is read with the counting rules of 2.0 and says, each time it opens until it is saved in 2.0, what that changes in it; see [Notes after a load](/docs/advanced/source-metadata/#notes-after-a-load). Recordings the workspace left out show as *N recordings not imported*, with **Show why**.
 
 ### Combining workspaces
 
-Select or drop several workspace files at once to open them as one, for example two data collections of one study. Recordings match by their original name. The earliest collection keeps its plots and names; a later participant named like an earlier one is numbered, for example *Participant 1 (2)*. If both are the same person and have data on different stimuli, give them the same name in the [Participant Library](/docs/workspace/participant-library/#merging-participants) to merge them into one.
+Select or drop several workspace files at once to open them as one, for example two data collections of one study. The earliest collection keeps its plots, names and colors. Participants, stimuli, eye-movement types, event channels and AOIs of the same name become one; each name in the files is kept, so a join can be taken apart in its library (*Make it its own*). Opening is refused when one participant would then have two recordings of one stimulus, when only one of the files has timing, or when a later file has outlines drawn on a picture or video that the earliest shows at another size or start, since they would land in the wrong place. Each workspace's record of what it was read from is kept as its own read under **Current data** in [Import](/docs/advanced/source-metadata/#current-data). The [classification setting](/docs/workspace/classification#changing-the-setting) of the earliest workspace that holds gaze samples applies to all of them; when that setting is the files and another workspace has samples but no fixations, the earliest method setting applies instead. Recordings classified with other values are classified again, and a note says so.

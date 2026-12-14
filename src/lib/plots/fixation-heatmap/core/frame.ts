@@ -16,6 +16,7 @@
  */
 import { fillWindowFrame, type WindowFrame } from '$lib/metrics/core/dsl'
 import { OUTSIDE_REACH, stampFixations, stampReach } from '$lib/metrics/core/fixationDensity'
+import { firstAbove, firstAtOrAbove } from '$lib/data/sorted'
 import type {
   FixationHeatmapAccumulate,
   FixationHeatmapData,
@@ -87,30 +88,6 @@ export const createFrameScratch = (): FrameScratch => ({
   batch: { xs: new Float32Array(0), ys: new Float32Array(0), ws: new Float32Array(0) },
 })
 
-/** First index in ascending `sorted` whose value is at least `v`. */
-function lowerBound(sorted: Float64Array, v: number): number {
-  let lo = 0
-  let hi = sorted.length
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1
-    if (sorted[mid] < v) lo = mid + 1
-    else hi = mid
-  }
-  return lo
-}
-
-/** First index in ascending `sorted` whose value is above `v`. */
-function upperBound(sorted: Float64Array, v: number): number {
-  let lo = 0
-  let hi = sorted.length
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1
-    if (sorted[mid] <= v) lo = mid + 1
-    else hi = mid
-  }
-  return lo
-}
-
 function ordersOf(parent: FixationHeatmapData, byDuration: boolean): Orders {
   const { starts, ends } = parent
   const n = starts.length
@@ -147,7 +124,7 @@ function weightIn(
   const start = parent.starts[k]
   const end = parent.ends[k]
   if (end <= windowStart || start >= windowEnd) return 0
-  const midInWindow = fillWindowFrame(frame, start, end, windowStart, windowEnd)
+  const midInWindow = fillWindowFrame(frame, start, end, windowStart, windowEnd, 0)
   const w = byDuration ? frame.duration : midInWindow ? 1 : 0
   if (!(w > 0)) return 0
   const p = parent.participants[parent.participantIndex[k]]
@@ -223,7 +200,7 @@ function resetBase(scratch: FrameScratch): void {
   scratch.base.reach.fill(OUTSIDE_REACH)
   // Settled before the window start (by end, or by midpoint): weight 0 for good.
   const orders = scratch.orders!
-  scratch.settled = lowerBound(orders.settleAt, scratch.windowStart)
+  scratch.settled = firstAtOrAbove(orders.settleAt, scratch.windowStart)
   scratch.inBase = 0
 }
 
@@ -281,7 +258,7 @@ export function heatmapFrame(
   const empty = !(windowEnd > windowStart && windowEnd > 0)
   prepare(scratch, parent, accumulate, normalization, windowStart)
   const orders = scratch.orders!
-  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0 }
+  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0, span: 0 }
 
   scratch.turn = scratch.turn === 0 ? 1 : 0
   const values = scratch.values[scratch.turn]
@@ -292,7 +269,7 @@ export function heatmapFrame(
     reach.fill(OUTSIDE_REACH)
   } else {
     // Settled by the playhead: by end (at or before it), or by midpoint (before it).
-    const target = byDuration ? upperBound(orders.settleAt, windowEnd) : lowerBound(orders.settleAt, windowEnd)
+    const target = byDuration ? firstAbove(orders.settleAt, windowEnd) : firstAtOrAbove(orders.settleAt, windowEnd)
     advanceBase(scratch, target, byDuration, share, frame)
     values.set(scratch.base.values)
     reach.set(scratch.base.reach)
@@ -300,8 +277,8 @@ export function heatmapFrame(
     // In progress at the playhead: started before it, not yet ended (by duration only;
     // by count a fixation weighs nothing until it settles).
     if (byDuration) {
-      const from = lowerBound(orders.startAt, windowEnd - orders.longest)
-      const to = lowerBound(orders.startAt, windowEnd)
+      const from = firstAtOrAbove(orders.startAt, windowEnd - orders.longest)
+      const to = firstAtOrAbove(orders.startAt, windowEnd)
       const batch = batchOf(scratch, to - from)
       let partial = 0
       for (let o = from; o < to; o++) {
@@ -346,13 +323,13 @@ function frameData(
     const starts = new Float64Array(n)
     const ends = new Float64Array(n)
     const participantIndex = new Uint32Array(n)
-    const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0 }
+    const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0, span: 0 }
     let at = 0
     for (let k = 0; k < parent.xs.length && at < n; k++) {
       const start = parent.starts[k]
       const end = parent.ends[k]
       if (end <= windowStart || start >= windowEnd) continue
-      const midInWindow = fillWindowFrame(frame, start, end, windowStart, windowEnd)
+      const midInWindow = fillWindowFrame(frame, start, end, windowStart, windowEnd, 0)
       const w = byDuration ? frame.duration : midInWindow ? 1 : 0
       if (!(w > 0)) continue
       xs[at] = parent.xs[k]

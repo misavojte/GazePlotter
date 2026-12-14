@@ -26,6 +26,7 @@ import type {
   PlotFrame,
 } from './frame'
 import type { GradientLegendGeometry } from './legendGradient'
+import type { HighlightRef } from '$lib/data/highlightRef'
 import type { LegendConfig, LegendGeometry, LegendItemGeometry } from './legendRendering'
 import type { PlotPlayback } from './playback.svelte'
 
@@ -64,8 +65,8 @@ export interface PlotActions<I, S, St> {
   settings(): St
   /** Publish this plot's PLOT CURSOR position; `null` retracts it. */
   publish(at: CursorPosition | null): void
-  /** Add or remove one entry of an array setting (e.g. `highlights`): one undo step. */
-  toggle(key: keyof St & string, value: string | number): void
+  /** Highlight or dehighlight one entity, linked across a multi-selection: one undo step. */
+  toggleHighlight(ref: HighlightRef): void
   /** Preview settings live (a pan while dragging); the view re-derives from them. */
   draft(patch: Partial<St>): void
   /** Commit `patch`, or else the draft: one undo step. Drops the draft either way. */
@@ -81,7 +82,7 @@ export interface PlotHost {
   cursor(): CursorRead
   publish(at: CursorPosition | null): void
   settings(): Record<string, unknown>
-  toggle(key: string, value: string | number): void
+  toggleHighlight(ref: HighlightRef): void
   draft(patch: Record<string, unknown>): void
   commit(patch?: Record<string, unknown>): void
   /** The plot's playback clock membership, for plots that declare `playback`. */
@@ -93,7 +94,7 @@ export const INERT_HOST: PlotHost = {
   cursor: () => NO_CURSOR,
   publish() {},
   settings: () => ({}),
-  toggle() {},
+  toggleHighlight() {},
   draft() {},
   commit() {},
   playback: null,
@@ -130,7 +131,11 @@ export interface PlotKit<I, C extends KitChrome, S, H, St = Record<string, unkno
   hit?: (scene: S, x: number, y: number, frame: PlotFrame, input: I) => FrameHit<H> | null
   /** Hover on chrome outside the data rect (a legend title's notes). */
   hitChrome?: (scene: S, x: number, y: number, frame: PlotFrame, ctx: SceneContext<C>) => FrameHit<H> | null
-  /** Dedup key for `hover`; defaults to the hit payload. */
+  /**
+   * Dedup key for `hover` and for the overlay repaint; defaults to the hit
+   * payload. It must cover every hover field the overlay reads, or a move that
+   * changes one of them leaves the overlay stale.
+   */
   hoverKey?: (hover: H) => unknown
   /** Side effect on a hover change (publish the PLOT CURSOR). */
   hover?: (hover: H | null, act: PlotActions<I, S, St>) => void
@@ -140,7 +145,7 @@ export interface PlotKit<I, C extends KitChrome, S, H, St = Record<string, unkno
   legend?: {
     geometry: (scene: S) => LegendGeometry | null
     config: LegendConfig
-    highlights: (input: I) => readonly string[]
+    highlights: (input: I) => readonly HighlightRef[]
     hitData?: (item: LegendItemGeometry) => H
   }
   /** Where a press selects the plot rather than the grid; default the data rect. */

@@ -1,21 +1,20 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { StepList, HelpText } from '$lib/modals'
+  import { maskOf } from '$lib/data/capabilities'
+  import { HelpText } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
-  import { getAllCategories, getCategoriesSelections } from '$lib/data/engine'
-  import CsvFileStep, { CsvFileChoices } from '../shared/CsvFileStep.svelte'
+  import { getAllCategories, getCategoriesSelections, itemsHeld } from '$lib/data/engine'
+  import PickSeveral from '$lib/shared/components/steps/PickSeveral.svelte'
+  import { pickStep } from '$lib/shared/components/steps/pick'
+  import type { Step } from '$lib/shared/components/steps/step'
+  import CsvFile, { CsvFileChoices, csvFileStep } from '../shared/CsvFile.svelte'
   import ExportShell from '../shared/ExportShell.svelte'
-  import StimuliStep from '../shared/StimuliStep.svelte'
-  import ParticipantsStep from '../shared/ParticipantsStep.svelte'
-  import SelectionStep from '../shared/SelectionStep.svelte'
-  import {
-    aoiChecklistItems,
-    aoiChecklistPresets,
-    defaultAoiSelection,
-    tickedAoiNames,
-  } from '../shared/aois'
-  import { defaultStimulusSelection } from '../shared/stimuli'
-  import { defaultParticipantSelection } from '../shared/participants'
+  import { plural, stimuliWord } from '$lib/data/library/format'
+  import { aoiItems, aoiSelections, defaultAoiSelection, tickedAoiNames } from '../shared/aois'
+  import { defaultStimulusSelection, stimulusItems } from '../shared/stimuli'
+  import { defaultParticipantSelection, participantItems, participantSelections } from '../shared/participants'
+
+  const GAZE_POSITIONS = maskOf(['gazePositions'])
 
   export interface Props {
     /** Prefill: one stimulus, and a selection's members or one participant. */
@@ -31,119 +30,102 @@
   // Named after the dataset, as the workspace and analysis exports are.
   const fileName = `${workspaceFile.suggestedName}-SegmentedData`
   const file = new CsvFileChoices()
-  // Prefill props seed the selection once; they don't bind it.
-  let selectedStimuliIds = $state(
-    untrack(() => defaultStimulusSelection(engine, stimulusId))
-  )
-  let selectedParticipantIds = $state(
-    untrack(() =>
-      participantId != null
-        ? new Set([participantId.toString()])
-        : defaultParticipantSelection(engine, participantSelectionId)
-    )
-  )
-  
-  // Eye-movement types by id, ticked as strings like every checklist step.
-  const categoryItems = getAllCategories(engine).map(c => ({
-    value: c.id.toString(),
-    label: c.displayedName,
-    sublabel: c.originalName !== c.displayedName ? `Original: ${c.originalName}` : undefined,
-  }))
-  const categoryPresets = getCategoriesSelections(engine)
-    .filter(s => s.memberIds.length > 0)
-    .map(s => ({ id: s.id, name: s.name, members: s.memberIds.map(id => id.toString()) }))
-  let selectedCategoryIds = $state(new Set(categoryItems.map(item => item.value)))
 
-  const hasSpatialData = $derived(engine.capabilities.spatial)
+  const stimuli = stimulusItems(engine)
+  const participants = participantItems(engine)
+  const participantChips = participantSelections(engine)
+  // Eye-movement types by id, picked as strings like every pick; a type joined
+  // from several names in the file lists them.
+  const categoryTable = engine.metadata?.categories
+  const categories = getAllCategories(engine).map(c => {
+    const names = categoryTable ? categoryTable.partsOf(c.id).map(p => categoryTable.partName[p]).filter(n => n !== c.name) : []
+    return { key: c.id.toString(), name: c.name, detail: names.length > 0 ? `In the file: ${names.join(', ')}` : null }
+  })
+  // A selection holds type rows; it picks the types they count for.
+  const categoryChips = getCategoriesSelections(engine)
+    .filter(s => s.members.length > 0)
+    .map(s => ({ id: s.id, name: s.name, members: categoryTable ? [...itemsHeld(categoryTable, s.members)].map(id => id.toString()) : [] }))
+
+  // Prefill props seed the picks once; they don't bind them.
+  let pickedStimuli = $state(untrack(() => defaultStimulusSelection(engine, stimulusId)))
+  let pickedParticipants = $state(
+    untrack(() => (participantId != null ? [participantId.toString()] : defaultParticipantSelection(engine, participantSelectionId)))
+  )
+  let pickedCategories = $state(categories.map(c => c.key))
 
   // Unticked AOIs leave the AOI column, as an AOI selection does in a plot.
-  // Lists the chosen stimuli's AOIs; ticks span every AOI.
-  const aoiItems = $derived(aoiChecklistItems(engine, selectedStimuliIds))
-  const aoiPresets = $derived(aoiChecklistPresets(engine, aoiItems))
-  let selectedAois = $state(
-    untrack(() => defaultAoiSelection(engine, aoiChecklistItems(engine), aoiSelectionId))
-  )
+  // Lists the chosen stimuli's AOIs; picks span every AOI.
+  const aois = $derived(aoiItems(engine, pickedStimuli))
+  const aoiChips = $derived(aoiSelections(engine, aois))
+  let pickedAois = $state(untrack(() => defaultAoiSelection(engine, aoiItems(engine), aoiSelectionId)))
+  const setAois = (next: string[]) => (pickedAois = [...pickedAois.filter(k => !aois.some(i => i.key === k)), ...next])
 
-  const canExport = $derived(
-    selectedStimuliIds.size > 0 &&
-      selectedParticipantIds.size > 0 &&
-      selectedCategoryIds.size > 0 &&
-      (aoiItems.length === 0 || aoiItems.some(item => selectedAois.has(item.value)))
+  const steps = $derived<Step[]>([
+    pickStep({ id: 'stimuli', title: 'Stimuli', one: 'stimulus', skip: true }, stimuli, pickedStimuli),
+    pickStep({ id: 'participants', title: 'Participants', one: 'participant', skip: true }, participants, pickedParticipants, participantChips),
+    pickStep({ id: 'categories', title: 'Eye-movement types', one: 'eye-movement type', skip: true }, categories, pickedCategories, categoryChips),
+    ...(aois.length > 0 ? [pickStep({ id: 'aois', title: 'AOIs', one: 'AOI', skip: true }, aois, pickedAois, aoiChips)] : []),
+    csvFileStep(file),
+    { id: 'check', title: 'Check and export', answer: null, missing: null, check: true },
+  ])
+
+  // What the export writes, and its columns: one file each leaves out stimulus and participant.
+  const checkSentence = $derived(
+    `The segments of ${plural(pickedCategories.length, 'eye-movement type', 'eye-movement types')} on ${stimuliWord(pickedStimuli.length)} and ${plural(pickedParticipants.length, 'participant', 'participants')} go into ${
+      file.exportType === 'csv' ? 'one CSV file' : 'a ZIP with one CSV file per participant and stimulus'
+    }.`
   )
+  const columns = $derived([
+    ...(file.exportType === 'csv' ? ['stimulus', 'participant'] : []),
+    'timestamp',
+    'duration',
+    'eyemovementtype',
+    'AOI',
+    ...(engine.capable(GAZE_POSITIONS) ? ['x', 'y'] : []),
+    'classifiedby',
+  ])
 
   const handleExport = () =>
     exportService.exportSegmentedData({
       fileName,
-      stimulusIds: selectedStimuliIds,
-      participantIds: selectedParticipantIds,
-      filterCategoryIds: new Set(Array.from(selectedCategoryIds, Number)),
-      keepAoiNames: tickedAoiNames(aoiItems, selectedAois),
+      stimulusIds: new Set(pickedStimuli),
+      participantIds: new Set(pickedParticipants),
+      filterCategoryIds: new Set(pickedCategories.map(Number)),
+      keepAoiNames: tickedAoiNames(aois, pickedAois),
       ...file.commit(),
     })
 </script>
 
+{#snippet body(id: string)}
+  {#if id === 'stimuli'}
+    <PickSeveral items={stimuli} picked={pickedStimuli} many="stimuli" onchange={next => (pickedStimuli = next)} />
+  {:else if id === 'participants'}
+    <PickSeveral items={participants} picked={pickedParticipants} many="participants" selections={participantChips} onchange={next => (pickedParticipants = next)} />
+  {:else if id === 'categories'}
+    <PickSeveral items={categories} picked={pickedCategories} many="eye-movement types" selections={categoryChips} onchange={next => (pickedCategories = next)} />
+  {:else if id === 'aois'}
+    <HelpText>Every segment stays in the file; unticked AOIs leave its AOI column, so a segment only on them reads as no AOI.</HelpText>
+    <PickSeveral items={aois} picked={pickedAois} many="AOIs" selections={aoiChips} onchange={setAois} />
+  {:else if id === 'file'}
+    <CsvFile {file}>
+      <HelpText>
+        Names: "Displayed" uses your renamed eye-movement type and AOI names and merges AOIs grouped under the same name
+        (what you see). "Imported" uses the original names with no grouping and lists every AOI a segment references.
+      </HelpText>
+    </CsvFile>
+  {:else if id === 'check'}
+    <p>{checkSentence}</p>
+    <HelpText>
+      Columns: {columns.join(', ')}. The AOI column holds names separated by a vertical bar.{engine.capable(GAZE_POSITIONS)
+        ? ' Segments without coordinates keep x and y empty.'
+        : ''} The classifiedby column names who classified each recording's eye movements.
+    </HelpText>
+  {/if}
+{/snippet}
+
 <ExportShell
-  intro="Export eye-tracking segments with timing, movement classifications, and AOI information."
-  {canExport}
   exportLabel="Export Segments"
   onExport={handleExport}
->
-  <StepList>
-    <StimuliStep
-      n={1}
-      description="Each selected stimulus contributes its segments to the export."
-      bind:selected={selectedStimuliIds}
-    />
-    <ParticipantsStep n={2} bind:selected={selectedParticipantIds} />
-
-    <SelectionStep
-      n={3}
-      title="Choose eye-movement types"
-      listTitle="Eye-movement types"
-      noun="eye-movement type"
-      description="Only segments of the ticked types go into the file."
-      items={categoryItems}
-      presets={categoryPresets}
-      bind:selected={selectedCategoryIds}
-    />
-
-    {#if aoiItems.length > 0}
-      <SelectionStep
-        n={4}
-        title="Choose AOIs"
-        listTitle="AOIs"
-        noun="AOI"
-        description="Every segment stays in the file; unticked AOIs are left out of its AOI column, so a segment only on them reads as no AOI."
-        items={aoiItems}
-        presets={aoiPresets}
-        bind:selected={selectedAois}
-      />
-    {/if}
-
-    <CsvFileStep n={aoiItems.length > 0 ? 5 : 4} {file}>
-      {#if hasSpatialData}
-        <HelpText>
-          CSV columns: stimulus, participant, timestamp, duration,
-          eyemovementtype, AOI, x, y. Spatial coordinates are exported per
-          segment; segments without coordinates keep empty x/y fields.
-          Individual files leave out stimulus and participant; each is named
-          &lt;stimulus&gt;_&lt;participant&gt;.
-        </HelpText>
-      {:else}
-        <HelpText>
-          CSV columns: stimulus, participant, timestamp, duration,
-          eyemovementtype, AOI. Load spatially annotated data to unlock x/y
-          coordinate export for each segment. Individual files leave out
-          stimulus and participant; each is named &lt;stimulus&gt;_&lt;participant&gt;.
-        </HelpText>
-      {/if}
-      <HelpText>
-        Naming: "Displayed" uses your renamed movement-type and AOI names and
-        merges AOIs grouped under the same name (the on-screen result). "Raw"
-        uses the original imported names with no grouping and lists every AOI
-        a segment references. The AOI column contains semicolon-separated area
-        names.
-      </HelpText>
-    </CsvFileStep>
-  </StepList>
-</ExportShell>
+  {steps}
+  {body}
+/>

@@ -1,9 +1,20 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, open, writeFile } from 'node:fs/promises'
+import { mkdtemp as makeTempDir, open, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DiskFile } from '../src/cli/diskFile'
+
+// Every temporary folder a test makes is removed when the file finishes.
+const madeDirs: string[] = []
+const mkdtemp = async (prefix: string): Promise<string> => {
+  const dir = await makeTempDir(prefix)
+  madeDirs.push(dir)
+  return dir
+}
+afterAll(async () => {
+  await Promise.all(madeDirs.map(dir => rm(dir, { recursive: true, force: true })))
+})
 
 describe('DiskFile', () => {
   it('slices and reads like a File', async () => {

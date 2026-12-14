@@ -1,9 +1,11 @@
 import type { TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { ColorScale } from '$lib/color/scale'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 import type { TimelineDomain } from '$lib/plots/shared/timelineUtils'
 import type { OutOfBoundsColors } from '$lib/plots/shared/outOfBounds'
 import type { ParticipantScope } from '$lib/data/types'
+import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
+import type { HighlightRef } from '$lib/data/highlightRef'
 
 export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & TimelineRangeSettings & {
   stimulusId: number
@@ -16,7 +18,7 @@ export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & Timel
    * WindowedProjection owns the bin size — no separate `binSize` setting.
    */
   metricInstanceIds: string[]
-  highlights?: string[]
+  highlights?: HighlightRef[]
   alignment?: 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
   colorScale?: ColorScale
   /** Per-stimulus color value ranges [min, max] for the heatmap gradient;
@@ -35,7 +37,12 @@ export interface AoiStreamPlotSeries {
 }
 
 export interface AoiStreamPlotResult {
+  /** The drawn series: every shown AOI, then the `entries` the plot lists. */
   series: AoiStreamPlotSeries[]
+  /** Every non-AOI entry the plot can draw (No AOI, Outside the stimulus), in order. */
+  entries: AoiStreamPlotSeries[]
+  /** Highlight refs of the entries listed: those with a value in some bin, or a synced group's union. */
+  listed: ReadonlySet<HighlightRef>
   timeline: TimelineDomain
   /** Number of windows produced by the metric — matches `series[0].values.length`. */
   binCount: number
@@ -64,10 +71,12 @@ export interface AoiStreamPlotResult {
    */
   maxTotal: number
   /**
-   * Largest single-cell value across all bins and series. Drives the
-   * heatmap gradient range. In the metric's native unit.
+   * Largest single-cell value across all bins and series. Drives the ridge
+   * scale and the heatmap's auto gradient max. In the metric's native unit.
    */
   maxValue: number
+  /** Largest value of the first (top) series: the ridgeline's top strip leaves room for it. */
+  topPeak: number
   /**
    * Y-axis / heatmap-legend label, formatted as `"<metric label> [<unit>]"`.
    * Values shown on the axis are in the metric's native unit (ms, count, %)
@@ -90,8 +99,14 @@ export interface AoiStreamPlotResult {
   windowLabel: string
   /** The time axis title: `Elapsed time / ms`, or the time from the start event, with its qualifiers. */
   timeAxisTitle: string
-  /** True when the plot's `metricInstanceIds[0]` points to a missing instance. */
-  noMetric?: boolean
+  /**
+   * Why nothing is drawn: a missing or unfit metric, a metric the stacked
+   * layouts cannot add up, or shown AOIs that share fixations where one AOI
+   * per fixation is needed. Painted as the plot's placeholder.
+   */
+  refusal?: PlotPlaceholderContent
   /** Participants without a time window over an event range: not in the plot, and said. */
   leftOut?: LeftOut
+  /** Over every occurrence (covered time): where participants' windows join, ticked on the time axis. */
+  joins?: Float64Array
 }

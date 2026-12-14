@@ -10,6 +10,10 @@ import { streamSource } from '$lib/data/ingest/kernel/source'
 import { FORMAT_REGISTRY } from '$lib/data/ingest/formats/registry'
 import { TOBII_HEADER, tobiiRow } from './helpers/ingestAdapterHarness'
 
+const MEDIA = 'Presented Stimulus name'
+const HEADER = [...TOBII_HEADER, MEDIA]
+const gaze = (ts: number) => tobiiRow({ ts, gaze: true, cells: { [MEDIA]: 'Stim1' } }, HEADER)
+
 function streamFromString(content: string) {
   const bytes = new TextEncoder().encode(content)
   return new ReadableStream<Uint8Array>({
@@ -22,9 +26,8 @@ function streamFromString(content: string) {
 
 async function parseTobii(content: string) {
   const job = new IngestJob(['tobii.tsv'], FORMAT_REGISTRY, {
-    prompt: async () =>
-      'intervals',
-    reportBytes: () => {},
+    prompt: async () => 'media',
+    reportBytes: () => {}, skipBytes: () => {},
   })
   const result = await job.add(
     streamSource('tobii.tsv', streamFromString(content))
@@ -36,12 +39,10 @@ async function parseTobii(content: string) {
 describe('dataset result warnings', () => {
   test('an out-of-stimulus event surfaces as a result warning', async () => {
     const content = [
-      TOBII_HEADER.join('\t'),
-      tobiiRow({ ts: 500, event: 'Stray' }), // before any interval, dropped
-      tobiiRow({ ts: 1000, event: 'Stim1 IntervalStart' }),
-      tobiiRow({ ts: 2000, gaze: true }),
-      tobiiRow({ ts: 6000, gaze: true }),
-      tobiiRow({ ts: 9000, event: 'Stim1 IntervalEnd' }),
+      HEADER.join('\t'),
+      tobiiRow({ ts: 500, event: 'Stray' }, HEADER), // before any stimulus, dropped
+      gaze(2000),
+      gaze(6000),
     ].join('\n')
 
     const result = await parseTobii(content)
@@ -52,11 +53,10 @@ describe('dataset result warnings', () => {
 
   test('a clean parse carries no warnings key', async () => {
     const content = [
-      TOBII_HEADER.join('\t'),
-      tobiiRow({ ts: 1000, event: 'Stim1 IntervalStart' }),
-      tobiiRow({ ts: 2000, gaze: true }),
-      tobiiRow({ ts: 6000, gaze: true }),
-      tobiiRow({ ts: 9000, event: 'Stim1 IntervalEnd' }),
+      HEADER.join('\t'),
+      gaze(2000),
+      tobiiRow({ ts: 3000, event: 'Click' }, HEADER),
+      gaze(6000),
     ].join('\n')
 
     const result = await parseTobii(content)

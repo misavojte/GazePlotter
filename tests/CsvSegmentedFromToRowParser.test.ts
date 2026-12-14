@@ -68,6 +68,6 @@ describe('CSV Segmented FromTo Deserializer - Spatial coordinates', () => {
 
     expect(outputs).toHaveLength(2)
     expect(outputs[0].spatial).toEqual({ x: 640, y: 360 })
-    expect(outputs[1].spatial).toBeNull()
+    expect(outputs[1].spatial).toBeUndefined()
   })
 })

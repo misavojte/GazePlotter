@@ -1,13 +1,20 @@
-<!-- The docs landing page in one line: privacy, who makes it, how to cite,
-     open source, where to report. Each link lands on its docs section. -->
+<script lang="ts">
+  const version = __APP_VERSION__
+  const changelogHref = `/docs/changelog#${version.replace(/\./g, '')}`
+</script>
+
+<!-- The field's credits, tucked into its bottom-left corner as a map credits
+     its sources, on the field's own grey: the version, privacy, who makes
+     it, how to cite, open source, where to report. Each link lands on its
+     docs section. -->
 <footer class="status-bar">
+  <a class="version" href={changelogHref}>v{version}</a>
   <p class="privacy">
     <!-- Solid body, stroked shackle: lucide's lock only comes outlined. -->
     <svg class="icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M7 11V7a5 5 0 0 1 10 0v4" fill="none" stroke="currentColor" stroke-width="2.5" />
       <rect x="3" y="10" width="18" height="12" rx="2.5" fill="currentColor" />
     </svg>
-    <span class="clip privacy-full">Fully private. Your files open in your browser and are never sent to a server.</span>
     <span class="clip privacy-mid">Fully private. Your files never leave your browser.</span>
     <span class="privacy-short">Fully private. Runs locally.</span>
   </p>
@@ -31,13 +38,12 @@
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 16px;
-    height: var(--site-statusbar-height);
-    /* The header's 8px, so the lock lines up under the brand mark. */
-    padding: 0 8px;
-    background-color: var(--c-white);
-    border-top: 1px solid var(--c-border);
+    height: 28px;
+    padding: 0 12px 0 16px;
+    background-color: var(--c-canvas);
+    border-top-right-radius: 8px;
+    pointer-events: auto;
     /* A caption under the canvas: the caption step, not the badge step, in
        the optical cut drawn for it. */
     font-family: var(--font-small);
@@ -56,6 +62,11 @@
 
   .icon {
     flex-shrink: 0;
+  }
+
+  .version {
+    flex: none;
+    font-variant-numeric: tabular-nums;
   }
 
   .clip {
@@ -96,30 +107,20 @@
     border-radius: var(--rounded);
   }
 
-  /* Narrowing gives up one piece at a time, least needed first; privacy,
-     the claim that answers a fear, stays to the last. */
-  .privacy-mid,
+  /* Narrowing (the field's width left of the pane, a container) gives up
+     one piece at a time, least needed first; privacy, the claim that
+     answers a fear, stays to the last. Phones have no corner at all. */
   .privacy-short {
     display: none;
   }
 
-  @media (max-width: 1240px) {
-    .privacy-full {
-      display: none;
-    }
-
-    .privacy-mid {
-      display: inline;
-    }
-  }
-
-  @media (max-width: 1040px) {
+  @container (max-width: 1040px) {
     .cite-lead {
       display: none;
     }
   }
 
-  @media (max-width: 940px) {
+  @container (max-width: 940px) {
     .affiliation {
       display: none;
     }
@@ -132,25 +133,25 @@
     }
   }
 
-  @media (max-width: 820px) {
+  @container (max-width: 820px) {
     .oss {
       display: none;
     }
   }
 
-  @media (max-width: 700px) {
+  @container (max-width: 700px) {
     .report {
       display: none;
     }
   }
 
-  @media (max-width: 560px) {
+  @container (max-width: 560px) {
     .links {
       display: none;
     }
   }
 
-  @media (max-width: 380px) {
+  @container (max-width: 380px) {
     .privacy-mid {
       display: none;
     }
@@ -160,12 +161,5 @@
     }
   }
 
-  /* Phones have no room to spare: the strip goes and the canvas takes its
-     row (app.css zeroes --site-statusbar-height at the same width). The
-     privacy claim stays one tap away in the docs. */
-  @media (max-width: 768px) {
-    .status-bar {
-      display: none;
-    }
-  }
+
 </style>

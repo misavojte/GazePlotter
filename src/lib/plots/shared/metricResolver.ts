@@ -8,7 +8,6 @@ import {
   windowOf,
   type WindowSpec,
 } from '$lib/metrics'
-import type { DataCapabilities } from '$lib/data/types'
 import type { SectionFieldCtx } from '$lib/plots/definePlot'
 
 /**
@@ -37,7 +36,8 @@ export function pickedInstanceIsProportion(ctx: SectionFieldCtx): boolean {
  */
 export interface MetricResolutionEngine {
   metadata?: { metricInstances?: readonly MetricInstance[] } | null
-  capabilities: DataCapabilities
+  /** The study's capability bits (`DataEngine.studyBits`). */
+  studyBits: number
 }
 
 /**
@@ -67,7 +67,9 @@ export type WindowedInstance = MetricInstance & { projection: WindowedProjection
  *
  * Returns `{ ok: false }` when the id is null/unknown OR when the resolved
  * instance doesn't satisfy the contract. Both failure modes funnel the plot
- * into the same `noMetric` placeholder path.
+ * into the same `noMetric` placeholder path. Whether the shown AOIs meet
+ * the metric's needs on a stimulus is a separate question, asked by the plot
+ * with `unmetNeed`.
  */
 export type ResolvedMetric<C extends PlotMetricContract> = {
   ok: true
@@ -91,8 +93,10 @@ export function resolveMetric<C extends PlotMetricContract>(args: {
     args.id
   )
   if (!instance) return { ok: false }
-  if (!instanceMatchesContract(instance, args.contract, args.engine.capabilities))
-    return { ok: false }
+  // A study without data (no trial has any capability) refuses no metric for
+  // its data: the plot shows its own empty state, which says why.
+  const bits = args.engine.studyBits === 0 ? -1 : args.engine.studyBits
+  if (!instanceMatchesContract(instance, args.contract, bits)) return { ok: false }
   const window = windowOf(instance.projection)
   return { ok: true, instance, window } as ResolvedMetric<C>
 }

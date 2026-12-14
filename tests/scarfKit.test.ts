@@ -4,6 +4,9 @@
  * hit-test, publish, pan and draw it into a recording context.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { ingest } from '$lib/data/ingest/ingest'
 import { makeTestEngine } from './helpers/testEngine'
 import { recordingContext } from './helpers/canvasRecorder'
 import { FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
@@ -19,6 +22,12 @@ import { NO_CURSOR, timeAtX, timeGuideX } from '$lib/plots/shared/cursorMarks'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import type { ScarfData, ScarfPlotSettings } from '$lib/plots/scarf/types'
+import { scarfPlotDefinition } from '$lib/plots/scarf/definition'
+import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
+
+const aoi = (id: number) => highlightRef('aoi', id)
+const NO_AOI = aoi(-1)
+const OUTSIDE = aoi(-2)
 
 const SETTINGS: ScarfPlotSettings = {
   stimulusId: 1,
@@ -54,7 +63,6 @@ function buildEngine(withEvents: boolean, participants = 2) {
           events: [[], [[[50, 100], []]]],
         }
       : {}),
-    aoiMapping: 'group',
   })
 }
 
@@ -92,7 +100,7 @@ type Scene = ReturnType<typeof sceneOf>['scene']
 /** Canvas x of a time in row `row` (the row's own projection). */
 function xAt(scene: Scene, frame: PlotFrame, row: number, t: number) {
   const gs = scene.data.gazeSource
-  return frame.x + (t - gs.projClipMin[row]) * gs.projScale[row] * frame.width
+  return frame.x + (t - gs.projPieces[gs.projOffsets[row] * 3]) * gs.projScale[row] * frame.width
 }
 
 /**
@@ -107,7 +115,7 @@ function actsOf(scene: () => Scene, i: () => ScarfInput, frame: PlotFrame) {
     frame: () => frame,
     settings: () => ({ ...i().settings, ...draft }),
     publish: vi.fn(),
-    toggle: vi.fn(),
+    toggleHighlight: vi.fn(),
     draft: vi.fn((patch: Partial<ScarfPlotSettings>) => {
       draft = { ...draft, ...patch }
     }),
@@ -145,7 +153,7 @@ describe('scarf kit', () => {
     const b = sceneOf(input(data), 640, 360).scene
     expect(b.rectStyleArray).toBe(a.rectStyleArray)
     expect(b.eventStyleArray).toBe(a.eventStyleArray)
-    expect(b.identifierSystem).toBe(a.identifierSystem)
+    expect(b.styleItems).toBe(a.styleItems)
     expect(b.timeAxis.rowIds).toBe(a.timeAxis.rowIds)
     const other = sceneOf(input(buildData(false)), 800, 400).scene
     expect(other.rectStyleArray).not.toBe(a.rectStyleArray)
@@ -157,8 +165,7 @@ describe('scarf kit', () => {
     expect(sceneOf(input(data)).scene.highlightMask).toBeNull()
     const id = data.stylingAndLegend.aoi[1].identifier
     const { scene } = sceneOf(input(data, { highlights: [id] }))
-    const idx = scene.identifierSystem.idToIndex.get(id)!
-    expect(scene.highlightMask?.[idx]).toBe(1)
+    expect(scene.highlightMask?.[scene.styleItems.indexOf(data.stylingAndLegend.aoi[1])]).toBe(1)
     expect([...scene.highlightMask!].reduce((s, v) => s + v, 0)).toBe(1)
     expect(scene.markers.highlightMask).toBe(scene.highlightMask)
   })
@@ -282,7 +289,7 @@ describe('scarf kit', () => {
 
     const item = scene.legendGeometry.items[0]
     handlers.onDown!({ x: item.x + 2, y: item.y + item.height / 2, isOver: true, buttons: 1 })
-    expect(act.toggle).toHaveBeenCalledWith('highlights', item.identifier)
+    expect(act.toggleHighlight).toHaveBeenCalledWith(item.identifier)
 
     i = input(data)
     const inside = [frame.x + 10, frame.y + 5] as const
@@ -330,7 +337,7 @@ describe('scarf kit', () => {
     expect(scarfOwnMax(engine, { ...SETTINGS, timeline: 'ordinal' })).toBe(3)
     expect(scarfOwnMax(engine, { ...SETTINGS, timeline: 'relative' })).toBe(0)
     const pid = view.input.data.participants[0].id
-    expect(view.input.getTooltipContent(pid, 0)).toContainEqual({ key: 'Duration', value: '100 ms' })
+    expect(view.input.getTooltipContent(pid, 0, 'No AOI')).toContainEqual({ key: 'Duration', value: '100 ms' })
     // `highlights` are the platform's to merge (`view.viewOnly`).
     expect(view.input).not.toHaveProperty('highlights')
   })
@@ -342,4 +349,100 @@ describe('scarf kit', () => {
     expect(isAutoRange({ ...SETTINGS, timeline: 'ordinal', timelineEnd: 300 })).toBe(true)
     expect(isAutoRange({ ...SETTINGS, timeline: 'relative' })).toBe(false)
   })
+})
+
+describe('scarf legend lists what the plot draws', () => {
+  const legendIds = (i: ScarfInput) => sceneOf(i).scene.legendGeometry.items.map(item => item.identifier)
+  // Participant 1's [300, 400] fixation is in no AOI; participant 0's [110, 210] is a saccade.
+  const ranged = { ...SETTINGS, timelineStart: 0, timelineEnd: 100 }
+
+  it('lists No AOI and a non-fixation type only where a row draws them, every AOI always', () => {
+    const engine = buildEngine(false)
+    const full = getScarfData(engine, SETTINGS)
+    const early = getScarfData(engine, ranged)
+    if (!full || !early) throw new Error('no data')
+    expect(legendIds(input(full))).toEqual([aoi(0), aoi(1), NO_AOI, highlightRef('category', 1)])
+
+    // The first 100 ms hold only fixations in A1 and A2.
+    expect(legendIds(input(early, { settings: ranged }))).toEqual([aoi(0), aoi(1)])
+    // The styles stay whole; only the list shrinks.
+    expect(early.stylingAndLegend.aoi.map(a => a.identifier)).toEqual([aoi(0), aoi(1), NO_AOI])
+    // A highlight of an item it does not list dims nothing.
+    expect(sceneOf(input(early, { settings: ranged, highlights: [NO_AOI] })).scene.highlightMask).toBeNull()
+  })
+
+  it('a synced group lists the union of what its plots draw; export lists its own', () => {
+    const engine = buildEngine(false)
+    const spec = scarfPlotDefinition.sync?.find(s => s.channel === 'scarf-legend')
+    if (!spec || spec.combine !== 'union' || !spec.input) throw new Error('scarf-legend is a union channel')
+    const ownView = deriveScarfView(engine, SETTINGS)
+    const item = { type: 'scarf', w: 20, h: 10 }
+    // The timeline's group: one timeline mode and width, a fully auto range.
+    expect(spec.offer({ settings: SETTINGS, view: ownView, item, engine })).toEqual({
+      key: ['absolute', 20],
+      own: ownView?.input.data.listed,
+    })
+    expect(spec.offer({ settings: ranged, view: ownView, item, engine })).toBeNull()
+
+    // The export derives the view alone: its own items.
+    const rangedView = deriveScarfView(engine, ranged)
+    if (!rangedView) throw new Error('no view')
+    expect([...rangedView.input.data.listed]).toEqual([aoi(0), aoi(1)])
+    const union = new Set([...rangedView.input.data.listed, NO_AOI])
+    const synced = { ...rangedView.input, ...spec.input(rangedView, union) }
+    expect(legendIds({ ...synced, settings: ranged })).toEqual([aoi(0), aoi(1), NO_AOI])
+  })
+})
+
+describe('scarf on a stimulus with a picture', () => {
+  it('draws a fixation off the picture as an Outside the stimulus slice, after No AOI', async () => {
+    const name = 'demo.gazeplotter'
+    const file = new File([await readFile(resolve(__dirname, '../static/data', name))], name)
+    const { engine } = await ingest([file], { prompts: {} })
+    const meta = engine.metadata
+    if (!meta) throw new Error('no dataset')
+    const stimulusId = Array.from({ length: meta.stimuli.partIds }, (_, s) => s).find(s => meta.stimuli.itemName[s] === 'Yarbus Free viewing') ?? -1
+    const data = (hideNoAoi: boolean) => getScarfData(engine, { ...SETTINGS, stimulusId, hideNoAoi })
+    const slicesOf = (d: ScarfData | null, identifier: HighlightRef) => {
+      const style = d?.stylingAndLegend.aoi.findIndex(a => a.identifier === identifier) ?? -1
+      return style < 0 ? 0 : (d?.gazeSource.resolvedSliceStyles.subarray(0, d.gazeSource.resolvedSliceStart.at(-1)).filter(s => s === style).length ?? 0)
+    }
+
+    const shown = data(false)
+    const fixations = shown?.legendData.groups.find(g => g.title === 'Fixations')?.items ?? []
+    expect(fixations.slice(-2).map(i => [i.identifier, i.name, i.color])).toEqual([
+      [NO_AOI, meta.noAoiTreatment.displayedName, meta.noAoiTreatment.color],
+      [OUTSIDE, 'Outside the stimulus', '#3b3b3b'],
+    ])
+    expect(slicesOf(shown, OUTSIDE)).toBeGreaterThan(0)
+    expect(slicesOf(shown, NO_AOI)).toBeGreaterThan(0)
+
+    // AOIs only: neither entry is a style, and their fixations draw nothing.
+    const aoisOnly = data(true)
+    expect(aoisOnly?.stylingAndLegend.aoi.map(a => a.identifier)).not.toContain(OUTSIDE)
+    expect(aoisOnly?.stylingAndLegend.aoi.map(a => a.identifier)).not.toContain(NO_AOI)
+    const sliceTotal = (d: ScarfData | null) => d?.gazeSource.resolvedSliceStart.at(-1) ?? 0
+    expect(sliceTotal(shown) - sliceTotal(aoisOnly)).toBe(slicesOf(shown, OUTSIDE) + slicesOf(shown, NO_AOI))
+
+    // Outside the stimulus is listed where a row draws it, and not in a window
+    // where none does: a range ending before the first fixation off the picture.
+    expect(shown?.listed.has(OUTSIDE)).toBe(true)
+    const gs = shown?.gazeSource
+    const style = shown?.stylingAndLegend.aoi.findIndex(a => a.identifier === OUTSIDE) ?? -1
+    let firstOutside = Infinity
+    if (gs) {
+      for (let p = 0; p < gs.participantIds.length; p++) {
+        const { startIndex, endIndex } = gs.reader.range(stimulusId, gs.participantIds[p])
+        for (let i = startIndex; i < endIndex; i++) {
+          const slot = gs.resolvedSlotBase[p] + i - startIndex
+          const styles = gs.resolvedSliceStyles.subarray(gs.resolvedSliceStart[slot], gs.resolvedSliceStart[slot + 1])
+          if (styles.includes(style)) firstOutside = Math.min(firstOutside, gs.reader.startMs[i])
+        }
+      }
+    }
+    expect(firstOutside).toBeGreaterThan(1)
+    const before = getScarfData(engine, { ...SETTINGS, stimulusId, timelineStart: 0, timelineEnd: firstOutside })
+    expect(before?.listed.has(OUTSIDE)).toBe(false)
+    expect(before?.stylingAndLegend.aoi.map(a => a.identifier)).toContain(OUTSIDE)
+  }, 60_000)
 })

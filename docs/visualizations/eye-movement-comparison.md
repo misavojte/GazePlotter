@@ -1,6 +1,6 @@
 # Eye-movement Comparison
 
-Eye-movement Comparison puts one metric side by side for every eye-movement type in the recording: fixations, saccades, blinks, or whatever else the source classified. It answers questions of oculomotor behaviour ("how much of this trial was spent in saccades?") rather than questions of spatial attention ("which region drew the most dwell time?"), which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) answers.
+Eye-movement Comparison puts one metric side by side for every eye-movement type in the recording: fixations, saccades, blinks, or whatever else the source classified. It answers questions of oculomotor behaviour ("how much of this recording was spent in saccades?") rather than questions of spatial attention ("which region drew the most dwell time?"), which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) answers.
 
 ![Eye-movement Comparison card in the workspace: duration of fixations, saccades and other eye-movement types on the Yarbus Remember clothes stimulus.](/docs/images/eye-movement-comparison.webp)
 
@@ -43,8 +43,9 @@ Choose the stimulus to analyze. Eye-movement types are dataset-wide, but the seg
 
 ### Participants
 Filter the eye-tracking data by group or individual participant.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 Configure the quantitative metric displayed on the value axis. For how these values are calculated, see [Eye-movement Type Metrics](/docs/metrics/eye-movement/).
@@ -71,15 +72,14 @@ Configure the layout and the statistical summary.
 - **Scale range**: Explicitly set the value axis minimum and maximum (*0 = Auto*).
 
 ### Time range
-Filter the temporal range from which segments are fetched.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+Filter the part of each recording segments are read from.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- Latency metrics (time to first fixation, eye movement, or event) count from Start.
 
 ### Eye movements
 Filters which eye-movement types are drawn.
 - **Eye-movement type selection**: A dropdown containing *All* and the saved eye-movement type selections, including the shipped *Just fixations*.
-- **Edit eye-movement types & selections**: Opens the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) to rename, recolor, merge, and build selections.
+- **Edit eye-movement types & selections**: Opens the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) to rename, recolor, join, and build selections.
 
 ### Export
 Located at the bottom of the Pane:
@@ -95,7 +95,7 @@ Located at the bottom of the Pane:
 
 Slots come from the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) in its canonical order, one slot per displayed name. Two consequences follow from that:
 
-- Types merged under one displayed name are measured as one slot, not summed after the fact.
+- A type joined from several is measured as one slot, not summed after the fact.
 - A dataset only carries the types its source recorded. Fixation-only exports (GazePoint, plain CSV fixation lists) have no Saccade slot at all, so a saccade reading reports no value rather than an approximation.
 
 The plot's **Eye movements** selection narrows which slots are drawn. The library ships a *Just fixations* selection, which narrows the axis to the Fixation slot and drops every other type.

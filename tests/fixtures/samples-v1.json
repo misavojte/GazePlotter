@@ -1,0 +1,120 @@
+{
+  "path": "evidence/samples/0",
+  "owner": {
+    "recording": 0
+  },
+  "layout": "samples",
+  "version": 1,
+  "rows": 300,
+  "columns": [
+    {
+      "name": "timeUs",
+      "type": "f64",
+      "unit": "us",
+      "offset": 0,
+      "size": 208
+    },
+    {
+      "name": "lx",
+      "type": "f32",
+      "unit": "px",
+      "offset": 208,
+      "size": 845
+    },
+    {
+      "name": "ly",
+      "type": "f32",
+      "unit": "px",
+      "offset": 1053,
+      "size": 825
+    },
+    {
+      "name": "lox",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 1878,
+      "size": 783
+    },
+    {
+      "name": "loy",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 2661,
+      "size": 792
+    },
+    {
+      "name": "loz",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 3453,
+      "size": 791
+    },
+    {
+      "name": "lp",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 4244,
+      "size": 769
+    },
+    {
+      "name": "rx",
+      "type": "f32",
+      "unit": "px",
+      "offset": 5013,
+      "size": 774
+    },
+    {
+      "name": "ry",
+      "type": "f32",
+      "unit": "px",
+      "offset": 5787,
+      "size": 770
+    },
+    {
+      "name": "rox",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 6557,
+      "size": 772
+    },
+    {
+      "name": "roy",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 7329,
+      "size": 754
+    },
+    {
+      "name": "roz",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 8083,
+      "size": 728
+    },
+    {
+      "name": "rp",
+      "type": "f32",
+      "unit": "mm",
+      "offset": 8811,
+      "size": 729
+    }
+  ],
+  "header": {
+    "importRecord": 0,
+    "nominalHz": 300,
+    "eyes": "both",
+    "corners": [
+      -255,
+      160,
+      30,
+      255,
+      160,
+      30,
+      -255,
+      15,
+      0
+    ],
+    "widthPx": 1920,
+    "heightPx": 1080
+  }
+}

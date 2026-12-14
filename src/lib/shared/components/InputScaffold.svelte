@@ -7,6 +7,7 @@
    * the label sits above the control.
    */
   import { inPaneRow } from './paneRow'
+  import { useTooltipAction } from '$lib/tooltip'
 
   interface Props {
     /** The text label for the input field */
@@ -19,6 +20,9 @@
     compact?: boolean
     /** Allows the scaffold wrapper to grow within flex layouts */
     fill?: boolean
+    /** One sentence defining the label's concept, on its hover: novices learn
+     *  the vocabulary where they meet it, experts never see it. */
+    definition?: string
     /** The input element(s) to be wrapped by the scaffold */
     children?: import('svelte').Snippet
   }
@@ -29,15 +33,21 @@
     showLabel = true,
     compact = false,
     fill = false,
+    definition,
     children,
   }: Props = $props()
 
   const row = inPaneRow()
+  const tooltipAction = useTooltipAction()
 </script>
 
 <div class="input" class:compact class:fill class:noLabel={!showLabel} class:row={row && showLabel}>
   {#if showLabel}
-    <label class:compact-label={compact} for={id}>{label}</label>
+    <label
+      class:compact-label={compact}
+      for={id}
+      use:tooltipAction={{ content: definition ?? '', disabled: !definition, position: 'bottom', horizontalAlign: 'start', width: 240 }}
+    >{label}</label>
   {/if}
   {@render children?.()}
 </div>

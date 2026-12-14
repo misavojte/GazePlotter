@@ -81,25 +81,37 @@ export const COLOR_FALLBACKS = {
 } as const
 
 /**
- * The gray swatch within {@link CATEGORICAL_PALETTE}. Excluded from the AOI
- * defaults because grayscale is reserved for eye-movement categories
- * ({@link DEFAULT_CATEGORY_COLORS}) and the "No AOI" treatment
- * ({@link DEFAULT_NO_AOI_COLOR}) — a gray AOI would read as a non-fixation.
+ * The AOI colours, each with the word the AOI library says for it ("Colour
+ * changed to magenta"). Fifteen distinct hues and no grey: grayscale is
+ * reserved for eye-movement categories ({@link DEFAULT_CATEGORY_COLORS}) and
+ * the "No AOI" treatment ({@link DEFAULT_NO_AOI_COLOR}), so a grey AOI would
+ * read as a non-fixation. The AOI colour picker offers exactly these.
  */
-const RESERVED_CATEGORICAL_GRAY = '#7f7f7f'
+export const AOI_PALETTE: readonly { color: string; name: string }[] = [
+  { color: '#e6194b', name: 'red' },
+  { color: '#f58231', name: 'orange' },
+  { color: '#ffe119', name: 'yellow' },
+  { color: '#bfef45', name: 'lime' },
+  { color: '#3cb44b', name: 'green' },
+  { color: '#42d4f4', name: 'cyan' },
+  { color: '#4363d8', name: 'blue' },
+  { color: '#911eb4', name: 'purple' },
+  { color: '#f032e6', name: 'magenta' },
+  { color: '#800000', name: 'maroon' },
+  { color: '#9a6324', name: 'brown' },
+  { color: '#808000', name: 'olive' },
+  { color: '#469990', name: 'teal' },
+  { color: '#000075', name: 'navy' },
+  { color: '#fabed4', name: 'pink' },
+]
 
 /**
- * Default categorical colors for AOIs when none are specified.
- *
- * Derived from {@link CATEGORICAL_PALETTE} (minus the reserved gray) so the
- * colors auto-assigned to AOIs match the swatches the manual color picker
- * offers. Ten distinct hues — wide enough that AOIs in a typical study no
- * longer collide (the previous 5-color list made the 6th AOI identical to the
- * 1st, silently merging two regions in scarf / AOI-stream / recurrence views).
+ * Default colours for AOIs when none are specified: the {@link AOI_PALETTE}
+ * in order, wide enough that AOIs in a typical study do not collide (the
+ * old 5-colour list made the 6th AOI identical to the 1st, silently merging
+ * two regions in scarf, AOI-stream and recurrence views).
  */
-export const DEFAULT_AOI_COLORS: readonly string[] = CATEGORICAL_PALETTE.filter(
-  color => color !== RESERVED_CATEGORICAL_GRAY
-)
+export const DEFAULT_AOI_COLORS: readonly string[] = AOI_PALETTE.map(p => p.color)
 
 /**
  * Grayscale base color palette for categories (e.g. Saccades, Blinks) if none are specified.
@@ -117,6 +129,13 @@ export const DEFAULT_CATEGORY_COLORS = [
  * Default color for "No AOI" treatment.
  */
 export const DEFAULT_NO_AOI_COLOR = PLOT_GREY[200]
+
+/**
+ * Colour of "Outside the stimulus": a grey, as it is not an AOI, 56 L* from
+ * No AOI so the two part in grayscale and print, and 16 L* from the darkest
+ * category grey.
+ */
+export const OUTSIDE_COLOR = PLOT_GREY[900]
 
 /**
  * Colour scales: a palette is a list of colour stops at positions 0–1 and how

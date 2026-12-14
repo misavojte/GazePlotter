@@ -69,8 +69,15 @@ export class CsvSegmentedFromToRowParser extends RowParser {
       aoiBytes.length > 0
         ? splitAoiColumn(aoiBytes, this.pipeDelimiterBytes)
         : null
-    const spatial = this.getSpatial(this.cX, this.cY, this.pX, this.pY)
-
-    this.onSegment?.(from, to, 0, stimulusBytes, participantBytes, aoi, spatial)
+    this.onSegment?.(
+      from,
+      to,
+      0,
+      stimulusBytes,
+      participantBytes,
+      aoi,
+      this.getCoordinate(this.cX, this.pX),
+      this.getCoordinate(this.cY, this.pY)
+    )
   }
 }

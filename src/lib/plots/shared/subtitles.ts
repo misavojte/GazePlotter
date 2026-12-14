@@ -1,7 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipantsIds, getParticipantsSelections } from '$lib/data/engine'
-import { leftOutLabel, resolveWindows } from '$lib/data/engine/timeWindow'
-import { hasEventBound, timeRangeOf, type TimelineRangeSettings } from './timeRange'
+import { getParticipantsIds, getParticipantsSelections, participantItemOf, stimulusItemOf, uncheckedCopies } from '$lib/data/engine'
 import { ALL_SELECTION_LABEL, type ParticipantScope } from '$lib/data/types'
 import type { PlotSubtitleParts } from '$lib/plots/definePlot'
 import { getStimuliOptions, getParticipantOptions } from './selectOptionsGetters'
@@ -26,29 +24,38 @@ export function participantScopeLabel(engine: DataEngine, scope: ParticipantScop
   return scope.hideEmptyParticipants ? `${name}, non-empty` : name
 }
 
+type PooledSubtitleParams = {
+  item: { settings: ParticipantScope & { stimulusId: number } }
+  engine: DataEngine
+}
+
 /**
  * Shared grid-header subtitle builders — a plot's subtitle is its filter
  * facts, and the two variants mirror the 'participants' and 'participant' pane
  * sections. Structurally typed so a definition can pass them directly:
- * `getSubtitle: stimulusParticipantsSubtitle`.
+ * `getSubtitle: stimulusParticipantsSubtitle`. A plot that reads AOIs also
+ * says on how many participants it counts copied outlines nobody checked.
  */
-export function stimulusParticipantsSubtitle(params: {
-  item: { settings: ParticipantScope & TimelineRangeSettings & { stimulusId: number } }
-  engine: DataEngine
-}): PlotSubtitleParts | undefined {
+export function stimulusParticipantsSubtitle(params: PooledSubtitleParams): PlotSubtitleParts | undefined {
   const { settings } = params.item
-  return subtitleParts(
-    ['Active stimulus', optionLabel(getStimuliOptions(params.engine), settings.stimulusId)],
-    ['Active participant selection', participantScopeLabel(params.engine, settings)],
-    ['Left out by the time range', leftOutOf(params.engine, settings)]
-  )
+  return subtitleParts(...pooledFacts(params), ['Copied outlines', uncheckedOf(params.engine, settings)])
 }
 
-/** Who the plot's event range leaves out on its stimulus ("2 without Task start"), a fact about the sample. */
-function leftOutOf(engine: DataEngine, settings: ParticipantScope & TimelineRangeSettings & { stimulusId: number }) {
-  if (!hasEventBound(settings)) return undefined
-  const ids = getParticipantsIds(engine, settings, settings.stimulusId)
-  return leftOutLabel(resolveWindows(engine, settings.stimulusId, ids, timeRangeOf(settings)).leftOut)
+/** The subtitle of a pooled plot that reads no AOIs (Fixation Heatmap). */
+export const stimulusParticipantsGazeSubtitle = (params: PooledSubtitleParams): PlotSubtitleParts | undefined =>
+  subtitleParts(...pooledFacts(params))
+
+function pooledFacts({ item: { settings }, engine }: PooledSubtitleParams): [string, string | undefined][] {
+  return [
+    ['Active stimulus', optionLabel(getStimuliOptions(engine), stimulusItemOf(engine, settings.stimulusId))],
+    ['Active participant selection', participantScopeLabel(engine, settings)],
+  ]
+}
+
+/** "Not checked on 3 participants": the plot counts outlines copied onto their videos that nobody looked at. */
+function uncheckedOf(engine: DataEngine, settings: ParticipantScope & { stimulusId: number }) {
+  const n = uncheckedCopies(engine, settings.stimulusId, getParticipantsIds(engine, settings, settings.stimulusId))
+  return n === 0 ? undefined : `Not checked on ${n} participant${n === 1 ? '' : 's'}`
 }
 
 export function stimulusParticipantSubtitle(params: {
@@ -57,7 +64,7 @@ export function stimulusParticipantSubtitle(params: {
 }): PlotSubtitleParts | undefined {
   const { settings } = params.item
   return subtitleParts(
-    ['Active stimulus', optionLabel(getStimuliOptions(params.engine), settings.stimulusId)],
-    ['Active participant', optionLabel(getParticipantOptions(params.engine), settings.participantId)]
+    ['Active stimulus', optionLabel(getStimuliOptions(params.engine), stimulusItemOf(params.engine, settings.stimulusId))],
+    ['Active participant', optionLabel(getParticipantOptions(params.engine), participantItemOf(params.engine, settings.participantId))]
   )
 }

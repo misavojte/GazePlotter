@@ -9,11 +9,9 @@
     summary: string
     /** False when no file can land on a loaded stimulus. */
     canAdd: boolean
-    /** Only CSV event files name their own stimuli and can stand alone. */
-    canOpenAsNew: boolean
   }
 
-  const { summary, canAdd, canOpenAsNew }: Props = $props()
+  const { summary, canAdd }: Props = $props()
   const { modalState } = getGazePlotterSession()
   let root: HTMLElement | undefined = $state()
 
@@ -33,15 +31,9 @@
   <div class="content">
     <p class="description">{summary}</p>
     <p class="hint">
-      {#if canOpenAsNew}
-        Add keeps everything else as it is: AOI names, plots, selections,
-        merges and metrics. Open as a new dataset replaces the loaded data with
-        the events alone.
-      {:else}
-        Add keeps everything else as it is: AOI names, plots, selections,
-        merges and metrics. XML and JSON event files need loaded data, so they
-        cannot open as a new dataset.
-      {/if}
+      Add keeps everything else as it is: AOI names, plots, selections, joins
+      and metrics. Open as a new dataset replaces the loaded data with the
+      events alone.
     </p>
   </div>
 
@@ -53,9 +45,7 @@
         variant: 'primary',
         isDisabled: !canAdd,
       },
-      ...(canOpenAsNew
-        ? [{ label: 'Open as a new dataset', onclick: () => choose('new') }]
-        : []),
+      { label: 'Open as a new dataset', onclick: () => choose('new') },
       { label: 'Cancel', onclick: () => modalState.close() },
     ]}
   />

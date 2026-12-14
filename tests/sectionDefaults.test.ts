@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { fieldDefault, sameValue, tracksDefault } from '$lib/plots/shared/components/sections/defaults'
+import { fieldDefault, tracksDefault } from '$lib/plots/shared/components/sections/defaults'
+import { sameValue } from '$lib/data/fields'
 
 describe('changed-from-default', () => {
   it('tracks settings, not data picks or display text', () => {
@@ -17,9 +18,8 @@ describe('changed-from-default', () => {
     expect(fieldDefault(f, {})).toBe(3)
   })
 
-  it('compares by value, unset as null', () => {
+  it('compares by value', () => {
     expect(sameValue([0, 0], [0, 0])).toBe(true)
-    expect(sameValue(undefined, null)).toBe(true)
     expect(sameValue(1, 2)).toBe(false)
   })
 })

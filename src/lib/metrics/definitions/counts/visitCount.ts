@@ -4,6 +4,8 @@ interface Acc {
   entries: Float64Array
   previousAois: Set<number>
   wasInNoAoi: boolean
+  /** The span of the last fixation: a visit never continues into the next span. */
+  span: number
 }
 
 /**
@@ -33,6 +35,7 @@ defineMetric({
     entries: new Float64Array(slots.totalSlots),
     previousAois: new Set(),
     wasInNoAoi: false,
+    span: 0,
   }),
   onFixation: (acc, { frame, slots }, { slots: info }) => {
     // KEEP IN SYNC with visitDuration's onFixation — the two co-define a VISIT
@@ -41,6 +44,12 @@ defineMetric({
     // ~15% slower and was reverted. Pinned slot-for-slot in
     // metricFormulas.test.ts (unwindowed only — windowed, this counts visits the
     // window OWNS while visitDuration summarises every visit it overlaps).
+    // A new span of the window (the next occurrence) starts a new visit.
+    if (frame.span !== acc.span) {
+      acc.previousAois.clear()
+      acc.wasInNoAoi = false
+      acc.span = frame.span
+    }
     if (slots.length === 0) {
       if (!acc.wasInNoAoi) {
         acc.entries[info.noAoiSlot]++

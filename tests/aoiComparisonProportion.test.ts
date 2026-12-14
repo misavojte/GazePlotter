@@ -10,7 +10,7 @@ import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import {
   aoiComparisonDefinition,
   type AoiComparisonSettings,
-} from '../src/lib/plots/aoi-comparison'
+} from '../src/lib/plots/aoi-comparison/definition'
 import '../src/lib/metrics/init'
 
 const ID = { kind: 'identity-aoi-vector' as const }

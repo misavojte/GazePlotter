@@ -264,7 +264,7 @@ describe('Metric Matrix — metric-missing and empty states', () => {
         [[[0, 100, 0, 1]], [[0, 100, 0, 1]]],
         [[[0, 100, 0, 1]], [[0, 100, 0, 1]]],
       ],
-      participantsSelections: [{ id: 1, name: 'Empty', participantsIds: [] }],
+      participantsSelections: [{ id: 1, name: 'Empty', members: [] }],
     })
     const data = getMetricMatrixData(engine as never, settings({ participantSelectionId: 1 }))
     expect(data.empty).toBe('no-rows')
@@ -342,23 +342,3 @@ describe('Metric Matrix: participant row axis (union over stimuli)', () => {
 
 // ─── 9. Same displayed name → two disambiguated rows ────────────────────────────
 
-describe('Metric Matrix — duplicate displayed names', () => {
-  it('keeps one row per recording, disambiguating shared labels with the original name', () => {
-    const engine = makeMetricMatrixEngine({
-      segments: [
-        [[[0, 100, 0, 1]], [[0, 100, 0, 1]]],
-        [[[0, 100, 0, 1]], [[0, 100, 0, 1]]],
-      ],
-      participants: [
-        ['orig0', 'Alice'],
-        ['orig1', 'Alice'],
-      ],
-    })
-    const data = getMetricMatrixData(engine as never, settings())
-    expect(data.rows.length).toBe(2)
-    expect(data.rows.map(r => r.label)).toEqual([
-      'Alice (orig0)',
-      'Alice (orig1)',
-    ])
-  })
-})

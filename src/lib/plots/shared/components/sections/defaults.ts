@@ -33,6 +33,3 @@ export function fieldDefault(field: SectionField, defaults: Record<string, unkno
   return 'default' in field ? field.default : undefined
 }
 
-/** Settings compare by value (arrays and objects included); unset equals null. */
-export const sameValue = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null)

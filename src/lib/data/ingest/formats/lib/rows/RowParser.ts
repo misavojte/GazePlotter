@@ -1,5 +1,4 @@
 import type { EventContribution } from '../../../kernel/sink'
-import type { DatasetExclusionIssue } from '$lib/data/types'
 import { FIXATION_SEED_NAME } from '$lib/data/binary'
 import type { TextEncoding } from '$lib/data/ingest/utils/byteUtils'
 import { RowScanFeed, rowEndOf, type RowEnd, type RowScanLayout } from './rowScan'
@@ -12,8 +11,8 @@ import { RowScanFeed, rowEndOf, type RowEnd, type RowScanLayout } from './rowSca
  */
 export abstract class RowParser {
   /**
-   * Segment emission callback. Spatial coordinate is optional and set only when available.
-   * Different parsers contribute spatial data based on their source format.
+   * Segment emission callback. `x` and `y` are the segment's point, NaN (or
+   * left out) when it has none: plain numbers, so no row allocates an object.
    */
   onSegment:
     | ((
@@ -23,7 +22,8 @@ export abstract class RowParser {
         stimulus: Uint8Array,
         participant: Uint8Array,
         aoi: Uint8Array[] | null,
-        spatial?: { x: number; y: number } | null
+        x?: number,
+        y?: number
       ) => void)
     | null = null
 
@@ -42,31 +42,12 @@ export abstract class RowParser {
   onWarning: ((message: string) => void) | null = null
 
   /**
-   * Open a (stimulus, participant) group as provisional and get a stable handle.
-   * Segments written under these byte keys are held back until the group is
-   * committed; an uncommitted group is dropped. A gating parser (Tobii interval
-   * mode) opens every interval group it emits, then commits only the validated
-   * ones — so invalid data is never released to the writer. The keys must match
-   * those passed to `onSegment`.
+   * Declare an AOI the file defines on a stimulus (decoded names), so it
+   * exists with zero hits when no segment hits it. Cold path: a parser calls
+   * it once per declared AOI (Tobii: per AOI hit column, at finalize).
    */
-  onBeginProvisionalGroup:
-    | ((stimulus: Uint8Array, participant: Uint8Array) => number)
-    | null = null
-  /** Confirm a provisional group valid (by the handle `onBeginProvisionalGroup` returned). */
-  onCommitProvisionalGroup: ((handle: number) => void) | null = null
-  /** Reject a provisional group: its segments are discarded. */
-  onDropProvisionalGroup: ((handle: number) => void) | null = null
-  /**
-   * Record a persisted exclusion notice (decoded names + the pairing `issues`),
-   * surfaced to the user after import. Independent of dropping.
-   */
-  onRecordExclusion:
-    | ((
-        stimulus: string,
-        participant: string,
-        issues: DatasetExclusionIssue[]
-      ) => void)
-    | null = null
+  onDeclareAoi: ((stimulus: string, aoi: string) => void) | null = null
+
   protected readonly delim: string
   protected readonly encoding: TextEncoding
 
@@ -269,146 +250,78 @@ export abstract class RowParser {
     )
   }
 
-  private parseNumberFromBytes(
-    bytes: Uint8Array,
-    start: number,
-    end: number
-  ): number {
-    if (this.encoding === 'utf-16le' || this.encoding === 'utf-16be') {
-      return this.parseNumberFromUtf16(bytes, start, end)
-    }
-    return this.parseNumberFromUtf8(bytes, start, end)
-  }
-
-  private parseNumberFromUtf8(
-    bytes: Uint8Array,
-    start: number,
-    end: number
-  ): number {
-    let i = start
-    let sign = 1
-    let value = 0
-    let fraction = 0
-    let fractionScale = 1
-    let exponent = 0
-    let exponentSign = 1
-    let sawDigit = false
-    let inFraction = false
-    let inExponent = false
-
-    for (; i < end; i++) {
-      const code = bytes[i]
-      if (code === 32 || code === 9) continue
-      if (code === 45) {
-        if (inExponent) exponentSign = -1
-        else sign = -1
-        continue
-      }
-      if (code === 43) continue
-      if (code === 46) {
-        inFraction = true
-        continue
-      }
-      if (code === 69 || code === 101) {
-        inExponent = true
-        continue
-      }
-      if (code < 48 || code > 57) break
-
-      const digit = code - 48
-      sawDigit = true
-      if (inExponent) {
-        exponent = exponent * 10 + digit
-      } else if (inFraction) {
-        fraction = fraction * 10 + digit
-        fractionScale *= 10
-      } else {
-        value = value * 10 + digit
-      }
-    }
-
-    if (!sawDigit) return Number.NaN
-    let result = sign * (value + fraction / fractionScale)
-    if (inExponent && exponent !== 0) {
-      result *= Math.pow(10, exponentSign * exponent)
-    }
-    return result
-  }
-
-  private parseNumberFromUtf16(
-    bytes: Uint8Array,
-    start: number,
-    end: number
-  ): number {
-    let i = start
-    let sign = 1
-    let value = 0
-    let fraction = 0
-    let fractionScale = 1
-    let exponent = 0
-    let exponentSign = 1
-    let sawDigit = false
-    let inFraction = false
-    let inExponent = false
-
+  /**
+   * The number a whole cell holds, or NaN. Spaces around it, a sign, a point
+   * or a comma as the decimal mark (`0,5`: exports from comma locales) and an
+   * exponent are read; anything else makes the cell NaN, never the number
+   * read up to it (`3.IX`, a decimal a spreadsheet turned into a date, is not
+   * 3). No allocation: this runs on every numeric cell.
+   */
+  protected parseNumberFromBytes(bytes: Uint8Array, start: number, end: number): number {
+    const wide = this.encoding !== 'utf-8'
     const isLE = this.encoding === 'utf-16le'
+    const step = wide ? 2 : 1
+    // 0 before the number, 1 whole part, 2 fraction, 3 just after `e`, 4 exponent, 5 trailing spaces.
+    let state = 0
+    let sign = 1
+    let value = 0
+    let fraction = 0
+    let fractionScale = 1
+    let exponent = 0
+    let exponentSign = 1
+    let sawDigit = false
+    let inExponent = false
+    let sawExponentDigit = false
 
-    for (; i + 1 < end; i += 2) {
-      const code = isLE
-        ? bytes[i] | (bytes[i + 1] << 8)
-        : (bytes[i] << 8) | bytes[i + 1]
-      if (code === 32 || code === 9) continue
-      if (code === 45) {
-        if (inExponent) exponentSign = -1
-        else sign = -1
+    for (let i = start; i + step <= end; i += step) {
+      const code = !wide ? bytes[i] : isLE ? bytes[i] | (bytes[i + 1] << 8) : (bytes[i] << 8) | bytes[i + 1]
+      if (code === 32 || code === 9 || code === 13) {
+        if (state !== 0) state = 5
         continue
       }
-      if (code === 43) continue
-      if (code === 46) {
-        inFraction = true
-        continue
-      }
-      if (code === 69 || code === 101) {
+      if (state === 5) return Number.NaN
+      if (code >= 48 && code <= 57) {
+        const digit = code - 48
+        if (state <= 1) {
+          value = value * 10 + digit
+          state = 1
+          sawDigit = true
+        } else if (state === 2) {
+          fraction = fraction * 10 + digit
+          fractionScale *= 10
+          sawDigit = true
+        } else {
+          exponent = exponent * 10 + digit
+          state = 4
+          sawExponentDigit = true
+        }
+      } else if (code === 45 || code === 43) {
+        if (state === 0) sign = code === 45 ? -1 : 1
+        else if (state === 3) exponentSign = code === 45 ? -1 : 1
+        else return Number.NaN
+        state = state === 0 ? 1 : 4
+      } else if (code === 46 || code === 44) {
+        if (state > 1) return Number.NaN
+        state = 2
+      } else if ((code === 69 || code === 101) && sawDigit && (state === 1 || state === 2)) {
+        state = 3
         inExponent = true
-        continue
-      }
-      if (code < 48 || code > 57) break
-
-      const digit = code - 48
-      sawDigit = true
-      if (inExponent) {
-        exponent = exponent * 10 + digit
-      } else if (inFraction) {
-        fraction = fraction * 10 + digit
-        fractionScale *= 10
       } else {
-        value = value * 10 + digit
+        return Number.NaN
       }
     }
 
-    if (!sawDigit) return Number.NaN
-    let result = sign * (value + fraction / fractionScale)
-    if (inExponent && exponent !== 0) {
-      result *= Math.pow(10, exponentSign * exponent)
-    }
-    return result
+    if (!sawDigit || (inExponent && !sawExponentDigit)) return Number.NaN
+    const result = sign * (value + fraction / fractionScale)
+    return exponent === 0 ? result : result * Math.pow(10, exponentSign * exponent)
   }
 
   /**
-   * Read the optional spatial coordinate from the packed x/y columns.
-   * `undefined` = no spatial columns configured (either raw index is -1);
-   * `null` = columns exist but this row's values are not finite numbers.
+   * One coordinate of the row's point from its packed column, NaN when the
+   * column is not configured (raw index -1) or the cell is not a number.
    */
-  protected getSpatial(
-    cX: number,
-    cY: number,
-    pX: number,
-    pY: number
-  ): { x: number; y: number } | null | undefined {
-    if (cX === -1 || cY === -1) return undefined
-    const x = this.getNumber(pX)
-    const y = this.getNumber(pY)
-    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+  protected getCoordinate(column: number, packed: number): number {
+    return column === -1 ? Number.NaN : this.getNumber(packed)
   }
 }
 

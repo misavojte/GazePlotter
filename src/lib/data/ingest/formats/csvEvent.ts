@@ -6,20 +6,19 @@
  * Participant value "*" applies events to all participants.
  *
  * Parsing produces `EventContribution`s (the shared event currency);
- * resolution against a dataset happens later — `mergeEvents` for a
- * dataset being built, `resolveContributionsForEngine` for the live
- * engine (which additionally matches displayed names and inherits AOI
- * colors, both meaningless for a fresh dataset), or
- * `buildDataTypeFromCsvEvents` when the upload carries no gaze data at all.
+ * resolution against a dataset, fresh or loaded, is the kernel's
+ * `resolveEvents`; `buildDataTypeFromCsvEvents` makes the dataset when the
+ * upload carries no gaze data at all.
  */
 
 import type { EnrichmentFormatDefinition } from '../kernel/format'
 import { blankDataset, mergeEvents, type EventContribution } from '../kernel/sink'
 import type { DataType } from '$lib/data/types'
+import { AoiTable } from '$lib/data/aois/table'
 import { seededEventsSelection } from '$lib/data/types'
 import { csvDelimiterOfHeader } from './lib/rows/csvDelimiter'
-import { countText, listNames } from '$lib/shared/format'
-import { emptyEventBuffers } from '$lib/data/binary/reader.event'
+import { emptySegmentTable, US_PER_MS } from '$lib/data/evidence/store'
+import { rowLibrary } from '$lib/data/parts/library'
 
 const REQUIRED_COLUMNS = [
   'stimulus',
@@ -28,13 +27,6 @@ const REQUIRED_COLUMNS = [
   'start',
   'duration',
 ] as const
-
-type StimulusMapEntry = {
-  def: string[]
-  perParticipant: number[][]
-}
-
-export type StimulusMap = Map<number, Map<string, StimulusMapEntry>>
 
 /** Header sniff shared by the format's `detect` and the parser. */
 export function detectCsvEventHeader(headerLine: string): boolean {
@@ -116,172 +108,43 @@ export const csvEventFormat: EnrichmentFormatDefinition = {
   kind: 'enrichment',
   id: 'csv-event',
   displayName: 'CSV events',
-  consume: 'contributions',
   detect: probe => detectCsvEventHeader(probe.headerRow),
   parse: parseCsvEventText,
 }
 
 /**
- * Resolve contributions against LIVE engine metadata, producing the
- * engine's per-stimulus channel layout. Unlike the kernel's `mergeEvents`
- * (fresh datasets), this matches displayed names too (data may have been
- * renamed) and inherits the color of a same-named AOI.
+ * The recordings an event file alone stands for: one per stimulus and
+ * participant it names together (`*`: every participant), on its own clock,
+ * lasting to its last occurrence's end, with no eye movements. The trials
+ * then exist, so their events are counted, and a participant shown no
+ * occurrence on a stimulus is not recorded there.
  */
-export function resolveContributionsForEngine(
-  contributions: EventContribution[],
-  stimuliData: string[][],
-  participantsData: string[][],
-  participantCount: number,
-  aoiData?: string[][][]
-): { stimulusMap: StimulusMap; unmatched: UnmatchedEventRows } {
-  const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
-  const noteUnmatched = (names: string[], name: string) => {
-    unmatched.rows++
-    if (!names.includes(name)) names.push(name)
-  }
-
-  // Build name→id lookup maps (check both original [0] and displayed [1] names)
-  const stimulusLookup = new Map<string, number>()
-  for (let i = 0; i < stimuliData.length; i++) {
-    stimulusLookup.set(stimuliData[i][0], i)
-    if (stimuliData[i][1]) stimulusLookup.set(stimuliData[i][1], i)
-  }
-
-  const participantLookup = new Map<string, number>()
-  for (let i = 0; i < participantsData.length; i++) {
-    participantLookup.set(participantsData[i][0], i)
-    if (participantsData[i][1]) participantLookup.set(participantsData[i][1], i)
-  }
-
-  const stimulusMap: StimulusMap = new Map()
-
-  for (const contribution of contributions) {
-    const stimulusId = stimulusLookup.get(contribution.stimulus)
-    if (stimulusId === undefined) {
-      noteUnmatched(unmatched.stimuli, contribution.stimulus)
-      continue
+function eventRecordings(contributions: readonly EventContribution[], stimuli: readonly string[], participants: readonly string[]): Pick<DataType['evidence'], 'recordings' | 'segments'> {
+  const P = participants.length
+  const endMs = new Map<number, number>()
+  const participantRow = new Map(participants.map((name, p) => [name, p]))
+  stimuli.forEach((stimulus, s) => {
+    for (const c of contributions) {
+      if (c.stimulus !== stimulus) continue
+      const rows = c.participant === '*' ? participants.map((_, p) => p) : [participantRow.get(c.participant) ?? -1]
+      for (const p of rows) if (p >= 0) endMs.set(s * P + p, Math.max(endMs.get(s * P + p) ?? 0, c.start + c.duration))
     }
-
-    // Resolve participant: "*" means all
-    let participantId: number | null = null
-    if (contribution.participant !== '*') {
-      const pid = participantLookup.get(contribution.participant)
-      if (pid === undefined) {
-        noteUnmatched(unmatched.participants, contribution.participant)
-        continue
-      }
-      participantId = pid
-    }
-
-    // Get or create stimulus entry
-    if (!stimulusMap.has(stimulusId)) {
-      stimulusMap.set(stimulusId, new Map())
-    }
-    const channelMap = stimulusMap.get(stimulusId)!
-
-    // Get or create channel entry
-    if (!channelMap.has(contribution.channel)) {
-      let color = contribution.color ?? '#888888'
-      const stimAoiData = aoiData?.[stimulusId]
-      if (stimAoiData) {
-        for (const aoiRow of stimAoiData) {
-          if (
-            aoiRow[0] === contribution.channel ||
-            aoiRow[1] === contribution.channel
-          ) {
-            color = aoiRow[2] ?? color
-            break
-          }
-        }
-      }
-      channelMap.set(contribution.channel, {
-        def: [contribution.channel, contribution.channel, color],
-        perParticipant: Array.from({ length: participantCount }, () => []),
-      })
-    }
-
-    const entry = channelMap.get(contribution.channel)!
-
-    // Append stride-2 [start, duration] to appropriate participant slots
-    if (participantId !== null) {
-      entry.perParticipant[participantId].push(
-        contribution.start,
-        contribution.duration
-      )
-    } else {
-      for (let p = 0; p < participantCount; p++) {
-        entry.perParticipant[p].push(contribution.start, contribution.duration)
-      }
-    }
-  }
-
-  return { stimulusMap, unmatched }
-}
-
-/** Rows that matched no loaded stimulus or participant: counted and named,
- *  so the caller can report them instead of dropping them silently. */
-export type UnmatchedEventRows = {
-  rows: number
-  /** Unknown stimulus names, unique, in file order. */
-  stimuli: string[]
-  /** Unknown participant names, unique, in file order. */
-  participants: string[]
-}
-
-/** The one report of unmatched rows, null when every row matched:
- *  'Skipped 3 event rows with no loaded stimulus "A" or participant "P9".' */
-export function describeUnmatchedEvents({ rows, stimuli, participants }: UnmatchedEventRows): string | null {
-  if (rows === 0) return null
-  const quoted = (names: string[]) => listNames(names.map(name => `"${name}"`))
-  const named = [
-    stimuli.length > 0 && `stimulus ${quoted(stimuli)}`,
-    participants.length > 0 && `participant ${quoted(participants)}`,
-  ].filter(Boolean)
-  return `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
-}
-
-/**
- * Merge source stimulus map into target (concatenating per-participant buffers).
- */
-export function mergeIntoStimulusMap(
-  target: StimulusMap,
-  source: StimulusMap
-): void {
-  for (const [stimulusId, sourceChannelMap] of source) {
-    if (!target.has(stimulusId)) {
-      target.set(stimulusId, sourceChannelMap)
-      continue
-    }
-    const targetChannelMap = target.get(stimulusId)!
-    for (const [channelName, sourceEntry] of sourceChannelMap) {
-      const existing = targetChannelMap.get(channelName)
-      if (!existing) {
-        targetChannelMap.set(channelName, sourceEntry)
-      } else {
-        for (let p = 0; p < sourceEntry.perParticipant.length; p++) {
-          if (sourceEntry.perParticipant[p].length > 0) {
-            if (existing.perParticipant[p].length > 0) {
-              existing.perParticipant[p] = [
-                ...existing.perParticipant[p],
-                ...sourceEntry.perParticipant[p],
-              ]
-            } else {
-              existing.perParticipant[p] = sourceEntry.perParticipant[p]
-            }
-          }
-        }
-      }
-    }
-  }
+  })
+  const recordings = [...endMs].sort(([a], [b]) => a - b).map(([cell, end], id) => {
+    const stimulus = Math.floor(cell / P)
+    const durationUs = end * US_PER_MS
+    return { id, participant: cell % P, name: participants[cell % P], clock: 'cell' as const, originUs: 0, durationUs, sections: [{ stimulus, startUs: 0, endUs: durationUs }] }
+  })
+  return { recordings, segments: emptySegmentTable(recordings.length) }
 }
 
 /**
  * Build a complete event-only DataType from CSV event contributions alone (no
  * gaze data). Stimuli and participants are extracted from the contributions
- * themselves; the occurrences are then folded in by `mergeEvents`, THE
- * fresh-dataset resolution rule (which also flips `capabilities.event`).
- * Segments stay empty and `capabilities.segmented` stays false, which is the
- * one flag gaze analysis (plots and metrics alike) hides on.
+ * themselves, one recording per stimulus and participant named together
+ * (`eventRecordings`); the occurrences are then folded in by `mergeEvents`
+ * (`resolveEvents`). The recordings have no eye movements,
+ * so gaze analysis (plots and metrics alike) is not offered.
  *
  * Removed in 1.9.0 because back then every plot required `segmented`;
  * restored for the Event Comparison plot, which consumes event data only.
@@ -309,41 +172,17 @@ export function buildDataTypeFromCsvEvents(contributions: EventContribution[]): 
       'All rows use wildcard participant "*". Created a default participant.'
     )
   }
-  const stimuliCount = stimulusNames.length
-  const participantCount = participantNames.length
-
-  // `capabilities.event` is flipped by mergeEvents below. No gaze categories
-  // on the axis, so no seeded category selection (SegmentWriter skips it for
-  // fixation-only sources for the same reason).
+  // No gaze categories on the axis, so no seeded category selection
+  // (SegmentWriter skips it for fixation-only sources for the same reason).
   const blank = blankDataset()
   const data: DataType = {
     ...blank,
-    // Single-element `[name]` rows: the shape SegmentWriter ships for fresh
-    // datasets (displayed name falls back to the original).
-    stimuli: {
-      data: stimulusNames.map(name => [name]),
-      orderVector: stimulusNames.map((_, i) => i),
-    },
-    participants: {
-      data: participantNames.map(name => [name]),
-      orderVector: participantNames.map((_, i) => i),
-    },
+    // One row per name, each its own item: what SegmentWriter ships for fresh datasets.
+    stimuli: rowLibrary(stimulusNames),
+    participants: rowLibrary(participantNames),
     eventsSelections: [seededEventsSelection(1)],
-    aois: {
-      data: Array.from({ length: stimuliCount }, () => []),
-      orderVector: Array.from({ length: stimuliCount }, () => []),
-    },
-    segments: {
-      ...blank.segments,
-      indexTable: new Uint32Array(stimuliCount * participantCount * 2),
-      maxParticipants: participantCount,
-      stimuliCount,
-    },
-    eventData: {
-      data: Array.from({ length: stimuliCount }, () => []),
-      orderVector: [],
-      events: emptyEventBuffers(stimuliCount),
-    },
+    aois: AoiTable.empty(),
+    evidence: { ...blank.evidence, ...eventRecordings(contributions, stimulusNames, participantNames) },
   }
 
   warnings.push(...mergeEvents(data, contributions))

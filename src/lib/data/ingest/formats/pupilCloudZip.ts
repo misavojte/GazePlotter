@@ -1,33 +1,35 @@
-import type JSZip from 'jszip'
 import type { ArchiveFormatDefinition } from '../kernel/format'
 import type { DatasetSink } from '../kernel/sink'
-import type { ParseSettings } from '../types'
+import { readBlobZip, readZipEntry, type ZipEntry } from '$lib/data/zip/blobZip'
 
 /**
  * Pupil Cloud ZIP export. Each ZIP is one stimulus (named after the ZIP
  * file); participants and AOIs accumulate across ZIPs, so a multi-ZIP
  * upload is ONE dataset — which is why archive formats receive all their
- * sources in a single `read` call.
+ * sources in a single `read` call. A zip is read by range: its central
+ * directory, then the three CSVs it needs.
  */
 export const pupilCloudZipFormat: ArchiveFormatDefinition = {
   kind: 'archive',
   id: 'pupil-cloud-zip',
   displayName: 'Pupil Cloud',
-  matchesFileName: name => name.toLowerCase().endsWith('.zip'),
+  software: 'Pupil Cloud',
+  brings: [],
+  columnDelimiter: ',',
+  claim: async files => files.filter(f => f.path.toLowerCase().endsWith('.zip')),
 
   async read(inputs, sink, ctx) {
-    const JSZipLib = (await import('jszip')).default
     for (const input of inputs) {
-      const zip = await JSZipLib.loadAsync(input.bytes)
+      const entries = await readBlobZip(input.file)
       const [sectionsCsv, aoiFixationsCsv, fixationsCsv] = await Promise.all([
-        readZipText(zip, 'sections.csv'),
-        readZipText(zip, 'aoi_fixations.csv'),
-        readZipText(zip, 'fixations.csv'),
+        readZipText(input.file, entries, 'sections.csv'),
+        readZipText(input.file, entries, 'aoi_fixations.csv'),
+        readZipText(input.file, entries, 'fixations.csv'),
       ])
 
       const fixationToAoi = buildFixationToAoiMap(aoiFixationsCsv)
       const recordingToParticipant = buildRecordingToParticipantMap(sectionsCsv)
-      const stimulus = deriveStimulusFromZipName(input.name)
+      const stimulus = deriveStimulusFromZipName(input.path.slice(input.path.lastIndexOf('/') + 1))
 
       addFixationsToSink({
         sink,
@@ -38,42 +40,35 @@ export const pupilCloudZipFormat: ArchiveFormatDefinition = {
       })
 
       // Whole-zip progress unit; force past the host's throttle.
-      ctx.reportBytes(input.bytes.byteLength, true)
+      ctx.reportBytes(input.file.size, true)
     }
 
-    const settings: ParseSettings = {
-      type: 'pupil-cloud-zip',
-      rowDelimiter: '\n',
-      columnDelimiter: ',',
-      encoding: 'utf-8',
-      userInputSetting: '',
-      headerRowId: 0,
-    }
-    return { settings }
+    return { screens: [], files: inputs.map(input => ({ name: input.path, bytes: input.file.size })) }
   },
 }
 
 /**
- * Reads a text file from a JSZip archive by its whole file name, in any folder,
+ * Reads a text file of a zip by its whole file name, in any folder,
  * case-insensitively. A substring match would resolve `fixations.csv` to
  * `aoi_fixations.csv` whenever that entry is listed first.
  *
- * @param zip - Loaded JSZip instance
- * @param fileName - Entry file name without folders (e.g., 'sections.csv')
  * @throws If no matching file is found or the entry is a directory
  */
 async function readZipText(
-  zip: JSZip,
+  zip: Blob,
+  entries: ReadonlyMap<string, ZipEntry>,
   fileName: string
 ): Promise<string> {
   const wanted = fileName.toLowerCase()
-  const key = Object.keys(zip.files).find(
+  const key = [...entries.keys()].find(
     k => k.slice(k.lastIndexOf('/') + 1).toLowerCase() === wanted
   )
-  if (!key) throw new Error(`Missing ${fileName} in ZIP`)
-  const file = zip.files[key]
-  if (file.dir) throw new Error(`${fileName} is a directory, expected a file`)
-  return await file.async('text')
+  const entry = key === undefined ? undefined : entries.get(key)
+  if (!entry) {
+    const dir = [...entries.keys()].find(k => k.toLowerCase().endsWith(`/${wanted}/`) || k.toLowerCase() === `${wanted}/`)
+    throw new Error(dir ? `${fileName} is a directory, expected a file` : `Missing ${fileName} in ZIP`)
+  }
+  return await (await readZipEntry(zip, entry)).text()
 }
 
 /**

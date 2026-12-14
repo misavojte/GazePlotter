@@ -9,9 +9,9 @@
  *  - a real content change produces a fresh frozen snapshot
  */
 import { describe, expect, it } from 'vitest'
+import { sameValue } from '$lib/data/fields'
 import {
   createSettingsGate,
-  deepEqual,
   snapshotSettings,
 } from '$lib/plots/shared/plotData.svelte'
 
@@ -110,26 +110,26 @@ describe('snapshotSettings', () => {
   })
 })
 
-describe('deepEqual', () => {
+describe('sameValue', () => {
   it('primitives and NaN', () => {
-    expect(deepEqual(1, 1)).toBe(true)
-    expect(deepEqual(NaN, NaN)).toBe(true)
-    expect(deepEqual(0, -0)).toBe(true)
-    expect(deepEqual(1, '1')).toBe(false)
-    expect(deepEqual(null, undefined)).toBe(false)
-    expect(deepEqual(undefined, undefined)).toBe(true)
+    expect(sameValue(1, 1)).toBe(true)
+    expect(sameValue(NaN, NaN)).toBe(true)
+    expect(sameValue(0, -0)).toBe(true)
+    expect(sameValue(1, '1')).toBe(false)
+    expect(sameValue(null, undefined)).toBe(false)
+    expect(sameValue(undefined, undefined)).toBe(true)
   })
 
   it('arrays', () => {
-    expect(deepEqual([1, [2, 3]], [1, [2, 3]])).toBe(true)
-    expect(deepEqual([1, 2], [1, 2, 3])).toBe(false)
-    expect(deepEqual([1, 2], { 0: 1, 1: 2 })).toBe(false)
+    expect(sameValue([1, [2, 3]], [1, [2, 3]])).toBe(true)
+    expect(sameValue([1, 2], [1, 2, 3])).toBe(false)
+    expect(sameValue([1, 2], { 0: 1, 1: 2 })).toBe(false)
   })
 
   it('objects, including missing-vs-undefined keys', () => {
-    expect(deepEqual({ a: { b: 1 } }, { a: { b: 1 } })).toBe(true)
-    expect(deepEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false)
-    expect(deepEqual({ a: undefined }, { b: undefined })).toBe(false)
-    expect(deepEqual({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true)
+    expect(sameValue({ a: { b: 1 } }, { a: { b: 1 } })).toBe(true)
+    expect(sameValue({ a: 1 }, { a: 1, b: undefined })).toBe(false)
+    expect(sameValue({ a: undefined }, { b: undefined })).toBe(false)
+    expect(sameValue({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true)
   })
 })

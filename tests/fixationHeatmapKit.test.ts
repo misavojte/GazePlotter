@@ -6,7 +6,7 @@ import { migrateColorList } from '$lib/color/scale'
  * into a recording context.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { ALL_CAPS, makeTestEngine } from './helpers/testEngine'
+import { makeTestEngine } from './helpers/testEngine'
 import { recordingContext } from './helpers/canvasRecorder'
 import { fixationHeatmapKit } from '$lib/plots/fixation-heatmap/core/kit'
 import { deriveFixationHeatmapView, type FixationHeatmapInput } from '$lib/plots/fixation-heatmap/core/view'
@@ -17,7 +17,7 @@ import { getGradientLegendRequiredHeight } from '$lib/plots/shared/legendGradien
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import { stimulusAxes, type PlayerState, type StimulusInput } from '$lib/plots/shared/stimulusSpace'
-import type { StimulusMedia } from '$lib/data/types'
+import { mediaTable, type TestMedium } from './helpers/media'
 
 /** [start, end, x, y] */
 type Fix = [number, number, number, number]
@@ -33,15 +33,14 @@ const P1: Fix[] = [
   [200, 900, 290, 210],
 ]
 
-const IMAGE: StimulusMedia = { kind: 'image', mimeType: 'image/png', fileName: 's.png', naturalWidth: 400, naturalHeight: 300 }
+const IMAGE: TestMedium = { stimulus: 1, width: 400, height: 300 }
 
-function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: StimulusMedia | null = IMAGE): FixationHeatmapInput {
+function inputOf(over: Partial<FixationHeatmapPlotSettings> = {}, media: TestMedium | null = IMAGE): FixationHeatmapInput {
   const stimuli = [[], [P0, P1]]
   const engine = makeTestEngine(
     stimuli.map(ps => ps.map(fs => fs.map(([s, e]) => [s, e, 0]))),
-    { capabilities: ALL_CAPS, spatial: stimuli.map(ps => ps.map(fs => fs.map(([, , x, y]) => [x, y]))) }
+    { spatial: stimuli.map(ps => ps.map(fs => fs.map(([, , x, y]) => [x, y]))), media: mediaTable(media ? [media] : []) }
   )
-  if (media) engine.metadata!.stimuliMedia = { 1: media }
   const settings: FixationHeatmapPlotSettings = {
     stimulusId: 1,
     accumulate: 'duration',
@@ -68,10 +67,7 @@ const playing = (input: FixationHeatmapInput, over: Partial<PlayerState> = {}): 
     playTime: null,
     trail: input.trailLength,
     isPlaying: false,
-    onClock: true,
-    mediaElement: null,
-    videoElement: null,
-    videoFrame: 0,
+    picture: null,
     ...over,
   },
 })
@@ -95,7 +91,7 @@ function sceneOf(input: FixationHeatmapInput, width = 500, height = 450) {
 /** Canvas point of a gaze point under the scene's projection. */
 function canvasAt(scene: ReturnType<typeof sceneOf>['scene'], frame: PlotFrame, wx: number, wy: number) {
   const v = scene.space!.view
-  return { x: frame.x + wx * v.scale + v.offsetX, y: frame.y + wy * v.scale + v.offsetY }
+  return { x: frame.x + wx * v.zoom + v.x, y: frame.y + wy * v.zoom + v.y }
 }
 
 describe('fixation heatmap kit', () => {
@@ -169,7 +165,7 @@ describe('fixation heatmap kit', () => {
       frame: () => frame,
       settings: () => ({}),
       publish,
-      toggle() {},
+      toggleHighlight() {},
       draft() {},
       commit() {},
     }

@@ -1,8 +1,10 @@
 import type { AoiNarrowing } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { type BinaryBufferReader, SEGMENT_STRIDE, SegmentField } from '$lib/data/binary'
-import { getAois, getParticipantEndTime, getParticipantStartTime } from '$lib/data/engine'
-import { buildAoiSlots } from './aoiSlots'
+import { getAois, getParticipantEndTime, getParticipantStartTime, mediumOfCell, shownMedium } from '$lib/data/engine'
+import type { CellView } from '$lib/data/engine/cellView'
+import type { MediaTable, ShownMedium } from '$lib/data/media/table'
+import type { PartTable } from '$lib/data/parts/table'
+import { absentSlots, buildAoiSlots, CellHitReader, isBySlot, maskAbsent, scopeVisibility } from './aoiSlots'
 import {
   categoryCacheToken,
   categoryGroupNames,
@@ -25,9 +27,10 @@ import {
   type Projection,
   type WindowedProjection,
 } from './projection'
-import type { ExtendedInterpretedDataType } from '$lib/data/types'
-import { fillWindowFrame, participantWindow, scopeDurationOf, segmentInRange, windowsKey } from './dsl'
-import type { AoiSlotInfo, FixationEvent, GroupResult, GroupScope, InitCtx, MetricRecipe, OutputShape, WindowFrame } from './dsl'
+import type { ColouredItemView } from '$lib/data/types'
+import { fillWindowFrame, refusesRange, segmentInRange } from './dsl'
+import { coveredLength, spansAt, type Ranges } from '$lib/data/engine/timeRange'
+import type { AoiSlotInfo, FixationEvent, GroupResult, GroupScope, InitCtx, MetricRecipe, OutputShape, VisibleSpans, WindowFrame } from './dsl'
 import type { GroupReduction } from './measurement'
 import type { MetricInstance } from '../instances'
 
@@ -43,8 +46,8 @@ export interface Scope {
   engine: DataEngine
   stimulusId: number
   participantId: number
-  timeStart?: number
-  timeEnd?: number
+  /** The window, `[start, end)` pairs (see `RecordingRange`); the whole recording is `wholeRecording()`. */
+  spans: Float64Array
   /**
    * Per-plot AOI SELECTION id, threaded into every buildAoiSlots /
    * getAoiNames / slot-signature below so the plot's reduced alphabet drives
@@ -59,44 +62,138 @@ export function participantScope(group: GroupScope, index: number): Scope {
   return {
     engine: group.engine,
     stimulusId: group.stimulusId,
-    participantId: group.participantIds[index],
-    ...participantWindow(group, index),
+    participantId: group.ranges.participantIds[index],
+    spans: spansAt(group.ranges, index),
     aoiSelectionId: group.aoiSelectionId,
   }
 }
 
 
 /**
- * Metric result cache.
+ * Metric result cache, keyed per block: one map per (cell view, stimulus).
  *
- * Keyed by the `BinaryBufferReader`, not the `DataEngine`: `loadDataset`
- * builds a fresh reader per reload, so the prior dataset's bucket becomes
- * unreachable and a workspace switch cannot serve stale results.
+ * The cell view is rebuilt on every `loadDataset`, so a workspace switch
+ * makes the prior buckets unreachable. Within one, a stimulus's map is
+ * versioned by its hit version (`HitIndex.versionOf`): an
+ * outline drag on one stimulus re-derives only that stimulus's results,
+ * and a colour or name edit keeps every entry (pinned by tests).
  *
- * Each bucket is versioned by `AoiGroupReader.version` — the STRUCTURAL
- * version, which bumps when grouping or visibility changes. Cosmetic AOI edits
- * deliberately do NOT reset it (a color-only save keeps every entry, pinned by
- * tests).
+ * Two things the token cannot see ride in the cache KEY as slot signatures
+ * instead: slot ORDER (a pure reorder moves no hit) and, for windowed
+ * results, AOI display NAMES (inner leaves resolve AoiRefs by name).
  *
- * Two things the structural version cannot see ride in the cache KEY as slot
- * signatures instead: slot ORDER (a pure reorder bumps nothing structural) and,
- * for windowed results, AOI display NAMES (inner leaves resolve AoiRefs by
- * name). Participant/stimulus edits change neither, so re-deriving every plot
- * after a participant rename is answered entirely from cache.
+ * Lookups build no key. A result sits on a SHELF, one per distinct
+ * (kind, inputs, slot signatures, recipe, params, statistic or projection),
+ * holding each participant's entries by id and time range. Each instance
+ * remembers per bucket which shelf its key parts chose (`shelfOf`), and the
+ * parts are memoized on the identity of their immutable inputs (the frozen
+ * AOI list, the category, channel and media tables), so a repeat lookup is a
+ * few identity checks and two map reads. Two instances with equal
+ * definitions reach the same shelf by its resolved key, built once per
+ * (instance, bucket); equal strings share it, so a colour edit that rebuilds
+ * the AOI list still finds every entry.
  */
-type MetricCacheBucket = { version: number; map: Map<string, unknown> }
-const _resultCache = new WeakMap<BinaryBufferReader, MetricCacheBucket>()
+type ShelfEntry = { spans: Float64Array; value: unknown; next: ShelfEntry | null }
+/**
+ * A group result and the group it is of: per participant, in order, its id,
+ * its span count and its spans. Compared number by number, so a lookup builds
+ * no key.
+ */
+type GroupEntry = { group: Float64Array; value: unknown; next: GroupEntry | null }
+/** A shelf: each participant's entries by id, and the group results of its kind. */
+type Shelf = { entries: Map<number, ShelfEntry>; groups: GroupEntry | null }
+type MetricCacheBucket = {
+  version: number
+  shelves: Map<string, Shelf>
+  ids: Map<string, number>
+}
+const _resultCache = new WeakMap<CellView, Map<number, MetricCacheBucket>>()
 
-function cacheMapFor(engine: DataEngine): Map<string, unknown> | null {
-  const reader = engine.getReader()
-  if (!reader) return null
-  const version = engine.getAoiGroupReader?.()?.version ?? 0
-  let bucket = _resultCache.get(reader)
-  if (!bucket || bucket.version !== version) {
-    bucket = { version, map: new Map() }
-    _resultCache.set(reader, bucket)
+function cacheBucketFor(engine: DataEngine, stimulusId: number): MetricCacheBucket | null {
+  const cells = engine.cells
+  const hits = engine.hits
+  if (!cells || !hits) return null
+  const version = hits.versionOf(stimulusId)
+  let byStimulus = _resultCache.get(cells)
+  if (!byStimulus) {
+    byStimulus = new Map()
+    _resultCache.set(cells, byStimulus)
   }
-  return bucket.map
+  let bucket = byStimulus.get(stimulusId)
+  if (!bucket || bucket.version !== version) {
+    bucket = { version, shelves: new Map(), ids: new Map() }
+    byStimulus.set(stimulusId, bucket)
+  }
+  return bucket
+}
+
+/** The bucket's id for a memoized key part, from 1. */
+function idIn(bucket: MetricCacheBucket, part: string): number {
+  let id = bucket.ids.get(part)
+  if (id === undefined) bucket.ids.set(part, (id = bucket.ids.size + 1))
+  return id
+}
+
+/** Equal times, NaN equal to NaN. */
+const sameTime = (a: number, b: number) => a === b || (a !== a && b !== b)
+
+/** Equal windows: as many spans, each bound the same. */
+function sameSpans(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (!sameTime(a[i], b[i])) return false
+  return true
+}
+
+function shelfGet(shelf: Shelf, participantId: number, spans: Float64Array): unknown {
+  for (let e: ShelfEntry | null | undefined = shelf.entries.get(participantId); e; e = e.next) {
+    if (sameSpans(e.spans, spans)) return e.value
+  }
+  return undefined
+}
+
+function shelfSet(shelf: Shelf, participantId: number, spans: Float64Array, value: unknown): void {
+  const head = shelf.entries.get(participantId) ?? null
+  for (let e = head; e; e = e.next) {
+    if (sameSpans(e.spans, spans)) {
+      e.value = value
+      return
+    }
+  }
+  // A copy: the key never aliases a plot's packed windows.
+  shelf.entries.set(participantId, { spans: spans.slice(), value, next: head })
+}
+
+/** Whether `packed` is `group`: the same participants in the same order, each with the same spans. */
+function isGroup(packed: Float64Array, group: GroupScope): boolean {
+  const { participantIds: ids, offsets, spans } = group.ranges
+  if (packed.length !== ids.length * 2 + offsets[ids.length] * 2) return false
+  for (let i = 0, j = 0; i < ids.length; i++) {
+    const from = offsets[i] * 2
+    const n = offsets[i + 1] * 2 - from
+    if (packed[j] !== ids[i] || packed[j + 1] !== n) return false
+    j += 2
+    for (let k = 0; k < n; k++, j++) if (!sameTime(packed[j], spans[from + k])) return false
+  }
+  return true
+}
+
+function groupGet(shelf: Shelf, group: GroupScope): unknown {
+  for (let e = shelf.groups; e; e = e.next) if (isGroup(e.group, group)) return e.value
+  return undefined
+}
+
+function groupSet(shelf: Shelf, group: GroupScope, value: unknown): void {
+  const { participantIds: ids, offsets, spans } = group.ranges
+  const packed = new Float64Array(ids.length * 2 + offsets[ids.length] * 2)
+  for (let i = 0, j = 0; i < ids.length; i++) {
+    const from = offsets[i] * 2
+    const n = offsets[i + 1] * 2 - from
+    packed[j++] = ids[i]
+    packed[j++] = n
+    packed.set(spans.subarray(from, from + n), j)
+    j += n
+  }
+  shelf.groups = { group: packed, value, next: shelf.groups }
 }
 
 /**
@@ -108,7 +205,7 @@ function cacheMapFor(engine: DataEngine): Map<string, unknown> | null {
 type SlotSignatures = { order: string; names: string }
 const EMPTY_SIGNATURES: SlotSignatures = { order: '', names: '' }
 const _signatureCache = new WeakMap<
-  readonly ExtendedInterpretedDataType[],
+  readonly ColouredItemView[],
   SlotSignatures
 >()
 
@@ -117,7 +214,7 @@ function slotSignatures(
   stimulusId: number,
   aoiSelectionId?: AoiNarrowing
 ): SlotSignatures {
-  let aois: readonly ExtendedInterpretedDataType[]
+  let aois: readonly ColouredItemView[]
   try {
     aois = getAois(engine, stimulusId, aoiSelectionId)
   } catch {
@@ -127,14 +224,14 @@ function slotSignatures(
   if (!sig) {
     sig = {
       order: aois.map(a => a.id).join('.'),
-      names: aois.map(a => a.displayedName).join('\x1f'),
+      names: aois.map(a => a.name).join('\x1f'),
     }
     _signatureCache.set(aois, sig)
   }
   return sig
 }
 
-/** Shared placeholder for a reused ApplyContext's `rawValues` (always overwritten before use). */
+/** Shared placeholder for a reused ApplyContext's `rawValues` and an event scan's empty AOI axis (never written). */
 const EMPTY_NUMBER_ARRAY: number[] = []
 
 /**
@@ -148,11 +245,11 @@ const EMPTY_NUMBER_ARRAY: number[] = []
  */
 export interface ProjectedResult {
   shape: OutputShape
-  values: number[]
-  vectors?: number[][]
+  values: readonly number[]
+  vectors?: readonly (readonly number[])[]
   slots: AoiSlotInfo
   refMissing: boolean
-  timeline?: number[]
+  timeline?: readonly number[]
 }
 
 /**
@@ -191,6 +288,7 @@ export function projectLeaf(
 ): ProjectedResult {
   const applied = applyProjection(projection, {
     aoiNames,
+    slots,
     rawValues,
     axisNames: axisNamesFor(recipe, engine, stimulusId),
   })
@@ -216,7 +314,7 @@ export function runProjected(instance: MetricInstance, scope: Scope): ProjectedR
   const projection = instance.projection
 
   if (projection.kind !== 'windowed') {
-    const raw = runSingleWindow(recipe, instance, scope, scope.timeStart ?? 0, scope.timeEnd ?? 0)
+    const raw = runSingleWindow(recipe, instance, scope)
     return projectLeaf(recipe, projection, scope.engine, scope.stimulusId, getAoiNames(scope), raw, slots)
   }
 
@@ -225,7 +323,7 @@ export function runProjected(instance: MetricInstance, scope: Scope): ProjectedR
 
 /** Raw finalize output — no projection. Feeds queryGroup's per-participant reduction. */
 export function runRaw(recipe: MetricRecipe<any, any>, instance: MetricInstance, scope: Scope): number[] {
-  return runSingleWindow(recipe, instance, scope, scope.timeStart ?? 0, scope.timeEnd ?? 0)
+  return runSingleWindow(recipe, instance, scope)
 }
 
 /**
@@ -242,18 +340,15 @@ export function runIndividualsAllSlots(
   scope: Scope,
 ): readonly (readonly number[])[] | null {
   if (!recipe.individuals) return null
-  const tStart = scope.timeStart ?? 0
-  const tEnd = scope.timeEnd ?? 0
-  const map = cacheMapFor(scope.engine)
-  // The sample is the same whatever summary statistic the projection asks for.
-  const key = `i|${rawCacheKey(scope.engine, instance, scope.stimulusId, scope.participantId, tStart, tEnd, scope.aoiSelectionId, false)}`
-  const cached = map?.get(key) as readonly (readonly number[])[] | undefined
+  const bucket = cacheBucketFor(scope.engine, scope.stimulusId)
+  const shelf = bucket ? shelfOf(bucket, 'sample', scope.engine, instance, scope.stimulusId, scope.aoiSelectionId) : null
+  const cached = shelf ? shelfGet(shelf, scope.participantId, scope.spans) as readonly (readonly number[])[] | undefined : undefined
   if (cached) return cached
-  const out = scanAccumulator(recipe, instance, scope, tStart, tEnd)
+  const out = scanAccumulator(recipe, instance, scope)
   if (!out) return null
   recipe.flush?.(out.acc, out.ctx.slots)
   const sample = recipe.individuals(out.acc)
-  map?.set(key, sample)
+  if (shelf) shelfSet(shelf, scope.participantId, scope.spans, sample)
   return sample
 }
 
@@ -275,9 +370,9 @@ function runWindowed(
   projection: WindowedProjection,
   slots: AoiSlotInfo,
 ): ProjectedResult {
-  const map = cacheMapFor(scope.engine)
-  const key = map ? windowedCacheKey(instance, scope, projection) : ''
-  const hit = map?.get(key) as ProjectedResult | undefined
+  const bucket = cacheBucketFor(scope.engine, scope.stimulusId)
+  const shelf = bucket ? shelfOf(bucket, 'windowed', scope.engine, instance, scope.stimulusId, scope.aoiSelectionId) : null
+  const hit = shelf ? shelfGet(shelf, scope.participantId, scope.spans) as ProjectedResult | undefined : undefined
   if (hit) return hit
   const result = freezeProjectedResult(
     recipe.windowUnit === 'fixations'
@@ -287,7 +382,7 @@ function runWindowed(
         : computeTimeWindowedFused(recipe, scope, projection, slots) ??
             computeTimeWindowed(recipe, instance, scope, projection, slots)
   )
-  map?.set(key, result)
+  if (shelf) shelfSet(shelf, scope.participantId, scope.spans, result)
   return result
 }
 
@@ -303,6 +398,62 @@ function buildTimeline(tStart: number, tEnd: number, windowSize: number, step: n
   if (!(windowSize > 0) || !(step > 0)) return timeline
   for (let wStart = tStart; wStart + windowSize <= tEnd; wStart += step) timeline.push(wStart)
   return timeline
+}
+
+/**
+ * What a time-windowed run tiles: the scope's spans laid end to end. The
+ * whole trial's open bounds read as time 0 and the participant's last record;
+ * spans without length drop. Windows are laid on the COVERED clock, which
+ * starts at the first span's start and skips the time between spans: window
+ * k covers covered `[origin + k × step, + windowSize)`, and in span j that is
+ * recording time shifted by `shifts[j]`. With one span the shift is 0 and the
+ * covered clock is recording time.
+ */
+interface WindowedExtent {
+  spans: Float64Array
+  shifts: Float64Array
+  origin: number
+  /** `origin` plus the covered length. */
+  end: number
+}
+
+function windowedExtent(spans: Float64Array, recordingEnd: number): WindowedExtent {
+  const kept: number[] = []
+  for (let i = 0; i < spans.length; i += 2) {
+    const start = spans[i] === -Infinity ? 0 : spans[i]
+    const end = spans[i + 1] === Infinity ? recordingEnd : spans[i + 1]
+    if (end > start) kept.push(start, end)
+  }
+  const out = Float64Array.from(kept)
+  const shifts = new Float64Array(out.length / 2)
+  const origin = out.length > 0 ? out[0] : 0
+  let covered = 0
+  for (let j = 0; j < shifts.length; j++) {
+    shifts[j] = out[j * 2] - origin - covered
+    covered += out[j * 2 + 1] - out[j * 2]
+  }
+  return { spans: out, shifts, origin, end: origin + covered }
+}
+
+/**
+ * Whether a segment belongs to window `[binStart, binEnd)` within the span
+ * `[spanStart, spanEnd)` (both in recording time): the part of the window
+ * that lies in the span, by `segmentInRange`. A window that misses the span
+ * holds nothing of it.
+ */
+function inWindowPiece(
+  start: number,
+  end: number,
+  binStart: number,
+  binEnd: number,
+  spanStart: number,
+  spanEnd: number,
+  rStart: number,
+  rEnd: number,
+): boolean {
+  const lo = binStart > spanStart ? binStart : spanStart
+  const hi = binEnd < spanEnd ? binEnd : spanEnd
+  return hi > lo && segmentInRange(start, end, lo, hi, rStart, rEnd)
 }
 
 /**
@@ -328,6 +479,73 @@ function emptyTimeseries(isVector: boolean, slots: AoiSlotInfo): ProjectedResult
 }
 
 /**
+ * One time-windowed run: the windows laid on the scope's covered clock, and
+ * the one place a window's raw finalized values become its output. `emit`
+ * passes identity leaves straight through (no ApplyContext literal, no copy)
+ * and reshapes every other leaf through one shared ApplyContext, so a raw
+ * vector passed to `emit` must not be reused by the caller. Null when the
+ * scope covers no full window.
+ */
+interface WindowedRun {
+  extent: WindowedExtent
+  timeline: number[]
+  W: number
+  windowSize: number
+  step: number
+  emit(w: number, raw: number[]): void
+  result(): ProjectedResult
+}
+
+function windowedRun(
+  recipe: MetricRecipe<any, any>,
+  scope: Scope,
+  projection: WindowedProjection,
+  isVector: boolean,
+  slots: AoiSlotInfo,
+  recordingEnd: number,
+): WindowedRun | null {
+  const { window, inner } = projection
+  const extent = windowedExtent(scope.spans, recordingEnd)
+  if (extent.spans.length === 0) return null
+  const windowSize = window.windowSize
+  const step = window.stepSize > 0 ? window.stepSize : windowSize
+  const timeline = buildTimeline(extent.origin, extent.end, windowSize, step)
+  const W = timeline.length
+  if (W === 0) return null
+
+  const isIdentity = inner.kind === 'identity-aoi-vector' || inner.kind === 'identity-scalar'
+  const projCtx = {
+    aoiNames: getAoiNames(scope),
+    slots,
+    rawValues: EMPTY_NUMBER_ARRAY as readonly number[],
+    axisNames: axisNamesFor(recipe, scope.engine, scope.stimulusId),
+  }
+  const values: number[] = isVector ? [] : new Array(W)
+  const vectors: number[][] = isVector ? new Array(W) : []
+  let refMissing = false
+  return {
+    extent,
+    timeline,
+    W,
+    windowSize,
+    step,
+    emit(w, raw) {
+      if (isIdentity) {
+        if (isVector) vectors[w] = raw
+        else values[w] = raw[0] ?? Number.NaN
+        return
+      }
+      projCtx.rawValues = raw
+      const out = applyProjection(inner, projCtx)
+      if (out.refMissing) refMissing = true
+      if (isVector) vectors[w] = out.values
+      else values[w] = out.values[0] ?? Number.NaN
+    },
+    result: () => timeseriesResult(isVector, slots, timeline, values, vectors, refMissing),
+  }
+}
+
+/**
  * Fused driver for the additive `recipe.accumulation` kinds (see dsl.ts): one
  * flat Float64Array(W × slots) filled in a pure numeric loop, touching no
  * objects per fixation. The slot set is an integer bitmask up to 31 AOI slots
@@ -348,21 +566,15 @@ function computeTimeWindowedFused(
   // routed to their own driver before this one and are stateful besides.
   if (!accumulation || accumulation === 'stateful') return null
 
-  const { window, inner } = projection
-  const tStart = scope.timeStart ?? 0
-  const tEnd = scope.timeEnd ?? 0
-  const isVector = PROJECTION_LEAVES[inner.kind].outputShape === 'aoi-vector'
-  const empty = (): ProjectedResult => emptyTimeseries(isVector, slots)
-
-  if (tEnd <= tStart) return empty()
+  const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
   const resolved = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
-  if (!resolved) return empty()
-
-  const windowSize = window.windowSize
-  const step = window.stepSize > 0 ? window.stepSize : windowSize
-  const timeline = buildTimeline(tStart, tEnd, windowSize, step)
-  const W = timeline.length
-  if (W === 0) return empty()
+  if (!resolved) return emptyTimeseries(isVector, slots)
+  const { cells } = resolved
+  const rStart = cells.startTime(scope.stimulusId, scope.participantId)
+  const rEnd = cells.endTime(scope.stimulusId, scope.participantId)
+  const run = windowedRun(recipe, scope, projection, isVector, slots, rEnd)
+  if (!run) return emptyTimeseries(isVector, slots)
+  const { extent, timeline, W, windowSize, step } = run
 
   const stride = slots.totalSlots
   const anyIdx = slots.anyFixationSlot
@@ -370,103 +582,76 @@ function computeTimeWindowedFused(
   const slotSums = new Float64Array(W * stride)
   const isDurationWeighted = accumulation !== 'midpointCount'
   const ownWindowOnly = recipe.windowMembership === 'own'
-  const useBitmask = noIdx <= 31
-  const wideSlotScratch: number[] = []
 
-  const { reader, rawToSlot } = resolved
-  const { startIndex: fStart, endIndex: fEnd } = reader.getFixationRange(
-    scope.stimulusId,
-    scope.participantId,
-  )
-  const rStart = reader.getParticipantStartTime(scope.stimulusId, scope.participantId)
-  const rEnd = reader.getParticipantEndTime(scope.stimulusId, scope.participantId)
-  const segBuf = reader.segmentBufferRaw
-  const aoiPool = reader.aoiPoolRaw
+  const { startIndex: fStart, endIndex: fEnd } = cells.fixationRange(scope.stimulusId, scope.participantId)
+  const fixIdx = cells.fixationIndex
+  const startMs = cells.startMs
+  const endMs = cells.endMs
+  const hitSlots: number[] = []
+  const hitMs: number[] = []
+  const { fixEvent } = makeScanCursor(hitSlots, hitMs)
+  const reader = new CellHitReader(resolved, scope.stimulusId, scope.participantId, hitSlots, hitMs)
+  const origin = extent.origin
 
-  for (let k = fStart; k < fEnd; k++) {
-    const i = reader.getFixationSegmentIndex(k)
-    const base = i * SEGMENT_STRIDE
-    const start = segBuf[base + SegmentField.START_TIME]
-    const end = segBuf[base + SegmentField.END_TIME]
-    if (start > tEnd) break
-    if (!segmentInRange(start, end, tStart, tEnd, rStart, rEnd)) continue
+  let from = fStart
+  for (let j = 0; j < extent.shifts.length; j++) {
+    const spanStart = extent.spans[j * 2]
+    const spanEnd = extent.spans[j * 2 + 1]
+    const shift = extent.shifts[j]
+    while (from < fEnd && endMs[fixIdx[from]] < spanStart) from++
+    for (let k = from; k < fEnd; k++) {
+      const i = fixIdx[k]
+      const start = startMs[i]
+      const end = endMs[i]
+      if (start > spanEnd) break
+      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
 
-    // KEEP IN SYNC with scanAccumulator/computeTimeWindowed/scanBatch (pinned
-    // by the windowed==oracle suite) — same decode + resolve, with the dedupe
-    // collapsed into the bitmask OR.
-    let mask = 0
-    const aoiCount = segBuf[base + SegmentField.AOI_COUNT] | 0
-    const aoiPtr = segBuf[base + SegmentField.AOI_POINTER] | 0
-    if (useBitmask) {
-      for (let r = 0; r < aoiCount; r++) {
-        const slot = rawToSlot[aoiPool[aoiPtr + r]]
-        if (slot >= 0) mask |= 1 << slot
-      }
-    } else {
-      wideSlotScratch.length = 0
-      for (let r = 0; r < aoiCount; r++) {
-        const slot = rawToSlot[aoiPool[aoiPtr + r]]
-        if (slot >= 0 && wideSlotScratch.indexOf(slot) === -1) wideSlotScratch.push(slot)
-      }
-    }
+      // Same overlapping-window range math as the general driver, on the covered clock.
+      let wLo = Math.floor((start - shift - windowSize - origin) / step)
+      let wHi = Math.ceil((end - shift - origin) / step)
+      if (wLo < 0) wLo = 0
+      if (wHi > W - 1) wHi = W - 1
+      while (wLo <= wHi && !inWindowPiece(start, end, timeline[wLo] + shift, timeline[wLo] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wLo++
+      while (wHi >= wLo && !inWindowPiece(start, end, timeline[wHi] + shift, timeline[wHi] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wHi--
 
-    // Same overlapping-window range math as the general driver.
-    let wLo = Math.floor((start - windowSize - tStart) / step)
-    let wHi = Math.ceil((end - tStart) / step)
-    if (wLo < 0) wLo = 0
-    if (wHi > W - 1) wHi = W - 1
-    while (wLo <= wHi && !segmentInRange(start, end, timeline[wLo], timeline[wLo] + windowSize, rStart, rEnd)) wLo++
-    while (wHi >= wLo && !segmentInRange(start, end, timeline[wHi], timeline[wHi] + windowSize, rStart, rEnd)) wHi--
-
-    const mid = start + (end - start) * 0.5
-    for (let w = wLo; w <= wHi; w++) {
-      const wStart = timeline[w]
-      // The SAME declared membership the general driver enforces, so the two
-      // engines cannot drift. Separate axis from the weighting below: membership
-      // decides whether the fixation belongs here, weighting decides by how much.
-      if (ownWindowOnly && end > start && (mid < wStart || mid >= wStart + windowSize)) continue
-      let v: number
-      if (isDurationWeighted) {
-        const s0 = start > wStart ? start : wStart
-        const wEnd = wStart + windowSize
-        const e0 = end < wEnd ? end : wEnd
-        v = e0 - s0
-      } else {
-        v = 1
-      }
-      const rowBase = w * stride
-      slotSums[rowBase + anyIdx] += v
-      if (useBitmask) {
-        if (mask === 0) {
-          slotSums[rowBase + noIdx] += v
+      const mid = start + (end - start) * 0.5
+      for (let w = wLo; w <= wHi; w++) {
+        // The window's piece in this span, in recording time.
+        const binStart = timeline[w] + shift
+        const binEnd = binStart + windowSize
+        const wStart = binStart > spanStart ? binStart : spanStart
+        const wEnd = binEnd < spanEnd ? binEnd : spanEnd
+        // The SAME declared membership the general driver enforces, so the two
+        // engines cannot drift. Separate axis from the weighting below: membership
+        // decides whether the fixation belongs here, weighting decides by how much.
+        if (ownWindowOnly && end > start && (mid < wStart || mid >= wEnd)) continue
+        const lo = start > wStart ? start : wStart
+        const hi = end < wEnd ? end : wEnd
+        // KEEP IN SYNC with the recipes' onFixation (absoluteTime, relativeTime,
+        // fixationCount): the windowed==oracle suite pins it. Hits are read per
+        // window: a moving outline's hit interval is clipped like the fixation.
+        if (!reader.read(fixEvent, i, lo, hi)) continue
+        const rowBase = w * stride
+        if (isDurationWeighted) {
+          slotSums[rowBase + anyIdx] += hi - lo
+          slotSums[rowBase + noIdx] += fixEvent.restMs
+          for (let h = 0; h < hitSlots.length; h++) slotSums[rowBase + hitSlots[h]] += hitMs[h]
         } else {
-          let m = mask
-          while (m !== 0) {
-            const lsb = m & -m
-            slotSums[rowBase + (31 - Math.clz32(lsb))] += v
-            m ^= lsb
-          }
+          slotSums[rowBase + anyIdx] += 1
+          if (hitSlots.length === 0) slotSums[rowBase + noIdx] += 1
+          else for (let h = 0; h < hitSlots.length; h++) slotSums[rowBase + hitSlots[h]] += 1
         }
-      } else if (wideSlotScratch.length === 0) {
-        slotSums[rowBase + noIdx] += v
-      } else {
-        for (let s = 0; s < wideSlotScratch.length; s++) slotSums[rowBase + wideSlotScratch[s]] += v
       }
     }
   }
 
   // Per-window normalize + inner projection, matching the general driver's
   // finalizeWindow semantics exactly.
+  const absent = recipe.rawShape === 'aoi-vector' ? absentSlots(resolved, scope.participantId) : NO_ABSENT
   const normalize = accumulation === 'clippedDurationShare'
-  const isIdentity = inner.kind === 'identity-aoi-vector' || inner.kind === 'identity-scalar'
-  const projCtx = { aoiNames: getAoiNames(scope), rawValues: EMPTY_NUMBER_ARRAY }
-  const values: number[] = isVector ? [] : new Array(W)
-  const vectors: number[][] = isVector ? new Array(W) : []
-  let refMissing = false
-  const row: number[] = new Array(stride)
-
   for (let w = 0; w < W; w++) {
     const rowBase = w * stride
+    const row: number[] = new Array(stride)
     if (normalize) {
       const total = slotSums[rowBase + anyIdx]
       for (let s = 0; s < stride; s++) {
@@ -475,19 +660,10 @@ function computeTimeWindowedFused(
     } else {
       for (let s = 0; s < stride; s++) row[s] = slotSums[rowBase + s]
     }
-    if (isIdentity) {
-      if (isVector) vectors[w] = row.slice()
-      else values[w] = row[0] ?? Number.NaN
-      continue
-    }
-    projCtx.rawValues = row
-    const out = applyProjection(inner, projCtx)
-    if (out.refMissing) refMissing = true
-    if (isVector) vectors[w] = out.values
-    else values[w] = out.values[0] ?? Number.NaN
+    for (const slot of absent) row[slot] = Number.NaN
+    run.emit(w, row)
   }
-
-  return timeseriesResult(isVector, slots, timeline, values, vectors, refMissing)
+  return run.result()
 }
 
 /**
@@ -506,165 +682,137 @@ function computeTimeWindowed(
   projection: WindowedProjection,
   slots: AoiSlotInfo,
 ): ProjectedResult {
-  const { window, inner } = projection
-  const tStart = scope.timeStart ?? 0
-  const tEnd = scope.timeEnd ?? 0
-  const isVector = PROJECTION_LEAVES[inner.kind].outputShape === 'aoi-vector'
-  const empty = (): ProjectedResult => emptyTimeseries(isVector, slots)
-
-  if (tEnd <= tStart) return empty()
+  const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
   // No per-participant trio → nothing to scan (group-shape recipes never reach here).
-  if (!recipe.init || !recipe.onFixation || !recipe.finalize) return empty()
-
-  const windowSize = window.windowSize
-  const step = window.stepSize > 0 ? window.stepSize : windowSize
-  const timeline = buildTimeline(tStart, tEnd, windowSize, step)
-  const W = timeline.length
-  if (W === 0) return empty()
+  if (!recipe.init || !recipe.onFixation || !recipe.finalize) return emptyTimeseries(isVector, slots)
 
   const resolved = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
-  if (!resolved) return empty()
+  if (!resolved) return emptyTimeseries(isVector, slots)
+  const run = windowedRun(recipe, scope, projection, isVector, slots, resolved.cells.endTime(scope.stimulusId, scope.participantId))
+  if (!run) return emptyTimeseries(isVector, slots)
+  const { extent, timeline, W, windowSize, step } = run
 
   // Window accumulators are created LAZILY on reach and FINALIZED + FREED the
   // instant the cursor passes the window's end, so at most ~overlapFactor live
-  // at once, never all W. Holding all W was a ~1 GB heap blow-up (a heavyweight
-  // accumulator like visitDuration's × tens of thousands of windows).
+  // at once, never all W.
   // Every window of a run shares one extent, so scopeDurationMs is a per-scan
   // constant and the one-shared-ctx contract holds.
   const scan = resolveScanIndex(
     recipe,
     scope.engine,
-    resolved.reader,
+    resolved.cells,
     scope.stimulusId,
     scope.participantId,
   )
-  const ctx = scanCtx(recipe, instance, slots, windowSize, scan.categorySlotCount)
+  // Never a recipe that reads visibility: those are not windowed (checked at registration).
+  const ctx = scanCtx(recipe, instance, slots, windowSize, scan.categorySlotCount, null)
   const init = recipe.init
   const onFixation = recipe.onFixation
   const finalize = recipe.finalize
   // Hoisted out of the dispatch loop: one boolean test per (fixation, window),
   // and it SKIPS a call rather than adding one.
   const ownWindowOnly = recipe.windowMembership === 'own'
-  const aoiNames = getAoiNames(scope)
 
   // accs[w] holds an accumulator only while window w is open (sparse).
   const accs: any[] = new Array(W)
   // Per-window fixation ordinal — matches the `index` an isolated per-window
   // scan would assign (0-based, in time order, over that window's fixations).
   const indices = new Int32Array(W)
-  const values: number[] = isVector ? [] : new Array(W)
-  const vectors: number[][] = isVector ? new Array(W) : []
-  let refMissing = false
   let nextClose = 0
-
-  // Identity leaves pass finalize's output straight through, so use it
-  // directly and skip applyProjection's ApplyContext literal and copy.
-  // Non-identity leaves reshape; they reuse one ApplyContext.
-  const isIdentity = inner.kind === 'identity-aoi-vector' || inner.kind === 'identity-scalar'
-  const projCtx = {
-    aoiNames,
-    rawValues: EMPTY_NUMBER_ARRAY as readonly number[],
-    axisNames: axisNamesFor(recipe, scope.engine, scope.stimulusId),
-  }
 
   const finalizeWindow = (w: number): void => {
     // An untouched window finalizes a fresh empty acc — what an isolated scan
     // over an empty range would produce.
     const acc = accs[w] ?? init(ctx)
     const raw = finalize(acc, slots, ctx)
+    maskAbsent(recipe.rawShape, raw, resolved, scope.participantId)
     accs[w] = undefined // free the accumulator and anything it retained
-    if (isIdentity) {
-      if (isVector) vectors[w] = raw
-      else values[w] = raw[0] ?? Number.NaN
-      return
-    }
-    projCtx.rawValues = raw
-    const out = applyProjection(inner, projCtx)
-    if (out.refMissing) refMissing = true
-    if (isVector) vectors[w] = out.values
-    else values[w] = out.values[0] ?? Number.NaN
+    run.emit(w, raw)
   }
 
   // Single pass over the recipe's scan source: the fixation index by default,
   // the full category walk otherwise.
-  const { reader, rawToSlot } = resolved
+  const { cells } = resolved
   const { idx: scanIdx, start: sStart, end: sEnd, catSlots: scanCatSlots } = scan
-  const rStart = reader.getParticipantStartTime(scope.stimulusId, scope.participantId)
-  const rEnd = reader.getParticipantEndTime(scope.stimulusId, scope.participantId)
-  const segBuf = reader.segmentBufferRaw
-  const aoiPool = reader.aoiPoolRaw
-  const resolvedSlots: number[] = []
-  const { frame, fixEvent } = makeScanCursor(resolvedSlots)
+  const rStart = cells.startTime(scope.stimulusId, scope.participantId)
+  const rEnd = cells.endTime(scope.stimulusId, scope.participantId)
+  const startMs = cells.startMs
+  const endMs = cells.endMs
+  const hitSlots: number[] = []
+  const hitMs: number[] = []
+  const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
+  // A category scan reads no AOI slot, so it resolves no hits and visits every
+  // segment, a saccade without a gaze point included (see scanAccumulator).
+  const reader = scanCatSlots === null ? new CellHitReader(resolved, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
 
-  for (let k = sStart; k < sEnd; k++) {
-    const i = scanIdx[k]
-    const base = i * SEGMENT_STRIDE
-    // Null on every fixation scan — one predictable branch (see scanAccumulator).
-    if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
-    const start = segBuf[base + SegmentField.START_TIME]
-    const end = segBuf[base + SegmentField.END_TIME]
-    // Scanned segments are time-ordered by start; once past the scope none can overlap.
-    if (start > tEnd) break
-    if (!segmentInRange(start, end, tStart, tEnd, rStart, rEnd)) continue
+  const origin = extent.origin
+  let from = sStart
+  for (let j = 0; j < extent.shifts.length; j++) {
+    const spanStart = extent.spans[j * 2]
+    const spanEnd = extent.spans[j * 2 + 1]
+    const shift = extent.shifts[j]
+    frame.span = j
+    while (from < sEnd && endMs[scanIdx[from]] < spanStart) from++
+    for (let k = from; k < sEnd; k++) {
+      const i = scanIdx[k]
+      // Null on every fixation scan: one predictable branch (see scanAccumulator).
+      if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
+      const start = startMs[i]
+      const end = endMs[i]
+      // Scanned segments are time-ordered by start; once past the span none can overlap.
+      if (start > spanEnd) break
+      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
 
-    // Sweep: close every window the cursor has passed. `start` only grows, so a
-    // window with `wEnd < start` can receive no further fixation → finalize+free.
-    while (nextClose < W && timeline[nextClose] + windowSize < start) {
-      finalizeWindow(nextClose)
-      nextClose++
-    }
+      // Sweep: close every window the cursor has passed. The covered start only
+      // grows, so a window ending before it can receive no further piece →
+      // finalize+free.
+      const coveredStart = (start > spanStart ? start : spanStart) - shift
+      while (nextClose < W && timeline[nextClose] + windowSize < coveredStart) {
+        finalizeWindow(nextClose)
+        nextClose++
+      }
 
-    // Resolved ONCE, reused across every window this fixation hits.
-    // KEEP IN SYNC with scanAccumulator/scanBatch — this decode + resolve +
-    // dedupe block is a scientific invariant, inlined in all three scans for
-    // speed (a shared per-fixation callback measured ~15% slower) and pinned
-    // by the batch==single and windowed==oracle equivalence tests.
-    resolvedSlots.length = 0
-    const aoiCount = segBuf[base + SegmentField.AOI_COUNT] | 0
-    const aoiPtr = segBuf[base + SegmentField.AOI_POINTER] | 0
-    for (let r = 0; r < aoiCount; r++) {
-      const slot = rawToSlot[aoiPool[aoiPtr + r]]
-      if (slot >= 0 && resolvedSlots.indexOf(slot) === -1) resolvedSlots.push(slot)
-    }
+      const duration = end - start
+      fixEvent.start = start
+      fixEvent.duration = duration
+      // A piece belongs to window w by `segmentInRange` on the window's part
+      // in this span. Take a superset range arithmetically, then trim both
+      // edges with the exact predicate (robust to float ms); satisfying
+      // windows are contiguous because timeline[w] is monotonic.
+      let wLo = Math.floor((start - shift - windowSize - origin) / step)
+      let wHi = Math.ceil((end - shift - origin) / step)
+      // Lower edge never precedes `nextClose`: those windows are already closed.
+      if (wLo < nextClose) wLo = nextClose
+      if (wHi > W - 1) wHi = W - 1
+      while (wLo <= wHi && !inWindowPiece(start, end, timeline[wLo] + shift, timeline[wLo] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wLo++
+      while (wHi >= wLo && !inWindowPiece(start, end, timeline[wHi] + shift, timeline[wHi] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wHi--
 
-    const duration = end - start
-    fixEvent.start = start
-    fixEvent.duration = duration
-    // A fixation belongs to window w by `segmentInRange`. Take a superset
-    // range arithmetically, then trim both edges with the exact predicate
-    // (robust to float ms); satisfying windows are contiguous because
-    // timeline[w] is monotonic.
-    let wLo = Math.floor((start - windowSize - tStart) / step)
-    let wHi = Math.ceil((end - tStart) / step)
-    // Lower edge never precedes `nextClose` — those windows are already closed.
-    if (wLo < nextClose) wLo = nextClose
-    if (wHi > W - 1) wHi = W - 1
-    while (wLo <= wHi && !segmentInRange(start, end, timeline[wLo], timeline[wLo] + windowSize, rStart, rEnd)) wLo++
-    while (wHi >= wLo && !segmentInRange(start, end, timeline[wHi], timeline[wHi] + windowSize, rStart, rEnd)) wHi--
-
-    const mid = start + duration * 0.5
-    for (let w = wLo; w <= wHi; w++) {
-      let acc = accs[w]
-      // Init BEFORE the membership gate: a window whose overlapping fixations are
-      // all non-members has still been evaluated, so a count reports 0, not NaN.
-      if (acc === undefined) acc = accs[w] = init(ctx)
-      const wStart = timeline[w]
-      const wEnd = wStart + windowSize
-      // THE membership gate, for every metric, written once. Declared per recipe
-      // (`windowMembership`) instead of an `if` copied into each `onFixation`,
-      // which is how three recipes ended up with the rule for a different family.
-      if (ownWindowOnly && end > start && !(mid >= wStart && mid < wEnd)) continue
-      // Inlined `fillWindowFrame`, bounded case (a windowed scope always is),
-      // to avoid a call per dispatch in the hot loop.
-      const fStartClip = start > wStart ? start : wStart
-      const fEndClip = end < wEnd ? end : wEnd
-      frame.windowStart = wStart
-      frame.windowEnd = wEnd
-      frame.start = fStartClip
-      frame.end = fEndClip
-      frame.duration = fEndClip - fStartClip
-      fixEvent.index = indices[w]++
-      onFixation(acc, fixEvent, ctx)
+      const mid = start + duration * 0.5
+      for (let w = wLo; w <= wHi; w++) {
+        let acc = accs[w]
+        // Init BEFORE the membership gate: a window whose overlapping fixations are
+        // all non-members has still been evaluated, so a count reports 0, not NaN.
+        if (acc === undefined) acc = accs[w] = init(ctx)
+        const binStart = timeline[w] + shift
+        const binEnd = binStart + windowSize
+        const wStart = binStart > spanStart ? binStart : spanStart
+        const wEnd = binEnd < spanEnd ? binEnd : spanEnd
+        // THE membership gate, for every metric, written once. Declared per recipe
+        // (`windowMembership`), never as an `if` inside an `onFixation`.
+        if (ownWindowOnly && end > start && !(mid >= wStart && mid < wEnd)) continue
+        // Inlined `fillWindowFrame` to avoid a call per dispatch in the hot loop.
+        const fStartClip = start > wStart ? start : wStart
+        const fEndClip = end < wEnd ? end : wEnd
+        frame.windowStart = wStart
+        frame.windowEnd = wEnd
+        frame.start = fStartClip
+        frame.end = fEndClip
+        frame.duration = fEndClip - fStartClip
+        // Hits in this window: the union per unit, clipped like the frame.
+        if (reader !== null && !reader.read(fixEvent, i, fStartClip, fEndClip)) continue
+        fixEvent.index = indices[w]++
+        onFixation(acc, fixEvent, ctx)
+      }
     }
   }
 
@@ -673,8 +821,7 @@ function computeTimeWindowed(
     finalizeWindow(nextClose)
     nextClose++
   }
-
-  return timeseriesResult(isVector, slots, timeline, values, vectors, refMissing)
+  return run.result()
 }
 
 /**
@@ -691,46 +838,34 @@ function computeTimeWindowedEvents(
   projection: WindowedProjection,
   slots: AoiSlotInfo,
 ): ProjectedResult {
-  const { window, inner } = projection
-  const tStart = scope.timeStart ?? 0
-  const tEnd = scope.timeEnd ?? 0
-  if (tEnd <= tStart) return emptyTimeseries(false, slots)
   if (!recipe.init || !recipe.onFixation || !recipe.finalize) return emptyTimeseries(false, slots)
-
-  const windowSize = window.windowSize
-  const step = window.stepSize > 0 ? window.stepSize : windowSize
-  const timeline = buildTimeline(tStart, tEnd, windowSize, step)
-  const W = timeline.length
-  if (W === 0) return emptyTimeseries(false, slots)
+  const rEnd = getParticipantEndTime(scope.engine, scope.stimulusId, scope.participantId)
+  const run = windowedRun(recipe, scope, projection, false, slots, rEnd)
+  if (!run) return emptyTimeseries(false, slots)
+  const { extent, timeline, W, windowSize } = run
 
   const stream = resolveEventScan(scope.engine, scope.stimulusId, scope.participantId)
   const rStart = getParticipantStartTime(scope.engine, scope.stimulusId, scope.participantId)
-  const rEnd = getParticipantEndTime(scope.engine, scope.stimulusId, scope.participantId)
   // Every window of a run shares one extent (see InitCtx.scopeDurationMs).
-  const ctx = scanCtx(recipe, instance, slots, windowSize, stream.slotCount)
+  const ctx = scanCtx(recipe, instance, slots, windowSize, stream.slotCount, null)
   const ownWindowOnly = recipe.windowMembership === 'own'
   const init = recipe.init
   const finalize = recipe.finalize
-  // No AOI axis on an event scan; the shared empty array is never written.
-  const { frame, fixEvent } = makeScanCursor(EMPTY_NUMBER_ARRAY)
-  const projCtx = {
-    aoiNames: getAoiNames(scope),
-    rawValues: EMPTY_NUMBER_ARRAY as readonly number[],
-    axisNames: axisNamesFor(recipe, scope.engine, scope.stimulusId),
-  }
-
-  const values = new Array<number>(W)
-  let refMissing = false
+  // No AOI axis on an event scan; the shared empty arrays are never written.
+  const { frame, fixEvent } = makeScanCursor(EMPTY_NUMBER_ARRAY, EMPTY_NUMBER_ARRAY)
   for (let w = 0; w < W; w++) {
-    const wStart = timeline[w]
     const acc = init(ctx)
-    scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, wStart, wStart + windowSize, rStart, rEnd, ownWindowOnly)
-    projCtx.rawValues = finalize(acc, slots, ctx)
-    const out = applyProjection(inner, projCtx)
-    if (out.refMissing) refMissing = true
-    values[w] = out.values[0] ?? Number.NaN
+    // The window's piece in each span it reaches, in order.
+    let index = 0
+    for (let j = 0; j < extent.shifts.length; j++) {
+      const binStart = timeline[w] + extent.shifts[j]
+      const lo = Math.max(binStart, extent.spans[j * 2])
+      const hi = Math.min(binStart + windowSize, extent.spans[j * 2 + 1])
+      if (hi > lo) index = scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, lo, hi, j, rStart, rEnd, ownWindowOnly, index)
+    }
+    run.emit(w, finalize(acc, slots, ctx))
   }
-  return timeseriesResult(false, slots, timeline, values, [], refMissing)
+  return run.result()
 }
 
 function computeFixationWindowed(
@@ -749,7 +884,7 @@ function computeFixationWindowed(
     throw new Error(`[metrics] fixation-windowed recipe ${recipe.id} requires identity-scalar inner, got ${projection.inner.kind}`)
   }
 
-  const out = scanAccumulator(recipe, instance, scope, scope.timeStart ?? 0, scope.timeEnd ?? 0)
+  const out = scanAccumulator(recipe, instance, scope)
   if (!out) return emptyTimeseries(false, slots)
   const acc: any = out.acc
   const seq: number[] | undefined = acc?.seq
@@ -780,17 +915,13 @@ function computeFixationWindowed(
  * `reduction`. Emits the same timeseries shapes as per-participant `query()`,
  * so consumers need no separate code path.
  *
- * The time range is the group's bounds, or `[0, max participant end]`. Each
- * participant's run is clamped to their own data-end, so a shorter recording
- * simply contributes nothing at trailing windows rather than a synthesised 0,
- * and every window reduces over only the participants present in it.
- *
- * With per-participant `windows` (a range anchored on an event), window k of
- * every participant starts at THAT participant's window start + k × step, so
- * the windows line up across participants, and the result's `timeline` holds
- * the offsets from the window start (0, step, …). A window start before time 0
- * (an early event with a negative offset) keeps its grid: the windows that
- * would start before 0 are skipped, never shifted.
+ * The windows are ALIGNED: window k of every participant starts k × step
+ * into THAT participant's own window (on its covered clock, see
+ * `windowedExtent`), so the result's `timeline` holds the offsets from the
+ * window start (0, step, …). Each participant's window is cut to their own
+ * last record, so a shorter recording simply contributes nothing at trailing
+ * windows rather than a synthesised 0, and every window reduces over only
+ * the participants present in it.
  */
 export function runWindowedGroup(
   recipe: MetricRecipe<any, any>,
@@ -801,103 +932,49 @@ export function runWindowedGroup(
 ): ProjectedResult | null {
   const slots = buildAoiSlots(group.engine, group.stimulusId, group.aoiSelectionId)
   if (!slots) return null
-
   const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
-  if (group.windows) return runWindowedGroupAligned(recipe, instance, group, group.windows, projection, method, slots, isVector)
-
-  const tStart = group.timeStart ?? 0
-  let tEnd = group.timeEnd ?? 0
-  if (!(tEnd > tStart)) {
-    let maxEnd = 0
-    for (const pid of group.participantIds) {
-      const pe = getParticipantEndTime(group.engine, group.stimulusId, pid)
-      if (pe > maxEnd) maxEnd = pe
-    }
-    tEnd = maxEnd
-  }
-  if (tEnd <= tStart) return emptyTimeseries(isVector, slots)
-
-  const { window } = projection
-  // Same normalisation the per-participant drivers do; a persisted 0 step would
-  // make buildTimeline loop forever.
-  const timeline = buildTimeline(
-    tStart, tEnd, window.windowSize,
-    window.stepSize > 0 ? window.stepSize : window.windowSize
-  )
-  const fold = groupFold(timeline.length, isVector ? slots.totalSlots : 1)
-
-  for (const pid of group.participantIds) {
-    // Clamp to this participant's recording end. Without it, windows past
-    // their last fixation are still synthesised and finalize to a real 0
-    // (counts, dwell) or 0% (relativeTime), not NaN — dragging the group mean
-    // toward zero in the tail. `getParticipantEndTime` is O(1).
-    const pEnd = getParticipantEndTime(group.engine, group.stimulusId, pid)
-    const scope: Scope = {
-      engine: group.engine,
-      stimulusId: group.stimulusId,
-      participantId: pid,
-      timeStart: tStart,
-      timeEnd: Math.min(tEnd, pEnd),
-      aoiSelectionId: group.aoiSelectionId,
-    }
-    foldIn(fold, runWindowed(recipe, instance, scope, projection, slots), isVector, 0)
-  }
-  return reduceFold(fold, method, isVector, slots, timeline)
-}
-
-/** `runWindowedGroup` over per-participant windows: window k of each starts at its own window start + k × step. */
-function runWindowedGroupAligned(
-  recipe: MetricRecipe<any, any>,
-  instance: MetricInstance,
-  group: GroupScope,
-  windows: readonly { timeStart: number; timeEnd: number }[],
-  projection: WindowedProjection,
-  method: GroupReduction,
-  slots: AoiSlotInfo,
-  isVector: boolean,
-): ProjectedResult {
   const { windowSize } = projection.window
+  // Same normalisation the per-participant drivers do; a persisted 0 step would hang.
   const step = projection.window.stepSize > 0 ? projection.window.stepSize : windowSize
   if (!(windowSize > 0)) return emptyTimeseries(isVector, slots)
 
-  // Each participant's scope, on its own grid: the first window starting at or
-  // after time 0 (index `skip`), to the window end clamped to the recording end.
+  // Each participant's scope: its spans cut to its recording end. Without the
+  // cut, windows past their last fixation are still synthesised and finalize
+  // to a real 0 (counts, dwell) or 0% (relativeTime), not NaN, dragging the
+  // group mean toward zero in the tail.
+  // A window start before time 0 (a plot's grid from an early event with a
+  // negative offset) keeps its grid: the windows that would start before 0
+  // are skipped (`skip`), never shifted.
   const runs: { scope: Scope; skip: number }[] = []
   let W = 0
-  group.participantIds.forEach((pid, index) => {
-    const { timeStart, timeEnd } = windows[index]
+  const { participantIds } = group.ranges
+  participantIds.forEach((pid, index) => {
     const pEnd = getParticipantEndTime(group.engine, group.stimulusId, pid)
-    const skip = timeStart < 0 ? Math.ceil(-timeStart / step) : 0
-    const start = timeStart + skip * step
-    const end = timeEnd > 0 ? Math.min(timeEnd, pEnd) : pEnd
-    const count = buildTimeline(start, end, windowSize, step).length
+    const own = spansAt(group.ranges, index)
+    const first = own[0] === -Infinity ? 0 : own[0]
+    const skip = first < 0 ? Math.ceil(-first / step) : 0
+    const cut: number[] = []
+    for (let i = 0; i < own.length; i += 2) {
+      const start = i === 0 ? first + skip * step : own[i]
+      const end = Math.min(own[i + 1], pEnd)
+      if (end > start) cut.push(start, end)
+    }
+    const spans = Float64Array.from(cut)
+    const count = buildTimeline(0, coveredLength(spans, pEnd), windowSize, step).length
     if (count === 0) return
     W = Math.max(W, skip + count)
-    runs.push({
-      scope: {
-        engine: group.engine,
-        stimulusId: group.stimulusId,
-        participantId: pid,
-        timeStart: start,
-        timeEnd: end,
-        aoiSelectionId: group.aoiSelectionId,
-      },
-      skip,
-    })
+    runs.push({ scope: { engine: group.engine, stimulusId: group.stimulusId, participantId: pid, spans, aoiSelectionId: group.aoiSelectionId }, skip })
   })
   const timeline = Array.from({ length: W }, (_, k) => k * step)
   const fold = groupFold(W, isVector ? slots.totalSlots : 1)
-  for (const { scope, skip } of runs) {
-    foldIn(fold, runWindowed(recipe, instance, scope, projection, slots), isVector, skip)
-  }
+  for (const { scope, skip } of runs) foldIn(fold, runWindowed(recipe, instance, scope, projection, slots), isVector, skip)
   return reduceFold(fold, method, isVector, slots, timeline)
 }
 
 /**
  * The group reduction STREAMS: each participant's result folds into flat typed
  * sufficient-statistics (sum + finite-count per window·slot) and is then
- * discarded. Peak memory O(W·slots), not O(P·W·slots) — retaining
- * `number[][][]` per participant was a ~500 MB blow-up on huge datasets.
+ * discarded. Peak memory O(W·slots), never O(P·W·slots).
  */
 interface GroupFold {
   W: number
@@ -988,11 +1065,12 @@ function reduceFold(
  */
 export function makeScanCursor(
   slots: ReadonlyArray<number>,
+  hitMs: ReadonlyArray<number>,
 ): { frame: WindowFrame; fixEvent: FixationEvent } {
-  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0 }
+  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0, span: 0 }
   return {
     frame,
-    fixEvent: { start: 0, duration: 0, frame, slots, index: 0, axisSlot: -1 },
+    fixEvent: { start: 0, duration: 0, frame, slots, hitMs, restMs: 0, label: -1, index: 0, axisSlot: -1 },
   }
 }
 
@@ -1014,10 +1092,12 @@ export function scanCtx(
   slots: AoiSlotInfo,
   scopeDurationMs: number,
   axisSlotCount: number,
+  visible: VisibleSpans | null,
 ): InitCtx<Record<string, unknown>> {
   return {
     params: resolveParams(recipe.params, instance.params),
     slots,
+    visible,
     scopeDurationMs,
     axisSlotCount,
     summaryStatistic: projectionSummaryStatistic(instance.projection),
@@ -1029,110 +1109,127 @@ export function runSingleWindow(
   recipe: MetricRecipe<any, any>,
   instance: MetricInstance,
   scope: Scope,
-  timeStart: number,
-  timeEnd: number,
 ): number[] {
   if (!recipe.finalize) return []
-  const cached = cacheGetRaw(scope.engine, instance, scope.stimulusId, scope.participantId, timeStart, timeEnd, scope.aoiSelectionId)
+  const cached = cacheGetRaw(scope.engine, instance, scope.stimulusId, scope.participantId, scope.spans, scope.aoiSelectionId)
   if (cached) return cached
-  const out = scanAccumulator(recipe, instance, scope, timeStart, timeEnd)
+  const out = scanAccumulator(recipe, instance, scope)
   if (!out) return []
   const result = recipe.finalize(out.acc, out.ctx.slots, out.ctx)
-  cacheSetRaw(scope.engine, instance, scope.stimulusId, scope.participantId, timeStart, timeEnd, result, scope.aoiSelectionId)
+  maskOf(recipe.rawShape, result, scope)
+  cacheSetRaw(scope.engine, instance, scope.stimulusId, scope.participantId, scope.spans, result, scope.aoiSelectionId)
   return result
 }
 
+const NO_ABSENT = new Int32Array(0)
+
+/** Presence per cell: a raw result by AOI slot of one participant loses the slots its cell has no value for (`absentSlots`). */
+function maskOf(shape: OutputShape, raw: number[], scope: Scope): void {
+  if (!isBySlot(shape)) return
+  const slots = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
+  if (slots) maskAbsent(shape, raw, slots, scope.participantId)
+}
+
+/**
+ * One participant's scan into a fresh accumulator, span by span of the
+ * scope's window (see `WindowFrame.span`); a `firstSpanOnly` recipe stops
+ * after the first span.
+ */
 export function scanAccumulator(
   recipe: MetricRecipe<any, any>,
   instance: MetricInstance,
   scope: Scope,
-  timeStart: number,
-  timeEnd: number,
 ): ScanOutput<any> | null {
   // Group-shape recipes never reach here — filtered upstream.
   if (!recipe.init || !recipe.onFixation) return null
   const ownWindowOnly = recipe.windowMembership === 'own'
   const slots = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
   if (!slots) return null
-  const { reader, rawToSlot } = slots
+  const { cells } = slots
+  const { spans } = scope
+  const spanCount = recipe.firstSpanOnly ? Math.min(1, spans.length / 2) : spans.length / 2
   // See InitCtx.scopeDurationMs. The GAZE recording extent for event recipes
   // too, so shares stay comparable with the fixation metrics' denominators.
-  const rStart = reader.getParticipantStartTime(scope.stimulusId, scope.participantId)
-  const rEnd = reader.getParticipantEndTime(scope.stimulusId, scope.participantId)
-  const scopeDurationMs = scopeDurationOf(timeStart, timeEnd, rEnd)
+  const rStart = cells.startTime(scope.stimulusId, scope.participantId)
+  const rEnd = cells.endTime(scope.stimulusId, scope.participantId)
+  const scopeDurationMs = coveredLength(spans, rEnd)
+  const visible = scopeVisibility(slots, instance, scope.participantId, spans, rEnd)
   // Event recipes iterate the occurrence stream, never segment buffers. Same
   // ScanOutput contract, so callers and caches flow through unchanged;
   // `ctx.slots` still carries the AOI layout, though no event recipe reads it.
   if (recipe.scanSource === 'events') {
     const stream = resolveEventScan(scope.engine, scope.stimulusId, scope.participantId)
-    const ctx = scanCtx(recipe, instance, slots, scopeDurationMs, stream.slotCount)
+    const ctx = scanCtx(recipe, instance, slots, scopeDurationMs, stream.slotCount, visible)
     const acc = recipe.init(ctx)
-    // No AOI axis on an event scan; the shared empty array is never written.
-    const { frame, fixEvent } = makeScanCursor(EMPTY_NUMBER_ARRAY)
-    scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, timeStart, timeEnd, rStart, rEnd, ownWindowOnly)
+    // No AOI axis on an event scan; the shared empty arrays are never written.
+    const { frame, fixEvent } = makeScanCursor(EMPTY_NUMBER_ARRAY, EMPTY_NUMBER_ARRAY)
+    let index = 0
+    for (let j = 0; j < spanCount; j++) {
+      index = scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, spans[j * 2], spans[j * 2 + 1], j, rStart, rEnd, ownWindowOnly, index)
+    }
     return { acc, ctx }
   }
   const scan = resolveScanIndex(
     recipe,
     scope.engine,
-    reader,
+    cells,
     scope.stimulusId,
     scope.participantId,
   )
   const { idx: scanIdx, start: sStart, end: sEnd, catSlots: scanCatSlots } = scan
-  const ctx = scanCtx(recipe, instance, slots, scopeDurationMs, scan.categorySlotCount)
+  const ctx = scanCtx(recipe, instance, slots, scopeDurationMs, scan.categorySlotCount, visible)
   const acc = recipe.init(ctx)
-  const segBuf = reader.segmentBufferRaw
-  const aoiPool = reader.aoiPoolRaw
-  const resolvedSlots: number[] = []
-  const { frame, fixEvent } = makeScanCursor(resolvedSlots)
+  const startMs = cells.startMs
+  const endMs = cells.endMs
+  const hitSlots: number[] = []
+  const hitMs: number[] = []
+  const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
+  // Only a fixation scan reads AOI slots. A category scan ranges over segment
+  // types, so a row an outline cannot judge (a saccade or blink with no gaze
+  // point) is still its unit: it resolves no hits and skips no row.
+  const reader = scanCatSlots === null ? new CellHitReader(slots, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
   let index = 0
+  // Segments ascend by start: a span's scan starts at the first segment not
+  // ended before it, and the spans ascend, so the cursor never moves back.
+  let from = sStart
 
-  for (let k = sStart; k < sEnd; k++) {
-    const i = scanIdx[k]
-    const base = i * SEGMENT_STRIDE
-    // `scanIdx` is pre-resolved by construction, so no filter here; the null
-    // check is one predictable branch, dwarfed by the decode block below.
-    if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
-    const start = segBuf[base + SegmentField.START_TIME]
-    const end = segBuf[base + SegmentField.END_TIME]
-    if (timeEnd > 0 && start > timeEnd) break
-    if (!segmentInRange(start, end, timeStart, timeEnd, rStart, rEnd)) continue
+  for (let j = 0; j < spanCount; j++) {
+    const spanStart = spans[j * 2]
+    const spanEnd = spans[j * 2 + 1]
+    while (from < sEnd && endMs[scanIdx[from]] < spanStart) from++
+    for (let k = from; k < sEnd; k++) {
+      const i = scanIdx[k]
+      // `scanIdx` is pre-resolved by construction, so no filter here; the null
+      // check is one predictable branch.
+      if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
+      const start = startMs[i]
+      const end = endMs[i]
+      if (start > spanEnd) break
+      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
 
-    // KEEP IN SYNC with computeTimeWindowed/scanBatch — this decode + resolve
-    // + dedupe block is a scientific invariant, inlined in all three scans for
-    // speed (a shared per-fixation callback measured ~15% slower) and pinned
-    // by the equivalence tests. `rawToSlot` folds the hidden-drop and AOI-group
-    // mapping into one table read. The dedupe makes a fixation tagged by
-    // several raw IDs mapping to one slot read as singly-labelled to recipes
-    // testing `slots.length === 1` (RQA), matching extractFixationSequence —
-    // pinned by tests/fixationSequenceAlignment.test.ts.
-    resolvedSlots.length = 0
-    const aoiCount = segBuf[base + SegmentField.AOI_COUNT] | 0
-    const aoiPtr = segBuf[base + SegmentField.AOI_POINTER] | 0
-    for (let r = 0; r < aoiCount; r++) {
-      const slot = rawToSlot[aoiPool[aoiPtr + r]]
-      if (slot >= 0 && resolvedSlots.indexOf(slot) === -1) resolvedSlots.push(slot)
+      const duration = end - start
+      const midInScope = fillWindowFrame(frame, start, end, spanStart, spanEnd, j)
+      // A span is one window, so the declared membership applies here too.
+      if (ownWindowOnly && !midInScope) continue
+      // KEEP IN SYNC with scanBatch: hits as the union per unit, clipped to the
+      // frame. A missing unit leaves numerator and denominator.
+      if (reader !== null && !reader.read(fixEvent, i, frame.start, frame.end)) continue
+      fixEvent.start = start
+      fixEvent.duration = duration
+      fixEvent.index = index
+      recipe.onFixation(acc, fixEvent, ctx)
+      index++
     }
-
-    const duration = end - start
-    const midInScope = fillWindowFrame(frame, start, end, timeStart, timeEnd)
-    // A bounded scope is one window, so the declared membership applies here too.
-    if (ownWindowOnly && !midInScope) continue
-    fixEvent.start = start
-    fixEvent.duration = duration
-    fixEvent.index = index
-    recipe.onFixation(acc, fixEvent, ctx)
-    index++
   }
   return { acc, ctx }
 }
 
 /**
- * THE bounded pass of an occurrence stream into `acc`, shared by the
+ * THE pass of an occurrence stream over one span into `acc`, shared by the
  * unwindowed scan and the per-window driver so the two cannot drift.
  * Scope membership is the segment scans' `segmentInRange`; contribution and
- * 'own' membership reuse their `fillWindowFrame` rules verbatim.
+ * 'own' membership reuse their `fillWindowFrame` rules verbatim. Returns the
+ * next item index.
  */
 function scanEventRange(
   recipe: MetricRecipe<any, any>,
@@ -1141,23 +1238,23 @@ function scanEventRange(
   ctx: InitCtx<Record<string, unknown>>,
   frame: WindowFrame,
   fixEvent: FixationEvent,
-  timeStart: number,
-  timeEnd: number,
+  spanStart: number,
+  spanEnd: number,
+  span: number,
   recordingStart: number,
   recordingEnd: number,
   ownWindowOnly: boolean,
-): void {
-  const hi = timeEnd > 0 ? timeEnd : Number.POSITIVE_INFINITY
+  index: number,
+): number {
   const onFixation = recipe.onFixation!
-  let index = 0
   for (let k = 0; k < stream.count; k++) {
     const start = stream.starts[k]
-    // Sorted by start; once past the scope none can overlap.
-    if (start > hi) break
+    // Sorted by start; once past the span none can overlap.
+    if (start > spanEnd) break
     const duration = stream.durations[k]
     const end = start + duration
-    if (!segmentInRange(start, end, timeStart, timeEnd, recordingStart, recordingEnd)) continue
-    const midInScope = fillWindowFrame(frame, start, end, timeStart, timeEnd)
+    if (!segmentInRange(start, end, spanStart, spanEnd, recordingStart, recordingEnd)) continue
+    const midInScope = fillWindowFrame(frame, start, end, spanStart, spanEnd, span)
     if (ownWindowOnly && !midInScope) continue
     fixEvent.axisSlot = stream.slots[k]
     fixEvent.start = start
@@ -1166,12 +1263,13 @@ function scanEventRange(
     onFixation(acc, fixEvent, ctx)
     index++
   }
+  return index
 }
 
 function getAoiNames(scope: Scope): string[] {
   try {
     return getAois(scope.engine, scope.stimulusId, scope.aoiSelectionId).map(
-      a => a.displayedName
+      a => a.name
     )
   } catch {
     return []
@@ -1180,36 +1278,140 @@ function getAoiNames(scope: Scope): string[] {
 
 // ─── Cache (per-reader bucket, keyed on baseId+params+scope+time range) ──────
 
-function rawCacheKey(engine: DataEngine, instance: MetricInstance, stimulusId: number, participantId: number, tStart: number, tEnd: number, aoiSelectionId?: AoiNarrowing, withStatistic = true): string {
-  // The ORDER signature comes from the selection-narrowed getAois, so it
-  // already discriminates selections (and two resolving to the same visible
-  // set share, which is correct). No separate selection token.
+/** Result kinds with shelves: raw finalize output, its per-event sample, windowed results, group results. */
+type ShelfKind = 'raw' | 'sample' | 'windowed' | 'group'
+
+/** What one lookup's shelf was chosen by: the memoized key parts, compared by identity. */
+type ShelfChoice = { sig: SlotSignatures; categories: string; events: string; medium: string; shelf: Shelf }
+
+/**
+ * Per instance: its definition (compared by identity, as instances are
+ * replaced, never edited in place) and, per bucket and kind, the shelf its
+ * last lookup per slot signature chose.
+ */
+type InstanceShelves = {
+  baseId: string
+  params: Record<string, unknown>
+  projection: Projection
+  recipe: ReturnType<typeof getRecipe>
+  definition: string
+  byBucket: WeakMap<MetricCacheBucket, Record<ShelfKind, WeakMap<SlotSignatures, ShelfChoice>>>
+}
+const _instanceShelves = new WeakMap<MetricInstance, InstanceShelves>()
+
+function instanceShelves(instance: MetricInstance): InstanceShelves {
+  const { baseId, params, projection } = instance
+  let memo = _instanceShelves.get(instance)
+  if (!memo || memo.baseId !== baseId || memo.params !== params || memo.projection !== projection) {
+    memo = { baseId, params, projection, recipe: getRecipe(baseId), definition: `${baseId}|${paramsKey(params)}`, byBucket: new WeakMap() }
+    _instanceShelves.set(instance, memo)
+  }
+  return memo
+}
+
+/**
+ * The shelf of `instance`'s `kind` results in `bucket`. The ORDER signature
+ * comes from the selection-narrowed getAois, so it already discriminates
+ * selections (and two resolving to the same visible set share, which is
+ * correct). A non-mean summary statistic changes a sample-summarizing
+ * recipe's finalize output, so it chooses its own raw shelf; 'mean' shares
+ * with identity-vector raws, since both ARE the mean vector, and the sample
+ * is the same whatever the statistic. Windowed results also key the AOI
+ * NAMES (inner leaves resolve AoiRefs by name) and the projection.
+ */
+function shelfOf(bucket: MetricCacheBucket, kind: ShelfKind, engine: DataEngine, instance: MetricInstance, stimulusId: number, aoiSelectionId: AoiNarrowing | undefined): Shelf {
+  const memo = instanceShelves(instance)
   const sig = slotSignatures(engine, stimulusId, aoiSelectionId)
-  // A non-mean summary statistic changes a sample-summarizing recipe's
-  // finalize output, so it keys its own entry; 'mean' shares with
-  // identity-vector raws, since both ARE the mean vector.
-  const st = withStatistic ? projectionSummaryStatistic(instance.projection) : 'mean'
-  return `r|${inputTokens(engine, instance.baseId, stimulusId)}o${sig.order}|${instance.baseId}|${paramsKey(instance.params)}${st === 'mean' ? '' : `|st:${st}`}|${stimulusId}|${participantId}|${tStart}|${tEnd}`
-}
+  const source = memo.recipe?.scanSource
+  const categories = categoryCacheToken(engine, source)
+  const events = eventCacheToken(engine, source, stimulusId)
+  const medium = memo.recipe?.needsCoordinates ? mediumToken(engine, stimulusId) : ''
+  let kinds = memo.byBucket.get(bucket)
+  if (!kinds) memo.byBucket.set(bucket, (kinds = { raw: new WeakMap(), sample: new WeakMap(), windowed: new WeakMap(), group: new WeakMap() }))
+  const choice = kinds[kind].get(sig)
+  if (choice && choice.categories === categories && choice.events === events && choice.medium === medium) return choice.shelf
 
-function windowedCacheKey(instance: MetricInstance, scope: Scope, projection: WindowedProjection): string {
-  // The projection shapes windowed results, so it is part of the identity.
-  // Encoded by `projectionCacheKey`, which owns the format for every leaf kind
-  // — this used to inline a second, differently-shaped encoding of the same
-  // thing, free to drift from the one the projection layer exports.
-  const proj = projectionCacheKey(projection)
-  const sig = slotSignatures(scope.engine, scope.stimulusId, scope.aoiSelectionId)
-  return `w|${inputTokens(scope.engine, instance.baseId, scope.stimulusId)}o${sig.order}|n${sig.names}|${proj}|${instance.baseId}|${paramsKey(instance.params)}|${scope.stimulusId}|${scope.participantId}|${scope.timeStart ?? 0}|${scope.timeEnd ?? 0}`
-}
-
-/** The inputs a recipe reads beyond the segments, which no AOI version sees:
- *  the category or event table it scans, and for a recipe reading fixation
- *  x/y the stimulus's media placement. One prefix for every cache key. */
-function inputTokens(engine: DataEngine, baseId: string, stimulusId: number): string {
-  const media = getRecipe(baseId)?.needsCoordinates
-    ? `m${JSON.stringify(engine.metadata?.stimuliMedia?.[stimulusId] ?? null)}|`
+  const inputs = categories || events || medium
+    ? `${categories && idIn(bucket, categories)}.${events && idIn(bucket, events)}.${medium && idIn(bucket, medium)}`
     : ''
-  return `${categoryCacheToken(engine, baseId)}${eventCacheToken(engine, baseId, stimulusId)}${media}`
+  const st = kind === 'raw' ? projectionSummaryStatistic(memo.projection) : 'mean'
+  const shape = kind === 'windowed' || kind === 'group'
+    ? `|${idIn(bucket, sig.names)}|${projectionCacheKey(memo.projection)}${kind === 'group' ? `|${instance.reduction ?? ''}` : ''}`
+    : st === 'mean' ? '' : `|st:${st}`
+  const key = `${kind}|${inputs}|${idIn(bucket, sig.order)}|${memo.definition}${shape}`
+  let shelf = bucket.shelves.get(key)
+  if (!shelf) bucket.shelves.set(key, (shelf = { entries: new Map(), groups: null }))
+  kinds[kind].set(sig, { sig, categories, events, medium, shelf })
+  return shelf
+}
+
+/**
+ * A group's reduced result, cached on the shelf of the per-participant
+ * results it folds, so it goes with them on every invalidation. Its own key
+ * adds what the fold reads beyond them: the AOI names and the projection
+ * (leaf projections resolve AoiRefs by name and are applied per
+ * participant), the reduction, the participant set and their windows. The
+ * slot layout it carries must still be the current one (`buildAoiSlots` is
+ * memoized, so this is an identity check). A redraw that changed none of
+ * these is one lookup instead of a projection per participant and a fold.
+ */
+export function cachedGroupResult(
+  instance: MetricInstance,
+  group: GroupScope,
+  compute: () => ProjectedResult | null,
+): ProjectedResult | null {
+  const { engine, stimulusId, aoiSelectionId } = group
+  const bucket = cacheBucketFor(engine, stimulusId)
+  const slots = buildAoiSlots(engine, stimulusId, aoiSelectionId)
+  if (!bucket || !slots) return compute()
+  const shelf = shelfOf(bucket, 'group', engine, instance, stimulusId, aoiSelectionId)
+  const hit = groupGet(shelf, group) as ProjectedResult | undefined
+  if (hit && hit.slots === slots) return hit
+  const result = compute()
+  if (result) {
+    // A result whose slot layout went stale goes with the rest of its list.
+    if (hit) shelf.groups = null
+    groupSet(shelf, group, freezeProjectedResult(result))
+  }
+  return result
+}
+
+/**
+ * The medium token, built once per (cell view, stimulus) while the media,
+ * stimulus and participant tables and `mediaVersion` stay: the tables are
+ * immutable, so their identities are its version. `shownMedium` walks every
+ * participant, so a per-lookup build cost a pass over them.
+ */
+type MediumMemo = { version: number; media: MediaTable; stimuli: PartTable; participants: PartTable; token: string }
+const _mediumTokens = new WeakMap<CellView, Map<number, MediumMemo>>()
+
+function mediumToken(engine: DataEngine, stimulusId: number): string {
+  const version = engine.mediaVersion
+  const cells = engine.cells
+  const meta = engine.metadata
+  if (!cells || !meta) return `m${JSON.stringify(shownMedium(engine, stimulusId))}|`
+  let byStimulus = _mediumTokens.get(cells)
+  if (!byStimulus) _mediumTokens.set(cells, (byStimulus = new Map()))
+  const memo = byStimulus.get(stimulusId)
+  if (memo && memo.version === version && memo.media === meta.media && memo.stimuli === meta.stimuli && memo.participants === meta.participants) {
+    return memo.token
+  }
+  // Each participant's own video, when they saw different ones: a change to any of them changes the token.
+  const shared = shownMedium(engine, stimulusId)
+  const token = `m${JSON.stringify(shared ?? cellMedia(engine, stimulusId))}|`
+  byStimulus.set(stimulusId, { version, media: meta.media, stimuli: meta.stimuli, participants: meta.participants, token })
+  return token
+}
+
+/** The distinct media the cells of a stimulus read, with their mappings, in participant order. */
+function cellMedia(engine: DataEngine, stimulusId: number): (ShownMedium | null)[] {
+  const seen = new Map<string, ShownMedium | null>()
+  for (const p of engine.metadata?.participants.order ?? []) {
+    const m = mediumOfCell(engine, stimulusId, p)
+    const key = m ? `${m.medium}:${m.mapping}` : ''
+    if (!seen.has(key)) seen.set(key, m)
+  }
+  return [...seen.values()]
 }
 
 function paramsKey(params: Record<string, unknown> | undefined): string {
@@ -1222,43 +1424,50 @@ function paramsKey(params: Record<string, unknown> | undefined): string {
  * Raw (unprojected) finalize output — consulted by `runSingleWindow` and the
  * batch scanner so both single and batch paths share one entry per instance.
  */
-export function cacheGetRaw(engine: DataEngine, instance: MetricInstance, stimulusId: number, participantId: number, tStart: number, tEnd: number, aoiSelectionId?: AoiNarrowing): number[] | undefined {
-  return cacheMapFor(engine)?.get(rawCacheKey(engine, instance, stimulusId, participantId, tStart, tEnd, aoiSelectionId)) as number[] | undefined
+export function cacheGetRaw(engine: DataEngine, instance: MetricInstance, stimulusId: number, participantId: number, spans: Float64Array, aoiSelectionId?: AoiNarrowing): number[] | undefined {
+  const bucket = cacheBucketFor(engine, stimulusId)
+  if (!bucket) return undefined
+  return shelfGet(shelfOf(bucket, 'raw', engine, instance, stimulusId, aoiSelectionId), participantId, spans) as number[] | undefined
 }
 
-export function cacheSetRaw(engine: DataEngine, instance: MetricInstance, stimulusId: number, participantId: number, tStart: number, tEnd: number, value: number[], aoiSelectionId?: AoiNarrowing): void {
-  cacheMapFor(engine)?.set(rawCacheKey(engine, instance, stimulusId, participantId, tStart, tEnd, aoiSelectionId), value)
+export function cacheSetRaw(engine: DataEngine, instance: MetricInstance, stimulusId: number, participantId: number, spans: Float64Array, value: number[], aoiSelectionId?: AoiNarrowing): void {
+  const bucket = cacheBucketFor(engine, stimulusId)
+  if (bucket) shelfSet(shelfOf(bucket, 'raw', engine, instance, stimulusId, aoiSelectionId), participantId, spans, value)
+}
+
+/** A {@link MetricRecipe.oneSpan} recipe over several spans: no pair has a value ({@link refusesRange} says why). */
+function spanRefusal(participantIds: readonly number[]): GroupResult {
+  return { matrix: new Array<number>(participantIds.length * participantIds.length).fill(Number.NaN), participantIds: [...participantIds] }
 }
 
 /**
  * A participant-pair recipe's matrix, cached like every other result. The
- * participant SET rides in the key. Cached results are shared and frozen,
+ * participant SET rides in the key. Cached results are shared and readonly,
  * like windowed ones.
  */
 export function runScanGroup(recipe: MetricRecipe<any, any>, instance: MetricInstance, group: GroupScope): GroupResult {
-  const sig = slotSignatures(group.engine, group.stimulusId, group.aoiSelectionId)
-  const key = `g|${inputTokens(group.engine, instance.baseId, group.stimulusId)}o${sig.order}|${instance.baseId}|${paramsKey(instance.params)}|${group.stimulusId}|${group.participantIds.join(',')}|${windowsKey(group)}`
-  const map = cacheMapFor(group.engine)
-  const cached = map?.get(key) as GroupResult | undefined
+  // Refused by the range asked for, never by what the data holds; before the
+  // cache, whose key is the windows: the same windows under another range may have a value.
+  if (refusesRange(recipe, group.range)) return Object.freeze(spanRefusal(group.ranges.participantIds))
+  const bucket = cacheBucketFor(group.engine, group.stimulusId)
+  const shelf = bucket ? shelfOf(bucket, 'raw', group.engine, instance, group.stimulusId, group.aoiSelectionId) : null
+  const cached = shelf ? groupGet(shelf, group) as GroupResult | undefined : undefined
   if (cached) return cached
   const result = recipe.scanGroup!(group, resolveParams(recipe.params, instance.params))
-  const frozen = { matrix: Object.freeze(result.matrix), participantIds: Object.freeze(result.participantIds) }
-  map?.set(key, frozen)
+  // Readonly by type; the object alone is frozen (see `freezeProjectedResult`).
+  const frozen = Object.freeze({ matrix: result.matrix, participantIds: result.participantIds })
+  if (shelf) groupSet(shelf, group, frozen)
   return frozen
 }
 
 /**
- * Cached windowed results are SHARED, with no defensive copies — no consumer
- * mutates them today, and the freeze turns any future violation into a loud
- * TypeError instead of silent cache corruption.
+ * Cached windowed results are SHARED, with no defensive copies: their arrays
+ * are readonly by type, so a consumer that would mutate one does not compile.
+ * Only the result object is frozen. Freezing an array of numbers makes V8
+ * box every element (about three times the bytes, and a pointer chase per
+ * read), so the arrays stay plain.
  */
 function freezeProjectedResult(r: ProjectedResult): ProjectedResult {
-  Object.freeze(r.values)
-  if (r.vectors) {
-    for (const row of r.vectors) Object.freeze(row)
-    Object.freeze(r.vectors)
-  }
-  if (r.timeline) Object.freeze(r.timeline)
   return Object.freeze(r)
 }
 

@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
-import {
-  FIXATION_CATEGORY_ID,
-  SEGMENT_STRIDE,
-  SegmentField,
-} from '../src/lib/data/binary/schema'
+import { FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
 import { getScarfData } from '../src/lib/plots/scarf/core/view'
 import {
   compositeGazeBinaryAcc,
@@ -13,8 +9,8 @@ import {
 import { SCARF_LAYOUT } from '../src/lib/plots/scarf/const'
 import type { ScarfPlotSettings } from '../src/lib/plots/scarf/types'
 
-// Regression guard for the single-pass gaze composite (straight from the binary
-// segment store, no rect buckets). Composites a deterministic wide dataset (many
+// Regression guard for the single-pass gaze composite (straight from the evidence
+// rows, no rect buckets). Composites a deterministic wide dataset (many
 // sub-pixel segments, mix of 1-AOI / 2-AOI / no-AOI fixations and saccades — every
 // style-resolution branch) into the accumulator and asserts:
 //  - the premultiplied "over" invariants hold everywhere (0 ≤ alpha ≤ 1, every
@@ -65,19 +61,14 @@ function buildEngine() {
     ['AOI 3', 'AOI 3', '#4daf4a'],
     ['AOI 4', 'AOI 4', '#984ea3'],
   ]
-  return {
-    ...makeTestEngine([[], perP], {
-      aoiData: [[], aoiData],
-      aoiOrderVector: [[], [1, 2, 3, 4]],
-      categories: [
-        ['Fixation', 'Fixation', '#000000'],
-        ['Saccade', 'Saccade', '#cccccc'],
-      ],
-      aoiMapping: 'group',
-    }),
-    capabilities: { segmented: true, spatial: false, event: false },
-    eventsPerStimulus: [],
-  } as never
+  return makeTestEngine([[], perP], {
+    aoiData: [[], aoiData],
+    aoiOrderVector: [[], [1, 2, 3, 4]],
+    categories: [
+      ['Fixation', 'Fixation', '#000000'],
+      ['Saccade', 'Saccade', '#cccccc'],
+    ],
+  })
 }
 
 const SETTINGS: ScarfPlotSettings = {
@@ -185,14 +176,14 @@ describe('resolved-slice transpose integrity', () => {
     const styleCount = (gs.resolvedOccStart.length - 1) / P
     expect(Number.isInteger(styleCount)).toBe(true)
 
-    const segBuf = gs.reader.segmentBufferRaw
+    const category = gs.reader.category
     const pOfSlot = (slot: number) => {
       let p = 0
       while (p + 1 < P && slot >= gs.resolvedSlotBase[p + 1]) p++
       return p
     }
     const globalIndex = (slot: number, p: number) =>
-      gs.reader.getSegmentRange(gs.stimulusId, gs.participantIds[p]).startIndex +
+      gs.reader.range(gs.stimulusId, gs.participantIds[p]).startIndex +
       (slot - gs.resolvedSlotBase[p])
 
     // Expected contribution count per style, derived from the slices alone.
@@ -200,18 +191,12 @@ describe('resolved-slice transpose integrity', () => {
     for (let slot = 0; slot < totalSegs; slot++) {
       const p = pOfSlot(slot)
       const i = globalIndex(slot, p)
-      const cat = segBuf[i * SEGMENT_STRIDE + SegmentField.CATEGORY_ID] | 0
+      const cat = category[i]
       if (cat !== FIXATION_CATEGORY_ID) {
         const s = gs.categoryStyleIdxMap[cat]
         if (s >= 0) expectedPerStyle[s]++
       } else {
-        const s0 = gs.resolvedSliceStart[slot]
-        const s1 = gs.resolvedSliceStart[slot + 1]
-        if (s1 === s0) {
-          if (gs.noAoiStyleIdx >= 0) expectedPerStyle[gs.noAoiStyleIdx]++
-        } else {
-          for (let k = s0; k < s1; k++) expectedPerStyle[gs.resolvedSliceStyles[k]]++
-        }
+        for (let k = gs.resolvedSliceStart[slot]; k < gs.resolvedSliceStart[slot + 1]; k++) expectedPerStyle[gs.resolvedSliceStyles[k]]++
       }
     }
 
@@ -228,17 +213,12 @@ describe('resolved-slice transpose integrity', () => {
           expect(pOfSlot(slot)).toBe(p) // right participant
           // The slot really contributes this style.
           const i = globalIndex(slot, p)
-          const cat = segBuf[i * SEGMENT_STRIDE + SegmentField.CATEGORY_ID] | 0
+          const cat = category[i]
           if (cat !== FIXATION_CATEGORY_ID) {
             expect(gs.categoryStyleIdxMap[cat]).toBe(s)
           } else {
-            const s0 = gs.resolvedSliceStart[slot]
-            const s1 = gs.resolvedSliceStart[slot + 1]
-            if (s1 === s0) expect(s).toBe(gs.noAoiStyleIdx)
-            else {
-              const slices = Array.from(gs.resolvedSliceStyles.subarray(s0, s1))
-              expect(slices).toContain(s)
-            }
+            const slices = Array.from(gs.resolvedSliceStyles.subarray(gs.resolvedSliceStart[slot], gs.resolvedSliceStart[slot + 1]))
+            expect(slices).toContain(s)
           }
           styleOcc++
         }
@@ -266,8 +246,7 @@ describe('sub-pixel non-fixations stay in the thin lane', () => {
       segs.push([k * 3, (k + 1) * 3, 1 + (k % 2)])
     }
     segs.push([900, 10000, FIXATION_CATEGORY_ID, 1])
-    const engine = {
-      ...makeTestEngine([[], [[...segs]]], {
+    const engine = makeTestEngine([[], [[...segs]]], {
         aoiData: [[], [null, ['A1', 'A1', '#e41a1c']]],
         aoiOrderVector: [[], [1]],
         categories: [
@@ -275,11 +254,7 @@ describe('sub-pixel non-fixations stay in the thin lane', () => {
           ['EyesNotFound', 'EyesNotFound', '#737373'],
           ['Unclassified', 'Unclassified', '#9c9c9c'],
         ],
-        aoiMapping: 'group',
-      }),
-      capabilities: { segmented: true, spatial: false, event: false },
-      eventsPerStimulus: [],
-    } as never
+      })
     const data = getScarfData(engine, SETTINGS)!
     const pWidth = 600
     const styleCount =
@@ -329,8 +304,7 @@ describe('wide-rect thin flag', () => {
       ['A4', 'A4', '#984ea3'],
       ['A5', 'A5', '#ff7f00'],
     ]
-    return {
-      ...makeTestEngine([[], [segs]], {
+    return makeTestEngine([[], [segs]], {
         aoiData: [[], aoiData],
         aoiOrderVector: [[], [1, 2, 3, 4, 5]],
         categories: [
@@ -339,11 +313,7 @@ describe('wide-rect thin flag', () => {
           ['Blink', 'Blink', '#999999'],
           ['Unclassified', 'Unclassified', '#666666'],
         ],
-        aoiMapping: 'group',
-      }),
-      capabilities: { segmented: true, spatial: false, event: false },
-      eventsPerStimulus: [],
-    } as never
+      })
   }
 
   it('marks every non-fixation type thin and every fixation slice non-thin', () => {

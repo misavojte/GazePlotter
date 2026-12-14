@@ -6,12 +6,13 @@
  * Shared by the heat map and the heat map overlap metric, so both use one
  * kernel, one Auto radius and one map extent.
  */
-import { SEGMENT_STRIDE, SegmentField, type BinaryBufferReader } from '$lib/data/binary'
+import type { CellView } from '$lib/data/engine/cellView'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { shownMedium } from '$lib/data/engine/selectors/entitySelectors'
+import { pictureRegion } from '$lib/data/media/table'
 import type { Rect } from '$lib/data/media/mediaAlignment'
-import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
-import type { StimulusMedia } from '$lib/data/types'
 import { fillWindowFrame, segmentInRange, type WindowFrame } from './dsl'
+import { spansAt, type Ranges } from '$lib/data/engine/timeRange'
 import { percentileSorted } from './numeric'
 
 /** The located fixations of some participants on one stimulus, each within their own time window. */
@@ -22,7 +23,7 @@ export interface ScopedFixations {
   weights: Float32Array
   starts: Float64Array
   ends: Float64Array
-  /** Index into the `participantIds` passed in. */
+  /** Index into the windows' `participantIds`. */
   owner: Uint32Array
   /** These participants' fixations on the stimulus at any time. */
   total: number
@@ -33,63 +34,86 @@ export interface ScopedFixations {
 
 /**
  * The fixations a density map is built from, weighted by the metric library's
- * dwell and count conventions, so a map's mass reconciles with them.
+ * dwell and count conventions, so a map's mass reconciles with them. Pooled
+ * over every span of each participant's window, in participant order: a
+ * fixation overlapping two spans is a piece in each.
  */
 export function scopedFixations(
-  reader: BinaryBufferReader,
-  spatial: Float32Array,
+  cells: CellView,
   stimulusId: number,
-  participantIds: readonly number[],
-  /** Each participant's own time window, parallel to `participantIds` (end 0 = open). */
-  windows: readonly { timeStart: number; timeEnd: number }[],
+  windows: Ranges,
   weight: 'duration' | 'count'
 ): ScopedFixations {
+  const { participantIds } = windows
   let capacity = 0
   for (const id of participantIds) {
-    const { startIndex, endIndex } = reader.getFixationRange(stimulusId, id)
+    const { startIndex, endIndex } = cells.fixationRange(stimulusId, id)
     capacity += endIndex - startIndex
   }
-  const xs = new Float32Array(capacity)
-  const ys = new Float32Array(capacity)
-  const weights = new Float32Array(capacity)
-  const starts = new Float64Array(capacity)
-  const ends = new Float64Array(capacity)
-  const owner = new Uint32Array(capacity)
-  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0 }
-  const segBuf = reader.segmentBufferRaw
-  const fixIdx = reader.fixationIndexRaw
+  let xs = new Float32Array(capacity)
+  let ys = new Float32Array(capacity)
+  let weights = new Float32Array(capacity)
+  let starts = new Float64Array(capacity)
+  let ends = new Float64Array(capacity)
+  let owner = new Uint32Array(capacity)
+  const grow = (): void => {
+    const size = Math.max(16, xs.length * 2)
+    const more = <T extends Float32Array | Float64Array | Uint32Array>(a: T, b: T): T => {
+      b.set(a)
+      return b
+    }
+    xs = more(xs, new Float32Array(size))
+    ys = more(ys, new Float32Array(size))
+    weights = more(weights, new Float32Array(size))
+    starts = more(starts, new Float64Array(size))
+    ends = more(ends, new Float64Array(size))
+    owner = more(owner, new Uint32Array(size))
+  }
+  const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0, span: 0 }
+  const fixIdx = cells.fixationIndex
+  const startMs = cells.startMs
+  const endMs = cells.endMs
+  const gx = cells.x
+  const gy = cells.y
   let count = 0
   let inRange = 0
   let withoutCoordinates = 0
   for (let p = 0; p < participantIds.length; p++) {
-    const { startIndex, endIndex } = reader.getFixationRange(stimulusId, participantIds[p])
-    const rStart = reader.getParticipantStartTime(stimulusId, participantIds[p])
-    const rEnd = reader.getParticipantEndTime(stimulusId, participantIds[p])
-    const { timeStart, timeEnd } = windows[p]
-    for (let k = startIndex; k < endIndex; k++) {
-      const i = fixIdx[k]
-      const base = i * SEGMENT_STRIDE
-      const start = segBuf[base + SegmentField.START_TIME]
-      const end = segBuf[base + SegmentField.END_TIME]
-      // KEEP IN SYNC with metrics/core/scanner.ts: its two skip lines + fillWindowFrame.
-      if (timeEnd > 0 && start > timeEnd) break
-      if (!segmentInRange(start, end, timeStart, timeEnd, rStart, rEnd)) continue
-      const midInScope = fillWindowFrame(frame, start, end, timeStart, timeEnd)
-      const w = weight === 'duration' ? frame.duration : midInScope ? 1 : 0
-      if (!(w > 0)) continue
-      inRange++
-      const x = spatial[i * 2]
-      const y = spatial[i * 2 + 1]
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        withoutCoordinates++
-        continue
+    const { startIndex, endIndex } = cells.fixationRange(stimulusId, participantIds[p])
+    const rStart = cells.startTime(stimulusId, participantIds[p])
+    const rEnd = cells.endTime(stimulusId, participantIds[p])
+    const spans = spansAt(windows, p)
+    let from = startIndex
+    for (let w = 0; w < spans.length; w += 2) {
+      const spanStart = spans[w]
+      const spanEnd = spans[w + 1]
+      while (from < endIndex && endMs[fixIdx[from]] < spanStart) from++
+      for (let k = from; k < endIndex; k++) {
+        const i = fixIdx[k]
+        const start = startMs[i]
+        const end = endMs[i]
+        // KEEP IN SYNC with metrics/core/scanner.ts: its two skip lines + fillWindowFrame.
+        if (start > spanEnd) break
+        if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
+        const midInScope = fillWindowFrame(frame, start, end, spanStart, spanEnd, w / 2)
+        const weightOf = weight === 'duration' ? frame.duration : midInScope ? 1 : 0
+        if (!(weightOf > 0)) continue
+        inRange++
+        const x = gx ? gx[i] : Number.NaN
+        const y = gy ? gy[i] : Number.NaN
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          withoutCoordinates++
+          continue
+        }
+        // Pieces of one fixation in two spans ask for more room than its row.
+        if (count === xs.length) grow()
+        xs[count] = x
+        ys[count] = y
+        weights[count] = weightOf
+        starts[count] = start
+        ends[count] = end
+        owner[count++] = p
       }
-      xs[count] = x
-      ys[count] = y
-      weights[count] = w
-      starts[count] = start
-      ends[count] = end
-      owner[count++] = p
     }
   }
   return {
@@ -495,31 +519,38 @@ interface PointExtent {
 }
 
 /** Every participant's located fixations on `stimuli`, all times: one bbox + one robust extent. */
-function fixationExtent(reader: BinaryBufferReader, stimuli: number[]): PointExtent | null {
-  const { spatialBuffer: xy, maxParticipants } = reader.getBuffers()
-  if (!xy) return null
-  const fixIdx = reader.fixationIndexRaw
+function fixationExtent(cells: CellView, stimuli: number[]): PointExtent | null {
+  const xs = cells.x
+  const ys = cells.y
+  if (!xs || !ys) return null
+  const fixIdx = cells.fixationIndex
   let n = 0
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  for (const s of stimuli) {
-    for (let p = 0; p < maxParticipants; p++) {
-      const { startIndex, endIndex } = reader.getFixationRange(s, p)
-      for (let k = startIndex; k < endIndex; k++) {
-        const i = fixIdx[k] * 2
-        const x = xy[i]
-        const y = xy[i + 1]
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-        n++
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
+  /** Visits every located fixation once per participant item. */
+  const eachPoint = (visit: (x: number, y: number) => void) => {
+    for (const s of stimuli) {
+      for (const p of cells.participantItems) {
+        const { startIndex, endIndex } = cells.fixationRange(s, p)
+        for (let k = startIndex; k < endIndex; k++) {
+          const i = fixIdx[k]
+          const x = xs[i]
+          const y = ys[i]
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+          visit(x, y)
+        }
       }
     }
   }
+  eachPoint((x, y) => {
+    n++
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  })
   if (n === 0) return null
   // A deterministic stride sample bounds the sort on very large datasets.
   const stride = Math.ceil(n / EXTENT_SAMPLE_CAP)
@@ -527,21 +558,12 @@ function fixationExtent(reader: BinaryBufferReader, stimuli: number[]): PointExt
   const sy = new Float64Array(sx.length)
   let seen = 0
   let m = 0
-  for (const s of stimuli) {
-    for (let p = 0; p < maxParticipants; p++) {
-      const { startIndex, endIndex } = reader.getFixationRange(s, p)
-      for (let k = startIndex; k < endIndex; k++) {
-        const i = fixIdx[k] * 2
-        const x = xy[i]
-        const y = xy[i + 1]
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-        if (seen++ % stride === 0 && m < sx.length) {
-          sx[m] = x
-          sy[m++] = y
-        }
-      }
+  eachPoint((x, y) => {
+    if (seen++ % stride === 0 && m < sx.length) {
+      sx[m] = x
+      sy[m++] = y
     }
-  }
+  })
   const xsSorted = sx.subarray(0, m).sort()
   const ysSorted = sy.subarray(0, m).sort()
   const lo = (a: Float64Array) => percentileSorted(a, ROBUST_QUANTILE)
@@ -557,31 +579,32 @@ function fixationExtent(reader: BinaryBufferReader, stimuli: number[]): PointExt
   }
 }
 
-/** Per-reader extents: the data under a reader never changes (an edit builds a new reader). */
+/** Per cell view extents: the rows under a cell view never change (a join builds a new one). */
 const extentCache = new WeakMap<
-  BinaryBufferReader,
+  CellView,
   { dataset?: PointExtent | null; stimuli: Map<number, PointExtent | null> }
 >()
 
-function cacheOf(reader: BinaryBufferReader) {
-  let cache = extentCache.get(reader)
-  if (!cache) extentCache.set(reader, (cache = { stimuli: new Map() }))
+function cacheOf(cells: CellView) {
+  let cache = extentCache.get(cells)
+  if (!cache) extentCache.set(cells, (cache = { stimuli: new Map() }))
   return cache
 }
 
-function datasetExtent(reader: BinaryBufferReader): PointExtent | null {
-  const cache = cacheOf(reader)
+function datasetExtent(cells: CellView): PointExtent | null {
+  const cache = cacheOf(cells)
   if (cache.dataset === undefined) {
-    const stimuli = Array.from({ length: reader.getBuffers().stimuliCount }, (_, s) => s)
-    cache.dataset = fixationExtent(reader, stimuli)
+    const stimuli = Array.from({ length: cells.stimuliCount }, (_, s) => s).filter(s => cells.stimulusOf(s) === s)
+    cache.dataset = fixationExtent(cells, stimuli)
   }
   return cache.dataset
 }
 
-function stimulusExtent(reader: BinaryBufferReader, stimulusId: number): PointExtent | null {
-  const cache = cacheOf(reader)
+function stimulusExtent(cells: CellView, row: number): PointExtent | null {
+  const cache = cacheOf(cells)
+  const stimulusId = cells.stimulusOf(row)
   if (!cache.stimuli.has(stimulusId)) {
-    cache.stimuli.set(stimulusId, fixationExtent(reader, [stimulusId]))
+    cache.stimuli.set(stimulusId, fixationExtent(cells, [stimulusId]))
   }
   return cache.stimuli.get(stimulusId) ?? null
 }
@@ -592,36 +615,33 @@ function stimulusExtent(reader: BinaryBufferReader, stimulusId: number): PointEx
  * (it describes the eye and tracker, not the picture). Falls back to the media
  * size, then to 1, when the fixations have no extent.
  */
-export function autoRadius(reader: BinaryBufferReader, media: StimulusMedia | null): number {
-  const robust = datasetExtent(reader)?.robust
+export function autoRadius(cells: CellView, picture: Rect | null): number {
+  const robust = datasetExtent(cells)?.robust
   const side = robust ? Math.max(robust.width, robust.height) : 0
   if (side > 0) return side * AUTO_RADIUS_SHARE
-  if (media) {
-    const region = mediaRegionOf(media)
-    return Math.max(region.width, region.height) * AUTO_RADIUS_SHARE
-  }
+  if (picture) return Math.max(picture.width, picture.height) * AUTO_RADIUS_SHARE
   return 1
 }
 
 /** The resolved auto radius for a stimulus, for the pane label; null without spatial data. */
 export function autoRadiusFor(engine: DataEngine, stimulusId: number): number | null {
-  const reader = engine.getReader()
-  if (!reader?.hasSpatialData) return null
-  return autoRadius(reader, engine.metadata?.stimuliMedia?.[stimulusId] ?? null)
+  const cells = engine.cells
+  if (!cells?.hasSpatialData) return null
+  return autoRadius(cells, pictureRegion(shownMedium(engine, stimulusId)))
 }
 
 /**
- * The area a stimulus's map covers: the media region, or without media the
+ * The area a stimulus's map covers: the picture's region (`pictureRegion`), or without a picture the
  * fixations' bbox, clamped so far outliers cannot shrink the map to a stamp.
  * Null without media and without located fixations.
  */
 export function densityExtent(
-  reader: BinaryBufferReader,
+  cells: CellView,
   stimulusId: number,
-  media: StimulusMedia | null
+  picture: Rect | null
 ): Rect | null {
-  if (media) return mediaRegionOf(media)
-  const extent = stimulusExtent(reader, stimulusId)
+  if (picture) return picture
+  const extent = stimulusExtent(cells, stimulusId)
   return extent && clampOutliers(extent)
 }
 

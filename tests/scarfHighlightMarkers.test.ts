@@ -5,7 +5,7 @@ import {
   type ScarfLayoutContext,
 } from '../src/lib/plots/scarf/core/renderer'
 import { SCARF_LAYOUT } from '../src/lib/plots/scarf/const'
-import { SEGMENT_STRIDE, SegmentField, FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
+import { FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
 import type { ScarfGazeSource } from '../src/lib/plots/scarf/types'
 import { canvasRecorder, type RecordedArc } from './helpers/canvasRecorder'
 
@@ -16,7 +16,7 @@ const T = SCARF_LAYOUT.HIGHLIGHT_VISIBLE_COVERAGE
 // blend itself: a pixel counts as legible only once the highlighted identifier's
 // accumulated column alpha (Σ coverage × bar-height share) clears
 // HIGHLIGHT_VISIBLE_COVERAGE. These tests pin that rule via the single-pass gaze
-// path (composited straight from the binary segment store).
+// path (composited straight from the evidence rows).
 
 /** Distinct ring centres — each ring emits two arcs (white halo + colour). */
 function ringCentres(arcs: RecordedArc[]): RecordedArc[] {
@@ -36,18 +36,16 @@ const PLOT_W = 1000
  */
 function gazeSource(perP: { x: number; w: number }[][]): ScarfGazeSource {
   const flat = perP.flat()
-  const buf = new Float32Array(flat.length * SEGMENT_STRIDE)
+  const startMs = new Float64Array(flat.length)
+  const endMs = new Float64Array(flat.length)
+  const category = new Uint32Array(flat.length).fill(FIXATION_CATEGORY_ID)
   const ranges: { startIndex: number; endIndex: number }[] = []
   let cursor = 0
   for (const segs of perP) {
     const start = cursor
     for (const s of segs) {
-      const b = cursor * SEGMENT_STRIDE
-      buf[b + SegmentField.START_TIME] = s.x
-      buf[b + SegmentField.END_TIME] = s.x + s.w
-      buf[b + SegmentField.CATEGORY_ID] = FIXATION_CATEGORY_ID
-      buf[b + SegmentField.AOI_COUNT] = 1
-      buf[b + SegmentField.AOI_POINTER] = cursor
+      startMs[cursor] = s.x
+      endMs[cursor] = s.x + s.w
       cursor++
     }
     ranges.push({ startIndex: start, endIndex: cursor })
@@ -55,17 +53,19 @@ function gazeSource(perP: { x: number; w: number }[][]): ScarfGazeSource {
   const n = perP.length
   return {
     reader: {
-      segmentBufferRaw: buf,
-      getSegmentRange: (_s: number, pid: number) => ranges[pid],
+      startMs,
+      endMs,
+      category,
+      range: (_s: number, pid: number) => ranges[pid],
     },
     participantIds: perP.map((_, i) => i),
     stimulusId: 1,
     isOrdinal: false,
-    projClipMin: new Float32Array(n), // all 0
-    projClipMax: new Float32Array(n).fill(1),
+    // One piece per row, [0, 1) at x 0.
+    projOffsets: Uint32Array.from({ length: n + 1 }, (_, i) => i),
+    projPieces: Float64Array.from({ length: n * 3 }, (_, i) => (i % 3 === 1 ? 1 : 0)),
     projScale: new Float32Array(n).fill(1),
     categoryStyleIdxMap: new Int16Array(2).fill(-1),
-    noAoiStyleIdx: 99,
     // Resolved slices (CSR): every segment is one slice of styleIdx 0 — the
     // highlighted style. Composite, highlight, and hover all read these.
     resolvedSlotBase: Int32Array.from(ranges.map(r => r.startIndex)),

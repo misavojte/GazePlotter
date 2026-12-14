@@ -9,7 +9,6 @@ import {
   DIRECTION_OPTIONS,
   ORIENTATION_OPTIONS,
   OVERLAY_OPTIONS,
-  overlaySummaryLabel,
 } from './labels'
 
 /** The default settings every distribution plot shares; fresh per call (scaleRange is mutable). */
@@ -74,19 +73,6 @@ export function distributionVisualizationSection(args: {
       },
       { kind: 'scaleRange', key: 'scaleRange' },
     ],
-    summary: distributionVisualizationSummary,
   }
 }
 
-function distributionVisualizationSummary(ctx: SectionFieldCtx): string {
-  const orientation = ctx.common(s => s.orientation)
-  const overlay = ctx.common(s => s.statisticalOverlay)
-  const o = orientation.mixed
-    ? 'Mixed'
-    : orientation.value === 'horizontal'
-      ? 'Horizontal'
-      : 'Vertical'
-  if (isProportion(ctx)) return `${o} (Bars)`
-  if (orientation.mixed || overlay.mixed) return 'Mixed'
-  return `${o} (${overlaySummaryLabel(String(overlay.value))})`
-}

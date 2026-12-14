@@ -114,7 +114,7 @@ describe('BeGaze Deserializer - fixation positions', () => {
     const sut = new BeGazeRowParser(header, '\t')
     const { outputs, processRow } = createAdapterHarness(sut)
     processRow('100\t150\tMap_A\tP1\tSaccade\t-\t-\t-')
-    expect(outputs[0].spatial).toBeNull()
+    expect(outputs[0].spatial).toBeUndefined()
   })
 
   it('reads the position columns wherever they stand in the header', () => {

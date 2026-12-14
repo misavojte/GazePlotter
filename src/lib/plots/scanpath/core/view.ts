@@ -1,8 +1,10 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { mediumOfCell, participantItemOf } from '$lib/data/engine/selectors/entitySelectors'
 import { plotView } from '$lib/plots/definePlot'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
-import { noWindowPlaceholder } from '$lib/plots/shared/timeRange'
+import { lockEventOf, noRangePlaceholder, takesEvery } from '$lib/plots/shared/timeRange'
+import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
 import { scanpathKit } from './kit'
 import { getScanpathData } from './transformer'
 import type { ScanpathPlotSettings, ScanpathUnavailableReason } from '../types'
@@ -34,19 +36,22 @@ export function scanpathInput(engine: DataEngine, settings: ScanpathPlotSettings
   const last = data?.fixations[data.fixations.length - 1]
   return {
     settings,
+    /** The participant item the plot's row counts for: what the cursor names. */
+    participant: participantItemOf(engine, settings.participantId),
     data,
     dataEnd: last ? last.start + last.duration : null,
     // One participant: an event range is their own window, so playback runs on it in recording time.
     span: data?.window ?? { start: 0, end: 0 },
     playbackOff: null,
+    covered: data && last ? coveredPlay(data.spans, takesEvery(settings), lockEventOf(settings), last.start + last.duration) : null,
     unavailableMessage:
       result.kind === 'ok'
         ? null
         : result.reason === 'no-window'
-          ? noWindowPlaceholder(result.detail ?? 'no window')
+          ? noRangePlaceholder(result.detail ?? 'no range')
           : PLACEHOLDERS[result.reason],
-    // Its intrinsic pixel size becomes the coordinate domain.
-    media: engine.metadata?.stimuliMedia?.[settings.stimulusId] ?? null,
+    // The participant's own screen on the stimulus.
+    medium: mediumOfCell(engine, settings.stimulusId, settings.participantId),
     trailLength: trailLengthOf(settings, engine),
   }
 }

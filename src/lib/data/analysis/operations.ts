@@ -14,28 +14,28 @@
  * says what it did, or why it could not. Lines replay in order onto any
  * recordings, so a list of them is the analysis; the app writes the same
  * lines (`analysisToOperations`). Each line compiles to the input of
- * `applyAnalysis`, which stays the one place that changes a dataset, and has
+ * `applyAnalysis`, the one place that changes a dataset, but for the AOI
+ * decisions: those lines become intents of the AOI planner
+ * (`$lib/data/aois/plan`), as the app's commands do. Each line has
  * a normal form, written out in full (defaults, units, quoting): that is
  * what a study's history keeps to replay. `OPERATIONS` is the table the
  * parser, `help operations` and every list of verbs read.
  */
-import type { DataType } from '../types'
-import {
-  applyAnalysis,
-  didYouMean,
-  exportAnalysis,
-  matcher,
-  nearOrAll,
-  type Analysis,
-  type AnalysisInput,
-  type Members,
-} from './analysis'
+import type { DataType, StoredSelection } from '../types'
+import { applyAnalysis, didYouMean, matcher, nearOrAll, partRows, type Analysis, type AnalysisInput } from './analysis'
+import { absentNames, editSelections, nameMembers, rowMembers, type SelectionMembers } from '$lib/data/library/selectionEdit'
+import { nameKey, type PartTable } from '$lib/data/parts/table'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { namedReferences } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
 import { plainClone } from '$lib/data/plainClone'
+import { planAoi, relabelRows, type AoiIntent, type AoiPlan } from '../aois/plan'
+import { fileRows } from '../aois/catalog'
 import { countText } from '$lib/shared/format'
 import { quote, tokens, words, type Tok } from './words'
+import { CLASSIFICATION_GRAMMAR, classificationLine, parseClassification } from './classificationWords'
+import { CLASSIFIERS, categoryPatch, sameRows, settingRefusal } from '../eyeMovements/methods'
+import { withoutDerivedRows } from '../evidence/derivedRows'
 
 export { words }
 
@@ -67,6 +67,8 @@ export interface Applied {
   said: string
   /** The line in its normal form, written out in full; empty when it could not be done. */
   normal: string
+  /** For a line that changes the AOI decisions: the planner's plan of it, made on the study before the line. */
+  aoi?: AoiPlan
 }
 
 /** One verb: how help shows it, and how a line of it is done. */
@@ -91,19 +93,28 @@ export const operationLines = (text: string): string[] =>
 
 const shown = (row: string[] | null | undefined) => (row ? row[1] || row[0] : undefined)
 
-/** The displayed names of an axis, as [stimulus, row, name]; participants, stimuli and types have one table. */
+/** The vendor strings each stimulus declares, as `[string, AOI name there]` rows. */
+const aoiRowsOf = (data: DataType) => fileRows(data.aois, data.evidence, data.stimuli.partIds).rows
+
+/** The library behind an axis other than the AOIs. */
+const LIBRARY_OF = { stimuli: 'stimuli', participants: 'participants', categories: 'categories', events: 'channels' } as const
+
+/** An axis's rows per stimulus: one list of parts for a library, the vendor strings of each stimulus for the AOIs. */
+const rowsOf = (data: DataType, axis: Axis): (string[] | null)[][] => (axis === 'aois' ? aoiRowsOf(data) : [partRows(data[LIBRARY_OF[axis]])])
+
+/** The names shown of an axis, as [stimulus, row, name]. */
 function names(data: DataType, axis: Axis): [number, number, string | undefined][] {
-  const table = { stimuli: data.stimuli, participants: data.participants, categories: data.categories }
-  if (axis in table) return table[axis as keyof typeof table].data.map((row, i) => [0, i, shown(row)])
-  const per = axis === 'aois' ? data.aois.data : data.eventData.data
-  return per.flatMap((rows, s) => (rows ?? []).map((row, i) => [s, i, shown(row)] as [number, number, string | undefined]))
+  return rowsOf(data, axis).flatMap((rows, s) => rows.map((row, i) => [s, i, shown(row)] as [number, number, string | undefined]))
 }
 
-/** The rows of an axis with their name in the file and the name shown; `s` is the stimulus of an AOI or a channel. */
+/** The rows of an axis with their name in the file and the name shown; `s` is the stimulus of an AOI. */
 function entries(data: DataType, axis: Axis) {
-  const table = { stimuli: data.stimuli, participants: data.participants, categories: data.categories }
-  const tables = axis in table ? [table[axis as keyof typeof table].data] : axis === 'aois' ? data.aois.data : data.eventData.data
-  return tables.flatMap((rows, s) => (rows ?? []).flatMap((row, r) => (row ? [{ s, r, file: row[0], shown: shown(row)! }] : [])))
+  return rowsOf(data, axis).flatMap((rows, s) =>
+    rows.flatMap((row, r) => {
+      const name = shown(row)
+      return row && name !== undefined ? [{ s, r, file: row[0], shown: name }] : []
+    })
+  )
 }
 
 type Entry = ReturnType<typeof entries>[number]
@@ -117,12 +128,13 @@ type Entry = ReturnType<typeof entries>[number]
  * unclear: a name shown for some rows and in the file of others.
  */
 function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey: string | undefined): AnalysisInput['renames'] | string | null {
-  if (from.startsWith('file:')) return { [axis]: axis === 'aois' || axis === 'events' ? { [inKey ?? '*']: [{ from: from.slice(5), to }] } : [{ from: from.slice(5), to }] }
-  const stimulusName = (s: number) => shown(data.stimuli.data[s]) ?? ''
+  if (from.startsWith('file:')) return { [axis]: axis === 'aois' ? { [inKey ?? '*']: [{ from: from.slice(5), to }] } : [{ from: from.slice(5), to }] }
+  const stimuli = data.stimuli
+  const stimulusName = (s: number) => (stimuli.isItem(stimuli.partItem[s]) ? stimuli.itemName[stimuli.partItem[s]] : '')
   // The stimuli `in` names, as the Analysis reads its keys: shown, in the file, or a pattern.
   const covered = (s: number) =>
-    inKey === undefined || inKey === '*' || stimulusName(s) === inKey || data.stimuli.data[s]?.[0] === inKey.replace(/^file:/, '') || matcher(inKey)(stimulusName(s))
-  const scoped = axis === 'aois' || axis === 'events'
+    inKey === undefined || inKey === '*' || stimulusName(s) === inKey || stimuli.partName[s] === inKey.replace(/^file:/, '') || matcher(inKey)(stimulusName(s))
+  const scoped = axis === 'aois'
   const all = entries(data, axis).filter(e => !scoped || covered(e.s))
   const pick = (name: (e: Entry) => string) => {
     const exact = all.filter(e => name(e) === from)
@@ -144,29 +156,13 @@ function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey:
   }
   const sources = (hits: Entry[]) => [...new Set(hits.map(e => e.file))].map(file => ({ from: file, to }))
   if (!scoped) return { [axis]: sources(byShown) }
-  // Each stimulus by the name it is shown under, which covers what was merged into it.
+  // Each stimulus by the name it is shown under, which covers every row of it.
   const per: Record<string, { from: string; to: string }[]> = Object.create(null)
   for (const s of new Set(byShown.map(e => e.s))) {
     const list = (per[stimulusName(s)] ??= [])
     for (const r of sources(byShown.filter(e => e.s === s))) if (!list.some(x => x.from === r.from)) list.push(r)
   }
   return { [axis]: per }
-}
-
-/** How many members the selection of that name has after an operation. */
-function sizeOf(data: DataType, axis: Axis, name: string): number | undefined {
-  switch (axis) {
-    case 'participants':
-      return data.participantsSelections.find(s => s.name === name)?.participantsIds.length
-    case 'stimuli':
-      return data.stimuliSelections?.find(s => s.name === name)?.memberIds.length
-    case 'categories':
-      return data.categoriesSelections?.find(s => s.name === name)?.memberIds.length
-    case 'aois':
-      return data.aois.selections?.find(s => s.name === name)?.names.length
-    case 'events':
-      return data.eventsSelections?.find(s => s.name === name)?.names.length
-  }
 }
 
 const isAxis = (word: string | undefined): word is Axis => AXES.includes(word as Axis)
@@ -179,10 +175,10 @@ const isEquals = (t: Tok | undefined) => !!t && !t.quoted && t.text === '='
 /** Why a metric names something these data lack (an AOI, an eye-movement type, an event channel), or nothing. A name some stimulus has is enough. */
 function unknownReference(data: DataType, entry: NonNullable<AnalysisInput['metrics']>[number]): string | undefined {
   if (!entry.projection) return undefined
-  const tables = {
-    AOI: data.aois.data.flatMap(rows => (rows ?? []).map(shown)),
-    'eye-movement type': data.categories.data.map(shown),
-    'event channel': data.eventData.data.flatMap(rows => (rows ?? []).map(shown)),
+  const tables: Record<'AOI' | 'eye-movement type' | 'event channel', readonly (string | undefined)[]> = {
+    AOI: data.aois.list.map(entry => entry.name),
+    'eye-movement type': Array.from(data.categories.order, id => data.categories.itemName[id]),
+    'event channel': Array.from(data.channels.order, id => data.channels.itemName[id]),
   }
   for (const { what, name } of namedReferences(entry.projection)) {
     // A type and a channel are compared trimmed, an AOI as written.
@@ -231,28 +227,116 @@ function done(data: DataType, input: AnalysisInput, said: (after: DataType) => s
 }
 
 const fail = (data: DataType, why: string): Applied => ({ data, unmatched: [why], said: '', normal: '' })
+
+/** Makes AOI intents on `data` through the planner, as the app's commands do; a line it refuses is not done. */
+function planned(data: DataType, intents: AoiIntent[], said: (after: DataType) => string, normal: string): Applied {
+  try {
+    const plan = planAoi(data, intents)
+    const { aois, metricInstances, noAoiTreatment } = plan.after
+    const after: DataType = { ...data, aois, metricInstances, noAoiTreatment }
+    return { data: after, unmatched: [], said: said(after), normal, aoi: plan }
+  } catch (error) {
+    return fail(data, error instanceof Error ? error.message.replace(/^AOI change refused: /, '') : String(error))
+  }
+}
+
+/** An AOI selection, made or replaced in place; or removed: a group of the AOI planner. */
+function selectAois(data: DataType, name: string, members: string[] | null, normal: string, reserved?: Reserved): Applied {
+  const groups = data.aois.selections ?? []
+  const existing = groups.find(g => g.name === name)
+  if (members === null) {
+    if (!existing) return fail(data, `no aois selection ${name}.${didYouMean(name, groups.map(g => g.name)) || (groups.length === 0 ? ' There are none.' : '')}`)
+    return planned(data, [{ type: 'group.put', put: [], remove: [existing.id] }], () => 'removed', normal)
+  }
+  // A member is an AOI name as it is, else a pattern over the AOI names.
+  const known = data.aois.list.map(entry => entry.name)
+  const missing: string[] = []
+  const names = members.flatMap(member => {
+    const found = known.includes(member) ? [member] : known.filter(k => matcher(member)(k))
+    if (found.length === 0) missing.push(`selection ${name}: no AOI ${member}`)
+    return found
+  })
+  if (missing.length > 0) return { data, unmatched: missing, said: '', normal: '' }
+  // A new selection takes an id past every one it had and every one a plot still points at.
+  const id = existing?.id ?? Math.max(0, ...groups.map(g => g.id), ...(reserved?.aois ?? [])) + 1
+  const unique = [...new Set(names)]
+  return planned(
+    data,
+    [{ type: 'group.put', put: [{ id, name, members: unique }], remove: [] }],
+    () => `${existing ? 'replaced' : 'made'}, ${countText(unique.length, SINGULAR.aois, NOUN.aois)}`,
+    normal
+  )
+}
 const pointer = (verb: string) => ` (help operations ${verb})`
 
 /** A selection, made or replaced in place; or removed. */
 function select(data: DataType, axis: Axis, name: string, members: string[] | null, normal: string, reserved?: Reserved): Applied {
-  const all: Members[] = exportAnalysis(data).selections[axis]
-  const exists = all.some(s => s.name === name)
-  if (members === null && !exists)
-    return fail(data, `no ${axis} selection ${name}.${didYouMean(name, all.map(s => s.name)) || (all.length === 0 ? ' There are none.' : '')}`)
-  // The selection keeps its place when it is replaced; the others are as they were.
-  const list: Members[] = []
-  for (const s of all) {
-    if (s.name !== name) list.push(s)
-    else if (members !== null && !list.some(t => t.name === name)) list.push({ name, members })
+  switch (axis) {
+    case 'aois':
+      return selectAois(data, name, members, normal, reserved)
+    case 'participants':
+      return selectIn(data, axis, name, members, normal, reserved, { table: data.participants, stored: data.participantsSelections, how: rowMembers(data.participants), put: list => ({ ...data, participantsSelections: list }) })
+    case 'stimuli':
+      return selectIn(data, axis, name, members, normal, reserved, { table: data.stimuli, stored: data.stimuliSelections ?? [], how: rowMembers(data.stimuli), put: list => ({ ...data, stimuliSelections: list }) })
+    case 'categories':
+      return selectIn(data, axis, name, members, normal, reserved, { table: data.categories, stored: data.categoriesSelections ?? [], how: rowMembers(data.categories), put: list => ({ ...data, categoriesSelections: list }) })
+    case 'events':
+      return selectIn(data, axis, name, members, normal, reserved, { table: data.channels, stored: data.eventsSelections ?? [], how: nameMembers(data.channels), put: list => ({ ...data, eventsSelections: list }) })
   }
-  if (members !== null && !exists) list.push({ name, members })
-  return done(
-    data,
-    { selections: { [axis]: list } },
-    after => (members === null ? 'removed' : `${exists ? 'replaced' : 'made'}, ${countText(sizeOf(after, axis, name) ?? 0, SINGULAR[axis], NOUN[axis])}`),
-    normal,
-    reserved
-  )
+}
+
+/** Where a library other than the AOIs keeps its saved selections, stored as the app stores them. */
+interface SelectionStore<M> {
+  table: PartTable
+  stored: readonly StoredSelection<M>[]
+  how: SelectionMembers<M>
+  put: (list: StoredSelection<M>[]) => DataType
+}
+
+/**
+ * A selection line on a library other than the AOIs, made by the app's own
+ * selection edit: only that selection changes, the others keep what they
+ * store. A member is an item name (`nameKey`), else a pattern over the item
+ * names; a name the study lacks is kept when the selection holds it, as a
+ * name left ticked in Change members is. The selection of a name is found
+ * by `nameKey`, as the app names one.
+ */
+function selectIn<M>(data: DataType, axis: Exclude<Axis, 'aois'>, name: string, written: string[] | null, normal: string, reserved: Reserved | undefined, store: SelectionStore<M>): Applied {
+  const { table, stored, how, put } = store
+  const at = stored.find(s => nameKey(s.name) === nameKey(name))
+  if (written === null) {
+    if (!at) return fail(data, `no ${axis} selection ${name}.${didYouMean(name, stored.map(s => s.name)) || (stored.length === 0 ? ' There are none.' : '')}`)
+    const edited = editSelections(stored, { kind: 'delete', id: at.id }, how.of, how.absent)
+    return edited.ok ? { data: put(edited.list), unmatched: [], said: 'removed', normal } : fail(data, edited.reason)
+  }
+  const absent = new Map(at ? absentNames(at.members, how.absent).map(n => [nameKey(n), n] as const) : [])
+  const order = Array.from(table.order)
+  const picked = new Set<number>()
+  const kept: string[] = []
+  const missing: string[] = []
+  for (const member of written) {
+    const exact = order.filter(id => nameKey(table.itemName[id] ?? '') === nameKey(member))
+    const found = exact.length > 0 ? exact : order.filter(id => matcher(member)(table.itemName[id] ?? ''))
+    for (const id of found) picked.add(id)
+    if (found.length > 0) continue
+    const held = absent.get(nameKey(member))
+    if (held === undefined) missing.push(`selection ${name}: no ${SINGULAR[axis]} ${member}`)
+    else if (!kept.includes(held)) kept.push(held)
+  }
+  if (missing.length > 0) return { data, unmatched: missing, said: '', normal: '' }
+  const rows = order.filter(id => picked.has(id))
+  // A new selection takes an id past every one it had and every one a plot still points at.
+  const id = at?.id ?? Math.max(0, ...stored.map(s => s.id), ...(reserved?.[axis] ?? [])) + 1
+  const edited = editSelections(stored, at ? { kind: 'members', id, rows, absent: kept } : { kind: 'create', id, name, rows }, how.of, how.absent)
+  if (!edited.ok) return fail(data, edited.reason)
+  const after = edited.list.find(s => s.id === id)?.members ?? []
+  return { data: put(edited.list), unmatched: [], said: `${at ? 'replaced' : 'made'}, ${sizeWords(axis, how, after)}`, normal }
+}
+
+/** A selection's size as the app gives it: the items it holds, then the names it keeps that are not in the study, when there are any. */
+function sizeWords<M>(axis: Axis, how: SelectionMembers<M>, members: readonly M[]): string {
+  const absent = absentNames(members, how.absent).length
+  return `${countText(how.held(members).length, SINGULAR[axis], NOUN[axis])}${absent > 0 ? `, ${absent} not in this study` : ''}`
 }
 
 /** The verbs, in the order help shows them. */
@@ -262,20 +346,22 @@ export const OPERATIONS: readonly Verb[] = [
     grammar: 'rename <axis> <from> <to> [in <stimulus>]',
     does:
       'Gives a name the analysis uses: to a name shown now (inspect lists them), else to a name in the file; file:<name> asks for the name in the file. ' +
-      'Names renamed alike become one: this is merging, and it is said. `in` limits an AOI or event rename to the stimuli it names; * matches any characters.',
+      'Names renamed alike become one: this is merging, and it is said. `in` limits an AOI rename to the stimuli it names; * matches any characters.',
     examples: ["rename aois 'Logo *' Logo", "rename aois 'AOI 2' Text in Scene", 'rename participants P01_b P01'],
     apply(data, toks) {
       const [axis, from, to, inWord, stimulus, ...extra] = toks.map(t => t.text)
       if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('rename'))
-      const scoped = axis === 'aois' || axis === 'events'
+      const scoped = axis === 'aois'
+      if (axis === 'events' && inWord === 'in')
+        return fail(data, `event channels are named across every stimulus: rename events ${quote(from ?? '<from>')} ${quote(to ?? '<to>')}, without in${pointer('rename')}`)
       if (from === undefined || to === undefined || extra.length > 0 || (inWord !== undefined && (!scoped || inWord !== 'in' || stimulus === undefined)))
-        return fail(data, `usage: ${this.grammar}${scoped ? '' : ' (in only for aois and events)'}${pointer('rename')}`)
+        return fail(data, `usage: ${this.grammar}${scoped ? '' : ' (in only for aois)'}${pointer('rename')}`)
       const meant = renamesFor(data, axis, from, to, stimulus)
       if (typeof meant === 'string') return fail(data, meant)
       const rename = [{ from, to }]
       const renames = meant ?? (scoped ? { [axis]: { [stimulus ?? '*']: rename } } : { [axis]: rename })
       const normal = `rename ${axis} ${quote(from)} ${quote(to)}${stimulus !== undefined && stimulus !== '*' ? ` in ${quote(stimulus)}` : ''}`
-      return done(data, { renames } as AnalysisInput, after => {
+      const said = (after: DataType) => {
         const before = names(data, axis)
         const changed = names(after, axis).filter(([, , name], at) => name !== before[at]?.[2])
         if (changed.length === 0) return ''
@@ -287,16 +373,23 @@ export const OPERATIONS: readonly Verb[] = [
         )
         return (
           `${countText(changed.length, SINGULAR[axis], NOUN[axis])}${scoped ? ` in ${countText(trials, 'stimulus', 'stimuli')}` : ''}` +
-          (merged ? `, merged into ${to}` : '')
+          (merged ? `, joined into ${to}` : '')
         )
-      }, normal)
+      }
+      if (axis !== 'aois') return done(data, { renames } as AnalysisInput, said, normal)
+      // Which rows take the name is read as for every axis; the planner then makes the change.
+      const read = done(data, { renames } as AnalysisInput, () => '', normal)
+      if (read.unmatched.length > 0) return read
+      const parts = fileRows(data.aois, data.evidence, data.stimuli.partIds).parts
+      return planned(data, relabelRows(data, parts, aoiRowsOf(read.data)), said, normal)
     },
   },
   {
     verb: 'selection',
     grammar: 'selection <axis> <name> = [members...]',
     does:
-      'Makes the selection of that name, or replaces it. Members are names or * patterns. A selection filters: ' +
+      'Makes the selection of that name, or replaces it; the others stay as they are. Members are names or * patterns; ' +
+      'a name not in the study stays when the selection holds it, and none makes an empty selection. A selection filters: ' +
       'run --participants, --stimuli, --aois take it by its name. It does not pool: AOIs renamed to one name count as one.',
     examples: ['selection participants Experts = P03 P07', 'selection aois Branding = Logo Slogan'],
     apply(data, toks, _line, reserved) {
@@ -374,7 +467,37 @@ export const OPERATIONS: readonly Verb[] = [
       if (!isEquals(toks[0]) && toks.length > 0 && toks.length <= 2) return fail(data, `noaoi is now written with =: ${lineOf(toks[0].text, toks[1]?.text)}`)
       const [displayedName, color, ...extra] = toks.slice(1).map(t => t.text)
       if (!isEquals(toks[0]) || !displayedName || extra.length > 0) return fail(data, `usage: ${this.grammar}${pointer('noaoi')}`)
-      return done(data, { noAoi: { displayedName, ...(color ? { color } : {}) } }, () => 'set', lineOf(displayedName, color))
+      return planned(data, [{ type: 'noAoi.put', name: displayedName, color: color ?? data.noAoiTreatment.color }], () => 'set', lineOf(displayedName, color))
+    },
+  },
+  {
+    verb: 'classification',
+    grammar: CLASSIFICATION_GRAMMAR,
+    does:
+      "Who classifies the eye movements: the files' software, or GazePlotter's I-VT or I2MC on the gaze samples with visual angle. " +
+      "I-VT presets: fixation (Tobii Pro Lab's default, 30 degrees per second) and attention (100). I2MC: authors, the authors' suggested values for each recording's rate (Hessels et al. 2017, I2MC README: above 120 Hz, at 120 Hz, below). " +
+      'Each value written after a preset replaces its own, the same at every rate. ' +
+      "A recording the method cannot classify keeps its file's eye movements, and inspect says why. New values classify again; the rows are saved with the study.",
+    examples: ['classification = ivt', 'classification = ivt preset=attention', 'classification = i2mc', 'classification = i2mc window=250ms min=60ms', 'classification = file'],
+    apply(data, toks) {
+      const words = toks.slice(1).map(t => t.text)
+      if (!isEquals(toks[0]) || words.length === 0) return fail(data, `usage: ${this.grammar}${pointer('classification')}`)
+      const next = parseClassification(words)
+      if (next !== null && 'error' in next) return fail(data, `${next.error}${pointer('classification')}`)
+      const normal = classificationLine(next)
+      const said = next ? `from ${CLASSIFIERS[next.method].name}` : 'from the files'
+      if (sameRows(data.classification, next)) return { data, unmatched: [], said, normal }
+      const refusal = next ? settingRefusal(next, data.evidence) : null
+      if (refusal) return fail(data, refusal)
+      // Another setting: GazePlotter's rows go, and the engine classifies every recording again when the study loads.
+      const types = next ? categoryPatch(data.categories, next) : null
+      const after: DataType = {
+        ...data,
+        classification: next,
+        evidence: withoutDerivedRows(data.evidence),
+        categories: types ? data.categories.apply(types) : data.categories,
+      }
+      return { data: after, unmatched: [], said: next ? `classified with ${CLASSIFIERS[next.method].name}` : said, normal }
     },
   },
   {
@@ -465,7 +588,7 @@ export function applyOperation(data: DataType, line: string, reserved?: Reserved
  * table, in the file and shown), so it joins none. Each line says `file:`
  * where another row shows its name by then.
  */
-function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories', list: { from: string; to: string }[], names: readonly string[]): string[] {
+function renamesInOrder(axis: 'stimuli' | 'participants' | 'categories' | 'events', list: { from: string; to: string }[], names: readonly string[]): string[] {
   const shownNow = new Map(list.map(r => [r.from, r.from]))
   const pending = [...list]
   const out: string[] = []
@@ -500,15 +623,16 @@ export function analysisToOperations(analysis: Analysis, data?: DataType): strin
   // `from` is also a name some rename gives (a swap), it says `file:`.
   const fromWord = (from: string, all: { to: string }[]) => quote(all.some(r => matcher(from)(r.to)) ? `file:${from}` : from)
   // The names a spare must not take: every name of the table in `data`, the study the analysis is of.
-  const namesOf = (axis: 'stimuli' | 'participants' | 'categories') => (data ? data[axis].data.flatMap(row => row ?? []) : [])
+  const namesOf = (axis: 'stimuli' | 'participants' | 'categories' | 'events') => (data ? partRows(data[LIBRARY_OF[axis]]).flatMap(row => row ?? []) : [])
   for (const axis of ['stimuli', 'participants', 'categories'] as const) out.push(...renamesInOrder(axis, renames[axis], namesOf(axis)))
-  for (const axis of ['aois', 'events'] as const) {
-    const all = Object.values(renames[axis]).flat()
-    for (const [stimulus, list] of Object.entries(renames[axis]))
-      for (const r of list) out.push(`rename ${axis} ${fromWord(r.from, all)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
-  }
+  const all = Object.values(renames.aois).flat()
+  for (const [stimulus, list] of Object.entries(renames.aois))
+    for (const r of list) out.push(`rename aois ${fromWord(r.from, all)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
+  out.push(...renamesInOrder('events', renames.events, namesOf('events')))
   for (const axis of AXES) for (const s of selections[axis]) out.push(selectionLine(axis, s.name, s.members))
   out.push(`noaoi = ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
   for (const m of analysis.metrics) out.push(printMetric(m))
+  // The setting whenever there is a choice: a study with gaze samples, or one set to a method.
+  if (data && (data.classification || data.evidence.samples.length > 0)) out.push(classificationLine(data.classification))
   return out
 }

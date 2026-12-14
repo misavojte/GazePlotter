@@ -1,4 +1,4 @@
-import { matcher, nearOrAll, survivor } from '$lib/data/analysis'
+import { matcher, nearOrAll } from '$lib/data/analysis'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getAllParticipants, getAois, getStimuli } from '$lib/data/engine/selectors'
 import { ALL_SELECTION_LABEL } from '$lib/data/types'
@@ -11,11 +11,11 @@ import { ALL_SELECTION_LABEL } from '$lib/data/types'
  */
 function resolve<T>(
   [one, many, asked]: [string, string, string],
-  selections: { name: string; keys: T[] }[],
+  selections: readonly { name: string; keys: readonly T[] }[],
   entities: { name: string; key: T }[],
   text: string,
   unmatched: string[]
-): { name: string; keys: T[] }[] {
+): { name: string; keys: readonly T[] }[] {
   const named = (name: string) => selections.filter(sel => sel.name === name)
   const near = [...new Set([...entities.map(e => e.name), ...selections.map(s => s.name)])]
   // A name may itself hold a comma: try the whole text first.
@@ -51,28 +51,26 @@ export function entityGroups(
   axis: 'participants' | 'stimuli',
   text: string | undefined,
   unmatched: string[]
-): { name: string; keys: number[] }[] {
+): { name: string; keys: readonly number[] }[] {
   const list = axis === 'participants' ? getAllParticipants(engine) : getStimuli(engine)
   if (!text) return [{ name: ALL_SELECTION_LABEL, keys: list.map(e => e.id) }]
   const meta = engine.metadata!
   const one = axis === 'stimuli' ? 'stimulus' : 'participant'
-  const saved =
-    axis === 'participants'
-      ? meta.participantsSelections.map(s => ({ name: s.name, members: s.participantsIds }))
-      : (meta.stimuliSelections ?? []).map(s => ({ name: s.name, members: s.memberIds }))
-  // Merged-away members stand for the one they became; only visible ones count.
+  const saved = axis === 'participants' ? meta.participantsSelections : (meta.stimuliSelections ?? [])
+  // A selection holds rows; each stands for the item it counts for.
+  const table = axis === 'participants' ? meta.participants : meta.stimuli
   const selections = saved.map(s => ({
     name: s.name,
-    keys: [...new Set(s.members.map(survivor(meta.merges, one)))].filter(id => list.some(e => e.id === id)),
+    keys: [...new Set(s.members.map(row => (row < table.partIds ? table.partItem[row] : row)))].filter(id => list.some(e => e.id === id)),
   }))
-  return resolve([one, axis, one], selections, list.map(e => ({ name: e.displayedName, key: e.id })), text, unmatched)
+  return resolve([one, axis, one], selections, list.map(e => ({ name: e.name, key: e.id })), text, unmatched)
 }
 
 /** `--aois`: as a plot's AOI selection; fixations on other AOIs count as No AOI. Unset: all. */
 export function aoiNames(engine: DataEngine, text: string | undefined, unmatched: string[]): Set<string> | undefined {
   if (!text) return undefined
-  const known = [...new Set(getStimuli(engine).flatMap(s => getAois(engine, s.id).map(a => a.displayedName)))]
-  const selections = (engine.metadata!.aois.selections ?? []).map(s => ({ name: s.name, keys: s.names }))
+  const known = [...new Set(getStimuli(engine).flatMap(s => getAois(engine, s.id).map(a => a.name)))]
+  const selections = (engine.metadata!.aois.selections ?? []).map(s => ({ name: s.name, keys: s.members }))
   const found = resolve(['AOI', 'AOIs', 'AOI or AOI selection'], selections, known.map(name => ({ name, key: name })), text, unmatched)
   return new Set(found.flatMap(f => f.keys))
 }

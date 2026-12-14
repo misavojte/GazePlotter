@@ -10,7 +10,7 @@ defineMetric({
   label: 'Eye-movement duration',
   description: 'Per eye-movement type: duration (ms) of segments of that type, collapsed per participant (mean unless a summary projection chooses otherwise). NaN for types the recording contains no segments of; distribution plots pool the raw per-segment sample instead.',
   unit: 'ms',
-  emptyWhen: 'There is no segment of that type (within the time range or window).',
+  emptyWhen: 'There is no segment of that type (within the time range or bin).',
   category: 'eye-movement',
   rawShape: 'category-vector',
   windowUnit: 'ms',

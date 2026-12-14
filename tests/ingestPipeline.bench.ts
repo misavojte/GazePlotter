@@ -35,7 +35,7 @@ function streamFromBytes(bytes: Uint8Array) {
 async function runJob(name: string, bytes: Uint8Array, userInput: string) {
   const job = new IngestJob([name], FORMAT_REGISTRY, {
     prompt: async () => userInput,
-    reportBytes: () => {},
+    reportBytes: () => {}, skipBytes: () => {},
   })
   const result = await job.add(streamSource(name, streamFromBytes(bytes)))
   if (!result) throw new Error('no result')
@@ -58,7 +58,9 @@ function buildTobii(repeats: number) {
   const lines = testMobileTsvData.split('\n')
   const header = lines[0]
   const body = lines.slice(1).join('\n')
-  return `${header}\n${Array.from({ length: repeats }, () => body).join('\n')}`
+  // Each copy is a recording of its own: one recording's clock never runs back.
+  const copies = Array.from({ length: repeats }, (_, i) => body.replaceAll('\tY1\tRecording 16\t', `\tY${i + 1}\tRecording ${i + 1}\t`))
+  return `${header}\n${copies.join('\n')}`
 }
 
 // Built once; encoding excluded from the measured work.
@@ -77,11 +79,8 @@ describe('ingest pipeline throughput', () => {
   bench(
     'tobii-with-event ~33k rows → DataType',
     async () => {
-      await runJob(
-        'bench.tsv',
-        tobiiBytes,
-        'intervals'
-      )
+      // Media: the export has no media column, so each copy's snapshot is a frame recording.
+      await runJob('bench.tsv', tobiiBytes, 'media')
     },
     { time: 3000, warmupIterations: 2 }
   )

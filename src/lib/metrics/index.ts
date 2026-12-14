@@ -29,6 +29,8 @@ export {
   resolveReduction,
   instanceReadout,
   instanceDetailLine,
+  instanceQualifiers,
+  joinQualifiers,
 } from './instances'
 
 // ─── Projection algebra (for the metric-library modal) ─────────────────────
@@ -70,5 +72,6 @@ export {
   datasetCanFeed,
   contractReductions,
   contractDistributionStats,
+  instanceNeeds,
 } from './filters'
 export type { PlotMetricContract } from './filters'

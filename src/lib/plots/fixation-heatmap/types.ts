@@ -5,7 +5,7 @@ import type { Rect } from '$lib/data/media/mediaAlignment'
 import type { GridGeometry } from '$lib/metrics/core/fixationDensity'
 import type { ParticipantScope } from '$lib/data/types'
 import type { PlaybackSettings } from '$lib/plots/shared/playbackFields'
-import type { LeftOut } from '$lib/data/engine/timeWindow'
+import type { LeftOut } from '$lib/data/engine/timeRange'
 
 export type FixationHeatmapAccumulate = 'duration' | 'count'
 export type FixationHeatmapNormalization = 'share' | 'mean'

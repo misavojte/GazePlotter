@@ -2,19 +2,20 @@
  * A PLAYER's end of the playback clock (playbackClock.svelte.ts), for plots
  * that declare `playback` (Scanpath, Fixation Heatmap): the clock
  * the platform holds (`plotHost.svelte.ts`), and the shell-side state (span,
- * rest time, video binding) that `components/PlaybackFigure.svelte` hands its
+ * rest time) that `components/PlaybackFigure.svelte` hands its
  * kit. The pane fields live in playbackFields.ts, so plot definitions import
  * no clock code. Export has no clock: it draws the moment saved with the plot
  * (`playTime`), else the rest the screen parks at.
  */
 import { untrack } from 'svelte'
-import type { StimulusMedia } from '$lib/data/types'
+import type { MediaKind } from '$lib/data/media/stimulusMedia'
 import type { PlotItemContract } from '$lib/plots/definePlot'
 import { getGazePlotterSession } from '$lib/session/context'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { usePlaybackClocks, type PlaybackClock } from './playbackClock.svelte'
 import type { PlaybackSettings } from './playbackFields'
+import { stimulusItemOf } from '$lib/data/engine/selectors/entitySelectors'
 
 export interface PlotPlayback {
   /** The plot's own clock. */
@@ -42,7 +43,8 @@ export function usePlaybackMembership(ctx: {
   // An effect, not at init: opening a clock writes the registry.
   let clock = $state<PlaybackClock | null>(null)
   $effect(() => {
-    const c = untrack(() => clocks.open(plotId, () => ctx.item.settings.stimulusId))
+    // Clocks meet on a stimulus item: the plot holds a row of it.
+    const c = untrack(() => clocks.open(plotId, () => stimulusItemOf(session.engine, ctx.item.settings.stimulusId)))
     clock = c
     return () => {
       clock = null
@@ -108,15 +110,17 @@ export function usePlaybackMembership(ctx: {
 }
 
 /**
- * Shell side: the player's span, rest time and video binding on its clock.
+ * Shell side: the player's span and rest time on its clock.
  * `playTime` null shows everything: an image's idle state. A video idles at its
  * first full trail, so the frame and the fixations agree. Without a clock
  * (export) the plot shows the saved moment, else that same rest.
  */
 export function usePlayer(opts: {
   playback: () => PlotPlayback | null
-  media: () => StimulusMedia | null
-  mediaElement: () => HTMLImageElement | HTMLVideoElement | null
+  /** The kind of the file shown; null without one. */
+  kind: () => MediaKind | null
+  /** Cell time (ms) of the video's end; 0 without one, or while it is unknown. */
+  videoEnd: () => number
   hasData: () => boolean
   /** Recording-time end of the plot's data (the last fixation's end). */
   dataEnd: () => number
@@ -127,29 +131,23 @@ export function usePlayer(opts: {
   trailLength: () => number
   /** The moment saved with the plot; restores the clock, and is what export draws. */
   savedTime: () => number | null
+  /** Over every occurrence, the spans the clock passes through; null for one stretch. */
+  spans: () => Float64Array | null
 }) {
-  const videoElement = $derived(
-    opts.media()?.kind === 'video' && opts.mediaElement() instanceof HTMLVideoElement
-      ? (opts.mediaElement() as HTMLVideoElement)
-      : null
-  )
-  const videoOffset = $derived(opts.media()?.startOffset ?? 0)
   const clock = $derived(opts.playback()?.clock ?? null)
   const isPlaying = $derived(clock?.playing ?? false)
 
-  /** The time range, else 0 to the data's or the video's end. A ready video
-      element already knows its duration. */
+  /** The time range, else 0 to the data's or the video's end. */
   const span = $derived.by(() => {
     if (!opts.hasData()) return { start: 0, end: 0 }
     const start = opts.timelineStart()
-    const videoEnd = videoElement ? videoOffset + (videoElement.duration || 0) * 1000 : 0
-    const end = opts.timelineEnd() || Math.max(opts.dataEnd(), videoEnd)
+    const end = opts.timelineEnd() || Math.max(opts.dataEnd(), opts.videoEnd())
     return { start, end: Math.max(start, end) }
   })
 
   /** A video's idle time: the end of its first trail (All: the end). */
   const rest = $derived.by(() => {
-    if (opts.media()?.kind !== 'video' || !(span.end > span.start)) return null
+    if (opts.kind() !== 'video' || !(span.end > span.start)) return null
     const trail = opts.trailLength()
     return Math.min(span.end, trail > 0 ? span.start + trail : span.end)
   })
@@ -160,20 +158,10 @@ export function usePlayer(opts: {
   $effect(() => {
     const c = clock
     if (!c) return
-    const player = { span: span, speed: opts.speed(), rest, saved: opts.savedTime() }
+    const player = { span: span, speed: opts.speed(), rest, saved: opts.savedTime(), spans: opts.spans() }
     untrack(() => c.setPlayer(player))
   })
-  $effect(() => {
-    const c = clock
-    if (!c) return
-    const el = videoElement
-    const offset = videoOffset
-    untrack(() => c.bindVideo(el, offset))
-    return () => untrack(() => c.bindVideo(null, 0))
-  })
-
   return {
-    get videoElement() { return videoElement },
     get clock() { return clock },
     get playTime() { return playTime },
     get isPlaying() { return isPlaying },

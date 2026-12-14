@@ -9,6 +9,8 @@ import { VarjoRowParser } from './lib/rows/VarjoRowParser'
 export const varjoFormat = defineRowFormat({
   ids: ['varjo'],
   displayName: 'Varjo',
+  software: 'Varjo',
+  brings: [],
   detect: probe =>
     probe.slice.includes('Time') && probe.slice.includes('Actor Label')
       ? 'varjo'

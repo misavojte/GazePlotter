@@ -8,7 +8,6 @@
     type GridInteractionController,
     type ResizeDirection,
   } from './interaction'
-  import ActionChip from './ActionChip.svelte'
   import { getGazePlotterSession } from '$lib/session'
   import type { PlotSubtitleParts } from '$lib/plots/definePlot'
   import { responsive } from '../responsive.svelte'
@@ -41,8 +40,6 @@
     interaction: GridInteractionController
     onmove: GridEvent<GridRect[]>
     onresize: GridEvent<GridRect>
-    onremove: GridEvent<IdOnly>
-    onduplicate: GridEvent<IdOnly>
     /** The right-click menu's items; it opens at the pointer. */
     menuItems?: MenuItem[]
   }
@@ -64,8 +61,6 @@
     interaction,
     onmove,
     onresize,
-    onremove,
-    onduplicate,
     menuItems,
   }: Props = $props()
 
@@ -77,11 +72,9 @@
   // Visual selection: every selected item shows the outline.
   const isSelected = $derived(grid.selectedItemIds.includes(id))
   // Sole selection: this is the only selected item. The resize handles are
-  // sole-only (they are inherently single-item), and so is this chip: a
-  // multi-selection gets one chip of its own, on the group's outline.
+  // sole-only: they are inherently single-item.
   const isSoleSelection = $derived(grid.selectedItemId === id)
-  // A selection rectangle is still being dragged: the chip and the handles
-  // would churn as it grows over one plot after another, and the grid takes
+  // A selection rectangle is still being dragged: the handles would churn as it grows over one plot after another, and the grid takes
   // no pointer events mid-drag anyway. The outlines alone follow it.
   const isSettled = $derived(interaction.mode !== 'selecting')
 
@@ -167,8 +160,8 @@
   `)
 
   // Frame-level drag: once the item is selected, the whole frame is a
-  // drag target (title bar, padding, empty plot chrome) — there's no
-  // dedicated Move button anymore. `shouldStart` carves out regions
+  // drag target (title bar, padding, empty plot chrome), with no
+  // dedicated Move button. `shouldStart` carves out regions
   // that have their own click semantics (buttons, inputs, plot canvas)
   // via the same BLOCK_SELECTOR the frame click handler uses.
   // The move arms instead of starting: under the 3px drag threshold the
@@ -210,6 +203,7 @@
 
 <div
   class="grid-item"
+  data-no-fit
   class:is-being-dragged={isDragging}
   class:resizing={isResizing}
   class:is-ghosted={isPreviewed}
@@ -247,6 +241,7 @@
     use:gridGestureAction={moveGesture}
   >
     <div class="grid-item-header">
+      <div class="grid-item-label">
       <h3 class="grid-item-title">{title}</h3>
       {#if subtitle && subtitle.length > 0}
         <div class="grid-item-subtitle">
@@ -261,6 +256,7 @@
           {/each}
         </div>
       {/if}
+      </div>
     </div>
 
     <div class="grid-item-body">
@@ -283,15 +279,6 @@
       ></div>
     {/each}
 
-    <!-- Sibling of the frame so overflow:hidden never clips the chip. No Move
-         verb: the selected frame is already the drag target (`cursor: move`). -->
-    <div class="chip-anchor">
-      <ActionChip
-        scope="plot"
-        onDuplicate={() => onduplicate({ id })}
-        onRemove={() => onremove({ id })}
-      />
-    </div>
   {/if}
   </div>
 </div>
@@ -342,17 +329,15 @@
   }
 
   /* Selected items render above unselected peers. Without this, the
-     action chip (anchored via `translateY(-100%)` so it sits *above* the
-     frame's top edge) gets obscured by any neighbor grid item whose box
-     overlaps that strip — selection outline and resize handles have the
-     same problem. `is-being-dragged` / `resizing` / `is-ghosted` already
+     selection outline and resize handles are obscured by any neighbor grid
+     item whose box overlaps them. `is-being-dragged` / `resizing` / `is-ghosted` already
      jump to 100 during the interaction; 10 gives static selection a
      clear lane above neighbors without competing with the drag layer.
      Intentionally uses a class directly on `.grid-item` rather than a
      `:has(.grid-item-frame.selected)` selector: `:has()` can resolve a
      frame later than normal selector matching, and for a just-duplicated
-     item that lag shows up as the chip briefly rendering behind the
-     neighbor above before z-index lifts it into place. */
+     item that lag shows up as its handles briefly rendering behind the
+     neighbor above before z-index lifts them into place. */
   .grid-item.selected {
     z-index: 10;
   }
@@ -433,15 +418,16 @@
     outline-style: dashed;
   }
 
-  /* Title and subtitle share a baseline; the larger top padding centres
-     the title's line box in the 47px band. */
+  /* The band is board-sized; the label row in it keeps a readable screen
+     size as the board zooms out, as Figma keeps frame names legible: below
+     80% it scales up against the zoom (a transform, so the plot never
+     reflows), until it fills the band. */
   .grid-item-header {
+    --label-scale: max(1, min(2.4, calc(0.8 / var(--board-zoom, 1))));
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px var(--grid-item-body-padding) 10px;
-    min-height: 47px;
+    align-items: center;
+    padding: 0 var(--grid-item-body-padding);
+    height: 47px;
     box-sizing: border-box;
     background: var(--c-lightgrey);
     overflow: hidden;
@@ -449,6 +435,19 @@
     user-select: none;
     -webkit-user-select: none;
     transition: background-color var(--transition-fast) ease;
+  }
+
+  /* Title and subtitle share a baseline. */
+  .grid-item-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex: none;
+    width: calc(100% / var(--label-scale));
+    min-width: 0;
+    transform: scale(var(--label-scale));
+    transform-origin: left center;
   }
 
   .grid-item-title {
@@ -505,8 +504,7 @@
   /* Selected-state corner handles. Centered exactly on each corner of the
      blue outline (which itself sits on the frame's border). Handles, the
      outline and the border occupy the same visual ring — one cohesive
-     selection frame. z-index is above the action toolbar so the
-     top-left handle stays visible on top of the chip. */
+     selection frame. */
   .corner-handle {
     position: absolute;
     width: 9px;
@@ -559,13 +557,6 @@
     cursor: nwse-resize;
   }
 
-  /* Where the action chip hangs: the selection outline's top-left corner.
-     The chip floats above it and aligns its left edge with this one. */
-  .chip-anchor {
-    position: absolute;
-    top: -1px;
-    left: -1px;
-  }
 
   /* Tactile "press" feedback */
   .grid-item-scaler.is-pressed:not(.selected) .grid-item-frame {

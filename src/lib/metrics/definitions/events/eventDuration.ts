@@ -8,9 +8,9 @@ interface Acc {
 defineMetric({
   id: 'eventDuration',
   label: 'Event duration',
-  description: 'Per event channel: duration (ms) of occurrences on that channel, collapsed per participant (mean unless a summary projection chooses otherwise). An instant marker has zero extent and stays in the sample as a genuine 0. NaN for channels the participant has no occurrences on; distribution plots pool the raw per-occurrence sample instead.',
+  description: 'Per event: duration (ms) of its occurrences, collapsed per participant (mean unless a summary projection chooses otherwise). An instant has zero extent and stays in the sample as a genuine 0. NaN for events the participant has no occurrences of; distribution plots pool the raw per-occurrence sample instead.',
   unit: 'ms',
-  emptyWhen: 'The channel has no occurrence (within the time range or window).',
+  emptyWhen: 'The event has no occurrence (within the time range or bin).',
   category: 'events',
   rawShape: 'event-vector',
   windowUnit: 'ms',

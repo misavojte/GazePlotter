@@ -34,27 +34,40 @@ export const COMMAND_TEXT = {
     example: 'gazeplotter set study.gazeplotter rec.tsv events.csv',
     agent: 'given a study that is there, recordings are added to it, and `--do` changes it',
   },
+  plan: {
+    synopsis: ['<study>', 'What set --do would do, written nowhere, and the fixations each AOI gains and loses (JSON)'],
+    help: `  --do <line|file|study|->  As for set: lines apply in order, each planned on the study the lines before it make
+`,
+    example: `gazeplotter plan study.gazeplotter --do "rename aois 'Logo *' Logo"`,
+    agent: 'check an AOI change before set writes it: a join, a rename and a deleted AOI say which fixations move',
+  },
   inspect: {
     synopsis: ['<study>', 'Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)'],
-    help: '',
+    help: `  The classification block says who classified each recording's eye movements (from: file, ivt, i2mc, or null for none), its samples' rate and eyes,
+  what it lacks or why the method refused it, and the methods paragraph to cite. capabilities lists what each recording has.
+  --classification <line>  Compare another classification with the study's, recording by recording: "i2mc", "ivt preset=attention", "file"
+                           (or the whole line, "classification = i2mc"). Fixations, mean duration, time in fixations, sample kappa; nothing changes
+`,
     example: 'gazeplotter inspect study.gazeplotter',
     agent: 'the names to use; take them from here, never guess them',
   },
   run: {
     synopsis: ['<study>', 'The metrics table (CSV)'],
-    help: `  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per trial)
+    help: `  --metrics <ids>|all|scalar  Ids from inspect, comma-separated; all (but windowed); scalar (one number per recording)
   --participants <names>   Names, selections, or * patterns, comma-separated (default: all)
   --stimuli <names>        The same for stimuli
   --aois <names>           AOI selections or AOI names (or patterns), comma-separated: the other AOIs count as No_AOI (default: all)
-  --hide-no-aoi            Leave out the No_AOI rows and columns; no value changes, as a plot's Hide No AOI
-  --start, --end <ms|event>  ms from time 0, or an event in each trial: "Task start+200", "Question#2:end" (#n, #last, :end)
+  --hide-no-aoi            Leave out the No_AOI and Outside_Stimulus rows and columns; no value changes, as a plot's AOIs only
+  --start, --end <ms|event>  ms from time 0, or an event in each recording with a shift: "Task start+200", "Question#2:end" (#n, #last, :end; #every on --start)
+  --during <event>         The time range during a lasting event, every occurrence: "Task 3", "Task 3#2", "Task 3#last"; repeatable, adds Time_Range
+  --rows <recording|occurrence>  One row per recording (default), or per occurrence of the range's start event, with Occurrence columns
   --format <long|wide>     Table layout (default: long)
   --out <file.csv>         Write there, with <stem>.run.json (how to rerun) beside it
   --codebook, --decimal <.|,>  With --out, also <stem>-codebook.csv. Decimal separator (default: .); , writes Excel's CSV: ; and a BOM
   --lenient                Go on without what could not be applied (each listed), and exit 0
 `,
-    example: 'gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out trials.csv',
-    agent: 'notes on stderr say which trials were left out and why; `--metrics` is required',
+    example: 'gazeplotter run study.gazeplotter --metrics scalar --format wide --stimuli "Map *" --out recordings.csv',
+    agent: 'notes on stderr say which recordings were left out and why; `--metrics` is required',
   },
   help: {
     synopsis: ['[topic]', 'The commands and their options; help metrics [word]: the metrics; help operations [verb]: what --do takes'],
@@ -82,7 +95,7 @@ ${operations}
 
 Pass several in a UTF-8 file (\`--do ops.txt\`: the analysis to keep and cite) or piped in (\`--do -\`); a study's whole analysis with \`--do other.gazeplotter\`. One on the command line: double quotes outside, single inside, which passes in every shell, Windows PowerShell 5.1 too: \`--do "selection aois Faces = 'Women faces' 'Children faces'"\`.
 
-Rules: exit 0 done, 1 error, 2 something not applied (each listed on stderr) or an empty table. Never add \`--lenient\` to get past a name error: it skips, it does not correct. Times are milliseconds (\`--end 5\` is 5 ms). Drop the \`No_AOI\` and \`Any_Fixation\` rows before summing over AOIs; an empty value is undefined. A format that needs a decision asks it before reading, and nothing is read until it is answered: \`--prompt <id>=<answer>\`, from ${QUESTION_FORMS}; quote an answer that holds spaces. To report, keep \`<table>.run.json\` with the study: they hold the version, the hashes of the inputs, and every metric's line.
+Rules: exit 0 done, 1 error, 2 something not applied (each listed on stderr) or an empty table. Never add \`--lenient\` to get past a name error: it skips, it does not correct. Times are milliseconds (\`--end 5\` is 5 ms). Drop the \`No_AOI\`, \`Outside_Stimulus\` and \`Any_Fixation\` rows before summing over AOIs; an empty value is undefined. A format that needs a decision asks it before reading, and nothing is read until it is answered: \`--prompt <id>=<answer>\`, from ${QUESTION_FORMS}; quote an answer that holds spaces. To report, keep \`<table>.run.json\` with the study: they hold the version, the hashes of the inputs, and every metric's line.
 
 `
 }

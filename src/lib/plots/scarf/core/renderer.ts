@@ -1,19 +1,19 @@
 import { clamp } from '$lib/shared/math'
 import { indexStride } from '$lib/plots/shared/ticks'
 import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY } from '$lib/plots/shared/const'
+import { JOIN_TICK_COLOR } from '$lib/plots/shared/timelineUtils'
 import {
   alignToPixelCenter,
   pixelLayer,
   strokeParallelLines,
   type PixelLayer,
 } from '$lib/plots/shared/canvasUtils'
-import { dimmedColor, convertToHex, hexToRgb, UI_COLORS } from '$lib/color'
+import { dimmedColor, colorToRgb, UI_COLORS } from '$lib/color'
 import {
   OVERLAY_EVENT_STRIDE,
   SCARF_LAYOUT,
 } from '../const'
 import { FIXATION_CATEGORY_ID } from '$lib/data/types'
-import { SEGMENT_STRIDE, SegmentField } from '$lib/data/binary/schema'
 import type {
   ScarfData,
   ScarfGazeSource,
@@ -217,7 +217,7 @@ function buildStyleRgb(
     const st = styleArray[s]
     if (!st) continue
     const isDimmed = isHighlightActive ? highlightMask[s] !== 1 : false
-    const rgb = hexToRgb(convertToHex(bandFill(st.normal.fill, isDimmed)))
+    const rgb = colorToRgb(bandFill(st.normal.fill, isDimmed))
     out[s * 3] = rgb.r
     out[s * 3 + 1] = rgb.g
     out[s * 3 + 2] = rgb.b
@@ -293,16 +293,17 @@ export function compositeGazeBinaryAcc(
     participantIds,
     stimulusId,
     isOrdinal,
-    projClipMin,
-    projClipMax,
+    projOffsets,
+    projPieces,
     projScale,
     categoryStyleIdxMap,
-    noAoiStyleIdx,
     resolvedSlotBase,
     resolvedSliceStart,
     resolvedSliceStyles,
   } = gs
-  const segBuf = reader.segmentBufferRaw
+  const segStartMs = reader.startMs
+  const segEndMs = reader.endMs
+  const segCategory = reader.category
   const nonFixInternalY = SAR + (HBAR - HNF) * 0.5
   let anyWide = false
   let subPixelCount = 0
@@ -310,65 +311,57 @@ export function compositeGazeBinaryAcc(
   for (let pIndex = 0; pIndex < participantIds.length; pIndex++) {
     if (pIndex >= rows) break
     const pid = participantIds[pIndex]
-    const clipMin = projClipMin[pIndex]
-    const clipMax = projClipMax[pIndex]
     const scale = projScale[pIndex]
     const rowBase = pIndex * pWidth
-    const { startIndex, endIndex } = reader.getSegmentRange(stimulusId, pid)
+    const { startIndex, endIndex } = reader.range(stimulusId, pid)
 
-    for (let i = startIndex; i < endIndex; i++) {
-      const localId = i - startIndex
-      const segBase = i * SEGMENT_STRIDE
-      const categoryId = segBuf[segBase + SegmentField.CATEGORY_ID] | 0
-      let start = isOrdinal ? localId : segBuf[segBase + SegmentField.START_TIME]
-      let end = isOrdinal ? localId + 1 : segBuf[segBase + SegmentField.END_TIME]
-      if (end <= clipMin) continue
-      // Segments are time-ordered and disjoint per participant: past the right
-      // clip edge nothing later can intersect.
-      if (start >= clipMax) break
-      start = Math.max(clipMin, start)
-      end = Math.min(clipMax, end)
-      const x0 = (start - clipMin) * scale * pWidth
-      const wPx = (end - start) * scale * pWidth
-      const isWide = wPx >= 1
+    // Pieces ascend in time: a segment before one piece is before every later one.
+    let first = startIndex
+    for (let piece = projOffsets[pIndex] * 3; piece < projOffsets[pIndex + 1] * 3; piece += 3) {
+      const clipMin = projPieces[piece]
+      const clipMax = projPieces[piece + 1]
+      const pieceX = projPieces[piece + 2] * pWidth
+      while (first < endIndex && (isOrdinal ? first - startIndex + 1 : segEndMs[first]) <= clipMin) first++
+      for (let i = first; i < endIndex; i++) {
+        const localId = i - startIndex
+        const categoryId = segCategory[i]
+        let start = isOrdinal ? localId : segStartMs[i]
+        let end = isOrdinal ? localId + 1 : segEndMs[i]
+        if (end <= clipMin) continue
+        // Segments are time-ordered and disjoint per participant: past the right
+        // clip edge nothing later can intersect.
+        if (start >= clipMax) break
+        start = Math.max(clipMin, start)
+        end = Math.min(clipMax, end)
+        const x0 = pieceX + (start - clipMin) * scale * pWidth
+        const wPx = (end - start) * scale * pWidth
+        const isWide = wPx >= 1
 
-      if (categoryId !== FIXATION_CATEGORY_ID) {
-        // -1 covers narrowed-away categories too (the map holds kept groups only).
-        const styleIdx =
-          categoryId >= 0 && categoryId < categoryStyleIdxMap.length
-            ? categoryStyleIdxMap[categoryId]
-            : -1
-        if (styleIdx === -1) continue
-        if (isWide) {
-          anyWide = true
-          if (wide) wide.push({ x0px: x0, wPx, pIdx: pIndex, hOrig: HNF, internalY: nonFixInternalY, styleIdx, thin: true })
-        } else {
-          subPixelCount++
-          accumulateRun(accThin, styleRgb[styleIdx * 3], styleRgb[styleIdx * 3 + 1], styleRgb[styleIdx * 3 + 2], x0, x0 + wPx, 1, rowBase, pWidth)
-        }
-      } else {
-        // The segment's VISIBLE style slices, precomputed by the transformer's
-        // buildResolvedSlices (same getSegmentAoisUniqueDirect + aoiOrderMap
-        // walk this loop used to run per frame — an empty range is the no-AOI
-        // fallback). KEEP IN SYNC with drawHighlightMarkersFromBinary +
-        // core/hitTest.ts findGazeSegmentAt (hover), which still resolve
-        // inline; tests/scarfHoverRenderParity.test.ts pins hover vs composite.
-        const slot = resolvedSlotBase[pIndex] + localId
-        const s0 = resolvedSliceStart[slot]
-        const resolved = resolvedSliceStart[slot + 1] - s0
-
-        if (resolved === 0) {
-          if (noAoiStyleIdx < 0) continue
+        if (categoryId !== FIXATION_CATEGORY_ID) {
+          // -1 covers narrowed-away categories too (the map holds kept groups only).
+          const styleIdx =
+            categoryId >= 0 && categoryId < categoryStyleIdxMap.length
+              ? categoryStyleIdxMap[categoryId]
+              : -1
+          if (styleIdx === -1) continue
           if (isWide) {
             anyWide = true
-            if (wide) wide.push({ x0px: x0, wPx, pIdx: pIndex, hOrig: HBAR, internalY: SAR, styleIdx: noAoiStyleIdx, thin: false })
+            if (wide) wide.push({ x0px: x0, wPx, pIdx: pIndex, hOrig: HNF, internalY: nonFixInternalY, styleIdx, thin: true })
           } else {
             subPixelCount++
-            let hFrac = HBAR * scaleFactor * invBarH
-            if (hFrac > 1) hFrac = 1
-            accumulateRun(acc, styleRgb[noAoiStyleIdx * 3], styleRgb[noAoiStyleIdx * 3 + 1], styleRgb[noAoiStyleIdx * 3 + 2], x0, x0 + wPx, hFrac, rowBase, pWidth)
+            accumulateRun(accThin, styleRgb[styleIdx * 3], styleRgb[styleIdx * 3 + 1], styleRgb[styleIdx * 3 + 2], x0, x0 + wPx, 1, rowBase, pWidth)
           }
         } else {
+          // The segment's VISIBLE style slices, precomputed by the transformer's
+          // buildResolvedSlices (the getSegmentAoisUniqueDirect + aoiOrderMap
+          // walk, once per data change, never per frame; an empty range draws
+          // nothing). KEEP IN SYNC with drawHighlightMarkersFromBinary +
+          // core/hitTest.ts findGazeSegmentAt (hover), which still resolve
+          // inline; tests/scarfHoverRenderParity.test.ts pins hover vs composite.
+          const slot = resolvedSlotBase[pIndex] + localId
+          const s0 = resolvedSliceStart[slot]
+          const resolved = resolvedSliceStart[slot + 1] - s0
+
           const h = HBAR / resolved
           for (let j = 0; j < resolved; j++) {
             const styleIdx = resolvedSliceStyles[s0 + j]
@@ -500,6 +493,34 @@ function paintGazeRects(
   }
   if (wide.length > 0) {
     drawWideRects(ctx, wide, styleArray, highlightMask, layout, pLeft, top, pitch, dpr, snapDev)
+  }
+  paintJoinTicks(ctx, data.gazeSource, rows, pLeft, pWidth, top + barTop, pitch, barH, dpr)
+}
+
+/**
+ * A 1 px tick across the bar at each join of a row laid on covered time (the
+ * start of every piece after its first), reaching 2 px past the bar so it
+ * reads on empty stretches too. Drawn on the figure, so it exports.
+ */
+function paintJoinTicks(
+  ctx: CanvasRenderingContext2D,
+  gs: ScarfGazeSource,
+  rows: number,
+  pLeft: number,
+  pWidth: number,
+  barTop: number,
+  pitch: number,
+  barH: number,
+  dpr: number
+): void {
+  const { projOffsets, projPieces } = gs
+  ctx.fillStyle = JOIN_TICK_COLOR
+  const w = Math.max(1, 1 / dpr)
+  for (let p = 0; p < rows && p + 1 < projOffsets.length; p++) {
+    for (let k = projOffsets[p] + 1; k < projOffsets[p + 1]; k++) {
+      const x = Math.round((pLeft + projPieces[k * 3 + 2] * pWidth) * dpr) / dpr
+      ctx.fillRect(x - w / 2, p * pitch + barTop - 2, w, barH + 4)
+    }
   }
 }
 
@@ -806,15 +827,17 @@ function drawHighlightMarkersFromBinary(
     participantIds,
     stimulusId,
     isOrdinal,
-    projClipMin,
-    projClipMax,
+    projOffsets,
+    projPieces,
     projScale,
     resolvedSlotBase,
     resolvedSliceStart,
     resolvedOccStart,
     resolvedOccSlot,
   } = gs
-  const segBuf = reader.segmentBufferRaw
+  const segStartMs = reader.startMs
+  const segEndMs = reader.endMs
+  const segCategory = reader.category
   const scaleFactor = layout.scaleFactor
   const P = participantIds.length
 
@@ -832,46 +855,48 @@ function drawHighlightMarkersFromBinary(
       const o1 = resolvedOccStart[b + 1]
       if (o0 === o1) continue
       const pid = participantIds[pIndex]
-      const clipMin = projClipMin[pIndex]
-      const clipMax = projClipMax[pIndex]
       const scale = projScale[pIndex]
-      const { startIndex } = reader.getSegmentRange(stimulusId, pid)
+      const { startIndex } = reader.range(stimulusId, pid)
       const base = resolvedSlotBase[pIndex]
-      ensureHighlightScratch(o1 - o0)
+      ensureHighlightScratch((o1 - o0) * (projOffsets[pIndex + 1] - projOffsets[pIndex]))
 
       let m = 0
-      for (let k = o0; k < o1; k++) {
-        const slot = resolvedOccSlot[k]
-        const localId = slot - base
-        const i = startIndex + localId
-        const segBase = i * SEGMENT_STRIDE
-        let start = isOrdinal ? localId : segBuf[segBase + SegmentField.START_TIME]
-        let end = isOrdinal ? localId + 1 : segBuf[segBase + SegmentField.END_TIME]
-        if (end <= clipMin) continue
-        // Occurrences are time-ordered within the bucket.
-        if (start >= clipMax) break
-        start = Math.max(clipMin, start)
-        end = Math.min(clipMax, end)
+      for (let piece = projOffsets[pIndex] * 3; piece < projOffsets[pIndex + 1] * 3; piece += 3) {
+        const clipMin = projPieces[piece]
+        const clipMax = projPieces[piece + 1]
+        const pieceX = projPieces[piece + 2] * pWidth
+        for (let k = o0; k < o1; k++) {
+          const slot = resolvedOccSlot[k]
+          const localId = slot - base
+          const i = startIndex + localId
+          let start = isOrdinal ? localId : segStartMs[i]
+          let end = isOrdinal ? localId + 1 : segEndMs[i]
+          if (end <= clipMin) continue
+          // Occurrences are time-ordered within the bucket.
+          if (start >= clipMax) break
+          start = Math.max(clipMin, start)
+          end = Math.min(clipMax, end)
 
-        // Height share: a non-fixation composites at full alpha within its own
-        // band (legibility = x-coverage alone); a fixation splits the bar by
-        // its resolved slice count, an empty range being the no-AOI bucket.
-        const categoryId = segBuf[segBase + SegmentField.CATEGORY_ID] | 0
-        let hFrac = 1
-        if (categoryId === FIXATION_CATEGORY_ID) {
-          const resolved = resolvedSliceStart[slot + 1] - resolvedSliceStart[slot]
-          hFrac = (resolved === 0 ? HBAR : HBAR / resolved) * scaleFactor * invBarH
-          if (hFrac > 1) hFrac = 1
+          // Height share: a non-fixation composites at full alpha within its own
+          // band (legibility = x-coverage alone); a fixation splits the bar by
+          // its resolved slice count (at least 1: this style is one of them).
+          const categoryId = segCategory[i]
+          let hFrac = 1
+          if (categoryId === FIXATION_CATEGORY_ID) {
+            const resolved = resolvedSliceStart[slot + 1] - resolvedSliceStart[slot]
+            hFrac = (HBAR / resolved) * scaleFactor * invBarH
+            if (hFrac > 1) hFrac = 1
+          }
+
+          const x0 = pieceX + (start - clipMin) * scale * pWidth
+          const w = (end - start) * scale * pWidth
+          _ctr[m] = x0 + w * 0.5
+          _xStart[m] = x0
+          _xEnd[m] = x0 + w
+          _wt[m] = w * hFrac
+          _isBoundary[m] = x0 <= 0.001 || x0 + w >= pWidth - 0.001 ? 1 : 0
+          m++
         }
-
-        const x0 = (start - clipMin) * scale * pWidth
-        const w = (end - start) * scale * pWidth
-        _ctr[m] = x0 + w * 0.5
-        _xStart[m] = x0
-        _xEnd[m] = x0 + w
-        _wt[m] = w * hFrac
-        _isBoundary[m] = x0 <= 0.001 || x0 + w >= pWidth - 0.001 ? 1 : 0
-        m++
       }
       if (m === 0) continue
       const cy = pIndex * pitch + top + gazeBandCy
@@ -893,9 +918,9 @@ function drawHighlightMarkersFromBinary(
  * it, the quantity the blend actually lays down. Below `HIGHLIGHT_VISIBLE_COVERAGE`
  * the colour is washed out no matter how many thin segments pile up (they are
  * diluted by everything else sharing those pixels) and the segment is ringed;
- * above it the colour renders and it is left alone. This is what the old
- * width-based test got wrong: packed thin segments looked "wide enough together"
- * yet still rendered invisibly once the neighbours diluted them.
+ * above it the colour renders and it is left alone. Widths alone cannot judge
+ * this: packed thin segments look "wide enough together" yet render invisibly
+ * once the neighbours dilute them.
  *
  * The window is measured in DATA space (segment centres), not on the pixel grid,
  * so it is invariant to a timeline drag (a rigid translation of every segment):
@@ -973,8 +998,8 @@ function drawHighlightCapsule(
 ) {
   const prevGCO = ctx.globalCompositeOperation
 
-  // White halo (drawn behind the gaze bands so they erase the inner halo part)
-  ctx.globalCompositeOperation = 'destination-over'
+  // One path, stroked twice. White halo first, drawn behind the gaze bands so
+  // they erase the inner halo part.
   ctx.beginPath()
   if (x1 === x2) {
     ctx.arc(x1, cy, r, 0, Math.PI * 2)
@@ -984,21 +1009,13 @@ function drawHighlightCapsule(
     ctx.arc(x2, cy, r, Math.PI * 1.5, Math.PI * 2.5)
     ctx.closePath()
   }
+  ctx.globalCompositeOperation = 'destination-over'
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
   ctx.lineWidth = SCARF_LAYOUT.HIGHLIGHT_MARKER_RING_WIDTH + 2
   ctx.stroke()
 
   // Color stroke (drawn on top)
   ctx.globalCompositeOperation = 'source-over'
-  ctx.beginPath()
-  if (x1 === x2) {
-    ctx.arc(x1, cy, r, 0, Math.PI * 2)
-  } else {
-    ctx.arc(x1, cy, r, Math.PI * 0.5, Math.PI * 1.5)
-    ctx.lineTo(x2, cy - r)
-    ctx.arc(x2, cy, r, Math.PI * 1.5, Math.PI * 2.5)
-    ctx.closePath()
-  }
   ctx.strokeStyle = color
   ctx.lineWidth = SCARF_LAYOUT.HIGHLIGHT_MARKER_RING_WIDTH
   ctx.stroke()

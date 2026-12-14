@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync } from 'node:fs'
-import { open as openFile, readFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { open as openFile, readFile, readdir, stat } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { analysisToOperations, exportAnalysis, matcher } from '$lib/data/analysis'
-import { VERBS, applyOperation, operationLines, type Reserved } from '$lib/data/analysis/operations'
+import { VERBS, applyOperation, operationLines, type Applied, type Reserved } from '$lib/data/analysis/operations'
 import { SELECTION_SETTING, referencedSelectionIds } from '$lib/data/selectionIds'
-import { ingest } from '$lib/data/ingest/ingest'
+import { ingest, type Upload, type UploadFolder } from '$lib/data/ingest/ingest'
+import type { DataType } from '$lib/data/types'
 import { DiskFile } from './diskFile'
 import type { Io } from './io'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
+import { CLASSIFIERS } from '$lib/data/eyeMovements/methods'
 import type { Values } from './options'
 
 export const UNREADABLE = 'no such file, or it cannot be read'
@@ -28,11 +30,37 @@ export function expand(paths: string[]): string[] {
   })
 }
 
-export async function open(paths: string[]): Promise<File[]> {
+/** Every file under `dir`, at any depth, by its path from it with `/` between folders, in name order. */
+async function filesUnder(dir: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (at: string) => {
+    for (const entry of (await readdir(at, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const path = join(at, entry.name)
+      if (entry.isDirectory()) await walk(path)
+      else if (entry.isFile()) out.push(relative(dir, path).split(sep).join('/'))
+    }
+  }
+  await walk(dir)
+  return out
+}
+
+/** A file on disk where ingest takes a `File`: DiskFile reads like one where ingest reads, lazily, which Node's File cannot. */
+const diskFile = async (path: string): Promise<File> => (await DiskFile.open(path, basename(path))) as unknown as File
+
+/** A folder as an upload: its files by path inside it, opened lazily. */
+async function openFolder(dir: string): Promise<UploadFolder> {
+  const paths = await filesUnder(dir)
+  const files = await Promise.all(paths.map(async path => ({ path, file: await diskFile(join(dir, path)) })))
+  return { name: basename(resolve(dir)), files }
+}
+
+/** The files and folders at `paths`. */
+export async function open(paths: string[]): Promise<Upload[]> {
   return Promise.all(
-    paths.map(async p => {
+    paths.map(async (p): Promise<Upload> => {
       try {
-        return (await DiskFile.open(p, basename(p))) as unknown as File
+        if ((await stat(p)).isDirectory()) return await openFolder(p)
+        return await diskFile(p)
       } catch {
         throw new Error(`${p}: ${basename(p).includes('*') ? 'no file matches' : UNREADABLE}`)
       }
@@ -53,7 +81,7 @@ export function sha256(path: string): Promise<string> {
 
 /** A study's data, read on its own. */
 export async function readStudy(path: string) {
-  return (await ingest([(await DiskFile.open(path, basename(path))) as unknown as File])).engine.toDataType()!
+  return (await ingest([await diskFile(path)])).engine.toDataType()!
 }
 
 /** The first bytes of a zip: a study (a `.gazeplotter` file) whatever its name. */
@@ -134,9 +162,10 @@ const brief = (line: string) => (line.length > 70 ? `${line.slice(0, 67)}...` : 
 /**
  * Ingests the files and applies `--do` in order. `unmatched`: what failed, with
  * its line; `said`: what each did; `normalised`: done operations in full form;
- * `operations`: the lines as given.
+ * `operations`: the lines as given. `each` sees every line as it is applied,
+ * with the study before it.
  */
-export async function load(paths: string[], values: Values, io: Io) {
+export async function load(paths: string[], values: Values, io: Io, each?: (line: string, applied: Applied, before: DataType) => void) {
   // Checked with the options; passed on as typed.
   const prompts = Object.fromEntries(values.prompt.map(pair => pair.split(/=(.*)/s)))
   const { lines: operations, from, writers } = await operationsOf(values.do, io)
@@ -164,6 +193,7 @@ export async function load(paths: string[], values: Values, io: Io) {
     ) as Reserved
     for (const line of operations) {
       const applied = applyOperation(data, line, reserved)
+      each?.(line, applied, data)
       data = applied.data
       if (applied.normal && applied.unmatched.length === 0) normalised.push(applied.normal)
       unmatched.push(...applied.unmatched.map(why => `${brief(line)}: ${why}`))
@@ -171,6 +201,10 @@ export async function load(paths: string[], values: Values, io: Io) {
     }
     loaded.engine.loadDataset(data)
   }
+  // Recordings the setting classifies and a line, a combine or the import left without rows are classified now, before anything reads them.
+  await loaded.engine.classified()
+  const setting = loaded.engine.metadata?.classification
+  if (loaded.engine.classifyFailure && setting) unmatched.push(`${CLASSIFIERS[setting.method].name} stopped: ${loaded.engine.classifyFailure}`)
   // A line a newer version wrote may be one this version does not know: that is the cause to say first.
   const newest = unmatched.length > 0 ? newer([...writers, ...writersOf(loaded.engine.metadata ?? {})]) : undefined
   if (newest)
@@ -186,8 +220,9 @@ export async function load(paths: string[], values: Values, io: Io) {
     from,
     parsed,
     // Recordings added to a study in this call: how they were read.
-    appended: loaded.appended ?? null,
-    fileMetadata: loaded.fileMetadata ?? null,
+    appended: loaded.appended ? { ...loaded.appended, ms } : null,
+    // A study's records of the reads it was made from, as saved in it.
+    reads: loaded.reads ?? [],
     // A study made in the app keeps its plots and media through a change.
     gridItems: loaded.gridItems ?? [],
     mediaBlobs: loaded.mediaBlobs ?? {},

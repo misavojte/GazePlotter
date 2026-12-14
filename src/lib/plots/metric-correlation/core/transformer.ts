@@ -1,7 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { DataCapabilities } from '$lib/data/types'
 import { getParticipantsIds } from '$lib/data/engine'
-import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { resolveRanges, spansAt } from '$lib/data/engine/timeRange'
 import { rangeFields, timeRangeOf } from '$lib/plots/shared/timeRange'
 import {
   getMetric,
@@ -11,6 +10,7 @@ import {
   type Scope,
 } from '$lib/metrics'
 import { asShape, buildMetricLabel } from '$lib/plots/shared'
+import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
 import type {
   CorrelationCell,
   CorrelationPoint,
@@ -42,19 +42,28 @@ export function getMetricCorrelationData(
   if (!meta) return emptyResult(settings)
 
   // Each participant's own window; one without (an event the trial lacks) is left out, and said.
-  const { participantIds, windows, leftOut } = resolveWindows(
+  const windows = resolveRanges(
     engine,
     settings.stimulusId,
     getParticipantsIds(engine, settings, settings.stimulusId),
     timeRangeOf(settings)
   )
+  const { participantIds, leftOut } = windows
 
   const { metrics, instances } = resolveMetrics(
     settings.metricInstanceIds,
     meta.metricInstances,
-    engine.capabilities
+    engine.studyBits
   )
   if (metrics.length < 2) return emptyResult(settings, true)
+  // A metric the shown AOIs refuse on the stimulus (they share fixations, or
+  // when one is visible is not known): every cell of its row and column would
+  // fail, so the plot does.
+  const { stimulusId, aoiSelectionId } = settings
+  for (const inst of instances) {
+    const refusal = refusalOf(engine, inst, stimulusId, aoiSelectionId)
+    if (refusal) return { ...emptyResult(settings), refusal }
+  }
   if (participantIds.length === 0) return emptyResult(settings)
 
   const vectors: MetricVector[] = metrics.map(m => ({
@@ -68,7 +77,7 @@ export function getMetricCorrelationData(
       engine,
       stimulusId: settings.stimulusId,
       participantId: pid,
-      ...windows[p],
+      spans: spansAt(windows, p),
       aoiSelectionId: settings.aoiSelectionId,
     }
     const results = queryBatch(instances, pScope)
@@ -101,7 +110,7 @@ export function getMetricCorrelationData(
 function resolveMetrics(
   enabledIds: readonly string[],
   workspaceInstances: readonly MetricInstance[] | undefined,
-  capabilities: DataCapabilities
+  bits: number
 ): { metrics: MetricDescriptor[]; instances: MetricInstance[] } {
   const library: readonly MetricInstance[] = workspaceInstances ?? []
   const enabledSet = new Set(enabledIds)
@@ -117,7 +126,7 @@ function resolveMetrics(
     // an instance invalidated after save — e.g. an aggregate-aoi extreme its
     // metric no longer names — must not silently compute here while being
     // hidden everywhere else.
-    if (!instanceMatchesContract(inst, METRIC_CORRELATION_CONTRACT, capabilities)) continue
+    if (!instanceMatchesContract(inst, METRIC_CORRELATION_CONTRACT, bits)) continue
     // Correlation rows/cols must self-distinguish: name + derived qualifiers (so
     // two variants of one base metric don't collide). Unit is shown on the
     // diagonal, not here — hence `unit: false`.

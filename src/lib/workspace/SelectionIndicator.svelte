@@ -4,12 +4,12 @@
   import { useTooltipAction } from '$lib/tooltip'
   import { gridBoundsOf } from './grid/pixels'
   import type { GridConfig } from './grid/types'
-  import type { WorkspaceCamera } from './camera.svelte'
+  import type { Camera } from '$lib/shared/camera/camera.svelte'
 
   interface Props {
     // The workspace frame the camera looks through.
     frame: HTMLElement | null
-    camera: WorkspaceCamera
+    camera: Camera
     gridConfig: GridConfig
   }
 

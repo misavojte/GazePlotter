@@ -22,8 +22,10 @@ A transition matrix shows how often gaze moves from one Area of Interest (AOI) t
 - **Rows** (**From AOI**): where gaze typically goes FROM each AOI.
 - **Columns** (**To AOI**): where gaze typically comes TO each AOI.
 - **Diagonal values**: transitions within the same AOI (re-fixations, dwell consistency).
+- **No AOI and Outside the stimulus**: after the AOIs, a row and a column for each [entry](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position) the metric keeps. Its **Fixations in no AOI** decides: *Keep* has both (Outside the stimulus only where it can occur), *Skip Outside the stimulus* only No AOI, *Skip* neither. On a compact axis, where AOIs are numbered, No AOI is marked `Ø` and Outside the stimulus `+`; pointing at the mark names it.
 - **Empty cells**: transitions that rarely or never occur.
 - **Cells**: shaded by the metric value and labeled with it. The color bar under the matrix names the metric and its range; values outside the range take the **Out of bounds** colors.
+- **One AOI per fixation**: each fixation counts as the AOI it stayed in longest (see [Transitions](/docs/metrics/transitions)). Where two shown AOIs share a fixation on the stimulus, for example "Legend and Visualization share 6 fixations. This plot needs one AOI per fixation.", the matrix is not drawn; the message offers a saved AOI selection without the overlap, or separate plots with a selection.
 
 ## Add a Transition Matrix
 
@@ -43,8 +45,9 @@ Choose the stimulus to analyze. Each stimulus contains its own set of Areas of I
 
 ### Participants
 Filter the eye-tracking data by a participant selection.
-- **Participant selection**: *All* or a saved participant selection. **Hide participants without data** leaves out those with no recording on the stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, merge, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+- **Included**: *All* or a saved participant selection.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric
 Configure the quantitative transition metric displayed in the matrix cells. For transitions, Markov probability models (`P^k`), and visit collapsing, see [AOI Transitions & Markov Metrics](/docs/metrics/transitions).
@@ -68,21 +71,19 @@ Configure cell scaling, colors, and outlier rendering.
   - *Above max*: Choose color (default is gray) and toggle *Show text* labels for cell values above maximum. Shown while Max is set (not 0/Auto).
 
 ### Time range
-Filter the temporal range from which transitions are calculated.
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from an occurrence of that event in each participant's trial, so every participant gets their own window, for example from *Task start* to *Response*. With an event, a second row picks the occurrence (*First*, *2nd*, …, *Last*) and its point (*Onset*, or *Offset* for an event with a duration). The end counts only occurrences after the start: *Task start → Response* ends at the first Response after the task began, *GIS visible → End of GIS visible* (**End at** offers *End of* an event with a duration that starts the range) is exactly while it was visible and reads *t ∈ GIS visible* (one occurrence, onset to offset), and *Task start → Task start* with an end offset of 2000 is two seconds from the same occurrence. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. Latency metrics (time to first fixation, eye movement, or event) count from the start of the range.
+Filter the part of each recording transitions are counted in.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
 
 ### Areas of Interest
 Filters which Areas of Interest (AOIs) are rendered as rows and columns in the matrix.
-- **AOI selection**: A dropdown containing *All* and saved AOI selections; AOIs outside the picked selection count as no-AOI in this plot.
-- **Hide No AOI data**: Drops the No AOI row and column, so only transitions between named AOIs are shown.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, merges, and selections.
+- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
+  - **AOIs only**: Hides the No AOI and Outside the stimulus rows and columns, so only transitions between named AOIs are shown. No value changes. A metric that keeps fixations in no AOI still counts them, so the rows of a probability or share need not sum to 100 %; the color bar title then adds *AOIs only*, and the **Metric** section notes *Hidden only: the values still count fixations in no AOI. To leave them out of the values, set Fixations in no AOI to Skip in the metric.*
+- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
 
 ### Export
 Located at the bottom of the Pane:
 - **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the transition matrix as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection, time range, AOI selection and **Hide No AOI data** setting.
+- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection, time range, AOI selection and **AOIs only** setting.
 
 ## Interactivity
 

@@ -1,16 +1,20 @@
 /** The `saveFile` embedding option. `fileName` arrives with the extension
- *  applied; `extension` is separate for save-dialog filters. */
+ *  applied; `extension` is separate for save-dialog filters. Resolves false
+ *  when nothing was written (the user cancelled the host's save dialog):
+ *  nothing then counts as saved or exported. */
 export type SaveFile = (
   content: string | Blob,
   fileName: string,
   extension: string
-) => void
+) => Promise<boolean>
 
 /** A file the user chose to save the workspace into; written many times. */
 export type SaveTarget = {
   readonly name: string
-  /** Replaces the file's contents (atomically where the platform can). */
-  write(content: Blob): Promise<void>
+  /** Replaces the file's contents (atomically where the platform can);
+   *  false when nothing was written (a dialog the platform showed was
+   *  cancelled). */
+  write(content: Blob): Promise<boolean>
   /** The file as it is now, to re-read lazily referenced bytes and detect
    *  changes made elsewhere; null where the platform cannot read it back. */
   read(): Promise<File | null>
@@ -67,6 +71,7 @@ export function browserPickSaveTarget(): PickSaveTarget | null {
           throw error
         }
         await writable.close()
+        return true
       },
       read: () => handle.getFile(),
     }
@@ -74,9 +79,10 @@ export function browserPickSaveTarget(): PickSaveTarget | null {
 }
 
 /**
- * Web default for `saveFile`: an anchor + blob browser download.
+ * Web default for `saveFile`: an anchor + blob browser download. The browser
+ * says nothing back, so a started download counts as written.
  */
-export const triggerDownload: SaveFile = (content, fileName, extension) => {
+export const triggerDownload: SaveFile = async (content, fileName, extension) => {
   const finalFileName = fileName.endsWith(extension)
     ? fileName
     : fileName + extension
@@ -96,4 +102,5 @@ export const triggerDownload: SaveFile = (content, fileName, extension) => {
 
   // Clean up
   setTimeout(() => URL.revokeObjectURL(url), 100)
+  return true
 }

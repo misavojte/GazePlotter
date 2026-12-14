@@ -4,10 +4,8 @@ import { paletteScale } from '$lib/color/scale'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
 import type { TransitionMatrixPlotSettings } from './types'
-import { getAois } from '$lib/data/engine'
 // Called at definition time: import the modules, not the barrel.
-import { reconcileStimulusScopedHighlights } from '$lib/plots/shared/highlightReconcile'
-import { prefixedHighlights } from '$lib/plots/shared/highlightLink'
+import { aoiLayerHighlights, reconcileHighlights } from '$lib/plots/shared/highlightReconcile'
 
 export const transitionMatrixDefinition = definePlot<
   'transitionMatrix',
@@ -21,6 +19,7 @@ export const transitionMatrixDefinition = definePlot<
   keywords: 'transitions Markov AOI pairs',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participants',
     'metric',
     {
@@ -39,21 +38,15 @@ export const transitionMatrixDefinition = definePlot<
         },
         ...outOfBoundsFields(),
       ],
-      summary: () => 'Matrix',
     },
-    'timelineRange',
     'aoi',
   ],
   view: {
     deriveView: deriveTransitionMatrixView,
     viewOnly: { settings: ['highlights'], input: s => ({ highlights: s.highlights ?? [] }) },
   },
-  // Highlights are bare AOI ids, as in the AOI Timeline; No AOI is -1.
-  highlights: prefixedHighlights({ aoi: '', noAoi: '-1' }),
-  onCommand: reconcileStimulusScopedHighlights<TransitionMatrixPlotSettings>(
-    () => true,
-    (engine, s) => [...getAois(engine, s.stimulusId).map(a => String(a.id)), '-1']
-  ),
+  highlights: ['aoi'],
+  onCommand: reconcileHighlights<TransitionMatrixPlotSettings>((engine, s) => aoiLayerHighlights(engine, s.stimulusId)),
   // Matrices sharing metric, color scale and grid size share the largest data
   // max while their color range is default.
   sync: [
@@ -77,7 +70,7 @@ export const transitionMatrixDefinition = definePlot<
     colorScale: paletteScale('blues'),
     hideNoAoi: false,
   }),
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   consumesMetrics: {
     outputShape: 'aoi-pair-matrix',
     windowing: 'forbidden',

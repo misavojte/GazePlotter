@@ -162,7 +162,7 @@ describe('CSV Deserializer - Spatial coordinates', () => {
     expect(outputs[1].spatial).toEqual({ x: 300, y: 400 })
   })
 
-  test('uses null spatial when X/Y columns exist but row lacks valid pair', () => {
+  test('gives no point when X/Y columns exist but the row lacks a valid pair', () => {
     const raw = `Time,Participant,Stimulus,AOI,X,Y
 0,P1,S1,A1,,
 1,P1,S1,A2,300,400`
@@ -174,7 +174,7 @@ describe('CSV Deserializer - Spatial coordinates', () => {
     processRows(rows.slice(1), { finalize: true })
 
     expect(outputs).toHaveLength(2)
-    expect(outputs[0].spatial).toBeNull()
+    expect(outputs[0].spatial).toBeUndefined()
     expect(outputs[1].spatial).toEqual({ x: 300, y: 400 })
   })
 })

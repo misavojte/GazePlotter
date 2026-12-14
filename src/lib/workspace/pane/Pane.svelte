@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { setContext } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { plotRegistry, getPlotDisplayName } from '$lib/plots/registry'
   import PaneHeader from './PaneHeader.svelte'
@@ -7,34 +6,39 @@
   import PaneSectionList from './PaneSectionList.svelte'
   import BulkPaneSettings from './BulkPaneSettings.svelte'
   import { setPaneEditItems } from './paneEditItems'
-  import {
-    PANE_ACCORDION_KEY,
-    readOpenStates,
-    rememberOpenStates,
-    type PaneAccordion,
-  } from './accordion'
-  import { PANE_TRANSITION, slideFlex } from './transition'
+  import { PANE_WIDTH, slideFromRight } from './transition'
+  import { untrack } from 'svelte'
+  import type { Camera } from '$lib/shared/camera/camera.svelte'
+  import { gridBoundsOf } from '../grid/pixels'
   import { responsive } from '../responsive.svelte'
   import { isTextEntryTarget } from '../keys'
   import { useContextMenu } from '$lib/context-menu'
+  import Copy from 'lucide-svelte/icons/copy'
+  import Trash2 from 'lucide-svelte/icons/trash-2'
+  import { useTooltipAction } from '$lib/tooltip'
+  import { DELETE_KEY_LABEL, withShortcut } from '../keys'
+  import { commitGridItemsRemoval, duplicateGridItems } from '../grid/itemCommands'
+
+  interface Props {
+    /** The field's camera: an opened pane pans what it edits out from under itself. */
+    camera: Camera
+  }
+
+  const { camera }: Props = $props()
 
   const contextMenuState = useContextMenu()
 
-  // Shared open states for every PaneSection inside this Pane, remembered in
-  // this browser. Opening or closing one section does not affect the others.
-  const accordion = $state<PaneAccordion>({ openStates: readOpenStates() })
-  setContext(PANE_ACCORDION_KEY, accordion)
-  $effect(() => rememberOpenStates($state.snapshot(accordion.openStates)))
-
-  // Export is not a setting: it lives in the header's Export tab and the plot's
+  // Export is not a setting: it lives on the Export step and in the plot's
   // right-click menu, so the pane holds settings only.
-  const { grid, modalState } = getGazePlotterSession()
+  const { grid, modalState, workspace } = getGazePlotterSession()
+  const tooltipAction = useTooltipAction()
+
 
   // Pane/sheet visibility is driven by paneOpenId (explicitly opened by a
-  // click on desktop or by the mobile FAB). Selection alone no longer
-  // implies the pane is open — that decoupling is what enables the
-  // two-step mobile flow while leaving desktop behavior unchanged (the
-  // click handler sets both state fields together on desktop).
+  // click on desktop or by the mobile FAB). Selection alone never
+  // implies the pane is open, which makes the two-step mobile flow
+  // possible (the click handler sets both state fields together on
+  // desktop).
   const paneItem = $derived(
     grid.paneOpenId === null
       ? null
@@ -57,7 +61,26 @@
   // selected plot for bulk editing, instead of one plot's full settings.
   // `selectedCount` is the single source — single vs bulk is just cardinality.
   const isBulk = $derived(grid.selectedCount > 1)
+
+  // The selection's verbs live with its settings: the pane header acts on
+  // what the pane edits, one plot or all selected.
+  const editedIds = $derived(grid.selectedCount > 1 ? [...grid.selectedItemIds] : paneItem ? [paneItem.id] : [])
+  const duplicate = () => duplicateGridItems(workspace, grid, editedIds, !responsive.isMobile)
+  const remove = () => commitGridItemsRemoval(workspace, grid.items, editedIds)
   const bulkTitle = $derived(`${grid.selectedCount} plots selected`)
+
+  // The pane lies over the field's right edge, as a map's panel does: when
+  // it opens on plots it would cover, the field pans just enough to show
+  // them beside it, at the same zoom. A new edited set pans again; a plot
+  // dragged while the pane is open never does.
+  function uncoverEdited(): void {
+    const ids = editedIds
+    untrack(() => {
+      const items = grid.items.filter(item => ids.includes(item.id))
+      const bounds = gridBoundsOf(items, grid.config)
+      if (bounds) camera.uncover(bounds)
+    })
+  }
   const desktopAriaLabel = $derived(
     isBulk ? 'Bulk plot settings' : `${title} settings`
   )
@@ -107,7 +130,28 @@
 {#snippet desktopBody()}
   <!-- Keyed: a single/bulk switch remounts the body, resetting its scroll. -->
   {#key isBulk}
-    <PaneHeader title={isBulk ? bulkTitle : title} onClose={close} />
+    <PaneHeader title={isBulk ? bulkTitle : title} onClose={close}>
+      {#snippet end()}
+        <button
+          type="button"
+          class="verb"
+          onclick={duplicate}
+          use:tooltipAction={{ content: withShortcut('Duplicate', 'duplicate'), position: 'bottom' }}
+        >
+          <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
+          Duplicate
+        </button>
+        <button
+          type="button"
+          class="verb icon remove"
+          onclick={remove}
+          aria-label={isBulk ? `Remove ${grid.selectedCount} plots` : 'Remove plot'}
+          use:tooltipAction={{ content: `Remove (${DELETE_KEY_LABEL})`, position: 'bottom' }}
+        >
+          <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      {/snippet}
+    </PaneHeader>
     <div class="body">
       {#if isBulk}
         <BulkPaneSettings items={grid.selectedItems} />
@@ -125,19 +169,15 @@
     </PaneSheet>
   {/if}
 {:else if isBulk || (paneItem && paneSections.length)}
-  <!-- Desktop side pane. Conditionally mounted with `slideFlex` on the
-       x axis. We animate both `width` AND `flex-basis` — the built-in
-       `slide` only animates width, which is silently ignored by a flex
-       item whose container sets `flex: 0 0 <size>` (the fixed basis
-       wins over width in the flex algorithm, so nothing visually moves). -->
+  <!-- Desktop side pane, over the field's right edge: opening it never
+       resizes the field, so the plots hold still. -->
   <aside
     class="pane"
+    data-panel
     aria-label={desktopAriaLabel}
-    transition:slideFlex={{
-      axis: 'x',
-      duration: PANE_TRANSITION.duration,
-      easing: PANE_TRANSITION.easing,
-    }}
+    style:--pane-width="{PANE_WIDTH}px"
+    {@attach uncoverEdited}
+    transition:slideFromRight
   >
     <div class="pane-content">
       {@render desktopBody()}
@@ -147,17 +187,15 @@
 
 <style>
   .pane {
-    --pane-width: 400px;
-    flex: 0 0 var(--pane-width);
-    /* A flex item never narrower than its content's min-content would grow
-       with a long nowrap text (a section summary naming two long events);
-       0 keeps the pane at its width, and its content truncates instead. */
-    min-width: 0;
-    align-self: stretch;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--pane-width);
     background-color: var(--c-white);
-    z-index: 2;
+    z-index: 3;
+    box-shadow: -1px 0 0 var(--c-border-overlay), -8px 0 24px color-mix(in srgb, var(--c-black) 6%, transparent);
     box-sizing: border-box;
-    border-left: 1px solid var(--c-border-overlay);
     transition: background-color var(--transition-slow) ease;
   }
 
@@ -168,10 +206,6 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    /* Keep content at natural width so the animated outer container clips
-       it rather than squishing it — gives a true slide feel. The pane's
-       width less its 1px left border. */
-    min-width: calc(var(--pane-width) - 1px);
   }
 
   .body {
@@ -180,6 +214,45 @@
     overflow-y: auto;
   }
 
-  /* Form-control compactness is opt-in per control via the `compact` prop,
-     passed explicitly by the pane sections. No `:global()` overrides. */
+  /* The header's verbs: quiet until hovered, the shared state layer. */
+  .verb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px 0 8px;
+    border: 0;
+    border-radius: var(--rounded-md);
+    background: none;
+    color: var(--c-black);
+    font: inherit;
+    font-size: var(--text-md);
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast) ease,
+      color var(--transition-fast) ease;
+  }
+
+  .verb.icon {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    color: var(--c-darkgrey);
+  }
+
+  .verb:hover,
+  .verb:focus-visible {
+    background: var(--c-lightgrey);
+  }
+
+  .verb.remove:hover {
+    color: var(--c-error);
+    background: color-mix(in srgb, var(--c-error) 8%, transparent);
+  }
+
+  .verb:focus-visible {
+    outline: 2px solid var(--c-info);
+    outline-offset: -2px;
+  }
 </style>

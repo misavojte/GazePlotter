@@ -3,15 +3,26 @@
  * host: resolve the chrome into a frame the way the harness does, build a scene,
  * then hit-test, key and draw it into a recording context.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { aoiStreamKit } from '$lib/plots/aoi-stream/core/kit'
-import { isAutoTimeline, type AoiStreamInput } from '$lib/plots/aoi-stream/core/view'
+import { computeMTop } from '$lib/plots/aoi-stream/core/ridgeline'
+import { deriveAoiStreamView, isAutoTimeline, type AoiStreamInput, type AoiStreamView } from '$lib/plots/aoi-stream/core/view'
+import { aoiStreamPlotDefinition } from '$lib/plots/aoi-stream/definition'
+import { syncChannel, syncKey, type SyncKind, type SyncValues } from '$lib/plots/shared/plotSync.svelte'
+import type { PlotSyncContext, PlotSyncSpecOf } from '$lib/plots/definePlot'
+import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { ingest } from '$lib/data/ingest/ingest'
 import type { AoiStreamPlotResult, AoiStreamPlotSettings } from '$lib/plots/aoi-stream/types'
 import type { PlotActions, SceneContext } from '$lib/plots/shared/kit'
 import { NO_CURSOR } from '$lib/plots/shared/cursorMarks'
 import { resolveFrameLayout, type PlotFrame } from '$lib/plots/shared/frame'
 import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { recordingContext } from './helpers/canvasRecorder'
+import { highlightRef } from '$lib/data/highlightRef'
+
+const aoi = (id: number) => highlightRef('aoi', id)
 
 const kit = aoiStreamKit
 
@@ -35,6 +46,8 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
       color: ['#ff0000', '#00ff00', '#0000ff', '#ff00ff', '#00ffff', '#ffff00'][i % 6],
       values: Float32Array.from(row),
     })),
+    entries: [],
+    listed: new Set(),
     timeline: timelineDomain(0, binCount * 100),
     binCount,
     windowSize: 100,
@@ -43,10 +56,11 @@ function result(values: number[][], over: Partial<AoiStreamPlotResult> = {}): Ao
     participants: 3,
     maxTotal,
     maxValue,
+    topPeak: Math.max(0, ...(values[0] ?? [])),
     yAxisLabel: 'Dwell time / ms',
     unit: 'ms',
-    windowLabel: '100 ms window',
-    timeAxisTitle: 'Elapsed time / ms (100 ms window)',
+    windowLabel: '100 ms bins',
+    timeAxisTitle: 'Elapsed time / ms (100 ms bins)',
     ...over,
   }
 }
@@ -103,7 +117,7 @@ function actsOf({ scene, frame }: { scene: Scene; frame: PlotFrame }, i: AoiStre
     frame: () => frame,
     settings: () => ({}) as AoiStreamPlotSettings,
     publish: vi.fn(),
-    toggle: vi.fn(),
+    toggleHighlight: vi.fn(),
     draft: vi.fn(),
     commit: vi.fn(),
   } satisfies PlotActions<AoiStreamInput, Scene, AoiStreamPlotSettings>
@@ -111,7 +125,7 @@ function actsOf({ scene, frame }: { scene: Scene; frame: PlotFrame }, i: AoiStre
 
 describe('AOI Timeline kit', () => {
   it('paints the missing-metric placeholder from the chrome', () => {
-    const chrome = kit.chrome!(input({}, { data: result([], { noMetric: true }) }), { width: 400, height: 300, margin: 0 })
+    const chrome = kit.chrome!(input({}, { data: result([], { refusal: 'Select a metric in Plot Settings > Metric' }) }), { width: 400, height: 300, margin: 0 })
     expect(chrome.placeholder).toBeTruthy()
     expect(kit.chrome!(input(), { width: 400, height: 300, margin: 0 }).placeholder).toBeNull()
   })
@@ -138,7 +152,7 @@ describe('AOI Timeline kit', () => {
     expect(heat.legendHeight).toBe(0)
     // Auto max: the colorbar ends at the data max, like the cells.
     expect(heat.gradientLegend?.effectiveMaxValue).toBe(40)
-    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms (100 ms window)')
+    expect(heat.axes?.bottom?.title).toBe('Elapsed time / ms (100 ms bins)')
   })
 
   it('spans the stream across the frame and reuses its buffers across sizes', () => {
@@ -155,7 +169,7 @@ describe('AOI Timeline kit', () => {
   })
 
   it('dims every series but the highlighted ones', () => {
-    const { scene } = sceneOf(input({}, { highlights: ['2'] }))
+    const { scene } = sceneOf(input({}, { highlights: [aoi(2)] }))
     expect(scene.coords!.seriesPaint.map(p => p.isDimmed)).toEqual([true, false, true])
     expect(sceneOf(input()).scene.coords!.seriesPaint.every(p => !p.isDimmed)).toBe(true)
   })
@@ -176,20 +190,19 @@ describe('AOI Timeline kit', () => {
     const short = sceneOf(input({ alignment: 'ridgeline' }, { data: result(many) }), 600, 200)
     const steps = kit.fit!(short.scene, short.ctx)
     expect(typeof steps === 'object' && steps?.steps).toContain(
-      'Merge some AOIs in Plot Settings > Areas of Interest'
+      'Join some AOIs in Prepare'
     )
     const flat = sceneOf(input(), 600, 90)
     expect(kit.fit!(flat.scene, flat.ctx)).not.toBeNull()
   })
 
-  it('hit-tests a bin into its window, bin and AOI values', () => {
+  it('hit-tests a bin into its span, number and AOI values', () => {
     const many = input({}, { data: result([[1], [2], [3], [4], [5], [6.5]]) })
     const { scene, frame } = sceneOf(many)
     const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, many)
     expect(hit?.data).toEqual({ kind: 'bin', binIndex: 0, x: frame.x + 5 })
     expect(hit?.content).toEqual([
-      { key: 'Window', value: '0 to 100 ms' },
-      { key: 'Bin', value: '1 of 1' },
+      { key: 'Bin', value: '0 to 100 ms (1 of 1)' },
       { key: 'AOI 6', value: '6.5 ms' },
       { key: 'AOI 5', value: '5 ms' },
       { key: 'AOI 4', value: '4 ms' },
@@ -207,7 +220,7 @@ describe('AOI Timeline kit', () => {
     const i = input({}, { data: result([[123.4], [1.26], [0.04]]) })
     const { scene, frame } = sceneOf(i)
     const hit = kit.hit!(scene, frame.x + 5, frame.y + 5, frame, i)
-    expect(hit?.content.slice(2)).toEqual([
+    expect(hit?.content.slice(1)).toEqual([
       { key: 'AOI 1', value: '123 ms' },
       { key: 'AOI 2', value: '1.3 ms' },
       { key: 'AOI 3', value: '0.04 ms' },
@@ -244,15 +257,15 @@ describe('AOI Timeline kit', () => {
     const act = actsOf(built, i)
     const item = kit.legend!.geometry(built.scene)!.items[1]
     kit.click!({ kind: 'legend', item }, act)
-    expect(act.toggle).toHaveBeenCalledWith('highlights', '2')
+    expect(act.toggleHighlight).toHaveBeenCalledWith(aoi(2))
     kit.click!({ kind: 'bin', binIndex: 0, x: 0 }, act)
-    expect(act.toggle).toHaveBeenCalledTimes(1)
+    expect(act.toggleHighlight).toHaveBeenCalledTimes(1)
   })
 
   it.each(['stream', 'distribution', 'ridgeline', 'heatmap'] as const)(
     'draws the %s alignment, its chrome and overlay',
     alignment => {
-      const i = input({ alignment }, { highlights: ['1'] })
+      const i = input({ alignment }, { highlights: [aoi(1)] })
       const { scene, frame } = sceneOf(i)
       const rec = recordingContext()
       kit.draw(rec.ctx, scene, frame)
@@ -278,5 +291,155 @@ describe('AOI Timeline view', () => {
     // A start alone keeps the max auto.
     expect(isAutoTimeline(s({ timelineStart: 100 }))).toBe(true)
     expect(isAutoTimeline(s({ timelineEnd: 300 }))).toBe(false)
+  })
+})
+
+type SyncedPlot = { settings: AoiStreamPlotSettings; item: { type: string; w: number; h: number } }
+type Spec<K extends SyncKind> = PlotSyncSpecOf<AoiStreamPlotSettings, AoiStreamView, K>
+
+/**
+ * The screen host's sync (plotHost + useSynced) over `plots` side by side:
+ * settings channels land before deriving, input channels over the view after,
+ * a group value only where it differs from the plot's own. Offers read the
+ * plot's own settings, as on screen.
+ */
+function synced(engine: DataEngine, plots: SyncedPlot[]): { view: AoiStreamView; input: AoiStreamInput }[] {
+  const settings = plots.map(p => p.settings)
+  const views: (AoiStreamView | null)[] = plots.map(() => null)
+  const inputs: AoiStreamInput[] = []
+  const ctx = (i: number): PlotSyncContext<AoiStreamPlotSettings, AoiStreamView> => ({
+    settings: plots[i].settings,
+    view: views[i],
+    item: plots[i].item,
+    engine,
+  })
+  const run = <K extends SyncKind>(spec: Spec<K>, kind: K, stage: 'settings' | 'input') => {
+    if (stage === 'settings' ? !spec.settings : !spec.input) return
+    const channel = syncChannel(kind)
+    const offers = plots.map((_, i) => spec.offer(ctx(i)))
+    offers.forEach((o, i) => o && channel.set(i, { key: syncKey(o.key), value: o.own }))
+    offers.forEach((o, i) => {
+      if (!o) return
+      const group: SyncValues[K] = channel.fold(syncKey(o.key), o.own)
+      if (group === o.own) return
+      const view = views[i]
+      if (stage === 'settings' && spec.settings) settings[i] = spec.settings(settings[i], group)
+      if (stage === 'input' && spec.input && view) Object.assign(inputs[i], spec.input(view, group))
+    })
+  }
+  const each = (stage: 'settings' | 'input') => {
+    for (const spec of aoiStreamPlotDefinition.sync ?? []) {
+      if (spec.combine === 'union') run(spec, 'union', stage)
+      else run(spec, 'max', stage)
+    }
+  }
+  each('settings')
+  plots.forEach((p, i) => {
+    const view = deriveAoiStreamView(engine, settings[i], { itemWidth: p.item.w, itemHeight: p.item.h })
+    views[i] = view
+    inputs[i] = { ...view.input }
+  })
+  each('input')
+  return views.map((view, i) => {
+    if (!view) throw new Error('every plot derives a view')
+    return { view, input: inputs[i] }
+  })
+}
+
+describe('AOI Timeline value-scale sync on the demo study', () => {
+  let demo: DataEngine
+  const yarbus: number[] = []
+  beforeAll(async () => {
+    const name = 'demo.gazeplotter'
+    const file = new File([await readFile(resolve(__dirname, '../static/data', name))], name)
+    demo = (await ingest([file], { prompts: {} })).engine
+    const names = demo.metadata?.stimuli.itemName ?? []
+    for (const stimulus of ['Yarbus Free viewing', 'Yarbus Estimate ages', 'Yarbus Remember clothes']) {
+      yarbus.push(names.indexOf(stimulus))
+    }
+  }, 60_000)
+
+  const ITEM = { type: 'aoiStreamPlot', w: 20, h: 10 }
+  /** The owner's case: the three Yarbus tasks side by side, All participants, same width, auto timeline. */
+  const plotsOf = (over: (i: number) => Partial<AoiStreamPlotSettings>): SyncedPlot[] =>
+    yarbus.map((stimulusId, i) => ({
+      settings: { ...aoiStreamPlotDefinition.getDefaultSettings({ stimulusId }), ...over(i) },
+      item: ITEM,
+    }))
+  const own = (plots: SyncedPlot[]) =>
+    plots.map(p => deriveAoiStreamView(demo, p.settings, { itemWidth: p.item.w, itemHeight: p.item.h }).input)
+
+  it('Yarbus Free viewing draws Outside the stimulus with time, alone and in a synced group', () => {
+    const plots = plotsOf(() => ({ alignment: 'ridgeline' }))
+    const outsideOf = (i: AoiStreamInput) => i.data.series.find(r => r.id === -2)
+    const legendOf = (i: AoiStreamInput) => sceneOf(i).chrome.legendItems.map(l => l.identifier)
+    for (const input of [own(plots)[0], synced(demo, plots)[0].input]) {
+      const outside = outsideOf(input)
+      expect(outside?.label).toBe('Outside the stimulus')
+      expect(Math.max(...(outside?.values ?? []))).toBeGreaterThan(0)
+      expect(legendOf(input)).toContain(aoi(-2))
+    }
+  })
+
+  it('ridgelines with different own maxima and entries share the scale, the rows and every baseline', () => {
+    const plots = plotsOf(() => ({ alignment: 'ridgeline' }))
+    // What each plot draws alone (and what export draws): its own scale and rows.
+    const alone = own(plots)
+    expect(yarbus.every(s => s >= 0)).toBe(true)
+    expect(new Set(alone.map(i => i.data.maxValue)).size).toBe(3)
+    expect(new Set(alone.map(i => i.data.series.length)).size).toBeGreaterThan(1)
+    const aloneStrips = alone.map(i => sceneOf(i, 500, 600).scene.coords?.seriesPaint.map(p => p.stripBottom))
+    expect(aloneStrips[2]).not.toEqual(aloneStrips[0])
+
+    const scenes = synced(demo, plots).map(({ input }) => sceneOf(input, 500, 600))
+    const [first, ...rest] = scenes
+    const { scale } = first.chrome
+    expect(scale.max).toBe(Math.max(...alone.map(i => i.data.maxValue)))
+    expect(scale.topPeak).toBe(Math.max(...alone.map(i => i.data.topPeak)))
+    for (const s of rest) {
+      expect(s.chrome.scale).toEqual(scale)
+      expect(computeMTop(s.chrome.scale.topPeak, s.chrome.scale.max)).toBe(computeMTop(scale.topPeak, scale.max))
+      expect(s.scene.data.series.map(r => r.id)).toEqual(first.scene.data.series.map(r => r.id))
+      expect(s.frame).toEqual(first.frame)
+      expect(s.chrome.axes?.left?.reserve).toEqual(first.chrome.axes?.left?.reserve)
+      expect(s.scene.coords?.ridgeUnitPx).toBe(first.scene.coords?.ridgeUnitPx)
+      expect(s.scene.coords?.seriesPaint.map(p => p.stripBottom)).toEqual(
+        first.scene.coords?.seriesPaint.map(p => p.stripBottom)
+      )
+    }
+  })
+
+  it('a plot of another measure keeps its own scale', () => {
+    const plots = plotsOf(i => ({ alignment: 'ridgeline', ...(i === 1 ? { metricInstanceIds: ['relativeTime-aoi-windowed-500'] } : {}) }))
+    const alone = own(plots)
+    const out = synced(demo, plots)
+    expect(out[1].input.groupMax).toBeUndefined()
+    const max = Math.max(alone[0].data.maxValue, alone[2].data.maxValue)
+    expect([out[0], out[2]].map(p => p.input.groupMax ?? p.input.data.maxValue)).toEqual([max, max])
+  })
+
+  it('heatmaps share their auto max; a set range opts that plot out', () => {
+    const ranges: [number, number][] = []
+    ranges[yarbus[2]] = [0, 500]
+    const plots = plotsOf(i => ({ alignment: 'heatmap', ...(i === 2 ? { stimuliColorValueRanges: ranges } : {}) }))
+    const alone = own(plots)
+    const out = synced(demo, plots)
+    expect(out[2].view.meta).toBeUndefined()
+    expect(out[2].input.groupMax).toBeUndefined()
+    const max = Math.max(alone[0].data.maxValue, alone[1].data.maxValue)
+    const effectiveMax = (i: AoiStreamInput) => sceneOf(i).chrome.gradientLegend?.effectiveMaxValue
+    expect(out.map(p => effectiveMax(p.input))).toEqual([max, max, 500])
+  })
+
+  it.each(['stream', 'distribution'] as const)('%s plots share their stacked axis max', alignment => {
+    const plots = plotsOf(() => ({ alignment }))
+    const alone = own(plots)
+    expect(alone.every(i => i.data.refusal === undefined)).toBe(true)
+    const max = Math.max(...alone.map(i => i.data.maxTotal))
+    const scenes = synced(demo, plots).map(p => sceneOf(p.input))
+    expect(scenes.map(s => s.chrome.scale.max)).toEqual([max, max, max])
+    const labels = scenes.map(s => s.chrome.axes?.left?.ticksFor?.(300).labels)
+    expect(labels[1]).toEqual(labels[0])
+    expect(labels[2]).toEqual(labels[0])
   })
 })

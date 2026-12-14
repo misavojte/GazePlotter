@@ -1,38 +1,41 @@
 /**
- * Shared engine-stub fixture for tests that drive metrics/plots/selectors
- * against a synthetic binary reader. ONE place owns the metadata SHAPE, so a
- * metadata-schema change (e.g. a segment-stride or field change) is an edit
- * here instead of in ~26 hand-rolled per-file stubs.
+ * Shared engine fixture for tests that drive metrics/plots/selectors over
+ * nested test rows. ONE place owns the dataset SHAPE, so a schema change is
+ * an edit here instead of in ~26 hand-rolled per-file fixtures.
+ *
+ * The engine is a real `DataEngine`: the rows become evidence (one `cell`
+ * recording per stimulus and participant, labels as given spans), and the
+ * hit index resolves them through the catalog as the app does.
  *
  * Every option defaults to the most common fixture value; a test overrides
- * only what its pin is about. `aoiMapping: 'group'` wires a REAL
- * AoiGroupReader (displayed-name merge, structural/appearance versions) — the
- * default is the identity mapping most metric tests used.
+ * only what its pin is about.
  */
-import { createReaderFromJson } from '../../src/lib/data/binary/converters'
+import { aoisFromRows } from './aoiTable'
+import { evidenceOf } from './evidenceFixtures'
 import { createDefaultMetricInstances, type MetricInstance } from '../../src/lib/metrics/instances'
 import type { Projection } from '../../src/lib/metrics/core/projection'
-import { AoiGroupReader } from '../../src/lib/data/binary/reader.aoiGroup'
-import { EventBufferReader } from '../../src/lib/data/binary/reader.event'
-import type { DataEngine } from '../../src/lib/data/engine/dataEngine.svelte'
+import { channelsOfRows, tableOfRows } from './libraryTables'
+import { DataEngine } from '../../src/lib/data/engine/dataEngine.svelte'
+import { EventCellsBuilder, cellParticipants } from '../../src/lib/data/events/store'
+import { CAPABILITIES, maskOf } from '../../src/lib/data/capabilities'
 import type { Scope } from '../../src/lib/metrics'
+import { wholeRecording } from '../../src/lib/data/engine/timeRange'
 import type {
-  DataCapabilities,
+  DataType,
   EngineMetadata,
-  EntitySelection,
-  NameSelection,
-  ParticipantsSelection,
+  StoredSelection,
 } from '../../src/lib/data/types'
+import { MediaTable } from '../../src/lib/data/media/table'
 
-/** Every capability on — the fixture for tests that are not about gating. */
-export const ALL_CAPS = { segmented: true, spatial: true, event: true }
+/** Every capability bit on: study bits for tests of the metric filters that are not about the data. */
+export const ALL_BITS = maskOf(CAPABILITIES.map(c => c.key))
 
 export type TestEngineOptions = {
   /** aois.data rows per stimulus: [originalName, displayedName, color]; null = id gap. */
   aoiData?: (string[] | null)[][]
   aoiOrderVector?: number[][]
   /** Named AOI SELECTIONS (name-keyed, per-plot narrowing via aoiSelectionId). */
-  aoiSelections?: NameSelection[]
+  aoiSelections?: StoredSelection<string>[]
   /** [originalName, displayedName] rows. Default: P0..Pn−1 derived from `segments`. */
   participants?: string[][]
   participantsOrderVector?: number[]
@@ -41,46 +44,21 @@ export type TestEngineOptions = {
   stimuliOrderVector?: number[]
   categories?: string[][]
   /** Named eye-movement-type SELECTIONS (id-keyed, per-plot narrowing via categorySelectionId). */
-  categoriesSelections?: EntitySelection[]
-  participantsSelections?: ParticipantsSelection[]
+  categoriesSelections?: StoredSelection<number>[]
+  participantsSelections?: StoredSelection<number>[]
   metricInstances?: EngineMetadata['metricInstances']
-  /** eventData.data channel rows per stimulus: [originalName, displayedName, color?]. */
+  /** Channel rows per stimulus: [originalName, displayedName, color?, 'interval'?] (`channelsOfRows`). */
   eventData?: string[][][]
-  eventOrderVector?: number[][]
   /** Occurrences `[stimulus][channel][participant]` as flat stride-2 [start, duration, ...]. */
   events?: number[][][][]
   /** Named event SELECTIONS (name-keyed, per-plot narrowing via eventSelectionId). */
-  eventsSelections?: NameSelection[]
+  eventsSelections?: StoredSelection<string>[]
   isOrdinalOnly?: boolean
-  capabilities?: DataCapabilities
   noAoiTreatment?: { displayedName: string; color: string }
-  /** 'identity' (default): raw AOI id → itself; getAoiGroupReader() returns
-   *  null; consumers that REQUIRE a group reader then take their
-   *  guarded path (e.g. scanpathEncoding returns '' instead of throwing).
-   *  'group': real AoiGroupReader-backed mapping + getAoiGroupReader(). */
-  aoiMapping?: 'identity' | 'group'
-  /** Per-segment [x, y] (or null) parallel to `segments`; turns the reader's spatial store on. */
+  /** Per-segment [x, y] (or null) parallel to `segments`; turns the gaze point columns on. */
   spatial?: (number[] | null)[][][]
-}
-
-/**
- * The structural slice of DataEngine the tests exercise, `satisfies`-checked
- * against the real member types so the fixture cannot silently diverge from
- * the engine. The final cast in makeTestEngine exists only because DataEngine
- * is a class with private fields (nominal), so no stub is assignable to it.
- */
-type EngineSurface = {
-  metadata: EngineMetadata
-  capabilities: DataCapabilities
-  /** Static mirror of the engine's $derived presence flags (fixture data never
-   *  changes after construction, so no reactivity is needed). */
-  eventsPerStimulus: boolean[]
-  /** Mutable, mirroring DataEngine.eventVersion: bump after getEventReader().load(). */
-  eventVersion: number
-  getReader: () => NonNullable<ReturnType<DataEngine['getReader']>>
-  getEventReader: DataEngine['getEventReader']
-  getAoiMapping: DataEngine['getAoiMapping']
-  getAoiGroupReader: () => AoiGroupReader | null
+  /** What each stimulus showed (`mediaTable`): a valid point off a picture is Outside. */
+  media?: MediaTable
 }
 
 /** Engine over ONE participant's segment rows at stimulus 1 (the common fixture). */
@@ -99,9 +77,12 @@ export function makeMultiParticipantEngine(
   return makeTestEngine([[], perParticipant], options)
 }
 
-/** Scope at stimulus 1, participant 0, full time range; override what the pin is about. */
+/** One span `[start, end)` as a scope's window (`end` open by default). */
+export const span = (start: number, end = Infinity): Float64Array => Float64Array.of(start, end)
+
+/** Scope at stimulus 1, participant 0, the whole trial; override what the pin is about. */
 export function makeScope(engine: DataEngine, over: Partial<Scope> = {}): Scope {
-  return { engine, stimulusId: 1, participantId: 0, timeStart: 0, timeEnd: 0, ...over }
+  return { engine, stimulusId: 1, participantId: 0, spans: wholeRecording(), ...over }
 }
 
 /** A bare instance literal (not createMetricInstance); override what the pin is about. */
@@ -126,10 +107,7 @@ export function aoiTable(
 
 /**
  * Production-realistic single-stimulus engine (STIM = 1): builds the
- * `[null, ...rows]` convention (raw id i == data[1][i]) from `aoiNames` and
- * wires the REAL AoiGroupReader (full updateMap: sharedMap + groupPool
- * population — no identity short-circuit). Use for tests that suspect a bug
- * in the grouping or in the interaction with the real reader.
+ * `[null, ...rows]` convention (raw id i == data[1][i]) from `aoiNames`.
  *
  * `aoiNames` controls both AOI count and grouping: repeated names → followers
  * collapse to the first occurrence's rep id.
@@ -142,7 +120,6 @@ export function makeGroupedAoiEngine(
   return makeTestEngine([[], [segmentsForPid]], {
     aoiData: [[], data],
     aoiOrderVector: [[], order],
-    aoiMapping: 'group',
   })
 }
 
@@ -154,87 +131,46 @@ export function makeTestEngine(
   segments: number[][][][],
   options: TestEngineOptions = {}
 ): DataEngine {
-  const reader = createReaderFromJson(segments, options.spatial)
-  const eventReader = new EventBufferReader()
-  eventReader.load(options.events ?? [])
-
   const participantCount = Math.max(
     1,
     ...segments.map(stimulus => stimulus?.length ?? 0)
   )
   const stimulusCount = Math.max(2, segments.length)
+  const events = options.events ?? []
+  while (events.length < stimulusCount) events.push([])
 
+  const tables = aoisFromRows(
+    options.aoiData ?? [[], [null, ['AOI 1', 'AOI 1', 'red'], ['AOI 2', 'AOI 2', 'blue']]],
+    options.aoiOrderVector ?? [[], [1, 2]],
+    evidenceOf(segments, options.spatial),
+    { selections: options.aoiSelections }
+  )
+  const channelTables = channelsOfRows(options.eventData ?? [], events)
   const metadata: EngineMetadata = {
     isOrdinalOnly: options.isOrdinalOnly ?? false,
-    capabilities:
-      options.capabilities ??
-      { segmented: true, spatial: false, event: (options.events?.length ?? 0) > 0 },
-    aois: {
-      // Fixture rows use the ingest `[null, ...rows]` id-gap convention; the
-      // declared AoiDataType admits no null, but real ingested data carries
-      // them, so this cast mirrors production reality, not a fixture shortcut.
-      data: (options.aoiData ??
-        [[], [null, ['AOI 1', 'AOI 1', 'red'], ['AOI 2', 'AOI 2', 'blue']]]) as
-        EngineMetadata['aois']['data'],
-      orderVector: options.aoiOrderVector ?? [[], [1, 2]],
-      ...(options.aoiSelections ? { selections: options.aoiSelections } : {}),
-    },
-    categories: {
-      data: options.categories ?? [['Fixation', 'Fixation', '#000000']],
-      orderVector: [] as number[],
-    },
+    aois: tables.aois,
+    categories: tableOfRows(options.categories ?? [['Fixation', 'Fixation', '#000000']]),
     categoriesSelections: options.categoriesSelections ?? [],
-    participants: {
-      data:
-        options.participants ??
-        Array.from({ length: participantCount }, (_, i) => [`P${i}`, `P${i}`]),
-      orderVector: options.participantsOrderVector ?? [],
-    },
+    participants: tableOfRows(options.participants ?? Array.from({ length: participantCount }, (_, i) => [`P${i}`]), options.participantsOrderVector ?? []),
     participantsSelections: options.participantsSelections ?? [],
-    stimuli: {
-      data:
-        options.stimuli ??
-        Array.from({ length: stimulusCount }, (_, i) => [`S${i}`, `S${i}`]),
-      orderVector: options.stimuliOrderVector ?? [],
-    },
+    stimuli: tableOfRows(options.stimuli ?? Array.from({ length: stimulusCount }, (_, i) => [`S${i}`]), options.stimuliOrderVector ?? []),
     noAoiTreatment:
       options.noAoiTreatment ?? { displayedName: 'Outside', color: 'gray' },
     metricInstances: options.metricInstances ?? [],
-    eventData: {
-      data: options.eventData ?? [],
-      orderVector: options.eventOrderVector ?? [],
-    },
+    channels: channelTables.channels,
+    intervalRecipes: channelTables.intervalRecipes,
+    classification: null,
     eventsSelections: options.eventsSelections ?? [],
+    media: options.media ?? MediaTable.empty(),
   }
-
-  const base = {
-    metadata,
-    capabilities: metadata.capabilities,
-    eventsPerStimulus: eventReader.presencePerStimulus(),
-    eventVersion: 0,
-    getReader: () => reader,
-    getEventReader: () => eventReader,
+  const data: DataType = {
+    ...metadata,
+    evidence: tables.evidence,
+    events: channelTables.events,
   }
-
-  let engine: EngineSurface
-  if (options.aoiMapping === 'group') {
-    const aoiGroupReader = new AoiGroupReader(reader)
-    aoiGroupReader.updateMap(metadata as never)
-    engine = {
-      ...base,
-      getAoiGroupReader: () => aoiGroupReader,
-      getAoiMapping: (stimulusId: number, rawId: number) =>
-        aoiGroupReader.getAoiMapping(stimulusId, rawId),
-    } satisfies EngineSurface
-  } else {
-    engine = {
-      ...base,
-      getAoiGroupReader: () => null,
-      getAoiMapping: (_stimulusId: number, rawId: number) => rawId,
-    } satisfies EngineSurface
-  }
-
-  return engine as unknown as DataEngine
+  const engine = new DataEngine()
+  engine.loadDataset(data)
+  return engine
 }
 
 /**
@@ -256,4 +192,16 @@ export function makeTwoAoiEngine(segments: number[][][][]): DataEngine {
     stimuliOrderVector: [0],
     metricInstances: createDefaultMetricInstances(),
   })
+}
+
+/**
+ * Adds an event import of one channel part on one stimulus row, a stride-2
+ * buffer per participant row, as adding event files does: per recording row
+ * it supersedes what counted there before.
+ */
+export function addOccurrences(engine: DataEngine, stimulus: number, part: number, buffers: readonly (readonly number[])[]): void {
+  const builder = new EventCellsBuilder()
+  buffers.forEach((run, p) => builder.addRun(stimulus, part, p, run))
+  const cells = builder.build()
+  engine.applyEvents({}, [{ ...cells, id: engine.eventStore.nextId, covers: cellParticipants(cells) }], [])
 }

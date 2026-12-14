@@ -2,11 +2,11 @@
  * Event metrics: the event-vector shape (`scanSource: 'events'`).
  *
  * The channel axis is a SHAPE, never a parameter: recipes produce one value
- * per displayed-name MERGE of the scope stimulus's channel table (canonical
- * `eventGroups` order = orderVector order) and a single channel is extracted
+ * channel item on the scope stimulus (canonical `eventGroups` order = the
+ * channel library's order) and a single channel is extracted
  * via the `pick-event` PROJECTION — the exact category-vector / pick-category
  * pattern, with the axis per stimulus like AOIs. Load-bearing pins: the order
- * contract + orderVector permutation, MERGE-fold slot folding, windowed
+ * contract + a reorder permuting it, a join folding slots, windowed
  * behavior (counts by presence in every window the occurrence is active in,
  * time by clip with sums equal to totals, instants in exactly one
  * window), the scopeDurationMs share denominator (overlap can push a share
@@ -15,7 +15,7 @@
  * the scanner's per-instance delegation.
  */
 import { describe, it, expect } from 'vitest'
-import { ALL_CAPS, makeTestEngine, testInstance, type TestEngineOptions } from './helpers/testEngine'
+import { ALL_BITS, addOccurrences, makeTestEngine, testInstance, type TestEngineOptions } from './helpers/testEngine'
 import {
   getMetric,
   instanceMatchesContract,
@@ -29,8 +29,17 @@ import {
 } from '../src/lib/metrics'
 import { defineMetric, getRecipe } from '../src/lib/metrics/core/defineMetric'
 import { recipeSupports } from '../src/lib/metrics/core/validation'
-import type { DataCapabilities } from '../src/lib/data/types'
+import { maskOf } from '../src/lib/data/capabilities'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { joinPatch, orderPatch, renamePatch } from '../src/lib/data/parts/library'
+import { span } from './helpers/testEngine'
+import { wholeRecording } from '../src/lib/data/engine/timeRange'
+
+function channelsOf(engine: DataEngine) {
+  const meta = engine.metadata
+  if (!meta) throw new Error('no dataset')
+  return meta.channels
+}
 
 const STIM = 1
 
@@ -69,7 +78,6 @@ function createEngine(overrides: Partial<TestEngineOptions> = {}) {
   // Deep-clone the defs: the cache pins mutate their engine's table in place.
   return makeTestEngine([[], SEGMENTS], {
     eventData: EVENT_DEFS.map(stim => stim.map(row => [...row])),
-    eventOrderVector: [[], [0, 1, 2]],
     events: EVENTS,
     ...overrides,
   })
@@ -95,14 +103,14 @@ function windowedPickInst(id: string, baseId: string, eventName: string): Metric
   }, { id })
 }
 
-function vectorValues(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): number[] {
-  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, ...scope })
+function vectorValues(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): readonly number[] {
+  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
   if (r.shape !== 'event-vector') throw new Error(`unexpected shape ${r.shape}`)
   return r.values
 }
 
 function scalarValue(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): number {
-  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, ...scope })
+  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
   if (r.shape !== 'scalar') throw new Error(`unexpected shape ${r.shape}`)
   return r.value
 }
@@ -116,8 +124,9 @@ describe('event-vector metrics (scanSource: events)', () => {
     expect(vectorValues(engine, vectorInst('l', 'eventLatency'))).toEqual([50, 100, 0])
   })
 
-  it('a reordered orderVector permutes the axis (order contract pin)', () => {
-    const engine = createEngine({ eventOrderVector: [[], [2, 0, 1]] })
+  it('a new channel order permutes the axis (order contract pin)', () => {
+    const engine = createEngine()
+    engine.applyLibrary('channels', orderPatch([2, 0, 1]))
     // [Task, Music, Marker]
     expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([500, 150, 0])
     // pick-event resolves by name, so the permutation never moves a pick.
@@ -130,20 +139,20 @@ describe('event-vector metrics (scanSource: events)', () => {
     // Trimmed matching — the canonical displayed-name rule.
     expect(scalarValue(engine, pickInst('p2', 'eventTime', ' Task '))).toBe(500)
     const missing = query(pickInst('p3', 'eventTime', 'Speech'), {
-      engine: engine, stimulusId: STIM, participantId: 0,
+      engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording(),
     })
     if (missing.shape !== 'scalar') throw new Error('unexpected shape')
     expect(missing.value).toBeNaN()
     expect(missing.provenance.refMissing).toBe(true)
   })
 
-  it('MERGE fold: two channels displayed under one name share a slot', () => {
+  it('a join: two channels joined into one item share a slot', () => {
     const engine = createEngine()
-    engine.metadata!.eventData.data[1][1][1] = 'Music'
+    engine.applyLibrary('channels', joinPatch(channelsOf(engine), [1], 0, 'free'))
     // Axis folds to [Music, Task]; Marker's instants join the Music slot.
     expect(vectorValues(engine, vectorInst('c', 'eventCount'))).toEqual([4, 2])
     expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([150, 500])
-    // Earliest onset across the folded members: Music 50 beats Marker 100.
+    // Earliest onset across the joined parts: Music 50 beats Marker 100.
     expect(scalarValue(engine, pickInst('l', 'eventLatency', 'Music'))).toBe(50)
   })
 
@@ -154,21 +163,21 @@ describe('event-vector metrics (scanSource: events)', () => {
     expect(scalarValue(engine, pickInst('s', 'eventTimeShare', 'Marker'))).toBe(0)
     const perSlot = queryIndividualsAllSlots(
       vectorInst('d', 'eventDuration'),
-      { engine: engine, stimulusId: STIM, participantId: 0 },
+      { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() },
     )
     expect(perSlot).toEqual([[100, 50], [0, 0], [300, 200]])
   })
 
   it('time-bounded scope: counts by presence (overlap), time by clip', () => {
     const engine = createEngine()
-    const bounded = { timeStart: 0, timeEnd: 320 }
+    const bounded = { spans: span(0, 320) }
     // All six occurrences overlap [0, 320): a bound never drops an
     // occurrence that reaches into it.
     expect(vectorValues(engine, vectorInst('c', 'eventCount'), bounded)).toEqual([2, 2, 2])
     // [260, 320): Music [300,350) reaches in; both Task intervals are still
     // active; the Marker instants (100, 250) lie before it.
     expect(
-      vectorValues(engine, vectorInst('c2', 'eventCount'), { timeStart: 260, timeEnd: 320 })
+      vectorValues(engine, vectorInst('c2', 'eventCount'), { spans: span(260, 320) })
     ).toEqual([1, 0, 2])
     // Clipped overlap: Music 100+20, Marker 0, Task 300+120.
     expect(vectorValues(engine, vectorInst('t', 'eventTime'), bounded)).toEqual([120, 0, 420])
@@ -180,11 +189,11 @@ describe('event-vector metrics (scanSource: events)', () => {
     expect(vectorValues(engine, vectorInst('s', 'eventTimeShare'))).toEqual([37.5, 0, 125])
     // Bounded [0, 320): clipped 120/0/420 of 320.
     expect(
-      vectorValues(engine, vectorInst('s2', 'eventTimeShare'), { timeStart: 0, timeEnd: 320 })
+      vectorValues(engine, vectorInst('s2', 'eventTimeShare'), { spans: span(0, 320) })
     ).toEqual([37.5, 0, 131.25])
     // Windowed pick-event: each window's share is of the WINDOW size.
     const windowed = query(windowedPickInst('ws', 'eventTimeShare', 'Music'), {
-      engine: engine, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400,
+      engine: engine, stimulusId: STIM, participantId: 0, spans: span(0, 400),
     })
     if (windowed.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     expect(windowed.values).toEqual([50, 50, 0, 50])
@@ -192,7 +201,7 @@ describe('event-vector metrics (scanSource: events)', () => {
 
   it('windowed behavior: counts by presence in every active window, time by clip', () => {
     const engine = createEngine()
-    const scope = { engine: createEngine() as any, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400 }
+    const scope = { engine: createEngine(), stimulusId: STIM, participantId: 0, spans: span(0, 400) }
     // Music [50,150) is active in the first two windows and counts in BOTH:
     // per-window counts are concurrency readings and deliberately do not
     // tile to the unwindowed total (2).
@@ -210,7 +219,7 @@ describe('event-vector metrics (scanSource: events)', () => {
 
   it('a boundary instant lands in exactly one window of a tiling', () => {
     const wc = query(windowedPickInst('wm', 'eventCount', 'Marker'), {
-      engine: createEngine() as any, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400,
+      engine: createEngine(), stimulusId: STIM, participantId: 0, spans: span(0, 400),
     })
     if (wc.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     // Instants at 100 and 250: window [100,200) owns the first, [200,300)
@@ -227,7 +236,7 @@ describe('event-vector metrics (scanSource: events)', () => {
     const engine = createEngine({
       events: [[], [[[2000, 10000], []], [[], []], [[], []]]],
     })
-    const scope = { engine: engine, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 7050 }
+    const scope = { engine: engine, stimulusId: STIM, participantId: 0, spans: span(0, 7050) }
     const wc = query(windowedPickInst('wl', 'eventCount', 'Music'), scope)
     if (wc.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     expect(wc.values.length).toBe(70)
@@ -235,7 +244,7 @@ describe('event-vector metrics (scanSource: events)', () => {
     expect(wc.values.slice(20).every(v => v === 1)).toBe(true)
     // The bounded total counts occurrences overlapping the range, once each.
     expect(
-      scalarValue(engine, pickInst('lt', 'eventCount', 'Music'), { timeStart: 0, timeEnd: 7050 })
+      scalarValue(engine, pickInst('lt', 'eventCount', 'Music'), { spans: span(0, 7050) })
     ).toBe(1)
   })
 
@@ -270,13 +279,13 @@ describe('event-vector metrics (scanSource: events)', () => {
     // when the range starts (onset 50) has latency 0; onset 250 is 140.
     const bounded = createEngine()
     expect(
-      vectorValues(bounded, vectorInst('l3', 'eventLatency'), { timeStart: 110, timeEnd: 400 })
+      vectorValues(bounded, vectorInst('l3', 'eventLatency'), { spans: span(110, 400) })
     ).toEqual([0, 140, 0])
   })
 
   it('a participant with no occurrences: 0 counts and times, NaN latency and duration', () => {
     const engine = createEngine()
-    const p1 = { participantId: 1 }
+    const p1 = { participantId: 1, spans: wholeRecording() }
     expect(vectorValues(engine, vectorInst('c', 'eventCount'), p1)).toEqual([0, 0, 0])
     expect(vectorValues(engine, vectorInst('t', 'eventTime'), p1)).toEqual([0, 0, 0])
     expect(vectorValues(engine, vectorInst('s', 'eventTimeShare'), p1)).toEqual([0, 0, 0])
@@ -287,32 +296,33 @@ describe('event-vector metrics (scanSource: events)', () => {
   it('per-stimulus axis: a stimulus without channels has an empty vector; picks miss', () => {
     const engine = createEngine()
     const identity = query(vectorInst('c', 'eventCount'), {
-      engine: engine, stimulusId: 0, participantId: 0,
+      engine: engine, stimulusId: 0, participantId: 0, spans: wholeRecording(),
     })
     if (identity.shape !== 'event-vector') throw new Error('unexpected shape')
     expect(identity.values).toEqual([])
     const pick = query(pickInst('p', 'eventTime', 'Music'), {
-      engine: engine, stimulusId: 0, participantId: 0,
+      engine: engine, stimulusId: 0, participantId: 0, spans: wholeRecording(),
     })
     if (pick.shape !== 'scalar') throw new Error('unexpected shape')
     expect(pick.value).toBeNaN()
     expect(pick.provenance.refMissing).toBe(true)
   })
 
-  it('a channel rename under an unchanged reader invalidates (table half of the token)', () => {
+  it('a channel rename invalidates (table half of the token)', () => {
     const engine = createEngine()
-    expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([150, 0, 500])
-    engine.metadata!.eventData.data[1][1][1] = 'Music'
-    expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([150, 500])
+    expect(scalarValue(engine, pickInst('p', 'eventTime', 'Music'))).toBe(150)
+    // A rename changes no occurrence: the name in the token moves what a pick resolves to.
+    engine.applyLibrary('channels', renamePatch(channelsOf(engine), 0, 'Song'))
+    expect(scalarValue(engine, pickInst('p', 'eventTime', 'Music'))).toBeNaN()
+    expect(scalarValue(engine, pickInst('p', 'eventTime', 'Song'))).toBe(150)
   })
 
-  it('an occurrence reload with unchanged defs invalidates (eventVersion half of the token)', () => {
+  it('an occurrence reload with unchanged names invalidates (eventVersion half of the token)', () => {
     const engine = createEngine()
     expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([150, 0, 500])
-    // Append an occurrence to an existing channel: defs byte-identical, only
-    // the buffers change — exactly the mid-session upload path.
-    engine.getEventReader().load([[], [[[50, 100, 300, 50, 360, 20], []], [[100, 0, 250, 0], []], [[0, 300, 200, 200], []]]])
-    engine.eventVersion++
+    // Append an occurrence to an existing channel: names and order unchanged,
+    // only the buffers change, as a mid-session upload does.
+    addOccurrences(engine, STIM, 0, [[50, 100, 300, 50, 360, 20], []])
     expect(vectorValues(engine, vectorInst('t', 'eventTime'))).toEqual([170, 0, 500])
   })
 
@@ -325,9 +335,9 @@ describe('event-vector metrics (scanSource: events)', () => {
       pickInst('et', 'eventTime', 'Music'),
       pickInst('ed', 'eventDuration', 'Task'),
     ]
-    const batch = queryBatch(instances(), { engine: e1, stimulusId: STIM, participantId: 0 })
+    const batch = queryBatch(instances(), { engine: e1, stimulusId: STIM, participantId: 0, spans: wholeRecording() })
     for (const inst of instances()) {
-      const single = query(inst, { engine: e2, stimulusId: STIM, participantId: 0 })
+      const single = query(inst, { engine: e2, stimulusId: STIM, participantId: 0, spans: wholeRecording() })
       expect(batch.get(inst.id), inst.baseId).toEqual(single)
     }
   })
@@ -348,7 +358,7 @@ describe('event-vector metrics (scanSource: events)', () => {
         outputShape: 'scalar',
         windowing: 'required',
         crossParticipant: 'per-participant',
-      }, ALL_CAPS)
+      }, ALL_BITS)
     ).toBe(false)
   })
 
@@ -364,21 +374,21 @@ describe('event-vector metrics (scanSource: events)', () => {
       crossParticipant: 'per-participant',
     } as const satisfies PlotMetricContract
 
-    expect(metricIsCreatableInContract(getMetric('eventCount')!, vectorContract, ALL_CAPS)).toBe(true)
-    expect(metricIsCreatableInContract(getMetric('movementCount')!, vectorContract, ALL_CAPS)).toBe(false)
-    expect(metricIsCreatableInContract(getMetric('fixationCount')!, vectorContract, ALL_CAPS)).toBe(false)
+    expect(metricIsCreatableInContract(getMetric('eventCount')!, vectorContract, ALL_BITS)).toBe(true)
+    expect(metricIsCreatableInContract(getMetric('movementCount')!, vectorContract, ALL_BITS)).toBe(false)
+    expect(metricIsCreatableInContract(getMetric('fixationCount')!, vectorContract, ALL_BITS)).toBe(false)
     // Metric Matrix / Correlation / Timeline consume one channel via pick-event.
-    expect(metricIsCreatableInContract(getMetric('eventTimeShare')!, scalarContract, ALL_CAPS)).toBe(true)
+    expect(metricIsCreatableInContract(getMetric('eventTimeShare')!, scalarContract, ALL_BITS)).toBe(true)
   })
 
-  it('capabilities gate the library both ways: no events hides event metrics, no segments hides gaze metrics', () => {
+  it('capabilities gate the library both ways: no events hides event metrics, no eye movements hides gaze metrics', () => {
     const scalarContract = {
       outputShape: 'scalar',
       windowing: 'forbidden',
       crossParticipant: 'per-participant',
     } as const satisfies PlotMetricContract
-    const noEvents: DataCapabilities = { segmented: true, spatial: false, event: false }
-    const eventOnly: DataCapabilities = { segmented: false, spatial: false, event: true }
+    const noEvents = maskOf(['eyeMovements'])
+    const eventOnly = maskOf(['events'])
 
     // Gaze-only dataset: pick-event metrics vanish, gaze metrics stay.
     expect(metricIsCreatableInContract(getMetric('eventCount')!, scalarContract, noEvents)).toBe(false)

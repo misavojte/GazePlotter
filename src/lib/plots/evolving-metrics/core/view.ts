@@ -6,7 +6,7 @@ import { resolveColumnBudget } from '$lib/plots/shared/displayBudget'
 import { calculatePlotWidthPx } from '$lib/plots/shared/plotSizeUtility'
 import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
 import { evolvingMetricsKit } from './kit'
-import { getEvolvingMetricsData } from '.'
+import { getEvolvingMetricsData } from './transformer'
 import type { EvolvingMetricsSettings } from '../types'
 
 /**

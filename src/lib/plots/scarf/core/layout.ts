@@ -4,11 +4,11 @@ import { clamp } from '$lib/shared/math'
 import { participantIndexAxisWidth, rowLabelColumn } from '$lib/plots/shared/axisUtils'
 import { PLOT_BORDER_PX, PLOT_EDGE_PAD_TOP } from '$lib/plots/shared/const'
 import type { FrameGutters } from '$lib/plots/shared/frame'
-import { rangeQualifier, withQualifiers } from '$lib/plots/shared/labels'
+import { leftOutQualifier, rangeQualifier, withQualifiers, type Sample } from '$lib/plots/shared/labels'
 import { axisRangeQualifierOf, rangeQualifierOf, timeAxisQuantity, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import { computeGroupedLegendGeometry, LEGEND_CONFIG } from '$lib/plots/shared/legendRendering'
+import { computeGroupedLegendGeometry, LEGEND_CONFIG, type LegendGroup } from '$lib/plots/shared/legendRendering'
 import { SCARF_LAYOUT } from '../const'
-import type { ScarfPlotSettings, ScarfStyling } from '../types'
+import type { ScarfPlotSettings } from '../types'
 
 /**
  * The scarf's frame declaration: the label column and border pixel as padding,
@@ -277,63 +277,25 @@ export function calculateOverlayMinRowPitch(concurrency: number): number {
  * can see the analysis is not on the full recording — relative `%` ticks and
  * order-index ticks otherwise hide the absolute / index bounds. An absolute
  * axis locked on a start event is the time from it (`"Time from Task start /
- * ms"`), and participants an event range left out are said last.
+ * ms"`), and the rows when an event range left participants out (`N = 28
+ * of 30`) are said last.
  */
 export function getXAxisLabel(
-  settings: TimelineRangeSettings & Pick<ScarfPlotSettings, 'timeline' | 'ordinalStart' | 'ordinalEnd'>
+  settings: TimelineRangeSettings & Pick<ScarfPlotSettings, 'timeline' | 'ordinalStart' | 'ordinalEnd'>,
+  sample: Sample
 ): string {
+  const leftOut = leftOutQualifier([sample])
   if (settings.timeline === 'ordinal') {
-    return withQualifiers('Order index', rangeQualifier('i', settings.ordinalStart ?? 0, settings.ordinalEnd ?? 0))
+    return withQualifiers('Order index', rangeQualifier('i', settings.ordinalStart ?? 0, settings.ordinalEnd ?? 0), leftOut)
   }
   const absolute = settings.timeline === 'absolute'
   const quantity = absolute ? timeAxisQuantity(settings) : 'Elapsed time / %'
-  return withQualifiers(quantity, absolute ? axisRangeQualifierOf(settings) : rangeQualifierOf(settings))
+  return withQualifiers(quantity, absolute ? axisRangeQualifierOf(settings) : rangeQualifierOf(settings), leftOut)
 }
 /**
- * Creates a unified identifier mapping system for Scarf Plots, indexed in
- * style order (AOIs, categories, events); empty without styling.
+ * The legend's height from its groups and the width it lays out in.
  */
-export function getScarfIdentifierSystem(styling?: ScarfStyling) {
-  const idToIndex = new Map<string, number>()
-  const indexToId = new Map<number, string>()
-  const items = styling ? [...styling.aoi, ...styling.category, ...styling.event] : []
-  let idx = 0
-  for (const { identifier } of items) {
-    indexToId.set(idx, identifier)
-    idToIndex.set(identifier, idx++)
-  }
-  return { idToIndex, indexToId, totalIdentifiers: idx }
-}
-
-/**
- * The legend's height from its data and the width it lays out in.
- */
-export function calculateLegendStructuralHeight(
-  groups: {
-    title: string
-    items: { identifier: string; name: string; color: string }[]
-  }[],
-  chartWidth: number
-): number {
+export function calculateLegendStructuralHeight(groups: LegendGroup[], chartWidth: number): number {
   if (groups.length === 0) return 0
-
-  const dummyGroups = groups.map(g => ({
-    title: g.title,
-    items: g.items.map(i => ({
-      identifier: i.identifier,
-      name: i.name,
-      color: i.color,
-      type: 'fixation' as const,
-    })),
-  }))
-
-  const tempLayout = computeGroupedLegendGeometry(
-    dummyGroups,
-    LEGEND_CONFIG,
-    0,
-    0,
-    chartWidth
-  )
-  return tempLayout.totalHeight
+  return computeGroupedLegendGeometry(groups, LEGEND_CONFIG, 0, 0, chartWidth).totalHeight
 }
-

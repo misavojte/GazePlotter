@@ -37,7 +37,6 @@ function buildFile(
       participants: { data: [['P1']], orderVector: [0] },
       participantsSelections: [],
       categories: { data: [['Fixation', 'Fixation', '#000']], orderVector: [0] },
-      capabilities: { segmented: true, spatial: false, event: false },
       noAoiTreatment: { color: '#cbd5e1', displayedName: 'No AOI' },
       isOrdinalOnly: false,
       metricInstances: [],
@@ -93,8 +92,8 @@ describe('legacy hidden AOIs → aois.selections', () => {
 
     expect(m.data.aois.hiddenAois).toBeUndefined()
     expect(m.data.aois.selections).toEqual([
-      { id: 5, name: 'Mine', names: ['C'] },
-      { id: 6, name: 'Migrated visibility', names: ['A', 'B'] },
+      { id: 5, name: 'Mine', members: ['C'] },
+      { id: 6, name: 'Migrated visibility', members: ['A', 'B'] },
     ])
     const byId = Object.fromEntries(m.gridItems.map((g: any) => [g.id, g.settings]))
     expect(byId['scarf-1'].aoiSelectionId).toBe(6)
@@ -120,8 +119,8 @@ describe('legacy hidden AOIs → aois.selections', () => {
     const m = runMigrations(file)
 
     expect(m.data.aois.selections).toEqual([
-      { id: 1, name: 'Migrated visibility (Stim One)', names: ['B', 'C'] },
-      { id: 2, name: 'Migrated visibility (Stim Two)', names: ['A', 'B'] },
+      { id: 1, name: 'Migrated visibility (Stim One)', members: ['B', 'C'] },
+      { id: 2, name: 'Migrated visibility (Stim Two)', members: ['A', 'B'] },
     ])
     const byId = Object.fromEntries(m.gridItems.map((g: any) => [g.id, g.settings]))
     expect(byId['scarf-1'].aoiSelectionId).toBe(1)
@@ -145,7 +144,7 @@ describe('legacy hidden AOIs → aois.selections', () => {
     })
     const m = runMigrations(file)
     expect(m.data.aois.selections).toEqual([
-      { id: 1, name: 'Migrated visibility', names: ['Solo', 'Shared'] },
+      { id: 1, name: 'Migrated visibility', members: ['Solo', 'Shared'] },
     ])
   })
 
@@ -191,11 +190,11 @@ describe('legacy hidden event channels → eventsSelections', () => {
     )
     const m = runMigrations(file)
 
-    expect(m.data.eventData.hiddenChannels).toBeUndefined()
+    expect(m.data.eventData).toBeUndefined()
     // The v5 → v6 seeding runs first, so the keep-list allocates above it.
     expect(m.data.eventsSelections).toEqual([
       seededEventsSelection(1),
-      { id: 2, name: 'Migrated visibility', names: ['Click'] },
+      { id: 2, name: 'Migrated visibility', members: ['Click'] },
     ])
     const byId = Object.fromEntries(m.gridItems.map((g: any) => [g.id, g.settings]))
     expect(byId['scarf-1'].eventSelectionId).toBe(2)
@@ -314,7 +313,7 @@ describe('retired -1 sentinel → the seeded layer-off rows', () => {
       )
     )
     expect(m.data.categoriesSelections).toEqual([
-      { id: 1, name: 'Just fixations', memberIds: [0] },
+      { id: 1, name: 'Just fixations', members: [0] },
     ])
     expect(m.gridItems[0].settings.categorySelectionId).toBe(1)
   })
@@ -384,7 +383,7 @@ describe('retired -1 sentinel → the seeded layer-off rows', () => {
     const byId = Object.fromEntries(m.gridItems.map((g: any) => [g.id, g.settings]))
     expect(m.data.categoriesSelections).toEqual([
       seededCategoriesSelection(1),
-      { id: 2, name: 'Migrated visibility', memberIds: [0] },
+      { id: 2, name: 'Migrated visibility', members: [0] },
     ])
     expect(byId['scarf-1'].categorySelectionId).toBe(1)
     expect(byId['scarf-2'].categorySelectionId).toBe(2)
@@ -399,7 +398,7 @@ describe('retired -1 sentinel → the seeded layer-off rows', () => {
       version: CURRENT_SCHEMA_VERSION,
     })
     expect(m.data.categoriesSelections).toEqual([
-      { id: 4, name: 'My types', memberIds: [0, 1] },
+      { id: 4, name: 'My types', members: [0, 1] },
     ])
     expect(m.data.eventsSelections).toEqual([])
   })
@@ -432,7 +431,7 @@ describe('legacy hidden categories → categoriesSelections (global)', () => {
     // and a migrated selection without it would blank every fixation layer.
     expect(m.data.categoriesSelections).toEqual([
       seededCategoriesSelection(1),
-      { id: 2, name: 'Migrated visibility', memberIds: [0, 1] },
+      { id: 2, name: 'Migrated visibility', members: [0, 1] },
     ])
     // Hidden categories were global — every scarf gets the selection.
     const byId = Object.fromEntries(m.gridItems.map((g: any) => [g.id, g.settings]))
@@ -471,9 +470,53 @@ describe('migration hygiene', () => {
       [plot('scarf-1', 'scarf', { stimulusId: 0, groupId: -1 })]
     )
     const m = runMigrations(file)
-    expect(m.data.aois.selections).toEqual([{ id: 3, name: 'Mine', names: ['A'] }])
+    expect(m.data.aois.selections).toEqual([{ id: 3, name: 'Mine', members: ['A'] }])
     expect(m.data.eventsSelections).toEqual([seededEventsSelection(1)])
     expect(m.data.categoriesSelections).toEqual([seededCategoriesSelection(1)])
     expect(m.gridItems[0].settings.aoiSelectionId).toBeUndefined()
+  })
+})
+
+describe('saved selections hold their members as `members`', () => {
+  // Migrations change a file in place: each test takes its own copy.
+  const oldKeys = {
+    participantsSelections: [{ id: 1, name: 'Experts', participantsIds: [0] }],
+    stimuliSelections: [{ id: 2, name: 'First', memberIds: [0] }],
+    categoriesSelections: [{ id: 3, name: 'Types', memberIds: [0] }],
+    eventsSelections: [{ id: 4, name: 'Clicks', names: ['Click'] }],
+  }
+  const expected = {
+    participantsSelections: [{ id: 1, name: 'Experts', members: [0] }],
+    stimuliSelections: [{ id: 2, name: 'First', members: [0] }],
+    categoriesSelections: [{ id: 3, name: 'Types', members: [0] }],
+    eventsSelections: [{ id: 4, name: 'Clicks', members: ['Click'] }],
+  }
+  const lists = (m: any) => ({
+    participantsSelections: m.data.participantsSelections,
+    stimuliSelections: m.data.stimuliSelections,
+    categoriesSelections: m.data.categoriesSelections,
+    eventsSelections: m.data.eventsSelections,
+  })
+
+  it('moves participantsIds, memberIds and names of a version 5 file to members', () => {
+    const m = runMigrations(buildFile({ ...structuredClone(oldKeys), aois: { data: [[], []], orderVector: [[], []], selections: [{ id: 5, name: 'Faces', names: ['Face'] }] } }))
+    expect(lists(m)).toEqual({
+      ...expected,
+      categoriesSelections: [...expected.categoriesSelections, seededCategoriesSelection(4)],
+      eventsSelections: [...expected.eventsSelections, seededEventsSelection(5)],
+    })
+    expect(m.data.aois.selections).toEqual([{ id: 5, name: 'Faces', members: ['Face'] }])
+  })
+
+  it('moves them in a current-version file saved before, and again changes nothing', () => {
+    const m = runMigrations({ ...buildFile(structuredClone(oldKeys)), version: CURRENT_SCHEMA_VERSION })
+    expect(lists(m)).toEqual(expected)
+    expect(lists(runMigrations(structuredClone(m)))).toEqual(expected)
+  })
+
+  it('reads the participant rows of the older participantsGroups list', () => {
+    const m = runMigrations(buildFile({ participantsSelections: undefined, participantsGroups: structuredClone(oldKeys.participantsSelections) }))
+    expect(m.data.participantsSelections).toEqual(expected.participantsSelections)
+    expect(m.data.participantsGroups).toBeUndefined()
   })
 })

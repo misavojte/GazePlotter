@@ -1,5 +1,6 @@
 import { RowParser } from './RowParser'
 import { encodeString } from '$lib/data/ingest/utils/byteUtils'
+import { READ_AS_NO_AOI } from '$lib/metrics/core/scanpathAlphabet'
 
 export class OgamaRowParser extends RowParser {
   stimulusName: string
@@ -35,9 +36,10 @@ export class OgamaRowParser extends RowParser {
 
     // One AOI per code point: stepping by byte or UTF-16 unit splits a
     // non-ASCII letter such as Ω or 漢 into broken, duplicate AOI names.
+    // No AOI, Outside the stimulus and the older '#' are a fixation in no AOI.
     let index = 0
     for (const letter of this.decoder.decode(segmentsBytes)) {
-      const aoi = letter === '#' ? null : [encodeString(letter, this.encoding)]
+      const aoi = READ_AS_NO_AOI.has(letter) ? null : [encodeString(letter, this.encoding)]
       this.onSegment?.(
         index,
         index + 1,

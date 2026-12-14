@@ -4,7 +4,7 @@
  * snapping to the nearest one would invent a position they never held.
  */
 import { describe, expect, it } from 'vitest'
-import { fixationAt, fixationMidpoint } from '$lib/plots/recurrence/core'
+import { fixationAt, fixationMidpoint } from '$lib/plots/recurrence/core/collector'
 import type { RecurrenceData } from '$lib/plots/recurrence/types'
 
 /** Three fixations with saccade gaps: [100,200) [300,450) [600,700). */
@@ -23,7 +23,7 @@ function data(
     fixationAois: null,
     fixationStarts: Float64Array.from(spans.map(s => s[0])),
     fixationEnds: Float64Array.from(spans.map(s => s[1])),
-    aoisInEveryFixation: [],
+    joins: new Uint32Array(0),
   }
 }
 

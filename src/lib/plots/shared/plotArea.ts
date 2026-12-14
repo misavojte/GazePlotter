@@ -10,7 +10,7 @@
  * `fillPlotAreaBackground` FIRST (before the data is drawn).
  *
  * Styling is intentionally fixed — no per-call customisation knobs. Axis
- * titles (e.g. "Time [ms]", rotated Y label) are plot-level chrome and live
+ * titles (e.g. "Time / ms", rotated Y label) are plot-level chrome and live
  * outside the plot-area rect; they stay in axisUtils.ts.
  */
 import {

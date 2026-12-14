@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { naturalCompare } from '$lib/shared/naturalCompare'
-  import { InputNumber, InputText, Select } from '$lib/shared/components'
+  import { InputCheck, InputNumber, InputText, Select } from '$lib/shared/components'
   import type { SelectOption } from '$lib/shared/components'
   import { HelpText, ModalButtons } from '$lib/modals'
   import { getGazePlotterSession } from '$lib/session'
@@ -32,8 +32,8 @@
   import { metricLeafKindsInContract, contractReductions, type PlotMetricContract } from '$lib/metrics/filters'
   import type { Metric, OutputShape } from '$lib/metrics/core/dsl'
   import type { GroupReduction } from '$lib/metrics/core/measurement'
-  import type { ParamDef, SummaryStatistic } from '$lib/metrics/core/params'
-  import { resolveParams, SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
+  import type { ParamDef, ParamOption, SummaryStatistic } from '$lib/metrics/core/params'
+  import { offeredOptions, paramHelp, resolveParams, shownValue, storedParams, SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
   import { getAois } from '$lib/data/engine'
   import type { CreateInstanceHandler } from '$lib/plots/shared/metricInstanceHandlers'
 
@@ -68,6 +68,10 @@
 
   // State
   let paramDraft = $state<Record<string, unknown>>({})
+  // The draft as the dialog opened, and the values the instance saved (a
+  // fresh metric saved none): a saved value stays offered (see shownValue).
+  let openedDraft = $state.raw<Record<string, unknown>>({})
+  let savedParams = $state.raw<Record<string, unknown>>({})
   let labelDraft = $state('')
   let leafDraft = $state<LeafProjection>({ kind: 'identity-scalar' })
   let windowDraft = $state<WindowSpec | null>(null)
@@ -89,9 +93,8 @@
 
   const aoiNameUnion = $derived.by(() => {
     const set = new Set<string>()
-    const stimuli = engine.metadata?.stimuli.data ?? []
-    for (let sid = 0; sid < stimuli.length; sid++) {
-      for (const a of getAois(engine, sid)) set.add(a.displayedName)
+    for (const sid of engine.metadata?.stimuli.order ?? []) {
+      for (const a of getAois(engine, sid)) set.add(a.name)
     }
     return Array.from(set).sort(naturalCompare)
   })
@@ -120,6 +123,8 @@
         currentBaseId = inst.baseId
         metric = getMetric(inst.baseId)
         paramDraft = { ...inst.params }
+        openedDraft = { ...inst.params }
+        savedParams = inst.params
         seedProjection(inst.projection)
         editShape = PROJECTION_LEAVES[leafDraft.kind].outputShape
         reductionDraft = inst.reduction ?? metric?.meta.defaultReduction ?? 'mean'
@@ -133,6 +138,8 @@
         paramDraft =
           initialParams ??
           (resolveParams(metric.meta.params, undefined) as Record<string, unknown>)
+        openedDraft = { ...paramDraft }
+        savedParams = initialParams ?? {}
         labelDraft = initialLabel ?? defaultInstanceLabel(selectedMetricId)
 
         if (initialProjection) {
@@ -200,7 +207,7 @@
   // the single shared predicate (metrics layer), so the tabs here, the pickers,
   // and the library banner can never disagree on what a metric can become.
   function availableLeavesFor(m: Metric): LeafKind[] {
-    return metricLeafKindsInContract(m, contract).filter(
+    return metricLeafKindsInContract(m, contract, paramDraft).filter(
       kind => !editShape || PROJECTION_LEAVES[kind].outputShape === editShape,
     )
   }
@@ -247,8 +254,9 @@
     if (!metric || !editMetricId) return
     const { projection, params, label, reduction, chosenRed, metricDefault } = draftValues()
     const orig = resolveInstance(engine.metadata?.metricInstances ?? [], editMetricId)
+    const recipeParams = getRecipe(currentBaseId)?.params
     const unchanged =
-      JSON.stringify(params) === JSON.stringify(orig?.params ?? {}) &&
+      JSON.stringify(storedParams(recipeParams, params)) === JSON.stringify(storedParams(recipeParams, orig?.params)) &&
       JSON.stringify(projection) === JSON.stringify(orig?.projection) &&
       (orig?.reduction ?? metricDefault) === chosenRed
     modalState.close()
@@ -264,7 +272,7 @@
   function createNew() {
     if (!metric) return
     const { projection, params, label, reduction } = draftValues()
-    modalState.closeToRoot()
+    modalState.closeAbove(1)
     oncreateInstance?.(currentBaseId, params, label, projection, undefined, reduction, editMetricId)
   }
 
@@ -287,8 +295,28 @@
         ],
   )
 
-  function paramSelectOptions(p: ParamDef<unknown>): SelectOption[] {
-    return (p.options ?? []).map(o => ({ label: o.label, value: o.value as string }))
+  // What the study's data can feed (`$lib/data/capabilities`): it decides which options a control offers.
+  const facts = $derived(engine.studyBits)
+
+  /** The options an enum param's control offers: those whose fact holds, and the value the instance saved. */
+  function offeredFor(p: ParamDef<unknown>): ParamOption<unknown>[] {
+    const saved = savedParams[p.id]
+    return offeredOptions(p, facts, saved === undefined ? [] : [saved])
+  }
+
+  /** What a param's control shows: the draft's value, or the option it works as where it is not offered. */
+  function shownFor(p: ParamDef<unknown>, offered: readonly ParamOption<unknown>[]): unknown {
+    const value = paramDraft[p.id] ?? p.default
+    return p.type === 'enum' ? shownValue(p, value, offered) : value
+  }
+
+  /** An enum choice: back to the value the dialog opened with when it picks what the control showed then. */
+  function chooseOption(p: ParamDef<unknown>, offered: readonly ParamOption<unknown>[], value: string) {
+    const opened = openedDraft[p.id]
+    const back = value === shownValue(p, opened ?? p.default, offered)
+    const next = { ...paramDraft, [p.id]: back ? opened : value }
+    if (next[p.id] === undefined) delete next[p.id]
+    paramDraft = next
   }
 
   /**
@@ -304,7 +332,7 @@
     const named = getMetric(currentBaseId)?.meta.aoiAggregate ?? {}
     return (Object.keys(named) as ('max' | 'min')[])
       .filter(r => (r === 'max' || r === 'min') && named[r] &&
-        recipeSupports(recipe, { kind: 'aggregate-aoi', reducer: r }) === true)
+        recipeSupports(recipe, { kind: 'aggregate-aoi', reducer: r }, paramDraft) === true)
       .map(r => {
         const phrase = named[r]!
         return { value: r, label: `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} (${r})` }
@@ -328,15 +356,10 @@
     }
   }
 
-  // Every yes/no control is a Select, so the whole config reads as one kind of
-  // input (no lone switches).
-  const YES_NO: SelectOption[] = [
-    { value: 'no', label: 'No' },
-    { value: 'yes', label: 'Yes' },
-  ]
-
   // The shared Select dispatches CustomEvent<string> — one cast, one place.
   const detail = (e: Event) => (e as CustomEvent<string>).detail
+  // Every yes/no choice is the shared checkbox, which dispatches CustomEvent<boolean>.
+  const checkDetail = (e: Event) => (e as CustomEvent<boolean>).detail === true
 
   // Whether a leaf needs per-shape configuration (an AOI or type to pick, a
   // reducer to choose) — so the Options section only renders when there is
@@ -422,7 +445,7 @@
     <!-- An edit hides choices it locks; say so only when one is actually hidden. -->
     {@const editLocks =
       mode === 'edit' &&
-      (metricLeafKindsInContract(metric, contract).length > leaves.length ||
+      (metricLeafKindsInContract(metric, contract, paramDraft).length > leaves.length ||
         (windowable && contract.windowing !== 'required'))}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <form
@@ -448,38 +471,47 @@
         <section class="cfg-section">
           <div class="cfg-title">Metric Parameters</div>
           {#each metric.meta.params as param (param.id)}
-            {#if param.type === 'enum'}
-              <Select
-                compact
-                label={param.label}
-                options={paramSelectOptions(param)}
-                value={String(paramDraft[param.id] ?? param.default)}
-                onchange={e => {
-                  paramDraft = { ...paramDraft, [param.id]: detail(e) }
-                }}
-              />
-            {:else if param.type === 'integer' || param.type === 'number'}
-              <InputNumber
-                id={`modal-param-${metric.meta.id}-${param.id}`}
-                label={param.unit ? `${param.label} (${param.unit})` : param.label}
-                value={Number(paramDraft[param.id] ?? param.default)}
-                min={param.min}
-                max={param.max}
-                step={param.type === 'integer' ? 1 : (param.step ?? 0.01)}
-                compact
-                onValueChange={v => { if (v !== undefined) paramDraft = { ...paramDraft, [param.id]: v } }}
-              />
-            {:else if param.type === 'boolean'}
-              <Select
-                compact
-                label={param.label}
-                options={YES_NO}
-                value={Boolean(paramDraft[param.id] ?? param.default) ? 'yes' : 'no'}
-                onchange={e => {
-                  paramDraft = { ...paramDraft, [param.id]: detail(e) === 'yes' }
-                }}
-              />
-            {/if}
+            {@const offered = param.type === 'enum' ? offeredFor(param) : []}
+            {@const shown = shownFor(param, offered)}
+            {@const help = paramHelp(param, shown, facts)}
+            <div class="param">
+              {#if param.type === 'enum'}
+                <Select
+                  compact
+                  label={param.label}
+                  options={offered.map(o => ({ label: o.label, value: o.value }))}
+                  value={String(shown)}
+                  onchange={e => chooseOption(param, offered, detail(e))}
+                />
+              {:else if param.type === 'integer' || param.type === 'number'}
+                <InputNumber
+                  id={`modal-param-${metric.meta.id}-${param.id}`}
+                  label={param.unit ? `${param.label} (${param.unit})` : param.label}
+                  value={Number(paramDraft[param.id] ?? param.default)}
+                  min={param.min}
+                  max={param.max}
+                  step={param.type === 'integer' ? 1 : (param.step ?? 0.01)}
+                  compact
+                  onValueChange={v => { if (v !== undefined) paramDraft = { ...paramDraft, [param.id]: v } }}
+                />
+              {:else if param.type === 'boolean'}
+                <InputCheck
+                  compact
+                  label={param.label}
+                  checked={Boolean(paramDraft[param.id] ?? param.default)}
+                  onchange={e => {
+                    paramDraft = { ...paramDraft, [param.id]: checkDetail(e) }
+                    // A switch may rule out what the metric produces (TTFF from when
+                    // the AOI is visible has no first-reached AOI): fall back to the first left.
+                    const leaves = metric ? availableLeavesFor(metric) : []
+                    if (!leaves.includes(leafDraft.kind) && leaves.length > 0) leafDraft = buildLeaf(leaves[0])
+                  }}
+                />
+              {/if}
+              {#if help}
+                <p class="param-help" class:after-check={param.type === 'boolean'}>{help}</p>
+              {/if}
+            </div>
           {/each}
         </section>
       {/if}
@@ -514,10 +546,10 @@
           {#if leafDraft.kind === 'pick-event'}
             <Select
               compact
-              label="Event channel"
+              label="Event"
               options={eventNameOptions(leafDraft.eventName)}
               value={leafDraft.eventName}
-              placeholder="Choose a channel"
+              placeholder="Choose an event"
               emptyMessage="No event data loaded"
               onchange={(e) => updateLeafEventName(detail(e))}
             />
@@ -580,14 +612,13 @@
                 leafDraft = { kind: 'matrix-aggregate', reducer: r, ...(exclude ? { exclude } : {}) }
               }}
             />
-            <Select
+            <InputCheck
               compact
               label="Exclude self-transitions"
-              options={YES_NO}
-              value={leafDraft.exclude === 'diagonal' ? 'yes' : 'no'}
+              checked={leafDraft.exclude === 'diagonal'}
               onchange={(e) => {
                 if (leafDraft.kind !== 'matrix-aggregate') return
-                const on = detail(e) === 'yes'
+                const on = checkDetail(e)
                 leafDraft = { kind: 'matrix-aggregate', reducer: leafDraft.reducer, ...(on ? { exclude: 'diagonal' as const } : {}) }
               }}
             />
@@ -639,13 +670,12 @@
             <!-- When windowing is required, or fixed by an edit, there's no choice,
                  so the toggle is omitted; window/step below carry the configuration. -->
             {#if !windowingLocked}
-              <Select
+              <InputCheck
                 compact
                 label="Over time"
-                options={YES_NO}
-                value={windowDraft ? 'yes' : 'no'}
+                checked={windowDraft !== null}
                 onchange={(e) => {
-                  const on = detail(e) === 'yes'
+                  const on = checkDetail(e)
                   windowDraft = on ? (windowDraft ?? defaultWindow(metric!, leafDraft)) : null
                 }}
               />
@@ -656,7 +686,7 @@
               <div class="two-col">
                 <InputNumber
                   id="modal-window-{metric.meta.id}"
-                  label={`Window (${unit})`}
+                  label={`Bin (${unit})`}
                   compact
                   value={windowDraft.windowSize}
                   min={metric.meta.windowUnit === 'fixations' ? 2 : 100}
@@ -701,7 +731,7 @@
         />
       </section>
 
-      <button type="submit" class="enter-submit" tabindex="-1" aria-hidden="true"></button>
+      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
       <ModalButtons {buttons} />
     </form>
   {/if}
@@ -781,20 +811,21 @@
   .so-hint { font-size: var(--text-xs); font-family: var(--font-small); color: var(--c-darkgrey); line-height: var(--leading-normal); text-wrap: pretty; }
   .so-check { display: flex; flex-shrink: 0; color: var(--c-brand); }
 
+  /* A param's control with its description under it, in the hint type. */
+  .param { display: flex; flex-direction: column; gap: 2px; }
+  .param-help {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-family: var(--font-small);
+    color: var(--c-darkgrey);
+    line-height: var(--leading-normal);
+    text-wrap: pretty;
+  }
+  /* Under a checkbox the text starts where its label does (16px box + 8px gap). */
+  .param-help.after-check { padding-left: 24px; }
+
   /* Window + Step sit side by side. */
   /* Mirrors the pane's paired-field grid (SchemaSection `.pair`): equal columns,
      bottom-aligned so controls line up even when one label wraps. */
   .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
-
-  /* Off-screen submit target so Enter still commits the primary action; the
-     visible buttons are the shared ModalButtons. */
-  .enter-submit {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 </style>

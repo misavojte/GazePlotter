@@ -1,6 +1,7 @@
+import { renamePatch } from '../src/lib/data/parts/library'
 import { migrateColorList, paletteScale, scaleRamp, smoothRamp } from '$lib/color/scale'
 import { describe, it, expect, vi } from 'vitest'
-import { ALL_CAPS, makeTestEngine, testInstance } from './helpers/testEngine'
+import { makeTestEngine, testInstance } from './helpers/testEngine'
 import { query } from '../src/lib/metrics'
 import {
   SIGMA_PER_RADIUS,
@@ -30,16 +31,23 @@ import type {
   FixationHeatmapTransformResult,
 } from '../src/lib/plots/fixation-heatmap/types'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
-import type { StimulusMedia } from '../src/lib/data/types'
+import { mediaPatch, type TestMedium } from './helpers/media'
+import { SHARED } from '../src/lib/data/media/table'
+import { span } from './helpers/testEngine'
 
 /** [start, end, x, y]; NaN x = a fixation without coordinates. */
 type Fix = [number, number, number, number]
+
+function cellsOf(engine: DataEngine) {
+  const cells = engine.cells
+  if (!cells) throw new Error('no data')
+  return cells
+}
 
 function engineOf(stimuli: Fix[][][], extra: Parameters<typeof makeTestEngine>[1] = {}): DataEngine {
   return makeTestEngine(
     stimuli.map(ps => ps.map(fs => fs.map(([s, e]) => [s, e, 0]))),
     {
-      capabilities: ALL_CAPS,
       spatial: stimuli.map(ps => ps.map(fs => fs.map(([, , x, y]) => (Number.isNaN(x) ? null : [x, y])))),
       ...extra,
     }
@@ -202,8 +210,8 @@ describe('getFixationHeatmapData', () => {
   it('reconciles its mass with the metric library: clipped dwell and midpoint count', () => {
     const inst = (baseId: string) => testInstance(baseId, { kind: 'identity-aoi-vector' }, { id: baseId })
     const anyFixation = (baseId: string, timeStart: number, timeEnd: number) => {
-      const r = query(inst(baseId), { engine: engine(), stimulusId: 1, participantId: 0, timeStart, timeEnd })
-      return (r as { values: number[] }).values.at(-1)!
+      const r = query(inst(baseId), { engine: engine(), stimulusId: 1, participantId: 0, spans: span(timeStart, timeEnd > 0 ? timeEnd : Infinity) })
+      return (r as { values: readonly number[] }).values.at(-1)!
     }
     for (const [timeStart, timeEnd] of [[0, 0], [400, 1200], [400, 0]]) {
       for (const accumulate of ['duration', 'count'] as const) {
@@ -237,7 +245,7 @@ describe('getFixationHeatmapData', () => {
   })
 
   it('frames the same domain and grid for every selection and time range', () => {
-    const e = engineOf([[], [P0, P1]], { participantsSelections: [{ id: 5, name: 'Experts', participantsIds: [1] }] })
+    const e = engineOf([[], [P0, P1]], { participantsSelections: [{ id: 5, name: 'Experts', members: [1] }] })
     const all = ok(getFixationHeatmapData(e, settings()))
     const experts = ok(getFixationHeatmapData(e, settings({ participantSelectionId: 5 })))
     const late = ok(getFixationHeatmapData(e, settings({ timelineStart: 400 })))
@@ -251,7 +259,7 @@ describe('getFixationHeatmapData', () => {
     const s0 = ok(getFixationHeatmapData(e, settings({ stimulusId: 0, radius: 0 })))
     const s1 = ok(getFixationHeatmapData(e, settings({ stimulusId: 1, radius: 0 })))
     expect(s0.radius).toBe(s1.radius)
-    expect(s1.radius).toBe(autoRadius(e.getReader()!, null))
+    expect(s1.radius).toBe(autoRadius(cellsOf(e), null))
   })
 
   it('clamps a far outlier out of the view without media, and says so', () => {
@@ -287,12 +295,11 @@ describe('getFixationHeatmapData', () => {
 
   it('with media: clips to the media rect, takes the peak inside it, counts the rest as outside', () => {
     const e = engineOf([[], [P0, [...P1.slice(0, 2), [1000, 1900, 2000, 2000]]]])
-    const media: StimulusMedia = { kind: 'image', mimeType: 'image/png', fileName: 's.png', naturalWidth: 400, naturalHeight: 300 }
-    e.metadata!.stimuliMedia = { 1: media }
+    e.applyMedia(mediaPatch([{ stimulus: 1, width: 400, height: 300 }]))
     const data = ok(getFixationHeatmapData(e, settings()))
     expect(data.clip).toEqual({ x: 0, y: 0, width: 400, height: 300 })
     expect(data.summary.outside).toBe(1)
-    e.metadata!.stimuliMedia = { 1: { ...media, region: { x: 5000, y: 5000, width: 400, height: 300 } } }
+    e.applyMedia({ mappings: [{ id: 0, row: { stimulus: 1, recording: SHARED, x: 5000, y: 5000, width: 400, height: 300 } }] })
     expect(getFixationHeatmapData(e, settings())).toEqual({ kind: 'unavailable', reason: 'none-on-media' })
   })
 
@@ -301,7 +308,9 @@ describe('getFixationHeatmapData', () => {
     const first = ok(getFixationHeatmapData(e, settings()))
     expect(ok(getFixationHeatmapData(e, settings({ view: 'opacity', opacity: 40, scaleMax: 3, colorScale: migrateColorList(['#000000', '#ffffff']) })))).toBe(first)
     expect(ok(getFixationHeatmapData(e, settings({ normalization: 'mean' })))).not.toBe(first)
-    e.metadata!.participants.data[0][1] = 'Renamed'
+    const participants = e.metadata?.participants
+    if (!participants) throw new Error('no participants')
+    e.applyLibrary('participants', renamePatch(participants, 0, 'Renamed'))
     const renamed = ok(getFixationHeatmapData(e, settings()))
     expect(renamed).not.toBe(first)
     expect(renamed.participants[0].name).toBe('Renamed')
@@ -310,33 +319,33 @@ describe('getFixationHeatmapData', () => {
   it('names why it cannot draw', () => {
     const e = engine()
     expect(getFixationHeatmapData(e, settings({ timelineStart: 5000 }))).toEqual({ kind: 'unavailable', reason: 'none-in-range' })
-    expect(getFixationHeatmapData(engineOf([[], [[], []]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-fixations' })
+    expect(getFixationHeatmapData(engineOf([[[[0, 100, 5, 5]]], [[], []]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-fixations' })
     expect(getFixationHeatmapData(engineOf([[], [[[0, 100, NaN, NaN]]]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-coordinates' })
     expect(getFixationHeatmapData(makeTestEngine([[], [[[0, 100, 0]]]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-spatial-data' })
   })
 })
 
 describe('background', () => {
-  const image: StimulusMedia = { kind: 'image', mimeType: 'image/png', fileName: 's.png', naturalWidth: 400, naturalHeight: 300 }
-  const props = (media: StimulusMedia | null, background: FixationHeatmapPlotSettings['background']) => {
+  const image: TestMedium = { stimulus: 1, width: 400, height: 300 }
+  const props = (media: TestMedium | null, background: FixationHeatmapPlotSettings['background']) => {
     const e = engineOf([[], [P0, P1]])
-    if (media) e.metadata!.stimuliMedia = { 1: media }
+    if (media) e.applyMedia(mediaPatch([media]))
     return deriveFixationHeatmapView(e, settings({ background })).input
   }
 
   it('passes the medium, and none for None', () => {
-    expect(props(image, 'dimmed').media).toBe(image)
-    expect(props(image, 'none').media).toBeNull()
+    expect(props(image, 'dimmed').medium).toMatchObject({ kind: 'image', width: 400, height: 300 })
+    expect(props(image, 'none').medium).toBeNull()
     // A video reaches the kit for its playback frames; the note says the parked map sits on white.
-    const video = { ...image, kind: 'video' as const, mimeType: 'video/mp4' }
+    const video: TestMedium = { ...image, kind: 'video' }
     const played = props(video, 'grayscale')
-    expect(played.media).toBe(video)
+    expect(played.medium?.kind).toBe('video')
     expect(played.notes).toContain('Video frame drawn only under a map of its moment')
     expect(props(video, 'none').notes).not.toContain('Video frame drawn only under a map of its moment')
   })
 
   it('falls back to plain drawing without an image', () => {
-    expect(props(null, 'grayscale').media).toBeNull()
+    expect(props(null, 'grayscale').medium).toBeNull()
   })
 
   it('keeps heat clipped to the media rect even when the image is not drawn', () => {
@@ -464,14 +473,14 @@ describe('labels', () => {
   it('titles the colour: quantity, R, N, time range', () => {
     const data = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ timelineStart: 1000 })))
     expect(heatmapLegendTitle(settings({ timelineStart: 1000 }), data)).toBe(
-      'Fixation duration share / % (R = 30; N = 1; t ≥ 1000 ms)'
+      'Fixation duration share / % (R = 30; N\u00a0=\u00a01; t ≥ 1000 ms)'
     )
     const all = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ normalization: 'mean' })))
     expect(heatmapLegendTitle(settings({ normalization: 'mean', scaleMax: 5 }), all)).toBe(
-      'Fixation duration / ms (R = 30; N = 2)'
+      'Fixation duration / ms (R = 30; N\u00a0=\u00a02)'
     )
     const auto = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ radius: 0 })))
-    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ \(R = [\d.]+; N = 2\)$/)
+    expect(heatmapLegendTitle(settings({ radius: 0 }), auto)).toMatch(/ \(R = [\d.]+; N\u00a0=\u00a02\)$/)
   })
 
   it('notes only what the map leaves out', () => {
@@ -496,7 +505,8 @@ describe('onCommand', () => {
       { type: 'updateSettings', updates: [{ itemId: 7, settings: patch }], source: 'test' } as never,
       item(scaleMax),
       {} as DataEngine,
-      dispatch
+      dispatch,
+      null
     )
     return dispatch
   }

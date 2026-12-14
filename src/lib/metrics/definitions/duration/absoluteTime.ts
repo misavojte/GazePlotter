@@ -3,7 +3,7 @@ import { defineMetric } from '../../core/defineMetric'
 defineMetric({
   id: 'absoluteTime',
   label: 'Absolute dwell time',
-  description: 'Per AOI: total dwell time (ms) — summed durations of fixations whose dwell covers the AOI. Higher values mean more total attention there.',
+  description: 'Per AOI: total dwell time (ms), the summed time of fixations inside the AOI (for a moving outline, the part of each fixation it covers). Higher values mean more total attention there.',
   unit: 'ms',
   category: 'duration',
   rawShape: 'aoi-vector',
@@ -19,13 +19,15 @@ defineMetric({
   windowMembership: 'all',
   accumulation: 'clippedDuration',
   init: ({ slots }) => new Float64Array(slots.totalSlots),
-  onFixation: (acc, { frame, slots }, { slots: info }) => {
+  onFixation: (acc, { frame, slots, hitMs, restMs }, { slots: info }) => {
     // frame.duration, not fix.duration: a fixation crossing a window boundary
     // contributes only its in-window overlap. Equal on unbounded scopes.
     const dur = frame.duration
     acc[info.anyFixationSlot] += dur
-    if (slots.length === 0) acc[info.noAoiSlot] += dur
-    else for (let i = 0; i < slots.length; i++) acc[slots[i]] += dur
+    // Dwell is the hit interval per AOI (the whole frame for a whole-unit
+    // hit); the rest of the frame on the medium is No AOI.
+    acc[info.noAoiSlot] += restMs
+    for (let i = 0; i < slots.length; i++) acc[slots[i]] += hitMs[i]
   },
   finalize: (acc) => Array.from(acc),
 })

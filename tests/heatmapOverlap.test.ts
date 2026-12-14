@@ -1,10 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
-import { ALL_CAPS, makeTestEngine, testInstance } from './helpers/testEngine'
+import { ALL_BITS, makeTestEngine, testInstance } from './helpers/testEngine'
+import { maskOf } from '../src/lib/data/capabilities'
 import { instanceMatchesContract, queryGroup, type PlotMetricContract } from '../src/lib/metrics'
 import { resolvedThreshold } from '../src/lib/plots/scanpath-similarity/core/transformer'
 import type { ScanpathSimilarityData } from '../src/lib/plots/scanpath-similarity/types'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
-import type { StimulusMedia } from '../src/lib/data/types'
+import { mediaPatch } from './helpers/media'
+import { overlap, sparseOf } from '../src/lib/metrics/definitions/spatial/heatmapOverlap'
+import { sharedRanges } from '../src/lib/data/engine/timeRange'
 
 /** [start, end, x, y]; NaN x = a fixation without coordinates. */
 type Fix = [number, number, number, number]
@@ -17,7 +20,6 @@ function engineOf(participants: Fix[][]): DataEngine {
   return makeTestEngine(
     stimuli.map(ps => ps.map(fs => fs.map(([s, e]) => [s, e, 0]))),
     {
-      capabilities: ALL_CAPS,
       spatial: stimuli.map(ps => ps.map(fs => fs.map(([, , x, y]) => (Number.isNaN(x) ? null : [x, y])))),
     }
   )
@@ -25,8 +27,8 @@ function engineOf(participants: Fix[][]): DataEngine {
 
 function overlapMatrix(engine: DataEngine, radius: number, timeStart = 0, timeEnd = 0) {
   const inst = testInstance('heatmapOverlap', { kind: 'identity-participant-pair-matrix' }, { params: { radius } })
-  const participantIds = engine.metadata!.participants.data.map((_, i) => i)
-  const result = queryGroup(inst, { engine, stimulusId: STIM, participantIds, timeStart, timeEnd })
+  const participantIds = Array.from(engine.metadata?.participants.order ?? [])
+  const result = queryGroup(inst, { engine, stimulusId: STIM, ranges: sharedRanges(participantIds, timeStart, timeEnd > 0 ? timeEnd : Infinity), range: {} })
   if (result.shape !== 'participant-pair-matrix') throw new Error(`unexpected shape ${result.shape}`)
   return (i: number, j: number) => result.matrix[i * result.size + j]
 }
@@ -88,33 +90,37 @@ describe('heatmapOverlap', () => {
       crossParticipant: 'group-axis',
     } as const satisfies PlotMetricContract
     const inst = testInstance('heatmapOverlap', { kind: 'identity-participant-pair-matrix' })
-    expect(instanceMatchesContract(inst, contract, ALL_CAPS)).toBe(true)
-    expect(instanceMatchesContract(inst, contract, { ...ALL_CAPS, spatial: false })).toBe(false)
+    expect(instanceMatchesContract(inst, contract, ALL_BITS)).toBe(true)
+    expect(instanceMatchesContract(inst, contract, ALL_BITS & ~maskOf(['gazePositions']))).toBe(false)
   })
 })
+
+function cellsOf(engine: DataEngine) {
+  const cells = engine.cells
+  if (!cells) throw new Error('no data')
+  return cells
+}
 
 describe('pair-matrix cache', () => {
   const inst = testInstance('heatmapOverlap', { kind: 'identity-participant-pair-matrix' }, { params: { radius: 50 } })
 
-  it('answers a repeat query from the cache, frozen', () => {
+  it('answers a repeat query from the cache, the same readonly matrix', () => {
     const e = engineOf([[[0, 100, 100, 100]], [[0, 100, 140, 100]]])
-    const group = { engine: e, stimulusId: STIM, participantIds: [0, 1] }
+    const group = { engine: e, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} }
     const first = queryGroup(inst, group)
-    const spy = vi.spyOn(e.getReader()!, 'getFixationRange')
+    const spy = vi.spyOn(cellsOf(e), 'fixationRange')
     const second = queryGroup(inst, group)
     expect(spy).not.toHaveBeenCalled()
     if (second.shape !== 'participant-pair-matrix' || first.shape !== 'participant-pair-matrix') throw new Error('shape')
     expect(second.matrix).toBe(first.matrix)
-    expect(Object.isFrozen(second.matrix)).toBe(true)
   })
 
   it('recomputes when the stimulus media moves, which no AOI version sees', () => {
     const e = engineOf([[[0, 100, 100, 100]], [[0, 100, 400, 100]]])
-    const group = { engine: e, stimulusId: STIM, participantIds: [0, 1] }
+    const group = { engine: e, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} }
     const before = queryGroup(inst, group)
     // A small image around P0 only: P1's fixation falls off the map.
-    const media: StimulusMedia = { kind: 'image', mimeType: 'image/png', fileName: 's.png', naturalWidth: 200, naturalHeight: 200 }
-    e.metadata!.stimuliMedia = { [STIM]: media }
+    e.applyMedia(mediaPatch([{ stimulus: STIM, width: 200, height: 200 }]))
     const after = queryGroup(inst, group)
     if (before.shape !== 'participant-pair-matrix' || after.shape !== 'participant-pair-matrix') throw new Error('shape')
     expect(before.matrix[1]).toBe(0)
@@ -143,5 +149,33 @@ describe('scangraph Auto threshold', () => {
   it('links the closest pair when the share rounds down to none', () => {
     expect(resolvedThreshold(sim, { threshold: 0, edgePercent: 5 })).toBe(0.9)
     expect(resolvedThreshold(sim, { threshold: 0, edgePercent: 0 })).toBe(1)
+  })
+})
+
+describe('sparse overlap', () => {
+  const dense = (a: Float32Array, b: Float32Array) => {
+    let sum = 0
+    for (let c = 0; c < a.length; c++) sum += a[c] < b[c] ? a[c] : b[c]
+    return sum
+  }
+  let s = 11
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 0x100000000)
+  const map = (n: number, fill: number) => Float32Array.from({ length: n }, () => (rnd() < fill ? rnd() : 0))
+
+  it('equals the sum over every cell of the dense maps, exactly', () => {
+    for (let t = 0; t < 500; t++) {
+      const n = 1 + Math.floor(rnd() * 300)
+      const a = map(n, rnd())
+      const b = map(n, rnd())
+      if (t % 3 === 0) a[0] = b[0] = a[n - 1] = b[n - 1] = 0.5
+      expect(overlap(sparseOf(a), sparseOf(b))).toBe(dense(a, b))
+    }
+  })
+
+  it('keeps only the non-zero cells', () => {
+    const m = sparseOf(Float32Array.of(0, 1, 2, 0, 0, 3, 0))
+    expect(Array.from(m.runs)).toEqual([1, 3, 0, 5, 6, 2])
+    expect(Array.from(m.values)).toEqual([1, 2, 3])
+    expect(sparseOf(new Float32Array(4)).values.length).toBe(0)
   })
 })

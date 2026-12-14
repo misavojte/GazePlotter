@@ -3,6 +3,7 @@ import { aoiTable, makeTestEngine, testInstance } from './helpers/testEngine'
 import { queryGroup } from '../src/lib/metrics'
 import { reorderSimilarity, similarityOrder } from '../src/lib/plots/scanpath-similarity/core/order'
 import type { ScanpathSimilarityData } from '../src/lib/plots/scanpath-similarity/types'
+import { sharedRanges } from '../src/lib/data/engine/timeRange'
 
 describe('similarityOrder', () => {
   // Two groups interleaved in list order: {0, 2} and {1, 3}.
@@ -57,7 +58,7 @@ describe('transitionSimilarity', () => {
   )
   const run = (mode: 'visit' | 'fixation') => {
     const inst = testInstance('transitionSimilarity', { kind: 'identity-participant-pair-matrix' }, { params: { mode } })
-    const r = queryGroup(inst, { engine, stimulusId: 1, participantIds: [0, 1, 2, 3] })
+    const r = queryGroup(inst, { engine, stimulusId: 1, ranges: sharedRanges([0, 1, 2, 3]), range: {} })
     if (r.shape !== 'participant-pair-matrix') throw new Error(r.shape)
     return (i: number, j: number) => r.matrix[i * r.size + j]
   }

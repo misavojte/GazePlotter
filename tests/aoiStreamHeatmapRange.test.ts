@@ -35,16 +35,17 @@ function transform(
   colorValueRange: [number, number],
   alignment: StreamCoordsParams['alignment'] = 'heatmap'
 ) {
+  const data = streamResult(values)
   return transformStreamDataToCoordinates(
     {
-      data: streamResult(values),
+      data,
       alignment,
       floorLeft: 0,
       floorTop: 0,
       floorWidth: 100,
       floorHeight: 100,
       floorBottom: 100,
-      syncedMTopOverride: null,
+      scale: { max: data.maxValue, topPeak: data.maxValue },
       highlightMaskById: null,
       colorRamp: PALETTE,
       colorValueRange,

@@ -1,28 +1,29 @@
 # Eye-movement Type Library
 
-The Eye-movement Type Library controls the display names, colors, order, merging, and selections of eye-movement categories (such as fixations, saccades, and unclassified events). Classification categories are defined globally across the workspace.
+The Eye-movement Type Library renames, colours, reorders and joins eye-movement types (such as fixations, saccades and unclassified events), and keeps type selections. It works like [every library](/docs/workspace/#how-every-library-works). Types are defined across the whole workspace.
 
-For how to choose categories during data export, see [Segmented Data Export](/docs/export/segmented-data/).
+Who classified the eye movements, the files' software or GazePlotter's I-VT or I2MC from gaze samples, is set in the **Classification** row under the list: see [Classifying eye movements](/docs/workspace/classification/). Switching to I2MC leaves a Saccade type with no segments, since I2MC writes none; the type stays until you delete it.
+
+For how to choose types during data export, see [Segmented Data Export](/docs/export/segmented-data/).
 
 ## Opening the library
 
 1. Select a [Scarf Plot](/docs/visualizations/scarf-plot/) or [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) to open its [Pane](/docs/visualizations/#visualization-configuration-pane).
-2. In the **Eye movements** section, click **Edit eye-movement types & selections**.
+2. In the **Eye movements** section, click **Edit eye-movement types & selections**. It opens in a large dialog; the plots behind it follow every edit.
 
-## Editing categories
+Or click **Prepare** in the header and pick **Eye movements**. **Close** (`×`) or `Esc` closes it; see [Closing a library](/docs/workspace/#closing-a-library).
 
-Each classification category is represented as a row in the library modal with the following controls:
+## The list and a type's page
 
-- **Displayed name**: Rename the category (e.g., changing raw source names like "0" or "Fix" to "Fixation"); the original imported name is preserved.
-- **Color**: Set the category's visualization color in scarf timelines and other charts.
-- **Move handle**: Drag to reorder categories. The order sets the sequence in plot legends and timeline stacks.
+The stimulus picker in the header says where the counts are read: one stimulus, or *All stimuli*. Each row is a type with its colour, in the order of plot legends and timeline stacks. Beside the list, row for row with it, each person is a thin mark at the share of their recorded time spent in that type, on one axis from 0 to 100 %, with the median person's share at the row's end. A recording mostly of one type, such as lost tracking, stands apart. A type that is all of everyone's time says *all recorded time*.
 
-The **Sort** and **Bulk actions** buttons above the list work similarly to other libraries, allowing you to sort categories by name or rename items using regular expressions. Select rows to merge or split them, or save them as a named selection in the tray below the list. Each plot picks a selection in its pane's **Eye movements** section to narrow which types it draws. Fixation is included, so a selection without it hides the fixation layer too. There is no separate hide toggle; the library ships a *Just fixations* selection holding only the fixation baseline, and a selection with no members draws no gaze at all. Both are ordinary selections, so renaming or deleting them sticks. Fixation's displayed name is reserved (it anchors every AOI-based metric), so it can be recolored and selected but never renamed or merged.
+Click a type: its page opens on the left. On one stimulus the right shows each person's recording as a grey band with every segment of the type on it, and **Segments** counts them; none, or far from the others (outside Tukey's fences, with four people or more), is in bold. On *All stimuli* it shows the same per person and stimulus, side by side.
 
-## Grouping categories
+- **Name**: rename raw names such as `0` or `Fix`; the name in your file is kept.
+- **Colour**, **Segments**, **Occurs for** (how many people have it) and **Median length** (each person's median segment length, then the median over people, so people with many segments do not outweigh the rest). A type that a workspace saved without a colour gets its default colour.
 
-Categories that share the same **Displayed name** merge into one group. The first category is the leader and controls the group's color. This is identical to [AOI merging](/docs/workspace/aoi-library/#merging-aois).
+Joining types shows both on each person's recording, each in its colour, before anything changes (on *All stimuli*, each type's marks and the joined type's).
 
-## Applying changes
+Fixation's name is reserved: it anchors every AOI metric, so it can be recoloured and selected, never renamed or joined. Its page says why where **Join** would be.
 
-Click **Apply** to save your customizations, or **Cancel** to discard them. Changes apply globally to all stimuli and participants across the active workspace.
+Each plot picks a selection in its pane's **Eye movements** section to narrow which types it draws. The library ships *Just fixations*, holding only the fixation baseline; a selection with no members draws no gaze at all. Both are ordinary selections, so renaming or deleting them sticks.

@@ -4,8 +4,8 @@ import {
   calculateOverlayLayout,
   calculateOverlayMinRowPitch,
   scarfFrameGutters,
-  SCARF_LAYOUT,
-} from '$lib/plots/scarf'
+} from '$lib/plots/scarf/core/layout'
+import { SCARF_LAYOUT } from '$lib/plots/scarf/const'
 import { resolveFrameLayout } from '$lib/plots/shared/frame'
 import {
   axisTitleLineHeight,

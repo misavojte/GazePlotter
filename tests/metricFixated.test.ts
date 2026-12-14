@@ -22,6 +22,8 @@ import {
   type MetricInstance,
   type GroupScope,
 } from '../src/lib/metrics'
+import { sharedRanges } from '../src/lib/data/engine/timeRange'
+import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 
 const STIM = 1
 const PID = 0
@@ -30,7 +32,7 @@ function inst(params: Record<string, unknown> = {}): MetricInstance {
   return { id: 't1', baseId: 'fixated', params, label: '', projection: { kind: 'identity-aoi-vector' } }
 }
 
-function vals(result: ReturnType<typeof query>): number[] {
+function vals(result: ReturnType<typeof query>): readonly number[] {
   if (result.shape === 'aoi-vector') return result.values
   throw new Error(`expected aoi-vector, got ${result.shape}`)
 }
@@ -62,7 +64,7 @@ describe('fixated — proportion across participants (noticed rate)', () => {
       [[0, 100, 0, 2]], // P2: AOI2 only — a 0 for AOI1
       [[0, 100, 0, 2]], // P3: AOI2 only — a 0 for AOI1
     ])
-    const groupScope: GroupScope = { engine: engine, stimulusId: STIM, participantIds: [0, 1, 2, 3] }
+    const groupScope: GroupScope = { engine: engine, stimulusId: STIM, ranges: sharedRanges([0, 1, 2, 3]), range: {} }
     const result = queryGroup(inst(), groupScope)
     expect(result.shape).toBe('aoi-vector')
     if (result.shape !== 'aoi-vector') throw new Error('expected aoi-vector')
@@ -73,7 +75,7 @@ describe('fixated — proportion across participants (noticed rate)', () => {
   it('all participants fixating gives 100%; none gives 0%', () => {
     const all = makeMultiParticipantEngine([[[0, 100, 0, 1]], [[0, 100, 0, 1]]])
     const none = makeMultiParticipantEngine([[[0, 100, 0, 2]], [[0, 100, 0, 2]]])
-    const gs = (e: any): GroupScope => ({ engine: e, stimulusId: STIM, participantIds: [0, 1] })
+    const gs = (e: DataEngine): GroupScope => ({ engine: e, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} })
     const a = queryGroup(inst(), gs(all))
     const z = queryGroup(inst(), gs(none))
     if (a.shape !== 'aoi-vector' || z.shape !== 'aoi-vector') throw new Error('expected aoi-vector')

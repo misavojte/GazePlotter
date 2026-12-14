@@ -76,7 +76,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Tobii Pro Lab',
         href: '/docs/upload-data/tobii-pro-lab',
         seoTitle: 'Visualize Tobii Pro Lab Data Online Free',
-        description: 'Import Tobii Pro Lab TSV exports. Supports coordinate mapping, AOI column hits, and suffix-driven Event-column interval parsing for web/stimulus timelines.'
+        description: 'Load a Tobii Pro Lab project folder with no export (gaze samples, stimuli, AOIs, fixations by I-VT), or import TSV exports with AOI hits, coordinates and per-eye samples.'
       },
       {
         name: 'Varjo',
@@ -108,12 +108,18 @@ export const SIDEBAR: readonly SidebarItem[] = [
       {
         name: 'Event Library',
         href: '/docs/workspace/event-library',
-        description: 'Register and color-code event channels (e.g. key presses, video changes) to render overlay markers alongside gaze sequence data.'
+        description: 'Rename, color, join and select events (e.g. key presses, tasks), and pair start and end events into events that last.'
       },
       {
         name: 'Eye-movement Type Library',
         href: '/docs/workspace/eye-movement-type-library',
         description: 'Configure and customize eye-movement classification categories (such as fixations, saccades, and unclassified events).'
+      },
+      {
+        name: 'Classifying Eye Movements',
+        href: '/docs/workspace/classification',
+        seoTitle: 'Eye Movement Classification with I-VT and I2MC',
+        description: 'Who classifies a study\'s eye movements: the files\' software, or GazePlotter\'s I-VT (Olsen, 2012) or I2MC (Hessels et al., 2017) from raw gaze samples. Every parameter, the presets, comparing classifications, agreement figures and the methods text.'
       },
       {
         name: 'Participant Library',
@@ -123,7 +129,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
       {
         name: 'Stimuli Library',
         href: '/docs/workspace/stimuli-library',
-        description: 'Manage stimulus display records. Rename stimulus labels individually or in bulk using regex patterns, reorder or sort them, merge stimuli, save stimulus selections, and attach reference images or videos.'
+        description: 'Manage stimulus display records. Rename stimulus labels individually or in bulk using regex patterns, reorder or sort them, join stimuli, save stimulus selections, and attach reference images or videos.'
       },
     ],
   },
@@ -177,7 +183,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Event Metrics',
         href: '/docs/metrics/events',
         seoTitle: 'Event Channel Metrics for Eye Tracking',
-        description: 'Measure uploaded event channels: occurrence counts, active time, time share, occurrence durations, and time to first event, per channel and participant.'
+        description: 'Measure uploaded events: occurrence counts, active time, time share, occurrence durations, and time to first event, per event and participant.'
       },
     ],
   },
@@ -194,7 +200,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Scarf Plot',
         href: '/docs/visualizations/scarf-plot',
         seoTitle: 'Scarf Plot: Eye-Tracking Timeline Chart',
-        description: 'Scarf plot for eye-tracking data: which AOI each participant looked at and when, one row per participant, with event channels for video and dynamic AOIs.'
+        description: 'Scarf plot for eye-tracking data: which AOI each participant looked at and when, one row per participant, with events for video and dynamic AOIs.'
       },
       {
         name: 'AOI Comparison',
@@ -212,7 +218,7 @@ export const SIDEBAR: readonly SidebarItem[] = [
         name: 'Event Comparison',
         href: '/docs/visualizations/event-comparison',
         seoTitle: 'Compare Event Channels Across Participants',
-        description: 'Compare event channels, such as dynamic AOI visibility or task markers, on one metric: counts, active time, durations, or onset latency across participants.'
+        description: 'Compare events, such as dynamic AOI visibility or task markers, on one metric: counts, active time, durations, or onset latency across participants.'
       },
       {
         name: 'Stimulus Comparison',
@@ -327,14 +333,14 @@ export const SIDEBAR: readonly SidebarItem[] = [
         description: 'Advanced configurations, metadata inspection tools, crop workflows, and pipeline options for developers and heavy users.'
       },
       {
-        name: 'Source Metadata',
+        name: 'Import',
         href: '/docs/advanced/source-metadata',
-        description: 'Inspect raw text file headers, parse configurations, and execution logs to troubleshoot hardware file adapter compatibility.'
+        description: 'Loading from a link, where the loaded data came from, and what was left out and why.'
       },
       {
         name: 'Segmented Data Workflows',
         href: '/docs/advanced/segmented-data-workflows',
-        description: 'Create timeline crops, split trials, and set custom onset/offset buffers to isolate specific epochs in raw eye-tracking runs.'
+        description: 'Cut recordings into time ranges and isolate specific epochs in raw eye-tracking runs.'
       },
       {
         name: 'App Dev Build',
@@ -362,6 +368,18 @@ export const SIDEBAR: readonly SidebarItem[] = [
         href: '/docs/advanced/headless',
         seoTitle: 'Eye-Tracking Metrics from the Command Line',
         description: 'Compute eye-tracking metrics tables from recordings on the command line, with the same code as the app: for scripts, R, Python, and AI agents.'
+      },
+      {
+        name: 'Gaze Sample Format',
+        href: '/docs/advanced/sample-format',
+        seoTitle: 'Read Gaze Samples from a GazePlotter Workspace',
+        description: 'How raw gaze samples are stored in a .gazeplotter file: columns, units, the lossless transform and compression, and a Python reader with numpy.'
+      },
+      {
+        name: 'Validation',
+        href: '/docs/advanced/validation',
+        seoTitle: 'GazePlotter Results Against Tobii Pro Lab and SMI BeGaze',
+        description: 'Every check of GazePlotter against the vendor software: I-VT against Pro Lab, the Pro Lab project and BeGaze folder imports against their exports, with figures, known differences and scripts to rerun them on your own data.'
       },
     ],
   },

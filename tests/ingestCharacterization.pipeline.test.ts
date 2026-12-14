@@ -3,7 +3,7 @@
  *
  * Phase 0 of the ingest v2 refactor. Runs the REAL `IngestJob` in-process
  * (no worker) over small synthetic files and pins the produced `DataType`
- * as a JSON digest: names, categories, capabilities, and the exact decoded
+ * as a JSON digest: names, categories, gaze point columns, and the exact decoded
  * segment tuples per (stimulus, participant). These digests were pinned
  * against the pre-refactor `EyePipeline` and must never drift.
  *
@@ -16,10 +16,10 @@ import { IngestJob } from '$lib/data/ingest/kernel/job'
 import { streamSource } from '$lib/data/ingest/kernel/source'
 import type { IngestResult } from '$lib/data/ingest/kernel/result'
 import { FORMAT_REGISTRY } from '$lib/data/ingest/formats/registry'
-import { BinaryBufferReader } from '$lib/data/binary'
+import { TestRows, stimulusRows } from './helpers/evidenceFixtures'
 import type { DataType } from '$lib/data/types'
 import type { ParseSettings } from '$lib/data/ingest/types'
-import { testMobileTsvData } from './TobiiRowParser.test.data'
+import { testMobileTsvData, unclosedMobileTsvData } from './TobiiRowParser.test.data'
 import { DEFAULT_AOI_COLORS } from '$lib/color'
 
 function streamFromString(content: string, chunkSize = 64 * 1024) {
@@ -45,7 +45,7 @@ async function runPipeline(
     FORMAT_REGISTRY,
     {
       prompt: async () => options.userInput ?? '',
-      reportBytes: () => {},
+      reportBytes: () => {}, skipBytes: () => {},
     }
   )
   let result: IngestResult | null = null
@@ -69,10 +69,10 @@ async function runPipeline(
  * [start, end, categoryId, aoiIds[]] in storage order.
  */
 function digest(data: DataType) {
-  const reader = new BinaryBufferReader(data.segments)
+  const reader = new TestRows(data)
   const segments: Record<string, Array<[number, number, number, number[]]>> = {}
-  for (let s = 0; s < data.stimuli.data.length; s++) {
-    for (let p = 0; p < data.participants.data.length; p++) {
+  for (let s = 0; s < data.stimuli.partIds; s++) {
+    for (let p = 0; p < data.participants.partIds; p++) {
       const tuples: Array<[number, number, number, number[]]> = []
       reader.forEachSegment(s, p, i => {
         tuples.push([
@@ -83,24 +83,21 @@ function digest(data: DataType) {
         ])
       })
       if (tuples.length > 0) {
-        segments[`${data.stimuli.data[s][0]}/${data.participants.data[p][0]}`] =
-          tuples
+        segments[`${data.stimuli.partName[s]}/${data.participants.partName[p]}`] = tuples
       }
     }
   }
   return {
-    stimuli: data.stimuli.data,
-    participants: data.participants.data,
-    categories: data.categories.data,
+    // The names in the file, one per row (part ids are the rows' ids).
+    stimuli: data.stimuli.partName,
+    participants: data.participants.partName,
+    categories: data.categories.partName,
     // Names only: colors are OWNED by the 'AOI default colors' test below, and
     // digesting them here made a pure palette edit rewrite four decoding
     // snapshots.
-    aois: data.aois.data.map(rows =>
-      rows.map(row => (row ? row.slice(0, 2) : row))
-    ),
-    capabilities: data.capabilities,
+    aois: data.stimuli.partName.map((_, s) => stimulusRows(data, s)),
     isOrdinalOnly: data.isOrdinalOnly,
-    hasSpatialData: data.segments.hasSpatialData,
+    hasSpatialData: data.evidence.segments.x !== null,
     segments,
   }
 }
@@ -131,8 +128,10 @@ describe('AOI default colors', () => {
         ].join('\n'),
       },
     ])
-    // data.aois.data[0] is indexed by encounter-order id: [Zone_B, Zone_A].
-    const byName = Object.fromEntries(data.aois.data[0].map(r => [r[0], r[2]]))
+    // data.aois.data[0] is indexed by encounter-order id: [Zone_B, Zone_A];
+    // the catalog is in name order, and colours follow it.
+    expect(stimulusRows(data, 0).map(r => r[0])).toEqual(['Zone_B', 'Zone_A'])
+    const byName = Object.fromEntries(data.aois.list.map(e => [e.name, e.color]))
     expect(byName['Zone_A']).toBe(DEFAULT_AOI_COLORS[0])
     expect(byName['Zone_B']).toBe(DEFAULT_AOI_COLORS[1])
   })
@@ -175,25 +174,14 @@ describe('pipeline end-to-end: csv', () => {
             ],
           ],
         ],
-        "capabilities": {
-          "event": false,
-          "segmented": true,
-          "spatial": false,
-        },
         "categories": [
-          [
-            "Fixation",
-          ],
+          "Fixation",
         ],
         "hasSpatialData": false,
         "isOrdinalOnly": false,
         "participants": [
-          [
-            "P1",
-          ],
-          [
-            "P2",
-          ],
+          "P1",
+          "P2",
         ],
         "segments": {
           "Map_A/P1": [
@@ -250,12 +238,8 @@ describe('pipeline end-to-end: csv', () => {
           ],
         },
         "stimuli": [
-          [
-            "Map_A",
-          ],
-          [
-            "Map_B",
-          ],
+          "Map_A",
+          "Map_B",
         ],
       }
     `)
@@ -288,7 +272,7 @@ describe('pipeline end-to-end: csv', () => {
 1,P3,Map_A,Region_2`
     const job = new IngestJob(['a.csv', 'b.csv'], FORMAT_REGISTRY, {
       prompt: async () => '',
-      reportBytes: () => {},
+      reportBytes: () => {}, skipBytes: () => {},
     })
     const first = await job.add(
       streamSource('a.csv', streamFromString(csvContent))
@@ -297,7 +281,7 @@ describe('pipeline end-to-end: csv', () => {
     const final = await job.add(streamSource('b.csv', streamFromString(second)))
     expect(final).not.toBeNull()
     const d = digest(final!.data)
-    expect(d.participants).toEqual([['P1'], ['P2'], ['P3']])
+    expect(d.participants).toEqual(['P1', 'P2', 'P3'])
     expect(d.segments['Map_A/P3']).toEqual([[0, 1, 0, [1]]])
   })
 })
@@ -312,8 +296,8 @@ describe('pipeline end-to-end: begaze', () => {
       { name: 'data.txt', content },
     ])
     expect(settings.type).toBe('begaze')
-    expect(data.capabilities.spatial).toBe(true)
-    const reader = new BinaryBufferReader(data.segments)
+    expect(data.evidence.segments.x?.some(x => !Number.isNaN(x))).toBe(true)
+    const reader = new TestRows(data)
     const positions: Array<{ x: number; y: number } | null> = []
     reader.forEachSegment(0, 0, i => {
       positions.push(reader.getSegmentSpatial(i))
@@ -345,28 +329,15 @@ describe('pipeline end-to-end: begaze', () => {
             ],
           ],
         ],
-        "capabilities": {
-          "event": false,
-          "segmented": true,
-          "spatial": false,
-        },
         "categories": [
-          [
-            "Fixation",
-          ],
-          [
-            "Saccade",
-          ],
+          "Fixation",
+          "Saccade",
         ],
         "hasSpatialData": false,
         "isOrdinalOnly": false,
         "participants": [
-          [
-            "P1",
-          ],
-          [
-            "P2",
-          ],
+          "P1",
+          "P2",
         ],
         "segments": {
           "Map_A/P1": [
@@ -405,9 +376,7 @@ describe('pipeline end-to-end: begaze', () => {
           ],
         },
         "stimuli": [
-          [
-            "Map_A",
-          ],
+          "Map_A",
         ],
       }
     `)
@@ -438,25 +407,14 @@ describe('pipeline end-to-end: csv-segmented (From/To)', () => {
             ],
           ],
         ],
-        "capabilities": {
-          "event": false,
-          "segmented": true,
-          "spatial": false,
-        },
         "categories": [
-          [
-            "Fixation",
-          ],
+          "Fixation",
         ],
         "hasSpatialData": false,
         "isOrdinalOnly": false,
         "participants": [
-          [
-            "P1",
-          ],
-          [
-            "P2",
-          ],
+          "P1",
+          "P2",
         ],
         "segments": {
           "Map_A/P1": [
@@ -489,9 +447,7 @@ describe('pipeline end-to-end: csv-segmented (From/To)', () => {
           ],
         },
         "stimuli": [
-          [
-            "Map_A",
-          ],
+          "Map_A",
         ],
       }
     `)
@@ -522,25 +478,14 @@ Map_A,P1,150,150,0,Region_2`
             ],
           ],
         ],
-        "capabilities": {
-          "event": false,
-          "segmented": true,
-          "spatial": false,
-        },
         "categories": [
-          [
-            "Fixation",
-          ],
-          [
-            "Saccade",
-          ],
+          "Fixation",
+          "Saccade",
         ],
         "hasSpatialData": false,
         "isOrdinalOnly": false,
         "participants": [
-          [
-            "P1",
-          ],
+          "P1",
         ],
         "segments": {
           "Map_A/P1": [
@@ -569,42 +514,35 @@ Map_A,P1,150,150,0,Region_2`
           ],
         },
         "stimuli": [
-          [
-            "Map_A",
-          ],
+          "Map_A",
         ],
       }
     `)
   })
 })
 
-describe('pipeline end-to-end: tobii with events (user-input flow)', () => {
-  test('an interval that opens but never closes is reported and excluded', async () => {
-    // The fixture's only stimulus marker is a `geostul_snap IntervalStart`
-    // with no matching `IntervalEnd` — an unclosed interval whose extent is
-    // undefined. The parser used to fabricate a segment spanning to the last
-    // sample (460.841 ms); that is scientifically wrong, so the impacted
-    // (stimulus, participant) is now dropped and the problem is reported.
-    const { data, settings } = await runPipeline(
-      [{ name: 'tobii.tsv', content: testMobileTsvData }],
-      { userInput: 'intervals' }
+describe('pipeline end-to-end: tobii glasses export with a snapshot', () => {
+  test('a snapshot interval that opens but never closes makes no frame, and the export has no other stimulus', async () => {
+    // The fixture has no media column, and its only interval marker is a
+    // `geostul_snap IntervalStart` with no matching `IntervalEnd`: the
+    // snapshot's extent is undefined, so its frame is not made.
+    await expect(runPipeline([{ name: 'tobii.tsv', content: unclosedMobileTsvData }], { userInput: 'media' })).rejects.toThrow(
+      'Parsing unsuccessful: No stimuli found. Please check your data file.'
     )
+  })
+
+  test('a closed snapshot interval is a frame recording of the participant, its gaze mapped', async () => {
+    const { data, settings } = await runPipeline([{ name: 'tobii.tsv', content: testMobileTsvData }], { userInput: 'media' })
     expect(settings.type).toBe('tobii-with-event')
     const d = digest(data)
-    // The stimulus and participant are still discovered from the markers …
-    expect(d.stimuli).toEqual([['geostul_snap']])
-    expect(d.participants).toEqual([['Recording 16 Y1']])
-    // … but the malformed group contributes NO segments.
-    expect(d.segments['geostul_snap/Recording 16 Y1']).toBeUndefined()
-    // The exclusion is cemented into the dataset as persisted metadata,
-    // naming the participant, the stimulus, and the malformed-sequence kind.
-    expect(data.dataExclusions).toEqual([
-      {
-        stimulus: 'geostul_snap',
-        participant: 'Recording 16 Y1',
-        issues: [expect.objectContaining({ kind: 'unclosed-start' })],
-      },
+    expect(d.stimuli).toEqual(['geostul_snap'])
+    // The frame recording is a second row of the participant, joined to it.
+    expect(data.participants.itemName.filter(name => name !== '')).toEqual(['Y1'])
+    expect(data.evidence.recordings.map(r => [r.name, r.clock])).toEqual([
+      ['Recording 16', 'device'],
+      ['Recording 16, geostul_snap', 'device'],
     ])
+    expect(data.dataExclusions).toBeUndefined()
   })
 })
 
@@ -616,18 +554,6 @@ describe('pipeline error strings (user-facing, must not change)', () => {
       ])
     ).rejects.toThrow(
       'Parsing unsuccessful: No stimuli found. Please check your data file.'
-    )
-  })
-
-  test('tobii with custom media parsing and no matching intervals fails with the tobii-specific message', async () => {
-    const headerOnly = testMobileTsvData.split('\n')[0]
-    await expect(
-      runPipeline([{ name: 'tobii.tsv', content: headerOnly }], {
-        userInput:
-          'markers NoSuchStart;NoSuchEnd',
-      })
-    ).rejects.toThrow(
-      'No intervals to form stimuli were found. Try default media parsing.'
     )
   })
 })

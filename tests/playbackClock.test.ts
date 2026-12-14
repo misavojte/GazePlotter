@@ -2,8 +2,8 @@
  * PLAYBACK CLOCK contract: seek clamping, rest and saved moments, membership
  * lifecycle, playing together (a run: one start, one speed, one pause, each on
  * its own span), the playing times on the plot cursor's time channel
- * (scope-gated), and the scanpath's time range cut. Frame advance and video
- * slaving need a browser and are not covered here.
+ * (scope-gated), and the scanpath's time range cut. Video frames come from
+ * the frame source (frameSource.test.ts).
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { PlaybackClocks, type PlaybackClock } from '$lib/plots/shared/playbackClock.svelte'
@@ -12,8 +12,9 @@ import { getScanpathData } from '$lib/plots/scanpath/core/transformer'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
 import { mediaBackground } from '$lib/plots/shared/stimulusBackground'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary'
-import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ScanpathPlotSettings } from '$lib/plots/scanpath/types'
+import { makeTestEngine } from './helpers/testEngine'
+import { mediaTable } from './helpers/media'
 
 const player = (start: number, end: number, speed = 1) => ({ span: { start, end }, speed })
 /** A clock for plot 10 on stimulus 1, unless told otherwise. */
@@ -191,21 +192,17 @@ describe('playing together', () => {
     expect([heatmap.playing, scanpath.playing, scanpath.speed]).toEqual([false, true, 2])
   })
 
-  it("follows a mate's playing video rather than its own wall clock", () => {
+  it('plays a run on one wall clock: mates tick to the same moment', () => {
+    const ticks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => ticks.push(cb))
     const { heatmap, scanpath } = pair()
-    const el = {
-      paused: true, seeking: false, readyState: 4, currentTime: 0, duration: 30, playbackRate: 1,
-      addEventListener() {}, removeEventListener() {},
-      pause() { this.paused = true },
-      play() { this.paused = false; return Promise.resolve() },
-    }
-    scanpath.bindVideo(el as unknown as HTMLVideoElement, 500)
+    scanpath.seek(500)
     scanpath.toggle([heatmap])
-    // The scanpath's ticks started the video, which runs behind the wall clock: the heatmap reads it.
-    el.paused = false
-    el.currentTime = 1.2
-    ;(heatmap as unknown as { tick: (now: number) => void }).tick(performance.now() + 4000)
-    expect(heatmap.time).toBe(1700)
+    const now = performance.now() + 1000
+    for (const tick of ticks.splice(0)) tick(now)
+    expect(heatmap.time).toBeGreaterThan(500)
+    expect(heatmap.time).toBe(scanpath.time)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
   })
 
   it('skips mates with nothing to play', () => {
@@ -261,16 +258,9 @@ describe('scanpath time range', () => {
     [750, 1000, 40],
     [1100, 1400, 50],
   ]
-  const engine = {
-    getReader: () => ({
-      hasSpatialData: true,
-      getSegmentRange: () => ({ startIndex: 0, endIndex: SEGMENTS.length }),
-      getSegmentCategory: () => FIXATION_CATEGORY_ID,
-      getSegmentSpatial: (i: number) => ({ x: SEGMENTS[i][2], y: 0 }),
-      getSegmentStart: (i: number) => SEGMENTS[i][0],
-      getSegmentEnd: (i: number) => SEGMENTS[i][1],
-    }),
-  } as unknown as DataEngine
+  const engine = makeTestEngine([[SEGMENTS.map(([start, end]) => [start, end, FIXATION_CATEGORY_ID])]], {
+    spatial: [[SEGMENTS.map(([, , x]) => (Number.isNaN(x) ? null : [x, 0]))]],
+  })
   const settings = (timelineStart: number, timelineEnd: number) =>
     ({ stimulusId: 0, participantId: 0, timelineStart, timelineEnd }) as ScanpathPlotSettings
 
@@ -294,8 +284,7 @@ describe('scanpath time range', () => {
 })
 
 describe('trail length', () => {
-  const engineWith = (kind: 'image' | 'video') =>
-    ({ metadata: { stimuliMedia: { 0: { kind } } } }) as unknown as DataEngine
+  const engineWith = (kind: 'image' | 'video') => makeTestEngine([[[[0, 100, 0]]]], { media: mediaTable([{ stimulus: 0, kind, width: 100, height: 100 }]) })
 
   it('defaults to 2 s on a video and All on an image; a set value wins', () => {
     expect(trailLengthOf({ stimulusId: 0 }, engineWith('video'))).toBe(2000)
@@ -320,18 +309,10 @@ describe('saved moment (export parity)', () => {
   })
 
   it('draws a video only under the moment shown', () => {
-    const at = (s: Partial<Parameters<typeof mediaBackground>[1]>) =>
-      mediaBackground('image', { isVideo: true, playTime: 3000, onClock: false, frameAt: 3000, ...s })
     // An image is always drawn.
-    expect(mediaBackground('image', { isVideo: false, playTime: null, onClock: false, frameAt: null })).toBe('image')
-    // A video under everything: white.
-    expect(at({ playTime: null, onClock: true })).toBe('none')
-    // On a clock, the clock has the element on its frame.
-    expect(at({ onClock: true, frameAt: 0 })).toBe('image')
-    // Export: only when the shared element shows the moment's frame.
-    expect(at({})).toBe('image')
-    expect(at({ frameAt: 3040 })).toBe('image')
-    expect(at({ frameAt: 0.001 })).toBe('none')
-    expect(at({ frameAt: null })).toBe('none')
+    expect(mediaBackground('image', { isVideo: false, playTime: null })).toBe('image')
+    // A video under everything: white; under a moment, its frame there.
+    expect(mediaBackground('image', { isVideo: true, playTime: null })).toBe('none')
+    expect(mediaBackground('grayscale', { isVideo: true, playTime: 3000 })).toBe('grayscale')
   })
 })

@@ -11,6 +11,7 @@
   import { untrack } from 'svelte'
   import InputScaffold from './InputScaffold.svelte'
   import type { SelectOption } from './select'
+  import { useTooltipAction } from '$lib/tooltip'
 
   interface Props {
     options: readonly SelectOption[]
@@ -24,24 +25,35 @@
 
   let { options, value, label, mixed = false, showLabel = true, onchange = () => {} }: Props = $props()
 
+  const tooltipAction = useTooltipAction()
+  /** An option's tooltip: why it is unavailable, else what it means. */
+  const hint = (option: SelectOption) => (option.disabled ? (option.disabledReason ?? option.detail) : option.detail) ?? ''
+
   const labelId = untrack(() => `segmented-${crypto.randomUUID()}`)
   let group = $state<HTMLDivElement | null>(null)
 
   const current = $derived(mixed ? '' : value)
-  const tabStop = $derived(options.some(o => o.value === current) ? current : options[0]?.value)
+  const tabStop = $derived(
+    options.some(o => o.value === current) ? current : options.find(o => !o.disabled)?.value
+  )
 
   function pick(next: string) {
     if (next === current) return
     onchange(new CustomEvent('change', { detail: next }))
   }
 
+  // An unavailable option is skipped by the arrows; its reason is its tooltip.
   function onkeydown(event: KeyboardEvent, index: number) {
     const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
     if (!step) return
     event.preventDefault()
-    const next = options[(index + step + options.length) % options.length]
-    pick(next.value)
-    group?.querySelector<HTMLButtonElement>(`[data-value="${CSS.escape(next.value)}"]`)?.focus()
+    for (let k = 1; k < options.length; k++) {
+      const next = options[(index + step * k + options.length * k) % options.length]
+      if (next.disabled) continue
+      pick(next.value)
+      group?.querySelector<HTMLButtonElement>(`[data-value="${CSS.escape(next.value)}"]`)?.focus()
+      return
+    }
   }
 </script>
 
@@ -53,7 +65,8 @@
         role="radio"
         aria-checked={option.value === current}
         tabindex={option.value === tabStop ? 0 : -1}
-        title={option.detail}
+        use:tooltipAction={{ content: hint(option), disabled: !hint(option) }}
+        disabled={option.disabled}
         data-value={option.value}
         onclick={() => pick(option.value)}
         onkeydown={e => onkeydown(e, i)}
@@ -71,7 +84,6 @@
     box-sizing: border-box;
     border-radius: var(--rounded-field);
     background: var(--c-well);
-    box-shadow: inset 0 0 0 1px var(--c-well-edge);
     min-width: 0;
   }
 
@@ -108,12 +120,17 @@
     transition: opacity var(--transition-fast) var(--ease-standard);
   }
 
-  button:hover {
+  button:hover:not(:disabled) {
     color: var(--c-black);
   }
 
-  button:hover::after {
+  button:hover:not(:disabled)::after {
     opacity: var(--state-hover);
+  }
+
+  button:disabled {
+    color: var(--c-midgrey);
+    cursor: default;
   }
 
   button:active::after {
@@ -126,8 +143,8 @@
     background: var(--c-white);
     color: var(--c-black);
     box-shadow:
-      0 0 0 1px var(--c-well-edge),
-      0 1px 3px color-mix(in srgb, var(--c-black) 12%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--c-black) 7%, transparent),
+      0 1px 2px color-mix(in srgb, var(--c-black) 14%, transparent);
   }
 
   button[aria-checked='true']::after {

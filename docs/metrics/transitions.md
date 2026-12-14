@@ -4,7 +4,7 @@ AOI transition metrics describe the dynamics of eye movement, mapping how visual
 
 ## Output Shape and Projections Translation
 
-All transition metrics naturally output an `aoi-pair-matrix` (an N×N grid, where N is the number of active AOIs plus one; the last row and column hold off-AOI fixations). However, using GazePlotter's projection algebra, you can translate this raw matrix into vectors or scalars, making transition metrics consumable by almost any visualization in the workspace.
+All transition metrics output an `aoi-pair-matrix`: an N×N grid where N is the number of active AOIs plus two, the rows and columns after the AOIs being [No AOI and Outside the stimulus](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position). Outside the stimulus has values only where it can occur, and an entry that **Fixations in no AOI** takes out has none either; its row and column hold no value, not zero, and plots leave them out. With GazePlotter's projection algebra you can translate this raw matrix into vectors or scalars, making transition metrics consumable by almost any visualization in the workspace.
 
 ### 1. Translating Matrix to Vector (`aoi-vector`)
 You can project the N×N matrix into an array of values per AOI:
@@ -71,7 +71,12 @@ The count of looks there and back: gaze went from AOI A to AOI B and straight ba
 - **Unit**: `count`
 - **Measurement class**: Extensive (additive total). Across participants it defaults to a cohort total but can also be shown as a per-participant mean. Reduced across cells with `matrix-aggregate` and `sum`, it is the number of returns in the recording.
 - **Count mode**: In *Visit changes* mode a stay on B of several fixations is one step, so A, B, B, A is a return; in *Fixation pairs* mode B must be a single fixation. A transition from an AOI to itself is never a return. The starter library has the visit reading, both per AOI pair (`returnCount-visit`) and as one number per trial (`returnCount-visit-total`: the sum over all pairs). The same total exists for visit transitions (`transitionCount-visit-total`, without the diagonal), the number of switches between AOIs.
-- **A fixation on two AOIs at once**: As for every transition metric, it steps to and from each of its AOIs. A fixation on A, then one on both A and B, then one on A therefore counts a return A → B → A, although gaze never left A; keep AOIs from overlapping where that matters.
+
+## One AOI per fixation
+
+A transition is a change of AOI between two consecutive fixations, so every fixation counts in exactly one AOI: the one it stayed in longest. A fixation that passes from A to B counts as A when it stayed longer in A, and on an exact tie as the AOI it entered first. It is a fixation in no AOI only when its time in no AOI is strictly longer than its time in any one AOI; it is then No AOI, or Outside the stimulus when it lies off the picture or video. The two are separate states.
+
+When two shown AOIs share a fixation on a stimulus (their outlines overlap, or an AOI is shown together with another AOI it also counts, which its page in the [AOI Library](/docs/workspace/aoi-library#an-aois-page) lists under **Also counted in**), a fixation has no single AOI. Transition plots then stop on that stimulus and name the two AOIs and how many fixations they share. The message says what to do: pick a saved AOI selection where no two AOIs share fixations, or show the two AOIs in separate plots with a selection.
 
 ## Parameters
 
@@ -80,4 +85,12 @@ All transition recipes support a common **Count mode** parameter:
 - **Fixation pairs** (default, `mode: 'fixation'`): Counts every consecutive fixation pair. If a participant makes three fixations in AOI A and then one in AOI B, the system registers two self-transitions (A &gt; A) and one outgoing transition (A &gt; B).
 - **Visit changes** (`mode: 'visit'`): Collapses consecutive same-AOI fixations first. In the example above, the three fixations in AOI A are collapsed into a single visit. The system only registers one transition: Visit A &gt; Visit B. Self-transitions (A &gt; A) are eliminated.
 
-All transition recipes also support **Skip fixations outside AOIs** (`skip_no_aoi`, off by default). Off, a fixation outside every AOI is a step like any other, counted in the outside's own row and column. On, such fixations are left out before transitions are read (the outside's row and column stay in the matrix, empty: zero for counts, no value for probabilities and mean dwell): A, outside, B is a transition from A to B, and in *Visit changes* mode A, outside, A is one visit to A. Use it when the AOIs are small objects on a background the gaze must cross, such as labels on a map, and the question is the order in which the objects were looked at.
+All transition recipes also have **Fixations in no AOI** (default *Keep*; see [Fixations in no AOI](/docs/metrics#fixations-in-no-aoi)):
+
+- *Keep*: a fixation in no AOI is a step like any other, counted in the row and column of No AOI or Outside the stimulus.
+- *Skip Outside the stimulus*: fixations off the picture or video are left out before transitions are read, and Outside the stimulus has no row or column. Offered only where it can occur.
+- *Skip*: every fixation in no AOI is left out, and neither entry has a row or column. A, a fixation in no AOI, B is a transition from A to B, and in *Visit changes* mode A, a fixation in no AOI, A is one visit to A. Use it when the AOIs are small objects on a background the gaze must cross, such as labels on a map, and the question is the order in which the objects were looked at.
+
+A cell without a value is left out of matrix summaries (`matrix-aggregate`), so the mean or min of a metric set to *Skip* is taken over the AOI cells only. In 1.11 the skipped row and column held zeros for counts and entered the mean.
+
+Where Outside the stimulus can occur, *Keep* counts No AOI and Outside the stimulus as different states. Counts between AOIs and one-step probabilities are as in 1.11. Transition probability with a step above 1 can differ, and so can returns in *Visit changes* mode that pass through both, since a move from No AOI to Outside the stimulus is now a transition.

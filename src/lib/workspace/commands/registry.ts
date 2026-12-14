@@ -4,33 +4,23 @@ import type {
   WorkspaceCommandChain,
 } from './types'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { MergeLogEntry } from '$lib/data/types'
+import { recipesBefore } from '$lib/data/events/intervals'
 import { createChildCommand } from './utils'
-import { mergeParticipants as computeParticipantMerge } from '$lib/data/merge/mergeParticipants'
-import { mergeStimuli as computeStimulusMerge } from '$lib/data/merge/mergeStimuli'
 import { resolvePlotDefinition } from '$lib/plots/registry'
 import { GridState } from '$lib/workspace/grid'
-import {
-  updateMultipleParticipants,
-  updateMultipleStimuli,
-  updateCategories,
-  getDefaultCategoryColor,
-  getDefaultColor,
-  getDefaultEventChannelColor,
-  interpretBaseRows,
-  interpretOrdered,
-} from '$lib/data/engine'
+import { inversePatch, type PartPatch } from '$lib/data/parts/table'
+import { inverseMediaPatch } from '$lib/data/media/table'
+import { aoiRefusal, inverseAoiEdit, planAoi } from '$lib/data/aois/plan'
+import { categoryPatch, settingRefusal } from '$lib/data/eyeMovements/methods'
+import type { AoiTable } from '$lib/data/aois/table'
+import type { AoiCommand, ClassificationPutCommand } from './types'
 import type {
   GridItemMap,
   AllPlotSettings,
   GridItemLayoutUpdate,
   GridItemSnapshot,
 } from '..'
-import type {
-  EntitySelection,
-  NameSelection,
-  ParticipantsSelection,
-} from '$lib/data/types'
+import type { StoredSelection } from '$lib/data/types'
 
 export type WorkspaceCommandDispatcher = (
   command: WorkspaceCommandChain
@@ -66,6 +56,24 @@ export type WorkspaceCommandRegistry = {
     context: WorkspaceCommandExecutionContext
   ) => void
   reverse: (command: WorkspaceCommandChain) => WorkspaceCommandChain | null
+  /** Why `command` may not run on this data, or null: checked before anything is recorded. */
+  refusal: (command: WorkspaceCommandChain) => string | null
+}
+
+/** Whether a command is one of the AOI planner's intents. */
+const isAoiCommand = (command: WorkspaceCommandChain): command is WorkspaceCommandChain & AoiCommand => {
+  switch (command.type) {
+    case 'aoi.put':
+    case 'aoi.order':
+    case 'part.put':
+    case 'track.put':
+    case 'track.edit':
+    case 'group.put':
+    case 'noAoi.put':
+      return true
+    default:
+      return false
+  }
 }
 
 export type WorkspaceCommandRegistryErrorContext = {
@@ -87,30 +95,30 @@ export function createWorkspaceCommandRegistry(
     return meta
   }
 
+  /** The type patch a classification.put applies first: its own, or the types its method writes that the study lacks. */
+  const classificationTypes = (command: ClassificationPutCommand): PartPatch | null =>
+    command.types ?? (command.classification ? categoryPatch(requireMetadata().categories, command.classification) : null)
+
   // One row per SELECTIONS axis: how to apply an update, and how to read the
   // current array for the inverse snapshot. Both handlers dispatch through
   // this table, so adding an axis touches one place. The payload type follows
-  // the axis (see UpdateSelectionsCommand).
+  // the axis (see UpdateSelectionsCommand). AOI groups are `group.put`.
   const selectionsAxes = {
     participant: {
-      set: (s: ParticipantsSelection[]) => engine.setParticipantsSelections(s),
+      set: (s: StoredSelection<number>[]) => engine.setParticipantsSelections(s),
       current: m => m.participantsSelections ?? [],
     },
     stimulus: {
-      set: (s: EntitySelection[]) => engine.setStimuliSelections(s),
+      set: (s: StoredSelection<number>[]) => engine.setStimuliSelections(s),
       current: m => m.stimuliSelections ?? [],
     },
     category: {
-      set: (s: EntitySelection[]) => engine.setCategoriesSelections(s),
+      set: (s: StoredSelection<number>[]) => engine.setCategoriesSelections(s),
       current: m => m.categoriesSelections ?? [],
     },
     event: {
-      set: (s: NameSelection[]) => engine.setEventsSelections(s),
+      set: (s: StoredSelection<string>[]) => engine.setEventsSelections(s),
       current: m => m.eventsSelections ?? [],
-    },
-    aoi: {
-      set: (s: NameSelection[]) => engine.setAoiSelections(s),
-      current: m => m.aois.selections ?? [],
     },
   } satisfies Record<
     SelectionsAxis,
@@ -170,20 +178,54 @@ export function createWorkspaceCommandRegistry(
     })
   }
 
+  // Where the AOI commands of the running chain moved each AOI slot (old
+  // slot to new, -1 for an AOI that is gone), composed in order. Plot
+  // highlights name AOIs by slot, so the plot hooks use it to follow theirs.
+  let movedSlots: Int32Array | null = null
+
+  const noteMovedSlots = (before: AoiTable, after: AoiTable) => {
+    if (before.parts.order === after.parts.order) return
+    const step = Int32Array.from(before.parts.order, id => (id < after.parts.slotOf.length ? after.parts.slotOf[id] : -1))
+    let moved = after.parts.order.length !== step.length
+    step.forEach((to, slot) => {
+      if (to !== slot) moved = true
+    })
+    if (!moved) return
+    const prior = movedSlots
+    movedSlots = prior ? prior.map(slot => (slot < 0 ? -1 : (step[slot] ?? -1))) : step
+  }
+
   function invokeOnCommandHooks(
     command: WorkspaceCommandChain,
     context: WorkspaceCommandExecutionContext
   ) {
+    const moved = movedSlots
+    movedSlots = null
+    const movedAoi = moved ? (slot: number) => (slot >= 0 && slot < moved.length ? moved[slot] : slot) : null
     gridStore.items.forEach(item => {
       const def = resolvePlotDefinition(item.type)
       if (!def.onCommand) return
 
-      def.onCommand(command, item as any, engine, (childCmd) => {
-        context.dispatch(
-          createChildCommand(childCmd, command.chainId)
-        )
-      })
+      def.onCommand(
+        command,
+        item as any,
+        engine,
+        childCmd => {
+          context.dispatch(createChildCommand(childCmd, command.chainId))
+        },
+        movedAoi
+      )
     })
+  }
+
+  // AOI commands plan their edit on the data as it is, then apply it and
+  // bump every plot's redraw epoch: plots draw names and colours too.
+  const aoiEditing = (command: WorkspaceCommandChain & AoiCommand, context: WorkspaceCommandExecutionContext) => {
+    const meta = requireMetadata()
+    const plan = planAoi(meta, [command])
+    if (!context.isUndoRedoOperation) noteMovedSlots(meta.aois, plan.after.aois)
+    engine.applyAoiEdit(plan.edit)
+    gridStore.triggerRedraw()
   }
 
   // Engine-data handlers: apply, then bump every plot's redraw epoch.
@@ -193,121 +235,40 @@ export function createWorkspaceCommandRegistry(
   }
 
   const handlers: CommandHandlers = {
-    updateAois: redrawing(command => engine.updateAoisBatch(command.updates)),
+    'aoi.put': aoiEditing,
+    'aoi.order': aoiEditing,
+    'part.put': aoiEditing,
+    'track.put': aoiEditing,
+    'track.edit': aoiEditing,
+    'group.put': aoiEditing,
+    'noAoi.put': aoiEditing,
+    'aoi.restore': redrawing(command => engine.applyAoiEdit(command.edit)),
 
-    updateEntities: redrawing(command => {
-      if (command.axis === 'participant')
-        updateMultipleParticipants(engine, command.items)
-      else updateMultipleStimuli(engine, command.items)
-    }),
+    // Plots hold stimulus and participant rows and resolve them to items on read, so a join or own moves no setting.
+    'library.put': redrawing(command => engine.applyLibrary(command.library, command.patch, command.recipes ?? [])),
 
-    updateEventData: redrawing(command => {
-      const { stimulusId, channelDefs, eventBuffers, orderVector } = command
-      engine.updateEventDataBatch([
-        {
-          stimulusId,
-          channelDefs,
-          eventBuffers,
-          ...(orderVector !== undefined ? { orderVector } : {}),
-        },
-      ])
-    }),
-
-    // Orchestrator, like applyAxisEdits: the children do the work and carry
-    // the reverses; on undo/redo the recorded children replay directly.
-    importEventData: (command, context) => {
-      if (context.isUndoRedoOperation) return
-      for (const update of command.updates) {
-        context.dispatch(
-          createChildCommand(
-            { type: 'updateEventData', ...update, source: command.source },
-            command.chainId
-          )
-        )
-      }
-    },
-
-    updateEventChannels: redrawing(command =>
-      engine.updateEventChannelsBatch([
-        { stimulusId: command.stimulusId, channels: command.channels },
-      ])
-    ),
+    'events.put': redrawing(command => engine.applyEvents(command.patch, command.add, command.drop)),
 
     updateSelections: command => {
       // The command ties axis to payload; the indexed lookup can't carry that
       // correlation, so one cast re-asserts it.
       selectionsAxes[command.axis].set(command.selections as never)
-      // Only participant and AOI selections feed plot transforms directly;
-      // the other axes narrow via reactive selectors, so no epoch bump.
-      if (command.axis === 'participant' || command.axis === 'aoi')
-        gridStore.triggerRedraw()
-    },
-
-    mergeEntities: redrawing(command => {
-      const { axis, representativeId, memberIds, at, recorded } = command
-      engine.mergeEntities(axis, representativeId, memberIds, at, recorded)
-    }),
-
-    unmergeEntities: redrawing(command => engine.unmergeEntities(command.entry)),
-
-    // Pure orchestrator: replays the modal's merge intent as ONE chain. On a
-    // normal run it emits child commands (guarded from re-running during
-    // undo/redo, when the recorded children replay directly, exactly like
-    // addGridItem's collision children). Sequence: unmerge everything active
-    // on the axis (reverse-chronological, giving a clean un-tombstoned order),
-    // commit the edited names + full order, then merge the desired groups.
-    reconcileMerges: (command, context) => {
-      if (context.isUndoRedoOperation) return
-
-      const { axis, chainId, source } = command
-      const dispatchChild = (cmd: WorkspaceCommand) =>
-        context.dispatch(createChildCommand(cmd, chainId))
-
-      // Every child is axis-tagged, so the axis is a pure passthrough here.
-      const active = (engine.metadata?.merges ?? []).filter(e => e.axis === axis && e.op === 'merge')
-      // A group the dialog left as it was is put together again as it is now,
-      // not matched by name anew: what was renamed in it since stays renamed.
-      const sameGroup = (entry: MergeLogEntry, g: { representativeId: number; memberIds: number[] }) =>
-        entry.representativeId === g.representativeId &&
-        entry.members.length === g.memberIds.length &&
-        entry.members.every(m => g.memberIds.includes(m.id))
-      const recorded = new Map(
-        command.groups.flatMap(g => {
-          const entry = active.find(e => sameGroup(e, g))
-          const record = entry && engine.recordedMerge(entry)
-          return record ? [[g, record] as const] : []
-        })
-      )
-      for (const entry of [...active].reverse()) {
-        dispatchChild({ type: 'unmergeEntities', axis, entry, source })
-      }
-
-      dispatchChild({ type: 'updateEntities', axis, items: command.items, source })
-
-      for (const g of command.groups) {
-        dispatchChild({
-          type: 'mergeEntities',
-          axis,
-          representativeId: g.representativeId,
-          memberIds: g.memberIds,
-          at: g.at,
-          ...(recorded.has(g) ? { recorded: recorded.get(g) } : {}),
-          source,
-        })
-      }
+      // Only participant selections feed plot transforms directly; the
+      // other axes narrow via reactive selectors, so no epoch bump.
+      if (command.axis === 'participant') gridStore.triggerRedraw()
     },
 
     noop: () => {},
 
-    updateStimulusMedia: redrawing(command => {
-      for (const u of command.updates) {
-        engine.setStimulusMedia(u.stimulusId, u.media, u.blob)
-      }
-    }),
+    'media.put': redrawing(command => engine.applyMedia(command)),
 
-    updateNoAoiTreatment: redrawing(cmd => engine.setNoAoiTreatment(cmd.noAoiTreatment)),
-
-    updateCategories: redrawing(cmd => updateCategories(engine, cmd.categories)),
+    // The types the method writes come first, as a child with its own reverse; the rows land later and redraw then.
+    'classification.put': command => {
+      const types = classificationTypes(command)
+      if (types) engine.applyLibrary('categories', types, [])
+      engine.applyClassification(command.classification)
+      gridStore.triggerRedraw()
+    },
 
     updateMetricInstances: redrawing(cmd => engine.setMetricInstances(cmd.instances)),
 
@@ -472,77 +433,34 @@ export function createWorkspaceCommandRegistry(
     },
   }
 
+  const aoiRestore = (cmd: AoiCommand): ReverseCommand => ({ type: 'aoi.restore', edit: planAoi(requireMetadata(), [cmd]).inverse })
+
   const reverseHandlers: ReverseHandlers = {
-    // One entry per stimulus the forward touches: its CURRENT rows in display
-    // order (id-gap null rows skipped, never resurrected as ghost AOIs) plus
-    // the order vector verbatim, so undo restores a custom order and stays
-    // byte-exact even for an empty (identity) vector.
-    updateAois: cmd => {
-      const dataMeta = requireMetadata()
-      return {
-        type: 'updateAois',
-        updates: cmd.updates.map(({ stimulusId }) => {
-          const order = dataMeta.aois.orderVector?.[stimulusId] ?? []
-          return {
-            stimulusId,
-            aois: interpretOrdered(
-              dataMeta.aois.data[stimulusId] ?? [],
-              order,
-              getDefaultColor
-            ),
-            orderVector: [...order],
-          }
-        }),
-      }
+    // The AOI commands' reverse: what their edit replaces, as it is now. The
+    // plan throws for a command that cannot apply, which refuses it.
+    'aoi.put': aoiRestore,
+    'aoi.order': aoiRestore,
+    'part.put': aoiRestore,
+    'track.put': aoiRestore,
+    'track.edit': aoiRestore,
+    'group.put': aoiRestore,
+    'noAoi.put': aoiRestore,
+    'aoi.restore': cmd => ({ type: 'aoi.restore', edit: inverseAoiEdit(requireMetadata(), cmd.edit) }),
+
+    // The reverse of a library change: the inverse patch on the table as it
+    // is now, and the recipes each edited interval part holds now.
+    'library.put': cmd => {
+      const meta = requireMetadata()
+      const recipes = recipesBefore(meta.intervalRecipes, cmd.recipes ?? [])
+      return { type: 'library.put', library: cmd.library, patch: inversePatch(meta[cmd.library], cmd.patch), ...(recipes.length > 0 ? { recipes } : {}) }
     },
 
-    updateEntities: cmd => {
-      const dataMeta = requireMetadata()
-      const table = cmd.axis === 'participant' ? dataMeta.participants : dataMeta.stimuli
-      // Rows in CURRENT display order: the forward derives the order vector
-      // from the item sequence, so this is what restores a sort on undo.
-      const rows = interpretBaseRows(table.data || [])
-      const order = table.orderVector ?? []
-      return {
-        type: 'updateEntities',
-        axis: cmd.axis,
-        items: order.length > 0 ? order.flatMap(id => rows[id] ?? []) : rows,
-      }
-    },
-
-    updateEventData: cmd => {
-      const dataMeta = requireMetadata()
-      const ed = dataMeta.eventData
-      const currentDefs = ed.data[cmd.stimulusId] ?? []
-      const currentBuffers = engine.getEventReader().getStimulusJson(cmd.stimulusId)
-      // Applying the command resets the order vector (the engine owns that
-      // invariant), so the inverse must always carry it — not only when the
-      // forward command set it.
-      const order = ed.orderVector?.[cmd.stimulusId] ?? []
-      return {
-        type: 'updateEventData',
-        stimulusId: cmd.stimulusId,
-        channelDefs: currentDefs.map(d => [...d]),
-        eventBuffers: currentBuffers.map(ch =>
-          ch.map(p => [...p])
-        ),
-        ...(order.length > 0 ? { orderVector: [...order] } : {}),
-      }
-    },
-
-    updateEventChannels: cmd => {
-      const dataMeta = requireMetadata()
-      const ed = dataMeta.eventData
-      const channels = interpretOrdered(
-        ed.data[cmd.stimulusId] ?? [],
-        ed.orderVector?.[cmd.stimulusId] ?? [],
-        getDefaultEventChannelColor
-      )
-      return {
-        type: 'updateEventChannels',
-        stimulusId: cmd.stimulusId,
-        channels,
-      }
+    // The reverse of an event import: the inverse patch, the added entries
+    // dropped by id, and the dropped ones put back as the store holds them.
+    'events.put': cmd => {
+      const store = engine.eventStore
+      const back = cmd.drop.flatMap(id => store.entry(id) ?? [])
+      return { type: 'events.put', patch: inversePatch(requireMetadata().channels, cmd.patch), add: back, drop: cmd.add.map(e => e.id) }
     },
 
     // Reverse = snapshot of the axis' current selections array.
@@ -552,61 +470,19 @@ export function createWorkspaceCommandRegistry(
       selections: selectionsAxes[cmd.axis].current(requireMetadata()),
     }),
 
-    // Reverse-before-execute: the merge log entry is a pure function of the
-    // current (pre-merge) dataset, so we precompute it here — dry-running the
-    // fold for the command's axis — and return the un-merge that inverts it. If
-    // the merge is not disjoint the fold throws, which the handler surfaces as
-    // "no inverse -> no execution", refusing the merge before any mutation.
-    // (The axis picks the fold; both share a signature, so `mergeCommand.test.ts`
-    // pins BOTH axes to guard against a mis-routed dry-run.)
-    mergeEntities: cmd => {
-      const data = engine.toDataType()
-      if (!data) return null
-      const fold =
-        cmd.axis === 'participant' ? computeParticipantMerge : computeStimulusMerge
-      const merged = fold(data, cmd.representativeId, cmd.memberIds, cmd.at, cmd.recorded)
-      const entry = merged.merges?.[merged.merges.length - 1]
-      if (!entry) return null
-      return { type: 'unmergeEntities', axis: cmd.axis, entry }
-    },
-
-    unmergeEntities: cmd => {
-      // Computed before the un-merge runs: the merge as it is now, to remake it exactly on undo.
-      const recorded = engine.recordedMerge(cmd.entry)
-      return {
-        type: 'mergeEntities',
-        axis: cmd.axis,
-        representativeId: cmd.entry.representativeId,
-        memberIds: cmd.entry.members.map(m => m.id),
-        at: cmd.entry.at,
-        ...(recorded ? { recorded } : {}),
-      }
-    },
-
-    // The orchestrator itself mutates nothing; its child commands carry the
-    // real reverses. A noop keeps the bus's reverse-before-execute contract.
-    reconcileMerges: () => ({ type: 'noop' }),
     applyAxisEdits: () => ({ type: 'noop' }),
-    importEventData: () => ({ type: 'noop' }),
 
     noop: () => ({ type: 'noop' }),
 
-    // Reverse = snapshot of each stimulus's current media + blob (blob-by-
-    // reference — no byte copy), or a remove when none is set.
-    updateStimulusMedia: cmd => {
-      const dataMeta = requireMetadata()
-      return {
-        type: 'updateStimulusMedia',
-        updates: cmd.updates.map(({ stimulusId }) => {
-          const current = dataMeta.stimuliMedia?.[stimulusId] ?? null
-          return {
-            stimulusId,
-            media: current,
-            blob: current ? engine.media.getBlob(stimulusId) : null,
-          }
-        }),
-      }
+    // Reverse = the setting as it is; its rows are held by the engine or made again, never carried.
+    'classification.put': cmd => {
+      const meta = requireMetadata()
+      const types = classificationTypes(cmd)
+      return { type: 'classification.put', classification: meta.classification, ...(types ? { types: inversePatch(meta.categories, types) } : {}) }
     },
+
+    // Reverse = the rows as they are, a file with its bytes (by reference, no byte copy).
+    'media.put': cmd => ({ type: 'media.put', ...inverseMediaPatch(requireMetadata().media, cmd, id => engine.files.getBlob(id)), stimuli: cmd.stimuli }),
 
     updateMetricInstances: () => {
       const dataMeta = requireMetadata()
@@ -617,25 +493,6 @@ export function createWorkspaceCommandRegistry(
     updatePalettes: () => {
       const dataMeta = requireMetadata()
       return { type: 'updatePalettes', palettes: [...(dataMeta.palettes ?? [])] }
-    },
-
-    updateNoAoiTreatment: () => {
-      const dataMeta = requireMetadata()
-      const currentNoAoiTreatment = dataMeta.noAoiTreatment
-      return {
-        type: 'updateNoAoiTreatment',
-        noAoiTreatment: currentNoAoiTreatment,
-      }
-    },
-
-    updateCategories: () => {
-      const dataMeta = requireMetadata()
-      const categories = interpretOrdered(
-        dataMeta.categories.data || [],
-        dataMeta.categories.orderVector || [],
-        getDefaultCategoryColor
-      )
-      return { type: 'updateCategories', categories }
     },
 
     updateSettings: cmd => {
@@ -710,6 +567,7 @@ export function createWorkspaceCommandRegistry(
       command: WorkspaceCommandChain,
       context: WorkspaceCommandExecutionContext
     ) => void
+    if (command.isRootCommand) movedSlots = null
     handler(command, context)
     if (command.isRootCommand && !context.isUndoRedoOperation) {
       invokeOnCommandHooks(command, context)
@@ -733,5 +591,21 @@ export function createWorkspaceCommandRegistry(
     }
   }
 
-  return { execute, reverse }
+  // An AOI command the planner refuses (read-only AOIs, a name that is not
+  // there) is refused before anything is recorded, with the planner's words.
+  function refusal(command: WorkspaceCommandChain): string | null {
+    const meta = engine.metadata
+    if (!meta) return null
+    if (command.type === 'aoi.restore') return aoiRefusal(meta, command.edit)
+    if (command.type === 'classification.put') return command.classification && engine.evidence ? settingRefusal(command.classification, engine.evidence) : null
+    if (!isAoiCommand(command)) return null
+    try {
+      planAoi(meta, [command])
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  return { execute, reverse, refusal }
 }

@@ -6,6 +6,8 @@ import { BEGAZE_EYE } from './questions'
 export const beGazeFormat = defineRowFormat({
   ids: ['begaze'],
   displayName: 'SMI BeGaze',
+  software: 'SMI BeGaze',
+  brings: [],
   detect: probe =>
     probe.slice.includes('Event Start Trial Time [ms]') &&
     probe.slice.includes('Event End Trial Time [ms]')

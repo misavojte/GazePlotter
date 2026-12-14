@@ -15,6 +15,9 @@ import type { SceneContext } from '$lib/plots/shared/kit'
 import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { recordingContext } from './helpers/canvasRecorder'
+import { highlightRef } from '$lib/data/highlightRef'
+
+const aoi = (id: number) => highlightRef('aoi', id)
 
 function slot(label: string, values: number[], names?: string[]): CategoryDistribution {
   return {
@@ -64,7 +67,7 @@ describe('beeswarm kit', () => {
     const size = { width: 600, height: 400, margin: 0 }
     const chrome = (over: Partial<BeeswarmInput>) => beeswarmKit.chrome!(input(over), size).placeholder
     expect(chrome({})).toBeNull()
-    expect(chrome({ noMetric: true, noParticipants: true, data: [] })).toBe(METRIC_MISSING_MESSAGE)
+    expect(chrome({ refusal: METRIC_MISSING_MESSAGE, noParticipants: true, data: [] })).toBe(METRIC_MISSING_MESSAGE)
     expect(chrome({ noParticipants: true, data: [] })).toMatchObject({
       message: 'No participants in this selection have data on this stimulus.',
     })
@@ -184,12 +187,12 @@ describe('beeswarm kit', () => {
   })
 
   const ided = () => [
-    { ...slot('AOI A', [10, 20, 30, 40]), id: '1' },
-    { ...slot('AOI B', [50, 60, 70]), id: '-1' },
+    { ...slot('AOI A', [10, 20, 30, 40]), id: aoi(1) },
+    { ...slot('AOI B', [50, 60, 70]), id: aoi(-1) },
   ]
 
   it('fades the slots off the highlight, label included, as a legend does', () => {
-    const { scene, ctx } = sceneOf(input({ data: ided(), highlights: ['1', '9'] }))
+    const { scene, ctx } = sceneOf(input({ data: ided(), highlights: [aoi(1), aoi(9)] }))
     expect(scene.layout.items.map(i => i.dimmed)).toEqual([false, true])
     // The labels take the legend's faded text colour.
     const rec = recordingContext()
@@ -199,13 +202,13 @@ describe('beeswarm kit', () => {
     expect(labels[0]).toEqual(['AOI A', FONT_PRIMARY.COLOR])
     expect(labels[1]).toEqual(['AOI B', dimmedColor(FONT_PRIMARY.COLOR)])
     // A highlight this plot does not draw fades nothing.
-    const other = sceneOf(input({ data: ided(), highlights: ['9'] })).scene
+    const other = sceneOf(input({ data: ided(), highlights: [aoi(9)] })).scene
     expect(other.layout.items.map(i => i.dimmed)).toEqual([false, false])
   })
 
   it('toggles a highlight from a category label, in either orientation', () => {
     for (const orientation of ['horizontal', 'vertical'] as const) {
-      const { scene, ctx } = sceneOf(input({ data: ided(), highlights: ['1'], orientation }))
+      const { scene, ctx } = sceneOf(input({ data: ided(), highlights: [aoi(1)], orientation }))
       const { frame } = ctx
       const row = scene.layout.items[1]
       const at =
@@ -217,8 +220,8 @@ describe('beeswarm kit', () => {
       expect(hit?.content).toEqual([{ key: '', value: 'Highlight AOI B' }])
       expect(hit?.cursor).toBe('pointer')
       const toggled: unknown[] = []
-      beeswarmKit.click!(hit!.data!, { scene: () => scene, toggle: (k: string, v: string) => toggled.push(k, v) } as never)
-      expect(toggled).toEqual(['highlights', '-1'])
+      beeswarmKit.click!(hit!.data!, { scene: () => scene, toggleHighlight: (ref: number) => toggled.push(ref) } as never)
+      expect(toggled).toEqual([aoi(-1)])
       // The label band is blocked, so a press there selects the plot.
       expect(beeswarmKit.blockedRegions!(scene, frame)).toHaveLength(2)
     }

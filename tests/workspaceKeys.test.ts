@@ -138,15 +138,26 @@ describe('resolveWorkspaceShortcut', () => {
 })
 
 describe('isTextEntryTarget', () => {
-  it('claims the editable targets and nothing else', () => {
-    const editable = ['INPUT', 'TEXTAREA', 'SELECT']
-    for (const tagName of editable) {
-      expect(isTextEntryTarget(key({ target: { tagName } }))).toBe(true)
+  it('claims the fields that take typing and nothing else', () => {
+    for (const type of ['text', 'search', 'number', 'email', 'url', 'password']) {
+      expect(isTextEntryTarget(key({ target: { tagName: 'INPUT', type } }))).toBe(true)
     }
+    expect(isTextEntryTarget(key({ target: { tagName: 'TEXTAREA' } }))).toBe(true)
+    // A checkbox, a slider or a button is a control: the shortcut is the workspace's.
+    for (const type of ['checkbox', 'radio', 'range', 'button', 'color']) {
+      expect(isTextEntryTarget(key({ target: { tagName: 'INPUT', type } }))).toBe(false)
+    }
+    expect(isTextEntryTarget(key({ target: { tagName: 'SELECT' } }))).toBe(false)
     expect(isTextEntryTarget(key({ target: { tagName: 'CANVAS' } }))).toBe(false)
     expect(
       isTextEntryTarget(key({ target: { tagName: 'DIV', isContentEditable: true } }))
     ).toBe(true)
     expect(isTextEntryTarget(key({ target: null }))).toBe(false)
+  })
+
+  it('reads only what has focus, never what the field holds: an empty Find box is a text field too', () => {
+    expect(isTextEntryTarget(key({ target: { tagName: 'INPUT', type: 'search', value: '' } }))).toBe(true)
+    expect(isTextEntryTarget(key({ target: { tagName: 'INPUT', type: 'text', value: 'Shelf' } }))).toBe(true)
+    expect(isTextEntryTarget(key({ target: { tagName: 'INPUT', type: 'number', value: '' } }))).toBe(true)
   })
 })

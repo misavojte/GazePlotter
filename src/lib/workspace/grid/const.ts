@@ -1,6 +1,6 @@
 import type { GridItemSnapshot } from './types'
 import type { GridConfig } from './types'
-import type { DataCapabilities } from '$lib/data/types'
+import { maskOf, meets } from '$lib/data/capabilities'
 
 /**
  * Initial layout of visualizations used when no custom state is provided.
@@ -13,7 +13,7 @@ export const DEFAULT_GRID_STATE_DATA: GridItemSnapshot[] = [
 ]
 
 /**
- * Initial layout for event-only datasets (`segmented: false`): every plot in
+ * Initial layout for event-only datasets (no eye movements): every plot in
  * the default layout above is gaze analysis, so an event-only load starts
  * from the one plot its data can feed.
  */
@@ -36,13 +36,18 @@ const SPATIAL_GRID_STATE_DATA: GridItemSnapshot[] = [
  * always gets the one plot it can feed.
  */
 export function defaultLayoutFor(
-  caps: DataCapabilities,
+  /** The study's capability bits (`DataEngine.studyBits`). */
+  bits: number,
   hostLayout?: GridItemSnapshot[]
 ): GridItemSnapshot[] {
-  if (!caps.segmented && caps.event) return EVENT_ONLY_GRID_STATE_DATA
+  if (!meets(bits, EYE_MOVEMENTS) && meets(bits, EVENTS)) return EVENT_ONLY_GRID_STATE_DATA
   if (hostLayout) return hostLayout
-  return caps.spatial ? SPATIAL_GRID_STATE_DATA : DEFAULT_GRID_STATE_DATA
+  return meets(bits, GAZE_POSITIONS) ? SPATIAL_GRID_STATE_DATA : DEFAULT_GRID_STATE_DATA
 }
+
+const EYE_MOVEMENTS = maskOf(['eyeMovements'])
+const GAZE_POSITIONS = maskOf(['gazePositions'])
+const EVENTS = maskOf(['events'])
 
 // Default grid configuration
 export const DEFAULT_GRID_CONFIG: GridConfig = {

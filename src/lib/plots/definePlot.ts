@@ -1,13 +1,15 @@
 import type { Component } from 'svelte'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import type { DataCapabilityRequirements } from '$lib/data/types'
+import { maskOf, type Requirement } from '$lib/data/capabilities'
 import type { PlotMetricContract } from '$lib/metrics'
 import type { WorkspaceCommand, WorkspaceCommandChain } from '$lib/workspace/commands'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { ModalState } from '$lib/modals/modalState.svelte'
+import type { LibraryPanelState } from '$lib/prepare/panelState.svelte'
 import type { PlotGroup } from './groups'
 import type { AnyPlotKit, PlotKit } from './shared/kit'
-import type { PlotHighlightSpec } from './shared/highlightLink'
+import type { HighlightKind } from '$lib/data/highlightRef'
+import type { SyncKind, SyncValues } from './shared/plotSync.svelte'
 
 export type DefaultPlotParams = {
   stimulusId?: number
@@ -124,22 +126,28 @@ export type PlotSyncContext<TSettings, TView extends PlotView<object>> = {
   engine: DataEngine
 }
 
-/**
- * One cross-plot sync channel (`shared/plotSync.svelte.ts`), screen only: export
- * never syncs. Comparable plots share the largest `own` among equal `key`s;
- * the group max, when it beats this plot's own, lands in its settings before
- * deriving (`settings`) or over its input after (`input`).
- */
-export type PlotSyncSpec<TSettings, TView extends PlotView<object>> = {
+/** A sync channel of one kind: its offers and its readers carry that kind's value. */
+export type PlotSyncSpecOf<TSettings, TView extends PlotView<object>, K extends SyncKind> = {
   channel: string
   /**
    * This plot's offer to the group; null opts out (a user-set range wins). An
-   * offer whose max lands in `settings` must not read `view` (it derives from them).
+   * offer whose value lands in `settings` must not read `view` (it derives from them).
    */
-  offer: (ctx: PlotSyncContext<TSettings, TView>) => { key: unknown[]; own: number } | null
-  settings?: (settings: TSettings, max: number) => TSettings
-  input?: (view: TView, max: number) => Partial<TView['input']>
+  offer: (ctx: PlotSyncContext<TSettings, TView>) => { key: unknown[]; own: SyncValues[K] } | null
+  settings?: (settings: TSettings, value: SyncValues[K]) => TSettings
+  input?: (view: TView, value: SyncValues[K]) => Partial<TView['input']>
 }
+
+/**
+ * One cross-plot sync channel (`shared/plotSync.svelte.ts`), screen only: export
+ * never syncs. Comparable plots fold their `own` values among equal `key`s: the
+ * largest number, or with `combine: 'union'` every identifier of a set. The
+ * group's value, when it differs from this plot's own, lands in its settings
+ * before deriving (`settings`) or over its input after (`input`).
+ */
+export type PlotSyncSpec<TSettings, TView extends PlotView<object>> =
+  | (PlotSyncSpecOf<TSettings, TView, 'max'> & { combine?: 'max' })
+  | (PlotSyncSpecOf<TSettings, TView, 'union'> & { combine: 'union' })
 
 /**
  * A single captioned value rendered in the grid-item header (e.g.
@@ -189,6 +197,8 @@ export type SectionFieldCtx = {
   engine: DataEngine
   workspace: WorkspaceCommandBus
   modalState: ModalState
+  /** The library panel: Edit links open their library in it. */
+  prepare: LibraryPanelState
   /** The representative grid item (for its plot type and id). */
   item: PaneSectionItem
   /** Command provenance for edits and modals opened from this section. */
@@ -257,8 +267,6 @@ export type SectionField = SectionFieldPresentation & (
        *  has no spatial data. Runs per selected item (bulk divergence then
        *  reflects what each plot actually uses). */
       read?: (settings: Record<string, unknown>, engine: DataEngine) => string
-      /** Drives the collapsed-header summary (selected option's label / 'Mixed'). */
-      summary?: boolean
       showWhen?: (ctx: SectionFieldCtx) => boolean
     }
   | {
@@ -330,7 +338,8 @@ export type SectionField = SectionFieldPresentation & (
     }
   | {
       kind: 'info'
-      description: string
+      /** Function form for a sentence that follows the edited plots (their setting, their recordings). */
+      description: string | ((ctx: SectionFieldCtx) => string)
       showWhen?: (ctx: SectionFieldCtx) => boolean
     }
   | {
@@ -358,8 +367,8 @@ export type SectionField = SectionFieldPresentation & (
  */
 export const PANE_STAGES = [
   { key: 'data', label: 'Data' },
-  { key: 'calculation', label: 'Calculation' },
-  { key: 'display', label: 'Display' },
+  { key: 'calculation', label: 'Method' },
+  { key: 'display', label: 'Visualization' },
 ] as const
 export type PaneStage = (typeof PANE_STAGES)[number]['key']
 
@@ -369,10 +378,7 @@ export type SchemaPaneSectionEntry = {
   /** Which stage the section belongs to (see `PANE_STAGES`). */
   stage: PaneStage
   fields: SectionField[]
-  /** Collapsed-header summary override (e.g. a fixed word). Defaults to the
-   *  `summary`-flagged enum field's selected label, else the first enum's. */
-  summary?: (ctx: SectionFieldCtx) => string
-  /** One sentence defining the section's concept, shown on its title's hover
+  /** One sentence defining the section's concept, shown on its first label's hover
    *  (shared domain sections; a plot's own Method/Visualization need none). */
   definition?: string
 }
@@ -436,7 +442,8 @@ export type PlotDefinition<
     w?: number
     h?: number
   }
-  requireCapabilities?: DataCapabilityRequirements
+  /** What a trial's data must have for the plot to show it (`$lib/data/capabilities`): the add menu offers the plot when some trial has it. */
+  requires?: Requirement
   /**
    * The single view derivation both hosts render from. There is no per-plot
    * component: the generic `PlotContainer` executes this for every plot.
@@ -449,11 +456,11 @@ export type PlotDefinition<
   /** Gets its own playback clock and renders with the play bar (screen and export). */
   playback?: boolean
   /**
-   * Maps the legend's `highlights` identifiers to shared entities, so a legend
-   * click in a multi-selection highlights the same entity in the other
-   * selected plots (`shared/highlightLink.ts`).
+   * The kinds of entity the plot's `highlights` setting holds
+   * (`shared/highlightRef.ts`). A click toggles one; in a multi-selection the
+   * same ref reaches every other selected plot that shows its kind.
    */
-  highlights?: PlotHighlightSpec<TSettings>
+  highlights?: readonly HighlightKind[]
   /**
    * The plot's settings pane, declared as an ordered list of sections. The
    * single-plot pane renders this list; a multi-selection of one type renders
@@ -486,12 +493,15 @@ export type PlotDefinition<
    * Optional: called after a root command is executed (skipped during undo/redo).
    * Gives the plot a chance to return one or more child commands to reconcile
    * its own settings with the new world state (e.g. clearing stale highlights).
+   * `movedAoi` is set when the command moved AOI catalog slots (a reorder, a
+   * join, a delete): the new slot of an old one, -1 for an AOI that is gone.
    */
   onCommand?: (
     command: WorkspaceCommandChain,
     item: PlotItemContract<TType, TSettings>,
     engine: DataEngine,
-    dispatch: (cmd: WorkspaceCommand) => void
+    dispatch: (cmd: WorkspaceCommand) => void,
+    movedAoi: ((slot: number) => number) | null
   ) => void
 }
 
@@ -504,11 +514,27 @@ export type PlotRuntime<TSettings> = Pick<
   'view' | 'cursor' | 'sync' | 'playback' | 'highlights'
 >
 
+/** A checked plot definition, with its requirement compiled to a mask (`$lib/data/capabilities`). */
+export type DefinedPlot<
+  TType extends string,
+  TSettings,
+  TView extends PlotView<object> = PlotView,
+  TParams extends DefaultPlotParams = DefaultPlotParams,
+> = PlotDefinition<TType, TSettings, TView, TParams> & { readonly requiresMask: number }
+
 export function definePlot<
   TType extends string,
   TSettings,
   TView extends PlotView<object> = PlotView,
   TParams extends DefaultPlotParams = DefaultPlotParams,
->(definition: PlotDefinition<TType, TSettings, TView, TParams>) {
-  return definition
+>(definition: PlotDefinition<TType, TSettings, TView, TParams>): DefinedPlot<TType, TSettings, TView, TParams> {
+  const keys = definition.paneSections.map(paneSectionKey)
+  const range = keys.indexOf('timelineRange')
+  // The part of the recording a plot looks at is chosen right under what it
+  // looks at (its stimulus, or the stimuli it compares): an event is one click
+  // from the stimulus, never below the fold.
+  const looksAt = ['stimulus', 'stimuli'].find(key => keys.includes(key))
+  if (range >= 0 && looksAt && keys[range - 1] !== looksAt)
+    throw new Error(`Plot "${definition.type}": the time range section must come directly after the ${looksAt} section.`)
+  return { ...definition, requiresMask: maskOf(definition.requires ?? []) }
 }

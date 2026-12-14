@@ -1,6 +1,6 @@
 {
   "name": "gazeplotter",
-  "version": "1.11.1",
+  "version": "1.12.0",
   "license": "GPL-3.0-only",
   "description": "Eye-tracking analysis for Tobii Pro Lab, SMI BeGaze, GazePoint, Pupil Cloud, Varjo and OGAMA exports: AOI dwell time, fixation metrics, scarf plots, scanpaths and heatmaps. Web app and CLI, data stays local.",
   "repository": {
@@ -45,7 +45,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "test": "vitest",
-    "bench": "vitest bench --run"
+    "bench": "vitest bench --run",
+    "layout": "playwright test"
   },
   "exports": {
     ".": {
@@ -54,7 +55,7 @@
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.12.0 || >=21.2.0"
   },
   "bin": {
     "gazeplotter": "./dist/cli.js"
@@ -68,11 +69,13 @@
     "svelte": "^5.25.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@sveltejs/adapter-static": "^3.0.1",
     "@sveltejs/kit": "^2.57.0",
     "@sveltejs/package": "^2.3.0",
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "@types/node": "^22.20.5",
+    "jszip": "^3.10.1",
     "mdsvex": "^0.12.6",
     "prettier": "^3.8.1",
     "prettier-plugin-svelte": "^3.2.0",
@@ -92,7 +95,6 @@
   "types": "./dist/index.d.ts",
   "type": "module",
   "dependencies": {
-    "jszip": "^3.10.1",
     "lucide-svelte": "^0.482.0"
   }
 }

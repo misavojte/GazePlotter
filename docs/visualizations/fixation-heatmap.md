@@ -1,6 +1,6 @@
 # Fixation Heatmap
 
-The Fixation Heatmap pools the eye-tracking fixations of a participant selection on one stimulus into one smoothed map. Every fixation adds its duration, or a count of one, through a Gaussian kernel, so regions that collected much fixation time read as hot. When the stimulus has an image as [reference media](/docs/workspace/stimuli-library/#reference-media), the map is drawn over it and clipped to it. The same map can also be drawn as an opacity map: a dark mask over the stimulus that clears where people looked, so only the viewed parts of the image show. A play bar under the plot animates the map over recording time, over the video frame when the stimulus is a video, see [Playback](#playback).
+The Fixation Heatmap pools the eye-tracking fixations of a participant selection on one stimulus into one smoothed map. Every fixation adds its duration, or a count of one, through a Gaussian kernel, so regions that collected much fixation time read as hot. When the stimulus has an image as [reference media](/docs/workspace/stimuli-library/#pictures-and-videos), the map is drawn over it and clipped to it. The same map can also be drawn as an opacity map: a dark mask over the stimulus that clears where people looked, so only the viewed parts of the image show. A play bar under the plot animates the map over recording time, over the video frame when the stimulus is a video, see [Playback](#playback).
 
 The map is built from fixations as classified in the source file. GazePlotter stores one coordinate per fixation (for Tobii Pro Lab: `Mapped fixation X/Y` or `Fixation point X/Y`), not raw gaze samples, so there is no raw-gaze variant of the map.
 
@@ -20,16 +20,16 @@ The map is built from fixations as classified in the source file. GazePlotter st
 - **What people saw**: the opacity map hides what nobody looked at and leaves the viewed regions in their own colors, which reads at a glance in a presentation.
 - **Group comparison**: put two participant selections side by side on a shared color scale, see [Comparing Heatmaps](#comparing-heatmaps).
 - **Attention over time**: play the map to watch where the group's attention builds up, or where it is within the last few seconds, over the video frame on a video stimulus. See [Playback](#playback).
-- **Figures for a paper**: the legend and data summary travel with the exported figure, see [Report These Settings](#report-these-settings).
+- **Figures for a paper**: the legend travels with the exported figure, see [Report These Settings](#report-these-settings).
 
 ## Reading the Plot
 
-Below the map, the legend and a data summary state everything needed to read and reproduce it. Both are part of exported figures.
+Below the map, the legend states what is needed to read and reproduce it. It is part of exported figures.
 
-- **Legend**: The color bar from 0 to the scale maximum, drawn with the map's opacity and fade as they look on a white background (over an image, the colors mix with it). In the opacity map, the bar runs from the mask color, where nobody looked, to white, where the mask is clear. Its title says what the color means, for example `Fixation duration share / % · max auto · mean of 12 participants · t ≥ 1000 ms`: the quantity and unit, whether the maximum is automatic or fixed, the N it averages over, and the time range.
-- **Data summary**: The participant selection and the kernel (`R = 94 auto · σ = 31`), then only the warnings that apply: a peak above an explicit **Scale max** (`peak 9,040 ms > max 1,000 ms`), a video background that was not drawn, a radius below the grid resolution (peaks then read low), fixations outside the media (or outside the view, without media), fixations without coordinates, and participants without located fixations. The number of mapped fixations comes last. The summary wraps onto up to three lines instead of cutting clauses.
+- **Legend**: The color bar from 0 to the scale maximum, drawn with the map's opacity and fade as they look on a white background (over an image, the colors mix with it). In the opacity map, the bar runs from the mask color, where nobody looked, to white, where the mask is clear. Its title says what the color means, for example `Fixation duration share / % (R = 94; N = 12; t ≥ 1000 ms)`: the quantity and unit, the kernel radius used, the number of participants averaged (*N = 11 of 12* when the time range left one out), and the time range.
+- **Notes**: Hovering the legend title lists only the notes that apply: a video frame drawn only under a map of its moment, participants who each saw their own video (the map is then drawn on an empty screen in gaze coordinates, see [Each participant's own video](/docs/workspace/stimuli-library#each-participants-own-video)), a radius below the grid resolution (peaks then read low), fixations outside the media (or outside the view, without media), fixations without coordinates, and participants without located fixations.
 
-Without reference media, the view frames all fixations on the stimulus, plus a margin of R, the same frame for every participant selection and time range. A few fixations far outside the bulk (more than half its size past its edges) are left outside the view; they still count, and the data summary lists them.
+Without reference media, the view frames all fixations on the stimulus, plus a margin of R, the same frame for every participant selection and time range. A few fixations far outside the bulk (more than half its size past its edges) are left outside the view; they still count, and the legend notes list them.
 
 ## Add a Fixation Heatmap
 
@@ -48,14 +48,15 @@ Select the stimulus whose fixations to map. With a reference image attached, the
 - **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to rename stimuli, build stimulus selections, and attach or align reference media.
 
 ### Participants
-- **Participant selection**: The participants whose fixations are pooled: *All* or a saved [participant selection](/docs/workspace/participant-library/#participant-selections); **Hide participants without data** leaves out those with no recording on the stimulus. Participants recorded on the stimulus without a located fixation in the time range are left out of the average (N) and counted in the data summary.
+- **Included**: The participants whose fixations are pooled: *All* or a saved [participant selection](/docs/workspace/participant-library/#participant-selections). Participants recorded on the stimulus without a located fixation in the time range are left out of the average (N) and counted in the legend notes.
+  - **Hide empty**: leaves out participants with no recording on the stimulus.
 - **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/).
 
 ### Method
 The settings that decide the numbers on the map. The collapsed section header reads them back, for example *Duration, share, R auto*.
 - **Accumulate**: What each fixation adds.
-  - *Fixation duration*: Its duration, clipped to the time range (default).
-  - *Fixation count*: 1 for each fixation whose midpoint lies in the time range.
+  - *Duration*: Its duration, clipped to the time range (default).
+  - *Count*: 1 for each fixation whose midpoint lies in the time range.
 - **Normalization**: How participants are combined.
   - *Share per participant*: Each participant's map is divided by that participant's own total and the maps are averaged, in %. Every participant weighs the same, however long they looked (default).
   - *Mean per participant*: The maps are averaged in the accumulated unit (ms or fixations per participant). Participants who looked longer weigh more.
@@ -80,19 +81,17 @@ The collapsed section header shows the view.
   - *None*: Heat only, on white, inside a thin outline of the image's extent. The only setting where the legend matches the map pixel for pixel, which suits reading values off the color bar.
 - **Playback**:
   - **Trail length (ms)**: During playback the map covers only the last N milliseconds before the playhead. Leave it empty (**All**) to accumulate everything since the start of the range. On a video stimulus an unset trail is 2 s.
-  - **Speed**: Playback rate relative to recording time, from 0.25x to 2x. Plots played together run at the rate of the one that started them.
+  - **Playback speed**: Playback rate relative to recording time, from 0.25x to 2x. Plots played together run at the rate of the one that started them.
 
 ### Time range
 Limit the fixations the map is built from (Tobii Pro Lab's Time of interest).
-- **Start at** and **End at**: *Time* counts in milliseconds from time 0 of each recording. An event channel counts from that event in each participant's trial (its first onset, unless another occurrence is picked), so every participant gets their own window, for example from *Task start* to *Response*. Without events on the plot's stimulus, the section shows just the two times, with a note and **Import events…**, which adds event files to the loaded data.
-- **Start / ms** and **End / ms (0 = Auto)**: the bounds when counting by *Time*; an End of 0 is the end of the recording. With an event they are **Offset / ms** from it, and may be negative.
-- A fixation that straddles a bound is clipped (duration) or counted by its midpoint (count). With an event, each participant contributes only the fixations of their own window.
-- A participant whose trial lacks the event has no window there and is left out; the plot's subtitle says how many and why, next to its participants, for example *2 without Task start*. When nobody has a window, the plot says so instead.
-- Playback is off while the range has an event: each participant's window sits at a different recording time, so no one playhead fits them all. The play bar stays, disabled, and says why.
+- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- A fixation that straddles a bound is clipped (duration) or counted by its midpoint (count). With an event, each participant contributes only the fixations of their own range.
+- Playback runs over the range when every participant's range starts at the same moment; on *Every*, with a tick where each next occurrence starts. When the ranges start at different moments, the play bar stays, disabled, and says why.
 
 ### Export
 Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the heatmap as a PNG or JPG, with its legend and data summary. Exports render the plot as it shows in the workspace: the paused moment (or the rest moment) with its trail and, on a video, its frame. Pausing or releasing the play bar saves the moment with the workspace, so it also survives a reload and is undoable.
+- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the heatmap as a PNG or JPG, with its legend. Exports render the plot as it shows in the workspace: the paused moment (or the rest moment) with its trail and, on a video, its frame. Pausing or releasing the play bar saves the moment with the workspace, so it also survives a reload and is undoable.
 - **Download segments**: Opens the [Segmented Data](/docs/export/segmented-data/) export preset to this plot's stimulus and participant selection, over whole recordings.
 
 ## Playback
@@ -107,7 +106,7 @@ The colors do not rescale during playback. Each frame is normalized with the par
 
 Each heatmap plays on its own seek bar. To play it with other heatmaps or scanpaths, select them together and press play on one, see [Playing together](/docs/visualizations/scanpath#playing-together). While it plays, the stimulus's [Scarf Plot](/docs/visualizations/scarf-plot) (Absolute timeline), [AOI Timeline](/docs/visualizations/aoi-timeline), and [Metric Timeline](/docs/visualizations/metric-timeline) show the playback time with their dashed line. Hovering the seek bar marks that moment on them too.
 
-On a **video stimulus**, the current frame is drawn under the heat while the clock has a time, so the map shows what the group looked at in the scene on screen. Set **Video starts at** in the media's settings when the video does not start with the recording. The plot rests at the end of its first trail, frame and heat agreeing, and returns there when the run ends. With **Trail length** on *All* it rests at the end of the range. Exports render the moment on screen, frame included; a pause saves it with the workspace.
+On a **video stimulus**, the current frame is drawn under the heat while the clock has a time, so the map shows what the group looked at in the scene on screen. When the video does not start with the recording, set its **starts at** in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos). The plot rests at the end of its first trail, frame and heat agreeing, and returns there when the run ends. With **Trail length** on *All* it rests at the end of the range. Exports render the moment on screen, frame included; a pause saves it with the workspace.
 
 Playback recomputes the map on every frame. With the automatic radius this takes a few milliseconds; a very small radius on a large stimulus can lower the frame rate, while the clock keeps recording time.
 
@@ -134,11 +133,11 @@ W_j is participant j's total weight over located fixations in the time range, in
 
 - **Kernel**: K is a Gaussian with σ = R / 3, shifted to reach exactly zero at R, and 1 at its center. A lone 300 ms fixation of one participant therefore peaks at 300 ms. K is round: it depends only on the distance from the fixation, so each fixation reaches a disc of radius R and nothing beyond. The map is exactly zero wherever no fixation lies within R.
 - **Width**: The kernel's full width at half maximum (FWHM) is about 0.78 R. Tobii Pro Lab's kernel has an FWHM of about R, so the same radius looks about 22 % tighter here.
-- **Grid**: Values are computed on a grid of R / 16 cells, each from the fixations' exact positions, placed identically for every participant selection and time range of a stimulus, so maps of one stimulus line up cell by cell. A grid holds at most about 4.2 million cells; a very small R on a very large stimulus would need more, so its cells grow, and when they exceed R / 12 the data summary warns that peaks read low.
+- **Grid**: Values are computed on a grid of R / 16 cells, each from the fixations' exact positions, placed identically for every participant selection and time range of a stimulus, so maps of one stimulus line up cell by cell. A grid holds at most about 4.2 million cells; a very small R on a very large stimulus would need more, so its cells grow, and when they exceed R / 12 the legend notes warn that peaks read low.
 - **Within R** in the tooltip is the same disc of radius R that the kernel reaches.
 
 ### Choosing a Radius
-GazePlotter has no viewing geometry, so R is set in gaze units. A common choice is σ of about 1° of visual angle, which covers foveal vision and typical tracker accuracy; then R is about 3° in pixels. One degree spans 2 · d · tan(0.5°) on the screen at viewing distance d. For example, a 23.8-inch 1920 px wide screen (52.7 cm) viewed from 65 cm gives 1.13 cm, or about 41 px per degree: σ = 41 px, R = 123 px.
+R is set in gaze units (pixels of the stimulus). Where recordings have gaze samples with [visual angle](/docs/workspace/classification#what-a-method-needs), GazePlotter measures angles to classify eye movements, but the radius stays in pixels: the viewing distance differs between samples and participants, and one map takes one radius. Most exports carry no viewing geometry at all. A common choice is σ of about 1° of visual angle, which covers foveal vision and typical tracker accuracy; then R is about 3° in pixels. One degree spans 2 · d · tan(0.5°) on the screen at viewing distance d. For example, a 23.8-inch 1920 px wide screen (52.7 cm) viewed from 65 cm gives 1.13 cm, or about 41 px per degree: σ = 41 px, R = 123 px.
 
 ## Comparing Heatmaps
 
@@ -148,17 +147,17 @@ An automatic maximum fits each map to its own peak, so the colors of two automat
 2. Read the larger automatic maximum off their legends.
 3. Select both plots (hold `Cmd` / `Ctrl` / `Shift` and click) and enter that value in **Scale max**. One edit sets both.
 
-The legends then read *max fixed*, and exported figures keep the shared scale. With *Share per participant*, maps of groups of different sizes stay comparable.
+Both color bars then end at that value, and exported figures keep the shared scale. With *Share per participant*, maps of groups of different sizes stay comparable.
 
 ## Reading a Heatmap Responsibly
 
 - **Time and order are gone**: One long look and many short ones can look alike. Pair the map with the [Scarf Plot](/docs/visualizations/scarf-plot/) or [Scanpath](/docs/visualizations/scanpath/), or narrow the **Time range**.
 - **Hot is relative**: An automatic scale makes every map look equally hot. Read the maximum on the legend, and fix it when comparing.
-- **No color does not mean not seen**: Peripheral vision, data loss, and calibration errors all leave regions cold. Fixations without coordinates are counted in the data summary but cannot be placed.
+- **No color does not mean not seen**: Peripheral vision, data loss, and calibration errors all leave regions cold. Fixations without coordinates are counted in the legend notes but cannot be placed.
 - **Small groups**: One participant can make a hot spot. Check **Participants** and **Largest contributor** in the tooltip, and turn on **Show fixations**.
 - **The radius shapes the picture**: A larger kernel merges neighboring spots, a smaller one splits them. Report it.
 - **Central bias**: The first fixation after stimulus onset often lands at the screen center or on a former fixation cross. Set the **Time range** Start to 500 to 1000 ms to leave it out.
-- **Calibration offset**: An offset shifts the whole map. Check it with **Show fixations** and the [media alignment](/docs/workspace/stimuli-library/#aligning-media-on-fixations).
+- **Calibration offset**: An offset shifts the whole map. Check it with **Show fixations** and the [media alignment](/docs/workspace/stimuli-library/#pictures-and-videos).
 - **Dynamic stimuli**: A map over a moving scene is only meaningful for a time slice in which the scene stays put. Use [Playback](#playback) with a short trail to see the heat over the frame on screen at that moment, or narrow the **Time range** to such a slice. For screen recordings or scene camera video, map the gaze onto a snapshot in Tobii Pro Lab and attach the snapshot as an image.
 - **Descriptive, not inferential**: A heatmap shows where attention went; it does not test a difference.
 
@@ -166,8 +165,8 @@ The legends then read *max fixed*, and exported figures keep the shared scale. W
 
 | Tobii Pro Lab | Fixation Heatmap |
 | :--- | :--- |
-| Absolute count | *Fixation count*, *Mean per participant*: the same shape; Pro Lab sums over participants, GazePlotter divides the sum by N. |
-| Absolute duration | *Fixation duration*, *Mean per participant*: the same shape. |
+| Absolute count | *Count*, *Mean per participant*: the same shape; Pro Lab sums over participants, GazePlotter divides the sum by N. |
+| Absolute duration | *Duration*, *Mean per participant*: the same shape. |
 | Relative count, Relative duration | The same shape as the absolute map: Pro Lab divides by the total in the Time of interest, which rescales without reshaping. |
 | (none) | *Share per participant*: each participant divided by their own total fixation duration or count. Older Tobii Studio versions divided by viewing time instead. |
 | Radius (100 px) | **Radius**: the kernel's reach; σ = R / 3, FWHM about 0.78 R (about R in Pro Lab). |
@@ -194,7 +193,7 @@ A heatmap is reproducible only with its settings. Report:
 
 A methods sentence to adapt:
 
-> Fixation heatmaps were computed in GazePlotter 1.10.2 from fixations classified by the Tobii I-VT filter (Fixation point X/Y). For each participant, fixation durations from 1000 ms after stimulus onset to the end of the trial (clipped to that range) were smoothed with a Gaussian kernel (σ = 41 px, about 1°, tapered to zero at R = 3σ), divided by the participant's total duration of located fixations within that range, and averaged across the 16 participants of each group. All maps share a fixed color scale maximum of 2.4 %.
+> Fixation heatmaps were computed in GazePlotter 1.10.2 from fixations classified by the Tobii I-VT filter (Fixation point X/Y). For each participant, fixation durations from 1000 ms after stimulus onset to the end of the recording (clipped to that range) were smoothed with a Gaussian kernel (σ = 41 px, about 1°, tapered to zero at R = 3σ), divided by the participant's total duration of located fixations within that range, and averaged across the 16 participants of each group. All maps share a fixed color scale maximum of 2.4 %.
 
 ## Data Notes
 

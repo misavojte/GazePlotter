@@ -1,4 +1,5 @@
-import { vi } from 'vitest'
+import { vi, type Mock } from 'vitest'
+import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 
 // ---- IngestService harness (main-thread side) ----
 
@@ -69,22 +70,24 @@ export function createIngestDeps() {
     })
   )
 
+  // A real engine, watched: what a load leaves (its capability bits) picks the default layout.
+  const engine = new DataEngine()
+  vi.spyOn(engine, 'loadDataset')
+  vi.spyOn(engine, 'setMediaBlobs')
   const deps = {
-    engine: {
-      loadDataset: vi.fn(),
-      setStimulusMediaBlobs: vi.fn(() => []),
-      metadata: null,
-    },
-    errorService: { clearAll: vi.fn(), clearFatalLoad: vi.fn(), report },
+    engine: engine as DataEngine & { loadDataset: Mock<DataEngine['loadDataset']>; setMediaBlobs: Mock<DataEngine['setMediaBlobs']> },
+    errorService: { clearFatalLoad: vi.fn(), report },
     grid: { reset: vi.fn(), clearSelection: vi.fn() },
-    modalState: { open: vi.fn(), close: vi.fn() },
+    modalState: { push: vi.fn(), close: vi.fn() },
     toastState: {
       addInfo: vi.fn(),
       addSuccess: vi.fn(),
       addWarning: vi.fn(),
+      details: vi.fn((text: () => string) => ({ label: 'Copy details', onAction: () => void text() })),
     },
     resetWorkspaceHistory: vi.fn(),
     applyCommand: vi.fn(() => true),
+    surface: vi.fn(() => 'workspace' as const),
     defaultLayout: [{ type: 'scarf', x: 0, y: 0 }],
     openFiles: vi.fn(async () => []),
   }

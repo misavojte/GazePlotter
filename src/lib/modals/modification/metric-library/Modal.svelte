@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useTooltipAction } from '$lib/tooltip'
   import { untrack } from 'svelte'
   import { flip } from 'svelte/animate'
   import Copy from 'lucide-svelte/icons/copy'
@@ -44,6 +45,7 @@
     ondeleteInstance,
     onrenameInstance,
   }: Props = $props()
+  const tooltipAction = useTooltipAction()
 
   const { engine, workspace, modalState } = getGazePlotterSession()
   const contextMenuAction = useContextMenuAction()
@@ -63,16 +65,13 @@
   // roster keyed by what the researcher named, not by the shape of the output.
   const instances = $derived(
     (engine.metadata?.metricInstances ?? []).filter(i =>
-      instanceMatchesContract(i, contract, engine.capabilities),
+      instanceMatchesContract(i, contract, engine.studyBits),
     ),
   )
 
-  const addableMetrics = $derived.by(() => {
-    const allBaseMetrics = listMetrics()
-    return allBaseMetrics.filter(m =>
-      metricIsCreatableInContract(m, contract, engine.capabilities),
-    )
-  })
+  // Every metric the plot takes, whatever the data: the picker lists those the
+  // data cannot feed too, grouped by what they need and how to get it.
+  const addableMetrics = $derived(listMetrics().filter(m => metricIsCreatableInContract(m, contract, -1)))
 
   // ── Drag reorder ─────────────────────────────────────────
   // Indices are list-local (the shown, contract-matched rows); the moved order is
@@ -87,7 +86,7 @@
     onReorder: (from, to) => {
       const all = [...(engine.metadata?.metricInstances ?? [])]
       const indices = all.reduce<number[]>((acc, inst, i) => {
-        if (instanceMatchesContract(inst, contract, engine.capabilities)) acc.push(i)
+        if (instanceMatchesContract(inst, contract, engine.studyBits)) acc.push(i)
         return acc
       }, [])
       const fromGlobal = indices[from]
@@ -160,13 +159,13 @@
               <GripVertical size={14} />
             </div>
             <div class="card-body">
-              <span class="card-name" title={inst.label}>{inst.label}</span>
-              {#if detail}<span class="card-detail" title={detail}>{detail}</span>{/if}
+              <span class="card-name" use:tooltipAction={{ content: inst.label, whenClipped: true }}>{inst.label}</span>
+              {#if detail}<span class="card-detail" use:tooltipAction={{ content: detail, whenClipped: true }}>{detail}</span>{/if}
             </div>
             <button
               class="icon-btn"
               onclick={() => openEditModal(inst)}
-              title="Edit"
+              use:tooltipAction={{ content: 'Edit' }}
               aria-label="Edit {inst.label}"
             >
               <Pencil size={13} />
@@ -174,7 +173,7 @@
             <button
               class="icon-btn"
               onclick={() => duplicateInstance(inst)}
-              title="Duplicate"
+              use:tooltipAction={{ content: 'Duplicate' }}
               aria-label="Duplicate {inst.label}"
             >
               <Copy size={13} />
@@ -182,7 +181,7 @@
             <button
               class="icon-btn"
               onclick={() => ondeleteInstance?.(inst.id)}
-              title="Delete"
+              use:tooltipAction={{ content: 'Delete' }}
               aria-label="Delete {inst.label}"
             >
               <X size={13} />

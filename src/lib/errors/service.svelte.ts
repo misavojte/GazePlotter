@@ -1,7 +1,7 @@
 import { generateUniqueId } from '$lib/shared/uniqueId'
 import type { ToastState } from '$lib/toaster/toastState.svelte'
-
-const MAX_RECENT_ERRORS = 20
+import { GAZEPLOTTER_VERSION } from '$lib/version'
+import { formatFileSize } from '$lib/shared/format'
 
 type ErrorOrigin =
   | 'workspace'
@@ -78,13 +78,58 @@ function getStack(cause: unknown): string | undefined {
   return undefined
 }
 
+/** The browser's JavaScript heap, where it says (Chromium only). */
+function heapText(): string | null {
+  const memory: unknown = typeof performance === 'undefined' ? undefined : Reflect.get(performance, 'memory')
+  if (typeof memory !== 'object' || memory === null) return null
+  const used: unknown = Reflect.get(memory, 'usedJSHeapSize')
+  const limit: unknown = Reflect.get(memory, 'jsHeapSizeLimit')
+  if (typeof used !== 'number' || typeof limit !== 'number' || limit <= 0) return null
+  return `${formatFileSize(used)} of ${formatFileSize(limit)}`
+}
+
+/**
+ * An error as plain text for a problem report: what the person saw, what the
+ * code saw, where, and the app and browser it happened in.
+ */
+export function errorDetailsText(
+  record: ErrorRecord,
+  environment: { version: string; userAgent: string; heap: string | null }
+): string {
+  const lines = [
+    `GazePlotter ${environment.version}`,
+    `Browser: ${environment.userAgent}`,
+    ...(environment.heap ? [`Memory in use: ${environment.heap}`] : []),
+    `Time: ${record.createdAt}`,
+    `Error ID: ${record.id} (${record.origin}, ${record.severity})`,
+    `Message: ${record.userMessage}`,
+    ...(record.debugMessage !== record.userMessage ? [`Detail: ${record.debugMessage}`] : []),
+  ]
+  if (record.context) lines.push('', 'Context:', JSON.stringify(record.context, null, 2))
+  if (record.stack) lines.push('', 'Stack:', record.stack)
+  return `${lines.join('\n')}\n`
+}
+
 export class ErrorService {
   fatalLoad = $state<ErrorRecord | null>(null)
-  recent = $state<ErrorRecord[]>([])
 
   constructor(
-    private readonly toastState: Pick<ToastState, 'addError'>
+    private readonly toastState: Pick<ToastState, 'addError' | 'copy' | 'details'>
   ) {}
+
+  /** Puts the error's details on the clipboard, for a problem report. */
+  copyDetails(record: ErrorRecord): void {
+    this.toastState.copy(this.detailsText(record))
+  }
+
+  /** Built when asked: the heap reading is of that moment. */
+  private detailsText(record: ErrorRecord): string {
+    return errorDetailsText(record, {
+      version: GAZEPLOTTER_VERSION,
+      userAgent: typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent,
+      heap: heapText(),
+    })
+  }
 
   report(input: ErrorInput): ErrorRecord {
     const fallback = 'Unexpected error'
@@ -99,8 +144,6 @@ export class ErrorService {
       context: input.context,
     }
 
-    this.recent = [...this.recent.slice(-(MAX_RECENT_ERRORS - 1)), record]
-
     console.groupCollapsed(
       `[${record.origin}] ${record.severity}: ${record.userMessage}`
     )
@@ -114,7 +157,7 @@ export class ErrorService {
     }
     console.groupEnd()
 
-    this.toastState.addError(record.userMessage)
+    this.toastState.addError(record.userMessage, this.toastState.details(() => this.detailsText(record)))
 
     if (record.severity === 'fatal-load') {
       this.fatalLoad = record
@@ -125,10 +168,5 @@ export class ErrorService {
 
   clearFatalLoad(): void {
     this.fatalLoad = null
-  }
-
-  clearAll(): void {
-    this.fatalLoad = null
-    this.recent = []
   }
 }

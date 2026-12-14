@@ -18,8 +18,7 @@
  * ns/segment so optimizations can be A/B'd against a stable baseline.
  */
 import { describe, it } from 'vitest'
-import { createReaderFromJson } from '../src/lib/data/binary/converters'
-import { AoiGroupReader } from '../src/lib/data/binary/reader.aoiGroup'
+import { makeTestEngine } from './helpers/testEngine'
 import { FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
 import { getScarfData } from '../src/lib/plots/scarf/core/view'
 import {
@@ -72,8 +71,6 @@ function buildParticipantSegments(seed: number): number[][] {
 function buildEngine() {
   const perP: number[][][] = []
   for (let p = 0; p < N_PARTICIPANTS; p++) perP.push(buildParticipantSegments(p + 1))
-  const segments: number[][][][] = [[], perP]
-  const reader = createReaderFromJson(segments)
 
   const aoiData: (string[] | null)[] = [null]
   const order: number[] = []
@@ -82,36 +79,12 @@ function buildEngine() {
     order.push(i)
   }
 
-  const metadata = {
-    isOrdinalOnly: false,
-    capabilities: { segmented: true, spatial: false, event: false },
-    aois: { data: [[], aoiData], orderVector: [[], order] },
-    categories: {
-      data: [['Fixation', 'Fixation', '#000000'], ['Saccade', 'Saccade', '#cccccc']],
-      orderVector: [],
-    },
-    participants: {
-      data: Array.from({ length: N_PARTICIPANTS }, (_, i) => [`P${i}`, `P${i}`]),
-      orderVector: [],
-    },
-    participantsSelections: [],
-    stimuli: { data: [['S0', 'S0'], ['S1', 'S1']], orderVector: [] },
+  return makeTestEngine([[], perP], {
+    aoiData: [[], aoiData],
+    aoiOrderVector: [[], order],
+    categories: [['Fixation', 'Fixation', '#000000'], ['Saccade', 'Saccade', '#cccccc']],
     noAoiTreatment: { displayedName: 'Outside', color: 'gray' },
-    metricInstances: [],
-  }
-
-  const aoiGroupReader = new AoiGroupReader(reader)
-  aoiGroupReader.updateMap(metadata as never)
-
-  return {
-    metadata,
-    // Top-level engine surface some selectors read directly (not via metadata).
-    capabilities: { segmented: true, spatial: false, event: false },
-    eventsPerStimulus: [],
-    getReader: () => reader,
-    getAoiGroupReader: () => aoiGroupReader,
-    getAoiMapping: (sId: number, rawId: number) => aoiGroupReader.getAoiMapping(sId, rawId),
-  } as never
+  })
 }
 
 function stubCtx(): CanvasRenderingContext2D {

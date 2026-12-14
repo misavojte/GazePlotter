@@ -41,7 +41,7 @@ Projections act as a transformation tree, using **Leaf Projections** to reshape 
 | `pick-aoi` | `aoi-vector` | `scalar` | Extracts a single target AOI value from the vector. |
 | `pick-any-fixation` | `aoi-vector` | `scalar` | Extracts the total stimulus-level value (any fixation). |
 | `pick-category` | `category-vector` | `scalar` | Extracts a single eye-movement type value by displayed name. |
-| `pick-event` | `event-vector` | `scalar` | Extracts a single event channel value by displayed name, resolved per stimulus. |
+| `pick-event` | `event-vector` | `scalar` | Extracts a single event channel value by name. |
 | `aggregate-aoi` | `aoi-vector` | `scalar` | Reduces the vector using `max` or `min` across AOIs. |
 | `matrix-diagonal` | `aoi-pair-matrix` | `aoi-vector` | Extracts the diagonal cells (self-transitions) as a vector. |
 | `matrix-row` | `aoi-pair-matrix` | `aoi-vector` | Extracts a row (outgoing transitions from a source AOI) as a vector. |
@@ -54,8 +54,8 @@ Projections act as a transformation tree, using **Leaf Projections** to reshape 
 ## Windowing and Binning Rules
 
 A projection can also wrap a leaf projection in a temporal or ordinal window to compute time-series data. The window is defined by:
-- **Window size**: The duration of the analysis interval (e.g., 500 ms or 50 fixations).
-- **Step size**: The offset between consecutive intervals. If the step size equals the window size, the timeline is divided into adjacent, non-overlapping bins. If the step size is smaller, the window slides, creating overlapping bins that smooth the time-series.
+- **Bin**: The length of each time bin (e.g., 500 ms or 50 fixations).
+- **Step**: The distance between the starts of consecutive bins. If the step equals the bin, the timeline is divided into adjacent, non-overlapping bins. If the step is smaller, the bins overlap and smooth the time series.
 
 ### Svelte-Side Frame Mathematics
 
@@ -85,12 +85,46 @@ When a plot summarizes a whole group, it must combine each participant's value i
 
 The measurement class determines which options a plot exposes. In a plot that reduces the group to one value per cell (AOI Timeline, Transition Matrix), an additive metric lets you pick a per-participant mean or a cohort total, while a normalized metric simply averages. You never have to choose an unsound combination, because only the meaningful options are offered.
 
+## Fixations in no AOI
+
+Every metric that reads fixations as a sequence has one setting, **Fixations in no AOI**, for the fixations in no AOI ([No AOI and Outside the stimulus](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)):
+
+- *Keep*: each stays in the sequence as a step of its own. No AOI and Outside the stimulus are separate steps.
+- *Skip Outside the stimulus*: fixations off the picture or video are taken out; No AOI stays a step.
+- *Skip*: both are taken out.
+
+Taking out comes before anything else the metric does with the sequence (visits, collapsing, recurrence, letters), so A, a fixation in no AOI, B reads as A, B. The default follows what the metric is for:
+
+| Metrics | Default | Reason |
+| --- | --- | --- |
+| [Transitions](/docs/metrics/transitions), Returns, [Transition similarity](/docs/metrics/scanpath-similarity#transition-similarity) | Keep | They show where the gaze went, and looking away from the material is part of that. |
+| [Levenshtein and Needleman-Wunsch similarity](/docs/metrics/scanpath-similarity), the [ScanGraph export](/docs/export/scangraph) | Skip Outside the stimulus | They compare the order of attention on the material. A glance off it is noise; the background of a picture is attention. |
+| [RQA](/docs/metrics/rqa), also windowed in the Metric Timeline, and the [Recurrence Plot](/docs/visualizations/recurrence-plot) by AOI | Skip | One no-AOI state that recurs with itself inflates Recurrence Rate and Determinism. |
+
+Skip Outside the stimulus is offered only where Outside the stimulus can occur: for a metric, on some stimulus of the study; for a Recurrence Plot, on its recording; for the ScanGraph export, on its stimulus. Elsewhere the choice is Keep or Skip, and Skip Outside the stimulus works as Keep. On a stimulus where Outside the stimulus cannot occur, every metric therefore gives the values of 1.11 at its default. A metric or plot saved with Skip Outside the stimulus still lists it where it works as Keep, and a sentence under the control says so.
+
+A metric at its default stores no value for the setting. An unchanged scanpath similarity metric therefore shows Keep on a study without a picture or video of known size and acts as Skip Outside the stimulus once one is attached. A value other than the default shows on the metric's **Parameters** line: *Fixations in no AOI kept*, *Fixations in no AOI skipped* or *Outside the stimulus skipped*.
+
+## Metrics That Are Not Computed
+
+Two kinds of metric are not computed on a stimulus whose AOIs cannot give them what they need:
+
+- **One AOI per fixation**: transition metrics, scanpath metrics (strings and similarity) and AOI recurrence metrics. Where two shown AOIs share fixations on a stimulus, a fixation would count for both, so these metrics stop there.
+- **Known visibility of each AOI**: [Visible Time](/docs/metrics/durations#7-visible-time) and [Time to First Fixation](/docs/metrics/counts-latency#3-time-to-first-fixation-timetofirstfixation--ttff) with **From when the AOI is visible**. On a video stimulus where an AOI is counted by the marks in your file, the file does not say when that AOI was on screen; only outlines do, drawn in the [AOI Library](/docs/workspace/aoi-library) or read from an AOI file ([SMI BeGaze](/docs/upload-data/smi-begaze#aoi-files), [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab#aoi-files)).
+
+In place of the figure, the plot shows a message that names the AOIs concerned and suggests a fix. Plots and exports over several stimuli leave out only the stimuli concerned and say which. Other metrics, such as dwell time and fixation count, are computed as usual on the same stimulus.
+
+What to do when you see the message:
+
+- **AOIs share fixations**: to see where, open **Import** and unfold **Current data**, which lists them under **AOIs that share fixations**, or read **Shares** on an AOI's page in the [AOI Library](/docs/workspace/aoi-library#an-aois-page). Then make an [AOI selection](/docs/workspace/aoi-library#aoi-selections) that keeps only one AOI of each pair and pick it in the plot's **Areas of Interest** section. Fixations on the AOIs left out count as No AOI in that plot.
+- **AOI visibility is not known**: either pick an AOI selection without that AOI, or draw the AOI's outlines on the video in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) and, under **Counted by** on [its page](/docs/workspace/aoi-library#an-aois-page), choose **Inside the outlines drawn here**. Outlines say when the AOI is on screen, whether drawn or read from an AOI file; marks from your gaze file do not. An AOI counted by the marks in your file takes when it is shown from its own outlines on the video where it has them.
+
 ## Customizing the Metric Library
 
 To manage the Metric Library, click **Edit metric library** in any collapsible Pane or the data export panel. Each metric card has **Edit**, **Duplicate** and **Delete** buttons; right-click a card for the same three at the pointer.
 
 ### Editing Metric Instances
 1. **Select or Duplicate**: Select an existing metric in the left sidebar, or click **Duplicate** to use it as a template for a new custom metric.
-2. **Set Parameters**: Configure recipe-specific fields (e.g., toggle transition modes, edit Markov step limits, or change the RQA minimum line length).
+2. **Set Parameters**: Configure recipe-specific fields (e.g., pick a transition mode, edit Markov step limits, or change the RQA minimum line length). Yes/no parameters, such as **Exclude self-transitions** and **Over time**, are checkboxes, and every parameter has its help text underneath. Once chosen, the metric picker in a pane lists the settings on a **Parameters** line, separated by semicolons.
 3. **Choose Projection**: Select the target projection and determine whether it is non-windowed (Aggregate) or windowed (Binned). If windowed, configure the window and step sizes.
 4. **Label and Save**: Provide a unique, descriptive label for the instance (e.g., "Absolute Dwell (1000ms bins / 200ms step)") and click **Save changes**. The new metric will instantly appear in all compatible dropdown selections in the workspace.

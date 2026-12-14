@@ -4,7 +4,7 @@ import { defineMetric } from '../../core/defineMetric'
 defineMetric({
   id: 'eventTime',
   label: 'Event time',
-  description: 'Per event channel: total time (ms) the channel is active. Overlapping occurrences on one channel each count in full, so the total can exceed the range. Instant markers contribute 0.',
+  description: 'Per event: total time (ms) the event lasts. Overlapping occurrences of one event each count in full, so the total can exceed the range. Instants contribute 0.',
   unit: 'ms',
   category: 'events',
   rawShape: 'event-vector',

@@ -1,14 +1,18 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import {
-  getStimuliInSelection,
   getParticipant,
   getParticipantsIds,
   getParticipantOrderVector,
   getNumberOfSegments,
   getNumberOfFixations,
+  getAois,
 } from '$lib/data/engine'
+import { isBounded, resolveRange, spansAt } from '$lib/data/engine/timeRange'
 import { getMetric, query } from '$lib/metrics'
-import { asShape, resolveMetric } from '$lib/plots/shared'
+import { fixationsInSpans } from '$lib/metrics/core/fixations'
+import { columnRanges, comparisonColumns } from '$lib/plots/shared/columns'
+import { refusalMessage, unmetNeed } from '$lib/metrics/core/aoiSlots'
+import { asShape, resolveMetric, type Sample } from '$lib/plots/shared'
 import { METRIC_MATRIX_CONTRACT } from '../const'
 import type {
   CellState,
@@ -18,7 +22,7 @@ import type {
 } from '../types'
 
 /**
- * Build the participant × stimulus metric grid — PURE `(engine, settings)`,
+ * Build the participant × column metric grid — PURE `(engine, settings)`,
  * mirrors the metric-correlation transformer (id-keyed, one row per recording).
  *
  * The correctness-critical work is the per-cell classification: a cell's quality
@@ -50,20 +54,27 @@ export function getMetricMatrixData(
   const metric = getMetric(instance.baseId)
   const unit = metric?.meta.unit ?? ''
 
-  // Columns: the stimulus SELECTION's members (all stimuli when unset), in
-  // display order.
-  const stimuli = getStimuliInSelection(engine, settings.stimulusSelectionId)
-  const cols: MetricMatrixAxisEntry[] = stimuli.map(s => ({
-    id: s.id,
-    label: s.displayedName,
-  }))
+  // Columns: (stimulus, time range) pairs, in display order: the stimulus
+  // SELECTION's members (all stimuli when unset) over their whole trial, or
+  // lasting events of one stimulus. A metric the AOIs of a stimulus refuse
+  // (`unmetNeed`) is refused there: only that stimulus's columns.
+  const columns = comparisonColumns(engine, settings)
+  const refusals = new Map<number, ReturnType<typeof unmetNeed>>()
+  const cols: MetricMatrixAxisEntry[] = columns.map(column => {
+    const sid = column.stimulusId
+    if (!refusals.has(sid)) refusals.set(sid, unmetNeed(engine, instance, sid))
+    const refusal = refusals.get(sid)
+    return refusal
+      ? { id: sid, label: column.label, refusal: { need: refusal.need, why: refusalMessage(refusal, getAois(engine, sid).map(a => a.name), null) } }
+      : { id: sid, label: column.label }
+  })
 
   // Rows: one per participant id (no displayed-name merge), in the global
   // participant order rather than first appearance, so a row never moves with
   // the data. `hideEmptyParticipants` keeps those recorded on any shown stimulus.
   const eligible = new Set<number>()
-  for (const s of stimuli) {
-    for (const pid of getParticipantsIds(engine, settings, s.id)) eligible.add(pid)
+  for (const sid of refusals.keys()) {
+    for (const pid of getParticipantsIds(engine, settings, sid)) eligible.add(pid)
   }
   const rowIds = getParticipantOrderVector(engine).filter(pid => eligible.has(pid))
   const rows = labelRows(engine, rowIds)
@@ -79,14 +90,22 @@ export function getMetricMatrixData(
   const state: CellState[] = new Array(rowCount * colCount)
   // -1 = absent (no recording); 0 = present but no fixations; ≥1 = fixation count.
   const fixations = new Int32Array(rowCount * colCount).fill(-1)
+  const why = new Map<number, string>()
+  const samples: Sample[] = []
   let anyFinite = false
 
-  for (let r = 0; r < rowCount; r++) {
-    const pid = rows[r].id
-    const base = r * colCount
-    for (let c = 0; c < colCount; c++) {
-      const sid = cols[c].id
-      const i = base + c
+  for (let c = 0; c < colCount; c++) {
+    const column = columns[c]
+    const sid = column.stimulusId
+    // Every row's window in this column; `participantIds` keeps the row order.
+    const windows = columnRanges(engine, column, rowIds)
+    const sample = { used: 0, leftOut: 0 }
+    samples.push(sample)
+    let w = 0
+    for (let r = 0; r < rowCount; r++) {
+      const pid = rows[r].id
+      const at = windows.participantIds[w] === pid ? w++ : -1
+      const i = r * colCount + c
       let st: CellState
       let v = Number.NaN
 
@@ -94,25 +113,29 @@ export function getMetricMatrixData(
         st = 'absent' // no recording
       } else if ((fixations[i] = getNumberOfFixations(engine, sid, pid)) === 0) {
         st = 'no-fixations' // recording present, zero fixations → capture failure
+      } else if (at < 0) {
+        st = 'no-window' // the column's range is not defined in this trial
+        sample.leftOut++
+        const window = resolveRange(engine, sid, pid, column.range)
+        if (!window.ok) why.set(i, window.reason)
       } else {
-        const res = asShape(
-          query(instance, {
-            engine,
-            stimulusId: sid,
-            participantId: pid,
-            timeStart: 0,
-            timeEnd: 0,
-          }),
-          'scalar'
-        )
-        if (res?.provenance.refMissing) {
-          st = 'aoi-not-present' // benign: the instance's AOI ref isn't on this stimulus
-        } else if (!res || !res.isFinite) {
-          st = 'not-computable' // present + fixations, yet non-finite
+        const spans = spansAt(windows, at)
+        sample.used++
+        // The sample size behind the value is the window's own.
+        if (isBounded(spans)) fixations[i] = fixationsInSpans(engine, sid, pid, spans)
+        if (cols[c].refusal) {
+          st = 'refused' // the stimulus's AOIs refuse the metric (the column's refusal)
         } else {
-          st = null // finite value (incl. a legitimate 0)
-          v = res.value
-          anyFinite = true
+          const res = asShape(query(instance, { engine, stimulusId: sid, participantId: pid, spans }), 'scalar')
+          if (res?.provenance.refMissing) {
+            st = 'aoi-not-present' // benign: the instance's AOI ref isn't on this stimulus
+          } else if (!res || !res.isFinite) {
+            st = 'not-computable' // present + fixations, yet non-finite
+          } else {
+            st = null // finite value (incl. a legitimate 0)
+            v = res.value
+            anyFinite = true
+          }
         }
       }
 
@@ -127,30 +150,16 @@ export function getMetricMatrixData(
     values,
     state,
     fixations,
+    why,
+    samples,
     unit,
     ...(anyFinite ? {} : { empty: 'all-na' as const }),
   }
 }
 
-/**
- * One label per recording id, disambiguating shared displayed names by
- * appending the original name (rows are id-keyed; the displayed name is only
- * the label).
- */
+/** One label per participant: its name (participant names are unique). */
 function labelRows(engine: DataEngine, ids: number[]): MetricMatrixAxisEntry[] {
-  const nameCounts = new Map<string, number>()
-  for (const id of ids) {
-    const name = getParticipant(engine, id).displayedName
-    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
-  }
-  return ids.map(id => {
-    const p = getParticipant(engine, id)
-    const isDuplicate = (nameCounts.get(p.displayedName) ?? 0) > 1
-    return {
-      id,
-      label: isDuplicate ? `${p.displayedName} (${p.originalName})` : p.displayedName,
-    }
-  })
+  return ids.map(id => ({ id, label: getParticipant(engine, id).name }))
 }
 
 function emptyData(): MetricMatrixData {
@@ -160,6 +169,8 @@ function emptyData(): MetricMatrixData {
     values: new Float64Array(0),
     state: [],
     fixations: new Int32Array(0),
+    why: new Map(),
+    samples: [],
     unit: '',
   }
 }

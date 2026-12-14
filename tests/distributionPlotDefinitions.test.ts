@@ -44,6 +44,7 @@ describe('comparison plots defined by defineDistributionPlot', () => {
 
   it('offers the data max per type, metric and size, unless the range is user-set', () => {
     const [sync] = plotRegistry.aoiComparison.sync!
+    if (sync.combine === 'union') throw new Error('the value axis folds by max')
     const settings = plotRegistry.aoiComparison.getDefaultSettings()
     const view: DistributionView = {
       kit: {} as never,

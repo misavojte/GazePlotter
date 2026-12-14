@@ -1,10 +1,14 @@
 import { clamp } from '$lib/shared/math'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipantsIds, getParticipant } from '$lib/data/engine'
-import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { getParticipant } from '$lib/data/engine'
+import { resolveRanges } from '$lib/data/engine/timeRange'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
-import { queryGroup, type GroupScope, type PlotMetricContract } from '$lib/metrics'
+import { getMetric, queryGroup, type GroupScope, type PlotMetricContract } from '$lib/metrics'
+import { refusesRange } from '$lib/metrics/core/dsl'
 import { asShape, resolveMetric } from '$lib/plots/shared'
+import { scanpathParticipantIds } from '$lib/metrics/core/scanpathEncoding'
+import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
+import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { memoByRef } from '$lib/plots/shared/kit'
 import { maximalCliques } from './cliques'
 import { SCANPATH_SIMILARITY_DEFAULTS } from '../const'
@@ -17,44 +21,60 @@ import type {
 const CONTRACT = { outputShape: 'participant-pair-matrix', windowing: 'forbidden', crossParticipant: 'group-axis' } as const satisfies PlotMetricContract
 
 /** A fresh empty result. */
-const empty = (extra?: { noMetric: true }): ScanpathSimilarityData =>
+const empty = (extra?: { refusal: PlotPlaceholderContent }): ScanpathSimilarityData =>
   ({ labels: [], participantIds: [], matrix: [], size: 0, ...extra })
 
 /**
  * The plot's similarity matrix: its metric instance over its stimulus,
  * participants, time range and AOI selection. Cheap to call repeatedly: the
  * metric engine caches the matrix, and only the labels are rebuilt, so a
- * participant rename shows at once. `noMetric: true` when the configured
- * instance is missing; the plot then renders a placeholder.
+ * participant rename shows at once. Participants with no recording on the
+ * stimulus are never in the matrix ({@link scanpathParticipantIds}); the
+ * legend's N counts who is.
+ * `refusal` when the configured instance is missing, or when shown AOIs share
+ * fixations on the stimulus; the plot then renders it as its placeholder.
  */
 export function similarityDataFor(
   engine: DataEngine,
   settings: ScanpathSimilaritySettings
 ): ScanpathSimilarityData {
   if (!engine.metadata) return empty()
-  const resolved = resolveMetric({ engine, id: settings.metricInstanceIds[0] ?? null, contract: CONTRACT })
-  if (!resolved.ok) return empty({ noMetric: true })
+  const resolved = resolveMetric({
+    engine,
+    id: settings.metricInstanceIds[0] ?? null,
+    contract: CONTRACT,
+  })
+  const { stimulusId, aoiSelectionId } = settings
+  if (!resolved.ok) return empty({ refusal: METRIC_MISSING_MESSAGE })
+  const refused = refusalOf(engine, resolved.instance, stimulusId, aoiSelectionId)
+  if (refused) return empty({ refusal: refused })
+  // Every occurrence, from a range the pane cannot set (the CLI or a pasted setting).
+  const range = timeRangeOf(settings)
+  const meta = getMetric(resolved.instance.baseId)?.meta
+  const overEvery = meta ? refusesRange(meta, range) : null
+  if (overEvery) return empty({ refusal: overEvery })
   // Each participant's own window; one without (an event the trial lacks) is left out, and said.
-  const { participantIds, windows, leftOut } = resolveWindows(
+  const windows = resolveRanges(
     engine,
     settings.stimulusId,
-    getParticipantsIds(engine, settings, settings.stimulusId),
-    timeRangeOf(settings)
+    scanpathParticipantIds(engine, settings.stimulusId, settings.participantSelectionId),
+    range
   )
+  const { participantIds, leftOut } = windows
   const said = leftOut ? { leftOut } : {}
   if (participantIds.length === 0) return { ...empty(), ...said }
 
   const scope: GroupScope = {
     engine,
     stimulusId: settings.stimulusId,
-    participantIds,
-    windows,
+    ranges: windows,
+    range,
     aoiSelectionId: settings.aoiSelectionId,
   }
   const result = asShape(queryGroup(resolved.instance, scope), 'participant-pair-matrix')
-  if (!result) return empty({ noMetric: true })
+  if (!result) return empty({ refusal: METRIC_MISSING_MESSAGE })
   return {
-    labels: result.participantIds.map(pid => getParticipant(engine, pid).displayedName),
+    labels: result.participantIds.map(pid => getParticipant(engine, pid).name),
     participantIds: result.participantIds,
     matrix: result.matrix,
     size: result.size,

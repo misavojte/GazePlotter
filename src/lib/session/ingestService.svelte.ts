@@ -1,50 +1,42 @@
 // The engine's worker entry, bundled by the consumer's Vite (`?worker`).
 import IngestWorker from '$lib/data/ingest/worker?worker'
+import { fromWire } from '$lib/data/ingest/kernel/wire'
 import {
   addEventsModal,
-  eventFileMappingModal,
+  checkFilesModal,
   ingestQuestionModal,
-  mediaAssignmentModal,
 } from '$lib/modals/import/definitions'
 import { describeEventFiles } from '$lib/modals/import/add-events/summary'
+import { describeUnmatchedEvents } from '$lib/data/ingest/kernel/sink'
 import {
-  processAoiVisibilityFromText,
-  buildEventChannelsFromParsed,
-} from '$lib/modals/import/shared/aoiVisibilityServices'
-import {
-  describeUnmatchedEvents,
-  mergeIntoStimulusMap,
-  type StimulusMap,
-} from '$lib/data/ingest/formats/csvEvent'
-import {
+  applyLoadSteps,
   csvEventContributions,
   eventOnlyDataset,
-  eventUpdatesMergedWithLoaded,
+  eventChangeForLoaded,
   partitionUploadFiles,
-  resolveCsvEvents,
+  readEntries,
+  screenChangesOf,
   seedStarterMetrics,
-  type ClaimedEventFile,
+  uploadBytes,
+  type Upload,
+  type UploadFile,
 } from '$lib/data/ingest/ingest'
-import { foldMerges } from '$lib/data/merge/applyMerges'
 import { blankDataset } from '$lib/data/ingest/kernel/sink'
-import { getStimuliOptions, getParticipantOptions } from '$lib/plots/shared'
-import {
-  getStimulus,
-  getStimuli,
-  getStimulusHighestEndTime,
-} from '$lib/data/engine'
-import { matchMediaFilesToStimuli, mediaKindOf } from '$lib/data/media/stimulusMedia'
-import { buildStimulusMediaFromFile } from './mediaUpload'
+import { v6OverlapNote } from '$lib/data/ingest/overlapReport'
+import { mediaKindOf } from '$lib/data/media/stimulusMedia'
+import { planMediaChanges, type ScreenChange } from '$lib/data/media/mediaChange'
+import { matchScreenFiles, type ScreenTarget } from '$lib/data/ingest/screenFiles'
+import { matchedGroups, readScreenFiles, screensWithOutlines, studyNames, targetLabel, whyText } from './screenFileCheck'
+import { readMediaFile, readVideoTiming } from './mediaUpload'
 import { QUESTIONS } from '$lib/data/ingest/formats/questions'
-import type { IngestResult } from '$lib/data/ingest/kernel/result'
+import type { IngestResult, ReadFile, ScreenRead } from '$lib/data/ingest/kernel/result'
 import { defaultLayoutFor } from '$lib/workspace'
+import { maskOf } from '$lib/data/capabilities'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import type { OpenFiles } from './openFiles'
 import type { ErrorService } from '$lib/errors'
 import {
   countText,
-  formatDuration,
-  formatFileSize,
   sumFileSizes,
 } from '$lib/shared/format'
 import type { DataType, ParsedData } from '$lib/data/types'
@@ -52,31 +44,52 @@ import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import type {
   DataLoader,
   LoadProgress,
-  ParseSettings,
   FileInputType,
   FileMetadataFailureType,
   FileMetadataSuccessType,
   FileMetadataType,
+  ParseSettings,
 } from '$lib/data/ingest/types'
 import type { ModalState } from '$lib/modals/modalState.svelte'
 import type { ToastState } from '$lib/toaster/toastState.svelte'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { GridState } from '$lib/workspace/grid/gridState.svelte'
 import type { GridItemSnapshot } from '$lib/workspace/grid/types'
-import type {
-  StimulusMediaUpdate,
-  WorkspaceCommand,
-} from '$lib/workspace/commands'
+import type { WorkspaceCommand } from '$lib/workspace/commands'
+import type { Surface } from '$lib/workspace/commands/undoRedoState.svelte'
 
 export type IngestStatus = 'loading' | 'ready' | 'error'
 
+/** A load that read nothing usable: what went wrong, and in which files. */
+type LoadFailure = {
+  userMessage: string
+  cause: unknown
+  context?: Record<string, unknown>
+  fileNames: readonly string[]
+  fileSizes: readonly number[]
+  attemptedParseDuration?: number
+}
+
+/**
+ * Where a load comes from: the host's first data, an example the host
+ * offers, a link the user typed, or files the user picked or dropped. The
+ * last two are the user's own dataset.
+ */
+export type LoadOrigin = 'initial' | 'example' | 'link' | 'upload'
+
+const isUserOrigin = (origin: LoadOrigin): boolean => origin === 'link' || origin === 'upload'
+
 type IngestUiServices = {
-  errorService: Pick<ErrorService, 'report'>
-  modalState: Pick<ModalState, 'open'>
+  /** Questions are pushed over the dialog in front, so closing one returns there. */
+  modalState: Pick<ModalState, 'push'>
   toastState: Pick<ToastState, 'addInfo' | 'addSuccess' | 'addWarning'>
+  /** Opens Import, which lists what was left out and why. */
+  openImport: () => void
 }
 
 type IngestDependencies = {
+  /** Opens Import, which lists what was left out and why. */
+  openImport: () => void
   engine: DataEngine
   errorService: ErrorService
   grid: GridState
@@ -84,8 +97,11 @@ type IngestDependencies = {
   toastState: ToastState
   resetWorkspaceHistory: () => void
   /** The session's command bus, for uploads that edit an already-loaded
-   *  workspace and must therefore be undoable (media-only uploads). */
-  applyCommand: (command: WorkspaceCommand) => boolean
+   *  workspace and must therefore be undoable (media-only uploads, added
+   *  events), as a step of the surface the upload started on. */
+  applyCommand: (command: WorkspaceCommand, surface: Surface) => boolean
+  /** Where a step made now is made: an upload started in Prepare is a Prepare step. */
+  surface: () => Surface
   /** Session-resolved embedding options (see PLANDESKTOP.md). */
   defaultLayout?: GridItemSnapshot[]
   openFiles: OpenFiles
@@ -108,50 +124,38 @@ function createEmptyDataset(): DataType {
 /** "24 participants, 3 stimuli": the first sanity check on a load. Empty
  *  when the dataset carries no such tables. */
 function formatEntityCounts(data: DataType): string {
-  const participants = data.participants?.data?.length
-  const stimuli = data.stimuli?.data?.length
+  const participants = data.participants?.order.length
+  const stimuli = data.stimuli?.order.length
   if (participants === undefined || stimuli === undefined) return ''
   return `${countText(participants, 'participant')}, ${countText(stimuli, 'stimulus', 'stimuli')}`
 }
 
-/**
- * Formats file information for display in success messages.
- */
-function formatFileInfo(fileNames: string[], fileSizes: number[]): string {
-  if (fileNames.length === 0) return ''
-
-  if (fileNames.length === 1) {
-    return `${fileNames[0]} (${formatFileSize(fileSizes[0])})`
-  }
-
-  const totalSize = sumFileSizes(fileSizes)
-  const fileCount = fileNames.length
-  let fileInfo = `${fileCount} files (${formatFileSize(totalSize)})`
-
-  const maxNamesToShow = 3
-  if (fileNames.length <= maxNamesToShow) {
-    fileInfo += `: ${fileNames.join(', ')}`
-  } else {
-    const shownNames = fileNames.slice(0, maxNamesToShow).join(', ')
-    const remainingCount = fileNames.length - maxNamesToShow
-    fileInfo += `: ${shownNames} and ${remainingCount} more`
-  }
-
-  return fileInfo
+/** "Read gaze.csv", "Opened study.gazeplotter", "Read 3 files": what was loaded, a folder by its name. */
+function loadedText(verb: 'Read' | 'Opened', names: readonly string[]): string {
+  const entries = readEntries(names.map(name => ({ name })))
+  return `${verb} ${entries.length === 1 ? entries[0].name : countText(entries.length, 'file')}`
 }
+
+/** The files of a read as a record lists them. */
+const inputOf = (files: readonly ReadFile[], parseDate: string): FileInputType => ({
+  fileNames: files.map(f => f.name),
+  fileSizes: files.map(f => f.bytes),
+  parseDate,
+})
 
 class IngestWorkerClient {
   private worker: Worker
   private parsingSumTime = 0
   private parsingAnchorTime = 0
-  private fileNames: string[] = []
-  private fileSizes: number[] = []
-  private totalFileSize = 0
+  /** The files the reader was given: a failure's record lists them, a folder as one entry. */
+  private given: ReadFile[] = []
+  /** The uploaded files, by path: a workspace opened among them is named by its own. */
+  private uploaded: readonly UploadFile[] = []
   private isSettled = false
 
   constructor(
     private readonly onData: (data: ParsedData) => void,
-    private readonly onFail: (failureMetadata: FileMetadataFailureType) => void,
+    private readonly onFail: (failure: LoadFailure) => void,
     private readonly onProgress: (loaded: number, total: number) => void,
     private readonly ui: IngestUiServices,
     private readonly quiet: boolean,
@@ -174,18 +178,18 @@ class IngestWorkerClient {
       )
   }
 
-  sendFiles(files: File[]): void {
-    const fileArray = files
-    this.fileNames = fileArray.map(file => file.name)
-    this.fileSizes = fileArray.map(file => file.size)
-    this.totalFileSize = sumFileSizes(this.fileSizes)
+  sendFiles(files: readonly UploadFile[]): void {
+    this.uploaded = files
+    this.given = readEntries(files.map(f => ({ name: f.path, bytes: f.file.size }))).map(entry => ({
+      name: entry.name,
+      bytes: sumFileSizes(entry.files.map(f => f.bytes)),
+    }))
     this.parsingSumTime = 0
     this.parsingAnchorTime = Date.now()
-    this.onProgress(0, this.totalFileSize)
 
     if (
       !this.postWorkerMessage(
-        { type: 'file-names', data: this.fileNames },
+        { type: 'file-names', data: files.map(f => f.path) },
         { stage: 'initialize-worker' }
       )
     ) {
@@ -195,13 +199,13 @@ class IngestWorkerClient {
     // Every file goes over whole: a cloned File is a reference, not a copy,
     // and the worker reads it in large slices itself. (Transferring
     // file.stream() relayed every chunk through this thread.)
-    for (let index = 0; index < fileArray.length; index++) {
-      const file = fileArray[index]
+    for (let index = 0; index < files.length; index++) {
+      const { path, file } = files[index]
       if (
         !this.postWorkerMessage({ type: 'file', data: file }, {
           stage: 'dispatch-file',
           fileIndex: index,
-          fileName: file.name,
+          fileName: path,
         })
       ) {
         return
@@ -239,97 +243,116 @@ class IngestWorkerClient {
       this.handleWorkspaceDone(result)
       return
     }
-    if (result.warnings?.length) {
-      for (const warning of result.warnings) {
-        this.ui.toastState.addWarning(warning)
-      }
-    }
-    const excluded = result.data.dataExclusions
-    if (excluded?.length) {
-      this.ui.toastState.addWarning(
-        `${excluded.length} participant-stimulus group${excluded.length > 1 ? 's were' : ' was'} excluded for malformed interval markers. Open Metadata for the full report.`
-      )
-    }
+    this.warnExclusions(result.data)
     // Seeded HERE, on the main thread: the worker's segment writer emits an
     // empty list so it never bundles the metric registry.
     seedStarterMetrics(result.data)
-    this.handleData({ data: result.data, classified: result.settings, warnings: result.warnings })
+    this.handleData(result)
   }
 
   private handleWorkspaceDone(
     result: Extract<IngestResult, { kind: 'workspace' }>
   ): void {
-    if (this.settleWithSuccess('Opened') === null) return
-    for (const warning of result.warnings ?? []) this.ui.toastState.addWarning(warning)
+    const duration = this.settle()
+    if (duration === null) return
+    const { appended } = result
+    const parseDate = new Date().toISOString()
+    // The workspace files: a file in a folder is never one, and the recordings added are read files.
+    const opened = this.uploaded
+      .filter(f => !f.path.includes('/') && !appended?.files.some(read => read.name === f.path))
+      .map(f => ({ name: f.path, bytes: f.file.size }))
+    this.announce(
+      `${loadedText('Opened', opened.map(f => f.name))}${appended ? `, added ${countText(appended.participants, 'participant')}` : ''}`
+    )
+    // Recordings added to the study are a read of their own, with the twin
+    // rule's lines for them among its notes. The duration is the whole load's.
+    const reads = appended
+      ? [...result.reads, this.recordOf(appended.files, appended.settings, duration, appended.report, appended.bytesRead, parseDate)]
+      : result.reads
     this.onData({
       version: result.version as ParsedData['version'],
       data: result.data,
       gridItems: result.gridItems,
-      fileMetadata: result.fileMetadata,
+      reads,
       mediaBlobs: result.mediaBlobs,
-      current: this.currentFiles(),
+      current: inputOf(opened, parseDate),
+      warnings: result.warnings,
+      fromV6: result.fromV6,
+    })
+    // A saved workspace may leave recordings out: say so before anyone
+    // compares numbers.
+    this.warnExclusions(result.data)
+  }
+
+  /** Recordings left out of the dataset: said once, with the way to the list. */
+  private warnExclusions(data: DataType): void {
+    const excluded = data.dataExclusions?.length ?? 0
+    if (excluded === 0) return
+    this.ui.toastState.addWarning(`${countText(excluded, 'recording')} not imported`, {
+      label: 'Show why',
+      onAction: this.ui.openImport,
     })
   }
 
-  private handleData({
-    data,
-    classified,
-    warnings,
-  }: {
-    data: DataType
-    classified: ParseSettings
-    warnings?: string[]
-  }): void {
-    const parseDuration = this.settleWithSuccess('Read', formatEntityCounts(data))
+  private handleData({ data, settings, warnings, report, screens, files, bytesRead }: Extract<IngestResult, { kind: 'dataset' }>): void {
+    const parseDuration = this.settle()
     if (parseDuration === null) return
-    const fileMetadata: FileMetadataSuccessType = {
-      status: 'success',
-      fileNames: this.fileNames,
-      fileSizes: this.fileSizes,
-      parseSettings: classified,
-      parseDate: new Date().toISOString(),
-      parseDuration,
+    const counts = formatEntityCounts(data)
+    this.announce(`${loadedText('Read', files.map(f => f.name))}${counts ? `: ${counts}` : ''}`)
+    // The record keeps the twin rule's lines too; the notes toast does not.
+    const record = this.recordOf(files, settings, parseDuration, [...(warnings ?? []), ...(report ?? [])], bytesRead, new Date().toISOString())
+    const parsed: ParsedData = {
+      data,
+      reads: [record],
+      version: 4,
+      // The very files and time of the record: Import shows the read, not a workspace.
+      current: inputOf(files, record.parseDate),
+      freshDataset: true,
       warnings,
+      screens,
+    }
+    this.onData(parsed)
+  }
+
+  /** Settle with success: the reading's duration, never the download before it; null when
+   *  already settled (a cancelled upload whose 'done' message was already queued). */
+  private settle(): number | null {
+    if (!this.markSettled()) return null
+    return Date.now() - this.parsingAnchorTime + this.parsingSumTime
+  }
+
+  private announce(text: string): void {
+    if (!this.quiet) this.ui.toastState.addSuccess(text)
+  }
+
+  /** The record of one read: the files read, how, the bytes taken in, and its notes. */
+  private recordOf(
+    files: readonly ReadFile[],
+    parseSettings: ParseSettings,
+    parseDuration: number,
+    notes: readonly string[],
+    bytesRead: number,
+    parseDate: string
+  ): FileMetadataSuccessType {
+    return {
+      status: 'success',
+      ...inputOf(files, parseDate),
+      parseSettings,
+      parseDuration,
+      bytesRead,
+      warnings: notes.length > 0 ? [...notes] : undefined,
       gazePlotterVersion: GAZEPLOTTER_VERSION,
       clientUserAgent: navigator.userAgent,
     }
-    this.onData({
-      data,
-      fileMetadata,
-      version: 4,
-      current: this.currentFiles(),
-      freshDataset: true,
-    } as ParsedData)
-  }
-
-  /** Settle, then report success; null when already settled (a cancelled
-   *  upload whose 'done' message was already queued must not toast success). */
-  private settleWithSuccess(verb: 'Opened' | 'Read', counts = ''): number | null {
-    if (!this.markSettled()) return null
-    const duration = Date.now() - this.parsingAnchorTime + this.parsingSumTime
-    const fileInfo = formatFileInfo(this.fileNames, this.fileSizes)
-    this.onProgress(this.totalFileSize, this.totalFileSize)
-    // The duration is the reading only, never the download before it.
-    if (!this.quiet) {
-      this.ui.toastState.addSuccess(
-        `${verb} ${fileInfo} in ${formatDuration(duration)}${counts ? `: ${counts}` : ''}`
-      )
-    }
-    return duration
-  }
-
-  private currentFiles(): ParsedData['current'] {
-    const { fileNames, fileSizes } = this
-    return { fileNames, fileSizes, parseDate: new Date().toISOString() }
   }
 
   private handleMessage(event: MessageEvent): void {
     switch (event.data.type) {
       case 'progress':
-        this.handleProgress(event.data.processedBytes)
+        this.handleProgress(event.data.processedBytes, event.data.totalBytes)
         break
       case 'done':
-        this.handleDone(event.data.result)
+        this.handleDone(fromWire(event.data.result))
         break
       case 'fail':
         this.handleError(event.data.data)
@@ -355,9 +378,10 @@ class IngestWorkerClient {
     }
   }
 
-  private handleProgress(processedBytes: number): void {
-    if (this.isSettled || typeof processedBytes !== 'number') return
-    this.onProgress(Math.min(processedBytes, this.totalFileSize), this.totalFileSize)
+  /** Progress over the bytes the import reads, its total the worker's: what a format skips (a folder's videos) is not in it. */
+  private handleProgress(processedBytes: number, totalBytes: number): void {
+    if (this.isSettled || typeof processedBytes !== 'number' || typeof totalBytes !== 'number') return
+    this.onProgress(Math.min(processedBytes, totalBytes), totalBytes)
   }
 
   private handleError(
@@ -365,45 +389,21 @@ class IngestWorkerClient {
     extraContext?: Record<string, unknown>
   ): void {
     if (!this.markSettled()) return
-
-    const fallbackMessage = 'Unknown error'
     const message =
       error instanceof Error && error.message.trim().length > 0
         ? error.message
-        : fallbackMessage
-    const record = this.ui.errorService.report({
-      origin: 'ingest',
-      severity: 'fatal-load',
+        : 'Unknown error'
+    this.onFail({
       userMessage: `Could not process the file: ${message}`,
       cause: error,
-      context: {
-        fileNames: this.fileNames,
-        fileSizes: this.fileSizes,
-        ...(extraContext ?? {}),
-      },
+      context: { ...(extraContext ?? {}) },
+      fileNames: this.given.map(f => f.name),
+      fileSizes: this.given.map(f => f.bytes),
+      attemptedParseDuration:
+        this.parsingAnchorTime > 0
+          ? Date.now() - this.parsingAnchorTime + this.parsingSumTime
+          : undefined,
     })
-
-    const attemptedParseDuration =
-      this.parsingAnchorTime > 0
-        ? Date.now() - this.parsingAnchorTime + this.parsingSumTime
-        : undefined
-
-    const failureMetadata = {
-      status: 'failure',
-      fileNames: this.fileNames.length > 0 ? this.fileNames : ['Unknown file'],
-      fileSizes: this.fileSizes,
-      parseDate: new Date().toISOString(),
-      errorId: record.id,
-      errorCreatedAt: record.createdAt,
-      userMessage: record.userMessage,
-      debugMessage: record.debugMessage,
-      stack: record.stack,
-      attemptedParseDuration,
-      gazePlotterVersion: GAZEPLOTTER_VERSION,
-      clientUserAgent: navigator.userAgent,
-    } satisfies FileMetadataFailureType
-
-    this.onFail(failureMetadata)
   }
 
   /** Asks the question. Closing it stops the upload: nothing was read, the data stays. */
@@ -411,16 +411,16 @@ class IngestWorkerClient {
     this.parsingSumTime += Date.now() - this.parsingAnchorTime
     const question = QUESTIONS.find(q => q.id === id)!
     this.ui.modalState
-      .open({ ...ingestQuestionModal, title: question.title }, { question })
+      .push({ ...ingestQuestionModal, title: question.title }, { question })
       .then(answer => {
         if (answer === null) {
+          // The user's own close: nothing was loaded, and nothing is said.
           if (!this.markSettled()) return
-          this.ui.toastState.addInfo('The question was closed, so nothing was loaded.')
           this.onStopped()
           return
         }
         this.parsingAnchorTime = Date.now()
-        // `open` resolves after the modal is popped: closing again would pop another.
+        // `push` resolves after the modal is popped: closing again would pop another.
         this.postWorkerMessage(
           { type: 'prompt-response', data: answer },
           { stage: 'dispatch-prompt-response', promptId: id }
@@ -438,26 +438,30 @@ export class IngestService {
   // fields initialize in declaration order.
   private readonly deps: IngestDependencies
   private explicitStatus = $state<IngestStatus>('loading')
-  metadata = $state<FileMetadataType | null>(null)
+  /** The records of the reads the visible study was made from, oldest first. */
+  reads = $state.raw<FileMetadataType[]>([])
   input = $state<FileInputType | null>(null)
-  /** The host loader's download while it reports one; null otherwise. */
+  /** A loader's download while it reports one; null otherwise. */
   download = $state<LoadProgress | null>(null)
-  /** The files a running parse reads; its total narrows once they are sorted. */
+  /** Whose download that is, while one runs. */
+  downloadOrigin = $state<LoadOrigin | null>(null)
+  /** The files a running parse reads; its total comes once the formats have named what they read. */
   reading = $state<LoadProgress | null>(null)
   /** The layout the visible dataset opened with: what Reset Layout returns to. */
   loadedLayout = $state<GridItemSnapshot[] | null>(null)
 
-  /** The visible dataset came from the user (an upload), not the host's
-   *  initial load (a demo, a shared link). */
+  /** The visible dataset is the user's own (an upload, a link they typed),
+   *  not the host's (its initial data, an example). */
   isUserDataset = $state(false)
 
   private nextLoadFromUser = true
   /** Set while event files are read and asked about, before any parse:
    *  a second upload then is refused like one during a parse. */
   private addingEvents = false
-  private hostLoader: DataLoader | null = null
-  /** Set while the host loader runs, so a newer load can supersede it. */
-  private hostAbort: AbortController | null = null
+  /** The loader whose failure the error screen shows: Try again runs it again. */
+  private failedLoad = $state<{ loader: DataLoader; origin: Exclude<LoadOrigin, 'upload'> } | null>(null)
+  /** Set while a loader runs, so a newer load can supersede it. */
+  private loaderAbort: AbortController | null = null
 
   // Any `errorService.fatalLoad` — regardless of `origin` — implies the dataset
   // is unusable, so ingest reflects 'error' without each fatal-load reporter
@@ -475,41 +479,57 @@ export class IngestService {
     this.deps = deps
   }
 
+  /** The error screen's Try again is offered: a loader failed, and may work again. */
+  get canRetry(): boolean {
+    return this.failedLoad !== null && this.deps.errorService.fatalLoad !== null
+  }
+
   /**
-   * Run the host's load (a demo, a shared link) through the normal ingest.
-   * A newer host load or a user upload supersedes it while it downloads.
+   * Run a loader (the host's data, an example, a link) through the normal
+   * ingest. A newer load or a user upload supersedes it while it downloads.
+   * Over loaded data a failed download leaves that data on screen; with
+   * nothing to fall back to it is the error screen, with Try again.
    */
-  async loadFromHost(loader: DataLoader): Promise<void> {
-    this.cancelHostLoad()
+  async loadFrom(loader: DataLoader, origin: Exclude<LoadOrigin, 'upload'>): Promise<void> {
+    // The host's first load replaces nothing; the user's choices may.
+    if (origin !== 'initial' && (this.refuseWhileReading() || this.deps.confirmReplace?.() === false)) return
+    this.cancelDownload()
     const controller = new AbortController()
     const { signal } = controller
-    this.hostLoader = loader
-    this.hostAbort = controller
+    this.loaderAbort = controller
+    this.failedLoad = null
     this.deps.errorService.clearFatalLoad()
     this.explicitStatus = 'loading'
+    this.downloadOrigin = origin
 
     let files: File[]
     try {
       // Only while this load is current: a late report must not revive the bar.
       files = await loader(signal, progress => {
-        if (this.hostAbort === controller) this.download = progress
+        if (this.loaderAbort === controller) this.download = progress
       })
     } catch (cause) {
       if (signal.aborted) return
+      const userMessage =
+        cause instanceof Error && cause.message ? cause.message : 'Could not load the data.'
+      if (origin !== 'initial' && this.deps.engine.hasValidData) {
+        this.deps.errorService.report({ origin: 'ingest', severity: 'recoverable', userMessage, cause })
+        this.explicitStatus = 'ready'
+        return
+      }
+      this.failedLoad = { loader, origin }
       this.deps.errorService.report({
-        origin: 'bootstrap',
+        origin: origin === 'initial' ? 'bootstrap' : 'ingest',
         severity: 'fatal-load',
-        userMessage:
-          cause instanceof Error && cause.message
-            ? cause.message
-            : 'Could not load initial workspace data.',
+        userMessage,
         cause,
       })
       return
     } finally {
-      if (this.hostAbort === controller) {
-        this.hostAbort = null
+      if (this.loaderAbort === controller) {
+        this.loaderAbort = null
         this.download = null
+        this.downloadOrigin = null
       }
     }
     // A loader that ignores its signal still resolves after being superseded.
@@ -518,55 +538,63 @@ export class IngestService {
     if (files.length === 0) {
       this.applyEmpty()
     } else {
-      await this.loadFiles(files, { fromHost: true })
+      await this.loadFiles(files, { origin })
     }
   }
 
-  /** The "Data load failed" screen's Try again; a resumable loader resumes. */
-  retryHostLoad(): void {
-    if (this.hostLoader) void this.loadFromHost(this.hostLoader)
+  /** The error screen's Try again; a resumable loader resumes. */
+  retryLoad(): void {
+    const failed = this.failedLoad
+    if (failed) void this.loadFrom(failed.loader, failed.origin)
   }
 
-  cancelHostLoad(): void {
-    this.hostAbort?.abort()
-    this.hostAbort = null
+  cancelDownload(): void {
+    this.loaderAbort?.abort()
+    this.loaderAbort = null
     this.download = null
+    this.downloadOrigin = null
   }
 
-  /** Open the host's file source and load the pick; `[]` means cancelled. */
-  async openAndLoadFiles(): Promise<boolean> {
-    const files = await this.deps.openFiles()
-    return files.length > 0 ? this.loadFiles(files) : false
+  /** One load at a time: a second one mid-parse would spawn a competing
+   *  worker committing into the same session. Says so, and refuses. */
+  private refuseWhileReading(): boolean {
+    if (!this.reading && !this.addingEvents) return false
+    this.deps.toastState.addWarning('Wait until the data has loaded.')
+    return true
   }
 
-  /** `fromHost`: the host's own load (initial data), never a user upload. */
+  /** Open the host's file source for files or a folder and load the pick; `[]` means cancelled. */
+  async openAndLoadFiles(pick: 'files' | 'folder' = 'files'): Promise<boolean> {
+    const picked = await this.deps.openFiles(pick)
+    return picked.length > 0 ? this.loadFiles(picked) : false
+  }
+
+  /** `origin`: where the files come from; a loader's files were asked about
+   *  replacing the dataset before their download. */
   async loadFiles(
-    files: FileList | readonly File[],
-    { fromHost = false }: { fromHost?: boolean } = {}
+    files: FileList | readonly Upload[],
+    { origin = 'upload' }: { origin?: LoadOrigin } = {}
   ): Promise<boolean> {
     if (files.length === 0) return false
-    // One upload at a time: a second drop mid-parse would spawn a competing
-    // worker committing into the same session. A started load deliberately has
-    // no cancel, and a refused one is never asked the replace question.
-    if (this.reading || this.addingEvents) {
-      this.deps.toastState.addInfo(
-        'Data is still loading. Try again when it has finished.'
-      )
-      return false
-    }
+    // A started load deliberately has no cancel, and a refused one is never
+    // asked the replace question.
+    if (this.refuseWhileReading()) return false
+    // An upload started in Prepare is a Prepare step, wherever it ends.
+    const surface = this.deps.surface()
     const allFiles = Array.from(files)
+    const fromUser = isUserOrigin(origin)
 
     // Event files alone, onto loaded gaze data: asked whether they join it
     // rather than replace it. Decided by content, so a lone .json is a
-    // workspace or Tobii events by what it holds.
+    // workspace or Tobii AOIs by what it holds.
     let partition: Awaited<ReturnType<typeof partitionUploadFiles>> | null = null
-    if (!fromHost && this.deps.engine.metadata?.capabilities.segmented === true) {
+    if (fromUser && this.deps.engine.capable(maskOf(['eyeMovements']))) {
       this.addingEvents = true
       try {
-        partition = await partitionUploadFiles(allFiles, { loneJsonMayBeEvents: true })
-        const { eyeFiles, eventFiles, mediaFiles } = partition
-        if (eyeFiles.length === 0 && mediaFiles.length === 0 && eventFiles.length > 0) {
-          const added = await this.addEventFilesToLoaded(eventFiles)
+        partition = await partitionUploadFiles(allFiles, { loneJsonMayBeData: true })
+        const { eyeFiles, eventFiles, screenFiles } = partition
+        if (eyeFiles.length === 0 && screenFiles.length === 0 && eventFiles.length > 0) {
+          const added = await this.addEventFilesToLoaded(eventFiles, surface)
           if (added !== 'new') return added
         }
       } catch (error) {
@@ -583,51 +611,47 @@ export class IngestService {
       }
     }
 
-    const replacesDataset = allFiles.some(file => mediaKindOf(file) === null)
-    if (!fromHost && replacesDataset && this.deps.confirmReplace?.() === false) return false
+    // Screen files alone join the loaded data; AOI files are known only by content.
+    const replacesDataset = partition ? partition.eyeFiles.length + partition.eventFiles.length > 0 : allFiles.some(item => !(item instanceof File) || mediaKindOf(item) === null)
+    if (origin === 'upload' && replacesDataset && this.deps.confirmReplace?.() === false) return false
 
-    // The user's own data wins over a host download still in progress.
-    if (!fromHost) this.cancelHostLoad()
+    // The user's own files win over a download still in progress.
+    if (origin === 'upload') this.cancelDownload()
     const first = allFiles[0].name
     const source = allFiles.length === 1 ? first : `${first} and ${allFiles.length - 1} more`
-    const total = sumFileSizes(allFiles.map(file => file.size))
-    this.reading = { source, loaded: 0, total, waiting: null }
-    this.nextLoadFromUser = !fromHost
-    const quiet = fromHost && this.deps.quietInitialLoad === true
+    this.reading = { source, loaded: 0, total: null, waiting: null }
+    this.nextLoadFromUser = fromUser
+    const quiet = origin === 'initial' && this.deps.quietInitialLoad === true
 
     try {
-      const { eyeFiles, eventFiles, mediaFiles } =
+      const { eyeFiles, eventFiles, screenFiles } =
         partition ?? (await partitionUploadFiles(allFiles))
 
-      // Media-only upload: attach to the ALREADY-LOADED dataset (stimuli must
+      // Screen files alone (pictures, videos, AOI files): attach to the ALREADY-LOADED dataset (stimuli must
       // exist to match against) — never a dataset replacement, so the grid,
       // history, and metadata all stay put. It never passes through
       // 'loading', which would take the grid down and replay its entrance.
       if (eyeFiles.length === 0 && eventFiles.length === 0) {
         // Ready BEFORE the attach (a cancelled host download left 'loading'):
-        // it may open the assignment modal, which must not sit under the overlay.
+        // it may open Check files, which must not sit under the overlay.
         this.explicitStatus = 'ready'
         if (!this.deps.engine.hasValidData) {
-          this.deps.toastState.addWarning(
-            'Reference images/videos attach to stimuli. Upload eye-tracking data first, or include it in the same upload.'
-          )
+          this.deps.toastState.addWarning('Load gaze data first.')
           return false
         }
-        await this.attachMediaFiles(mediaFiles, { undoable: true })
+        await this.attachScreenFiles(screenFiles, [], { stepOn: surface })
         return true
       }
 
-      this.deps.errorService.clearAll()
+      this.deps.errorService.clearFatalLoad()
       this.explicitStatus = 'loading'
 
       if (eyeFiles.length === 0 && eventFiles.length > 0) {
         // CSV event files carry their own stimulus/participant names, so they
         // can stand alone as an event-only dataset (Event Comparison is its
-        // native plot; gaze analysis hides off `segmented: false`). XML/JSON
-        // event files map onto EXISTING stimuli via a modal, so those still
-        // require eye-tracking data.
+        // native plot; gaze analysis needs eye movements, which they lack).
         const loaded = await this.processStandaloneEventFiles(eventFiles, quiet)
-        if (loaded) await this.attachMediaFiles(mediaFiles)
+        if (loaded) await this.attachScreenFiles(screenFiles, [])
         return loaded
       }
 
@@ -654,28 +678,28 @@ export class IngestService {
                     'Event files could not be processed. Eye-tracking data was loaded without events.',
                   cause: error,
                   context: {
-                    eventFileNames: eventFiles.map(e => e.file.name),
+                    eventFileNames: eventFiles.map(f => f.name),
                   },
                 })
               }
             }
 
-            // Pass 3: reference media, matched against the loaded stimuli.
-            await this.attachMediaFiles(mediaFiles)
+            // Pass 3: what the format read for the screens, then pictures, videos and AOI files matched against them.
+            await this.attachScreenFiles(screenFiles, data.screens ?? [], { uploaded: eyeFiles })
 
             resolve(true)
           },
-          failureMetadata => {
-            this.applyFailure(failureMetadata)
+          failure => {
+            this.refuseLoad(failure)
             resolve(false)
           },
           (loaded, total) => {
             this.reading = { source, loaded, total, waiting: null }
           },
           {
-            errorService: this.deps.errorService,
             modalState: this.deps.modalState,
             toastState: this.deps.toastState,
+            openImport: this.deps.openImport,
           },
           quiet,
           () => {
@@ -687,16 +711,12 @@ export class IngestService {
         client.sendFiles(eyeFiles)
       })
     } catch (error) {
-      this.deps.errorService.report({
-        origin: 'ingest',
-        severity: 'fatal-load',
+      this.refuseLoad({
         userMessage: 'Could not start file processing. Reload the page and try again.',
         cause: error,
-        context: {
-          fileCount: files.length,
-        },
+        fileNames: allFiles.map(f => f.name),
+        fileSizes: allFiles.map(uploadBytes),
       })
-      this.explicitStatus = 'error'
       return false
     } finally {
       this.reading = null
@@ -715,13 +735,13 @@ export class IngestService {
    * Also valid as a public "clear data" entry point for hosts.
    */
   applyEmpty(): void {
-    this.deps.errorService.clearAll()
-    this.metadata = null
+    this.deps.errorService.clearFatalLoad()
+    this.reads = []
     this.input = null
     const empty = createEmptyDataset()
     this.deps.engine.loadDataset(empty)
-    this.deps.engine.setStimulusMediaBlobs(undefined)
-    this.openLayout(defaultLayoutFor(empty.capabilities, this.deps.defaultLayout))
+    this.deps.engine.setMediaBlobs(undefined)
+    this.openLayout(defaultLayoutFor(this.deps.engine.studyBits, this.deps.defaultLayout))
     this.isUserDataset = false
     this.deps.resetWorkspaceHistory()
     this.explicitStatus = 'ready'
@@ -729,33 +749,32 @@ export class IngestService {
 
   applyParsedData(parsedData: ParsedData): void {
     this.deps.errorService.clearFatalLoad()
-    this.metadata =
-      parsedData.version >= 3 ? (parsedData.fileMetadata ?? null) : null
+    this.reads = parsedData.reads
     this.input = parsedData.current
-    // Original-on-disk (PLANMERGE §4): the file holds the pristine data + the
-    // merge log; re-derive the merged working view here. No-op (same object)
-    // when nothing was merged, so fresh imports are unaffected.
-    this.deps.engine.loadDataset(foldMerges(parsedData.data))
-    // Media bytes ride outside the dataset: seed the store and strip any
-    // metadata entry whose archive bytes were missing/corrupt.
-    const droppedMedia = this.deps.engine.setStimulusMediaBlobs(
-      parsedData.mediaBlobs
+    this.deps.engine.loadDataset(parsedData.data)
+    // A study opened from a version 6 file says once what its overlapping AOIs now do in plots.
+    const v6Note = parsedData.fromV6 ? v6OverlapNote(this.deps.engine) : null
+    // Media bytes ride outside the dataset: seed the store. A file whose
+    // bytes are missing keeps its row; only its backdrop is missing.
+    const missing = this.deps.engine.setMediaBlobs(parsedData.mediaBlobs)
+    const missingMedia = missing.map(
+      id => `${this.deps.engine.metadata?.media.fileName[id] ?? 'A picture or video'} is not in this file, so it is not shown. Attach it again in Prepare.`
     )
-    if (droppedMedia.length > 0) {
-      const names = droppedMedia
-        .slice(0, 3)
-        .map(id => getStimulus(this.deps.engine, id).displayedName)
-        .join(', ')
-      const more = droppedMedia.length > 3 ? ` and ${droppedMedia.length - 3} more` : ''
+    // Notes are long sentences: a toast names how many, the full text is
+    // a copy away.
+    const notes = [...(parsedData.warnings ?? []), ...(v6Note ? [v6Note] : []), ...missingMedia]
+    if (notes.length > 0) {
       this.deps.toastState.addWarning(
-        `Reference media for ${names}${more} was missing from the workspace file. Reattach it in Edit stimuli & selections.`
+        `${countText(notes.length, 'note')} on this file`,
+        this.deps.toastState.details(() => notes.join('\n'))
       )
     }
+    void this.measureLoadedVideos(parsedData.mediaBlobs)
     // The file carries the layout as plain items; the migrations validated
     // their types against this registry, so the UI narrows them here.
     this.openLayout(
       (parsedData.gridItems as GridItemSnapshot[] | undefined) ??
-        defaultLayoutFor(parsedData.data.capabilities, this.deps.defaultLayout)
+        defaultLayoutFor(this.deps.engine.studyBits, this.deps.defaultLayout)
     )
     this.isUserDataset = this.nextLoadFromUser
     this.deps.resetWorkspaceHistory()
@@ -763,184 +782,212 @@ export class IngestService {
   }
 
   /**
-   * Failure commits the failure state: the workspace shows the persistent
-   * error screen (not a transient toast), so a user who stepped away during
-   * a long parse sees what happened. Simple rule — `metadata` always
-   * describes the VISIBLE dataset, and after a failed parse the visible
-   * dataset is the failed (empty) one, never a silently-restored old one.
+   * Videos without frame runs, or shown by a medium whose frame time was only
+   * assumed (older files, a file not read when attached), are read now, one
+   * at a time. A stimulus whose AOIs count from outlines recounts on the
+   * frame grid read, so plots redraw.
    */
-  applyFailure(failureMetadata: FileMetadataFailureType): void {
+  private async measureLoadedVideos(blobs: Record<number, Blob> | undefined): Promise<void> {
+    const engine = this.deps.engine
+    const meta = engine.metadata
+    if (!meta || !blobs) return
+    const media = meta.media
+    const pending = new Set<number>()
+    for (let m = 0; m < media.mediumIds; m++) {
+      const f = media.fileOf(m)
+      if (media.isMedium(m) && media.kindOfFile(f) === 'video' && (!media.fileFrames[f] || media.mediumRecord(m)?.frameSource === 'assumed')) pending.add(f)
+    }
+    for (const file of pending) {
+      const blob = blobs[file]
+      if (!blob) continue
+      const name = media.fileName[file]
+      const timing = await readVideoTiming(blob)
+      if (!timing) return
+      // A later load, or another file in its place, owns the row now.
+      if (engine.metadata !== meta || !meta.media.isFile(file) || meta.media.fileName[file] !== name) return
+      if (engine.setMeasuredTiming(file, timing)) this.deps.grid.triggerRedraw()
+    }
+  }
+
+  /**
+   * A load that read nothing usable is a refusal. Every read builds its
+   * dataset apart from the engine, so the loaded study, its layout and its
+   * history are still whole: they stay, and the error is named. Only with
+   * nothing loaded is it the persistent error screen, so a user who stepped
+   * away during a long parse sees what happened. `reads` always describes
+   * the visible dataset.
+   */
+  private refuseLoad(failure: LoadFailure): void {
+    const keep = this.deps.engine.hasValidData
+    const record = this.deps.errorService.report({
+      origin: 'ingest',
+      severity: keep ? 'recoverable' : 'fatal-load',
+      userMessage: failure.userMessage,
+      cause: failure.cause,
+      context: { fileNames: failure.fileNames, fileSizes: failure.fileSizes, ...failure.context },
+    })
+    if (keep) {
+      this.explicitStatus = 'ready'
+      return
+    }
+    this.showFailure({
+      status: 'failure',
+      fileNames: failure.fileNames.length > 0 ? [...failure.fileNames] : ['Unknown file'],
+      fileSizes: [...failure.fileSizes],
+      parseDate: new Date().toISOString(),
+      errorId: record.id,
+      errorCreatedAt: record.createdAt,
+      userMessage: record.userMessage,
+      debugMessage: record.debugMessage,
+      stack: record.stack,
+      attemptedParseDuration: failure.attemptedParseDuration,
+      gazePlotterVersion: GAZEPLOTTER_VERSION,
+      clientUserAgent: navigator.userAgent,
+    })
+  }
+
+  /** The error screen over an empty app: nothing was loaded before either. */
+  private showFailure(failureMetadata: FileMetadataFailureType): void {
     this.loadedLayout = null
     this.deps.grid.reset([])
-    this.metadata = failureMetadata
+    this.reads = [failureMetadata]
     this.input = {
       fileNames: failureMetadata.fileNames,
       fileSizes: failureMetadata.fileSizes,
       parseDate: failureMetadata.parseDate,
     }
     this.deps.engine.loadDataset(createEmptyDataset())
-    this.deps.engine.setStimulusMediaBlobs(undefined)
+    this.deps.engine.setMediaBlobs(undefined)
     this.isUserDataset = false
     this.deps.resetWorkspaceHistory()
     this.explicitStatus = 'error'
   }
 
   /**
-   * Attach uploaded reference media (images/videos) to stimuli: first by file
-   * name (see matchMediaFilesToStimuli), then a mapping modal for whatever
-   * didn't match — the same interactive fallback as the legacy event-file
-   * import. Undecodable files warn; they never fail the upload.
-   *
-   * `undoable`: a media-only upload edits the workspace the user already has,
-   * so it goes through the command bus as ONE undo step (and replacing a
-   * stimulus's media is recoverable). Media riding along with a data load is
-   * part of that load, whose history starts fresh, so it is set directly.
+   * Screen files as changes for the loaded study: pictures, videos and AOI
+   * files matched to screens by name (`matchScreenFiles`); with `only`,
+   * every file is for that stimulus. Check files opens when a row needs a
+   * choice, a name is near a participant's, a file goes to a participant's
+   * own screen, or AOI files bring outlines a screen already has; its Cancel
+   * adds nothing, the name matches included. Files that cannot be read are
+   * left out and named in one warning, and so are AOIs a file switched off.
+   * Applies nothing.
    */
-  private async attachMediaFiles(
-    mediaFiles: File[],
-    { undoable = false }: { undoable?: boolean } = {}
-  ): Promise<void> {
+  async screenChangesFor(files: readonly File[], only: number | null = null): Promise<ScreenChange[]> {
     const meta = this.deps.engine.metadata
-    if (!meta || mediaFiles.length === 0) return
-
-    const { matches, unmatched } = matchMediaFilesToStimuli(
-      mediaFiles,
-      getStimuli(this.deps.engine)
-    )
-
-    // Unmatched files go to the assignment modal (skip stays available;
-    // cancelling the modal skips them all).
-    if (unmatched.length > 0) {
-      const assignments = await this.deps.modalState.open(
-        mediaAssignmentModal,
-        {
-          fileNames: unmatched.map(f => f.name),
-          stimuliOptions: getStimuliOptions(this.deps.engine),
-          nameMatched: Object.fromEntries(
-            [...matches].map(([id, file]) => [String(id), file.name])
-          ),
-          withMedia: Object.keys(meta.stimuliMedia ?? {}),
-        }
-      )
-      if (assignments) {
-        for (let i = 0; i < unmatched.length; i++) {
-          const a = assignments[i]
-          if (a && !a.skip) matches.set(a.stimulusId, unmatched[i])
-        }
-      } else {
-        this.deps.toastState.addInfo(
-          'Media assignment was cancelled. The unassigned files were skipped.'
-        )
-      }
+    const cells = this.deps.engine.cells
+    if (!meta || !cells || files.length === 0) return []
+    const { read, unreadable } = await readScreenFiles(files)
+    const matches = matchScreenFiles(read, studyNames(meta, cells), only)
+    const targets: (ScreenTarget | null)[] = matches.map(m => m.target)
+    // Close names (P5 for P05) are one choice for all; every other file that needs a look is a row.
+    const near = matches.flatMap((m, i) => (m.look?.why === 'near' ? [{ i, target: m.look.near }] : []))
+    const asked = matches.flatMap((m, i) => (m.look && m.look.why !== 'near' ? [{ i, look: m.look }] : []))
+    const outlined = screensWithOutlines(meta, cells, matches.flatMap((m, i) => (m.target && read[i].aois ? [{ target: m.target, aois: read[i].aois }] : [])))
+    // A participant's own screen is never paired unseen: a wrong pairing is the one error no later check catches.
+    const own = matches.some(m => m.target !== null && m.target.participant !== null)
+    let keep = true
+    if (asked.length > 0 || near.length > 0 || outlined > 0 || own) {
+      const checked = await this.deps.modalState.push(checkFilesModal, {
+        matched: matchedGroups(meta, matches),
+        rows: asked.map(({ i, look }) => ({ name: read[i].name, why: whyText(meta, look), options: matches[i].options.map(t => targetLabel(meta, t)) })),
+        near: near.map(({ i, target }) => `${read[i].name} as ${targetLabel(meta, target)}`),
+        outlined,
+      })
+      if (!checked) return []
+      asked.forEach(({ i }, k) => {
+        const pick = checked.picks[k]
+        targets[i] = pick === null ? null : (matches[i].options[pick] ?? null)
+      })
+      if (checked.near) for (const { i, target } of near) targets[i] = target
+      keep = checked.keep
     }
 
+    if (unreadable.length === 1) this.deps.toastState.addWarning(`Cannot read AOIs in ${unreadable[0]}.`)
+    else if (unreadable.length > 1) this.deps.toastState.addWarning(`Cannot read AOIs in ${countText(unreadable.length, 'file')}.`, this.deps.toastState.details(() => unreadable.join('\n')))
     const failed: string[] = []
-    const updates: StimulusMediaUpdate[] = []
-    for (const [stimulusId, file] of matches) {
+    const left: string[] = []
+    const changes: ScreenChange[] = []
+    for (let i = 0; i < read.length; i++) {
+      const target = targets[i]
+      if (!target) continue
+      const { aois, blob, name } = read[i]
+      if (aois) {
+        changes.push({ ...target, aois, keep })
+        left.push(...aois.left.map(l => `${name}: ${l.name}, ${l.why}`))
+        continue
+      }
       try {
-        const media = await buildStimulusMediaFromFile(file)
-        updates.push({ stimulusId, media, blob: file })
+        changes.push({ ...target, file: await readMediaFile(blob) })
       } catch {
-        failed.push(file.name)
+        failed.push(name)
       }
     }
-
-    if (updates.length > 0) {
-      // Read before applying: afterwards every target has media.
-      const replaced = updates
-        .filter(u => meta.stimuliMedia?.[u.stimulusId] !== undefined)
-        .map(u => getStimulus(this.deps.engine, u.stimulusId).displayedName)
-      if (undoable) {
-        if (
-          !this.deps.applyCommand({
-            type: 'updateStimulusMedia',
-            updates,
-            source: 'ingest.mediaUpload',
-          })
-        ) {
-          return
-        }
-      } else {
-        for (const u of updates) {
-          this.deps.engine.setStimulusMedia(u.stimulusId, u.media, u.blob)
-        }
-        // Outside the command bus, so plots need the epoch bump (same reason
-        // as the event import above).
-        this.deps.grid.triggerRedraw()
-      }
-      const n = updates.length
-      const attachedMsg = `Attached ${countText(n, 'image or video file')} to stimuli.`
-      if (replaced.length > 0) {
-        const names = replaced.slice(0, 3).join(', ') + (replaced.length > 3 ? '…' : '')
-        this.deps.toastState.addSuccess(
-          `${attachedMsg} Replaced the previous media on ${names}.${undoable ? ' Undo restores it.' : ''}`
-        )
-      } else {
-        this.deps.toastState.addSuccess(attachedMsg)
-      }
-    }
-    if (failed.length > 0) {
-      this.deps.toastState.addWarning(
-        `${countText(failed.length, 'media file')} could not be decoded (${failed
-          .slice(0, 3)
-          .join(', ')}${failed.length > 3 ? '…' : ''}).`
-      )
-    }
+    if (failed.length === 1) this.deps.toastState.addWarning(`This browser cannot open ${failed[0]}.`)
+    else if (failed.length > 1) this.deps.toastState.addWarning(`This browser cannot open ${countText(failed.length, 'file')}.`, this.deps.toastState.details(() => failed.join('\n')))
+    if (left.length > 0) this.deps.toastState.addWarning(`${countText(left.length, 'AOI')} left out.`, this.deps.toastState.details(() => left.join('\n')))
+    return changes
   }
 
   /**
-   * Event-only upload: build a dataset from CSV event contributions alone.
-   * XML/JSON event files cannot stand alone (their import maps channels onto
-   * EXISTING stimuli via a modal), so the upload must contain at least one
-   * CSV event file; lone XML/JSON uploads stay a fatal refusal.
+   * What a format read for the screens (`read`, by names, its files by
+   * their paths among the `uploaded` gaze files) and screen files
+   * (`screenChangesFor`) onto the loaded study, planned as one step
+   * (`planMediaChanges`).
+   *
+   * `stepOn`: files alone edit the workspace the user already has, so they
+   * go through the command bus as one undoable step of the surface they
+   * started on. Files riding along with a data load are part of that load,
+   * whose history starts fresh, so they are set directly (null).
    */
+  private async attachScreenFiles(files: File[], read: readonly ScreenRead[], { stepOn = null, uploaded = [] }: { stepOn?: Surface | null; uploaded?: readonly UploadFile[] } = {}): Promise<void> {
+    const meta = this.deps.engine.metadata
+    const cells = this.deps.engine.cells
+    if (!meta || !cells) return
+    const fromRead = screenChangesOf(meta, read, uploaded)
+    if (fromRead.notes.length > 0) this.deps.toastState.addWarning(`${countText(fromRead.notes.length, 'note')} on the screens`, this.deps.toastState.details(() => fromRead.notes.join('\n')))
+    const changes = [...fromRead.changes, ...(await this.screenChangesFor(files))]
+    if (changes.length === 0) return
+    const source = 'ingest.screenFiles'
+    const steps = planMediaChanges(meta, cells, changes, source)
+    if (steps.length === 0) return
+    if (stepOn !== null) {
+      if (!this.deps.applyCommand(steps.length === 1 ? steps[0] : { type: 'applyAxisEdits', axis: 'stimulus', steps, source }, stepOn)) return
+    } else {
+      applyLoadSteps(this.deps.engine, steps)
+      // Outside the command bus, so plots need the epoch bump (same reason as the event import).
+      this.deps.grid.triggerRedraw()
+    }
+    // "24 videos and 24 AOI files added.": Undo in the header takes it back.
+    const pictures = changes.filter(c => 'file' in c && c.file?.kind === 'image').length
+    const videos = changes.filter(c => 'file' in c && c.file?.kind === 'video').length
+    const aoiFiles = changes.filter(c => 'aois' in c).length
+    const said = [pictures > 0 ? countText(pictures, 'picture') : '', videos > 0 ? countText(videos, 'video') : '', aoiFiles > 0 ? countText(aoiFiles, 'AOI file') : ''].filter(w => w !== '')
+    this.deps.toastState.addSuccess(`${said.join(' and ')} added.`)
+  }
+
+  /** Event-only upload: a dataset from CSV event contributions alone. */
   private async processStandaloneEventFiles(
-    eventFiles: ClaimedEventFile[],
+    csvFiles: File[],
     quiet: boolean
   ): Promise<boolean> {
-    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
-
-    if (csvFiles.length === 0) {
-      this.deps.errorService.report({
-        origin: 'ingest',
-        severity: 'fatal-load',
-        userMessage:
-          'Only XML/JSON event files were uploaded. These annotate eye-tracking data and must be uploaded together with it. Standalone event uploads need CSV event files.',
-        cause: new Error('No CSV event files found in event-only upload'),
-        context: { eventFileNames: eventFiles.map(e => e.file.name) },
-      })
-      this.explicitStatus = 'error'
-      return false
-    }
-
-    if (legacyFiles.length > 0) {
-      const names =
-        legacyFiles.slice(0, 3).map(f => f.name).join(', ') +
-        (legacyFiles.length > 3 ? ', ...' : '')
-      this.deps.toastState.addWarning(
-        `${countText(legacyFiles.length, 'XML/JSON event file')} ignored (${names}): they annotate eye-tracking data, so upload them together with it.`
-      )
-    }
-
     const events = await csvEventContributions(csvFiles)
     const warnings = events.warnings
     const contributions = events.byFile.flatMap(f => f.contributions)
 
     if (contributions.length === 0) {
-      this.deps.errorService.report({
-        origin: 'ingest',
-        severity: 'fatal-load',
+      this.refuseLoad({
         userMessage:
           'No valid event data found in the uploaded CSV file(s). Check that the files contain rows with stimulus, participant, eventName, start, and duration columns.',
         cause: new Error('CSV event files produced zero valid rows'),
-        context: { csvFileNames: csvFiles.map(f => f.name), warnings },
+        context: { warnings },
+        fileNames: csvFiles.map(f => f.name),
+        fileSizes: csvFiles.map(f => f.size),
       })
-      this.explicitStatus = 'error'
       return false
     }
 
     const built = eventOnlyDataset(contributions)
-    this.warnCsvParse([...warnings, ...built.warnings])
 
     // The load is now committed, so the selection into the grid it replaces
     // dies here (parity with the eye-tracking path above).
@@ -948,196 +995,102 @@ export class IngestService {
     this.applyParsedData({
       version: 4,
       data: built.data,
-      fileMetadata: null,
+      reads: [],
       current: {
         fileNames: csvFiles.map(f => f.name),
         fileSizes: csvFiles.map(f => f.size),
         parseDate: new Date().toISOString(),
       },
       freshDataset: true,
+      // Said in the one notes toast of the load.
+      warnings: [...warnings, ...built.warnings],
     })
     const counts = formatEntityCounts(built.data)
-    if (!quiet) {
-      this.deps.toastState.addSuccess(
-        `Event data loaded: ${formatFileInfo(
-          csvFiles.map(f => f.name),
-          csvFiles.map(f => f.size)
-        )}${counts ? `: ${counts}` : ''}`
-      )
-    }
+    if (!quiet) this.deps.toastState.addSuccess(`${loadedText('Read', csvFiles.map(f => f.name))}${counts ? `: ${counts}` : ''}`)
     return true
   }
 
 
   /**
    * Event files onto a LOADED gaze dataset, asked first: added (one undo
-   * step; everything else stays), opened as a new dataset (CSV only; the
-   * caller goes on with the replacing load), or cancelled. CSV rows match
-   * stimuli and participants by name before asking, so the dialog can say
-   * which files match; rows that match nothing are reported, not dropped
-   * silently. XML/JSON files are assigned in Map Event Files after Add.
+   * step; everything else stays), opened as a new dataset (the caller goes
+   * on with the replacing load), or cancelled. CSV rows match stimuli and
+   * participants by name before asking, so the dialog can say which files
+   * match; rows that match nothing are reported, not dropped silently.
    */
   private async addEventFilesToLoaded(
-    eventFiles: ClaimedEventFile[]
+    csvFiles: File[],
+    surface: Surface
   ): Promise<boolean | 'new'> {
     const engine = this.deps.engine
-    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
     const events = await csvEventContributions(csvFiles)
-    const csv = resolveCsvEvents(engine, events.byFile)
+    const csv = eventChangeForLoaded(engine, events.byFile)
     const matched = csvFiles
       .map(f => f.name)
       .filter(name => !csv.unmatchedFiles.includes(name))
 
-    const choice = await this.deps.modalState.open(addEventsModal, {
-      summary: describeEventFiles({
-        matched,
-        unmatched: csv.unmatchedFiles,
-        toMap: legacyFiles.map(f => f.name),
-      }),
-      canAdd: matched.length > 0 || legacyFiles.length > 0,
-      canOpenAsNew: legacyFiles.length === 0,
+    const choice = await this.deps.modalState.push(addEventsModal, {
+      summary: describeEventFiles({ matched, unmatched: csv.unmatchedFiles }),
+      canAdd: matched.length > 0,
     })
     if (choice === null) return false
     if (choice === 'new') return 'new'
 
-    const merged = await this.collectEventUpdates(csv, events.warnings, legacyFiles)
+    const merged = this.collectEventUpdates(csv, events.warnings)
     if (
       !merged ||
       !this.deps.applyCommand({
-        type: 'importEventData',
-        updates: merged.updates,
+        type: 'events.put',
+        patch: merged.patch,
+        add: [merged.entry],
+        drop: [],
         source: 'ingest.events',
-      })
+      }, surface)
     ) {
       return false
     }
-    const { channels, stimuli: stimulusCount } = merged
-    this.deps.toastState.addSuccess(
-      `Added ${countText(channels, 'event channel')} to ${countText(stimulusCount, 'stimulus', 'stimuli')}.`
-    )
+    this.deps.toastState.addSuccess(`${countText(merged.channels, 'event')} added.`)
     return true
   }
 
   /**
-   * Both imports onto a loaded dataset end here: XML/JSON files assigned in
-   * Map Event Files, the CSV warnings and unmatched rows reported, then the
-   * merge into the loaded channels (not replacing them: the gaze files may
-   * have brought events of their own, Tobii's Event column for one). Null,
-   * with the reason told, when nothing is left to add.
+   * Both imports onto a loaded dataset end here: the CSV warnings and
+   * unmatched rows reported, then the import as a newer entry of the event
+   * store: per recording and channel it supersedes what counted (the gaze
+   * files' own events, Tobii's Event column for one, or an earlier import).
+   * Null, with the reason told, when nothing is new.
    */
-  private async collectEventUpdates(
-    csv: ReturnType<typeof resolveCsvEvents>,
-    parseWarnings: string[],
-    legacyFiles: File[]
-  ): Promise<ReturnType<typeof eventUpdatesMergedWithLoaded> | null> {
-    const stimulusMap = csv.stimulusMap
-    if (legacyFiles.length > 0) {
-      const legacy = await this.mapLegacyEventFiles(legacyFiles)
-      if (legacy) mergeIntoStimulusMap(stimulusMap, legacy)
-      else if (stimulusMap.size === 0) {
-        this.deps.toastState.addInfo('Event file mapping was cancelled. No events were added.')
-        return null
-      }
-    }
+  private collectEventUpdates(
+    csv: ReturnType<typeof eventChangeForLoaded>,
+    parseWarnings: string[]
+  ): ReturnType<typeof eventChangeForLoaded>['update'] {
     this.warnCsvParse(parseWarnings)
     const skipped = describeUnmatchedEvents(csv.unmatched)
-    if (skipped) this.deps.toastState.addWarning(skipped)
+    if (skipped) this.deps.toastState.addWarning(`${countText(csv.unmatched.rows, 'event row')} matched nothing.`, this.deps.toastState.details(() => skipped))
 
-    const merged = eventUpdatesMergedWithLoaded(this.deps.engine, stimulusMap)
-    if (merged.updates.length === 0) {
-      this.deps.toastState.addInfo(
-        'No events were added: every file was skipped or had no matching rows.'
-      )
-      return null
-    }
-    return merged
-  }
-
-  /** Map Event Files for XML/JSON event files; null when it was cancelled. */
-  private async mapLegacyEventFiles(legacyFiles: File[]): Promise<StimulusMap | null> {
-    const engine = this.deps.engine
-    const meta = engine.metadata
-    if (!meta) return null
-    const mapping = await this.deps.modalState.open(eventFileMappingModal, {
-      fileNames: legacyFiles.map(f => f.name),
-      stimuliOptions: getStimuliOptions(engine),
-      participantOptions: getParticipantOptions(engine),
-    })
-    if (!mapping) return null
-
-    const participantCount = meta.participants.data.length
-    const stimulusMap: StimulusMap = new Map()
-    for (let i = 0; i < legacyFiles.length; i++) {
-      if (mapping[i].skip) continue
-      const { stimulusId, participantId } = mapping[i]
-      const text = await legacyFiles[i].text()
-      const highestEndTime = getStimulusHighestEndTime(engine, stimulusId)
-      const parsed = processAoiVisibilityFromText(text, highestEndTime)
-      const aoiData = meta.aois.data[stimulusId]
-      const { channelDefs, eventBuffers } = buildEventChannelsFromParsed(
-        parsed,
-        participantId,
-        participantCount,
-        aoiData
-      )
-
-      const legacyMap = new Map<string, { def: string[]; perParticipant: number[][] }>()
-      for (let ch = 0; ch < channelDefs.length; ch++) {
-        legacyMap.set(channelDefs[ch][0], {
-          def: channelDefs[ch],
-          perParticipant: eventBuffers[ch].map(buf => [...buf]),
-        })
-      }
-
-      mergeIntoStimulusMap(stimulusMap, new Map([[stimulusId, legacyMap]]))
-    }
-    return stimulusMap
+    // A refusal: the same file again. Rows that all matched nothing are told by `skipped`.
+    if (!csv.update && csv.matched) this.deps.toastState.addWarning('Nothing new in these files.')
+    return csv.update
   }
 
   private warnCsvParse(warnings: string[]): void {
     if (warnings.length === 0) return
-    this.deps.toastState.addWarning(
-      `Event CSV: ${countText(warnings.length, 'warning')} (${warnings.slice(0, 3).join('; ')}${warnings.length > 3 ? '...' : ''})`
-    )
+    this.deps.toastState.addWarning(`${countText(warnings.length, 'warning')} in the event files.`, this.deps.toastState.details(() => warnings.join('\n')))
   }
 
-  private async processEventFilesPostLoad(
-    eventFiles: ClaimedEventFile[]
-  ): Promise<void> {
+  private async processEventFilesPostLoad(csvFiles: File[]): Promise<void> {
     const engine = this.deps.engine
     if (!engine.metadata) return
 
-    const { csvFiles, legacyFiles } = splitEventFiles(eventFiles)
     const events = await csvEventContributions(csvFiles)
-    const merged = await this.collectEventUpdates(
-      resolveCsvEvents(engine, events.byFile),
-      events.warnings,
-      legacyFiles
-    )
+    const merged = this.collectEventUpdates(eventChangeForLoaded(engine, events.byFile), events.warnings)
     if (!merged) return
 
-    engine.updateEventDataBatch(merged.updates)
+    engine.applyEvents(merged.patch, [merged.entry], [])
     // This mutation runs outside the command bus, after plots have already
     // derived from the freshly-reset grid — bump the redraw epoch or the
     // imported events stay invisible until an unrelated command fires.
     this.deps.grid.triggerRedraw()
-    const totalProcessed = csvFiles.length + legacyFiles.length
-    this.deps.toastState.addSuccess(
-      `${countText(totalProcessed, 'event file')} processed successfully`
-    )
+    this.deps.toastState.addSuccess(`${countText(csvFiles.length, 'event file')} added.`)
   }
-}
-
-/** CSV event files resolve by name; XML/JSON ones need Map Event Files. */
-function splitEventFiles(eventFiles: ClaimedEventFile[]): {
-  csvFiles: File[]
-  legacyFiles: File[]
-} {
-  const csvFiles: File[] = []
-  const legacyFiles: File[] = []
-  for (const { file, format } of eventFiles) {
-    if (format.consume === 'contributions') csvFiles.push(file)
-    else legacyFiles.push(file)
-  }
-  return { csvFiles, legacyFiles }
 }

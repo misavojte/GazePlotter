@@ -7,8 +7,7 @@
  * @see $lib/data/ingest/formats/lib/rows/TobiiRowParser.ts
  */
 import { describe, it, expect } from 'vitest'
-import { TobiiRowParser } from '$lib/data/ingest/formats/lib/rows/TobiiRowParser'
-import { createAdapterHarness } from './helpers/ingestAdapterHarness'
+import { runTobiiParser } from './helpers/ingestAdapterHarness'
 
 type HeaderForms = {
   ts: string
@@ -78,10 +77,7 @@ function buildRows(header: string[]): string[] {
 }
 
 function runAdapter(header: string[], rows: string[]) {
-  const adapter = new TobiiRowParser(header, {}, '\t')
-  const { outputs, processRows } = createAdapterHarness(adapter)
-  processRows(rows, { finalize: true })
-  return outputs
+  return runTobiiParser(rows, {}, header).outputs
 }
 
 /** Bare-fixation rows (100, 200) with these timestamps in a `Recording timestamp [unit]` column. */
@@ -134,7 +130,7 @@ describe('TobiiRowParser — unit-suffixed header tolerance', () => {
     const outputs = runTimestampsIn('μs', [1_000_000, 1_005_000, 1_010_000, 1_015_000])
     expect(outputs.length).toBe(1)
     expect(outputs[0].start).toBe(0)
-    // 4 rows at 5000µs apart → sampInt=5000 → end = (15000 + 2500) * 0.001
+    // 4 rows 5000 µs apart: the last ends half a step after it, (15000 + 2500) µs
     expect(outputs[0].end).toBeCloseTo(17.5, 6)
   })
 
@@ -152,9 +148,8 @@ describe('TobiiRowParser — unit-suffixed header tolerance', () => {
       fx: FORMS.bare.fx,
       fy: FORMS.bare.fy,
     })
-    // Build rows with cell[0] = ts, but the adapter shouldn't recognise that
-    // column as the timestamp → every row rejected at the !isFinite(ts) gate.
-    const outputs = runAdapter(header, buildRows(header))
-    expect(outputs.length).toBe(0)
+    // Rows with cell[0] = ts, but the parser must not take that column as the
+    // timestamp: every row is refused, so the file has no stimuli.
+    expect(() => runAdapter(header, buildRows(header))).toThrow('No stimuli found')
   })
 })

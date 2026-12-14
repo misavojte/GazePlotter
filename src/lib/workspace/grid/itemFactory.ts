@@ -13,7 +13,10 @@ export function createGridItem<K extends keyof GridItemMap>(
 ): AllGridTypes {
   const viz = getVizConfig(type)
   const id = options.id ?? generateUniqueId()
-  const defaultSettings = viz.getDefaultSettings(options.settings)
+  // Defaults depend only on the stimulus a new plot starts on.
+  const given: object = options.settings ?? {}
+  const stimulusId = 'stimulusId' in given && typeof given.stimulusId === 'number' ? given.stimulusId : undefined
+  const defaultSettings = viz.getDefaultSettings({ stimulusId })
 
   const base = {
     id,

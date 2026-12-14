@@ -5,9 +5,11 @@ canvas with its rail of controls, the settings pane and the dialogs) ships
 as one `<GazePlotter>` component for use in your own application: Tauri or
 Electron shells, web apps, other eye-tracking software.
 
-The component is only the workspace. It has no top bar: Import, Export and
-Metadata are actions you put behind your own buttons (see
-[Your own controls](#your-own-controls)).
+The component has no top bar. Its actions (Import, Prepare, Export, saving,
+undo, zoom) go behind your own buttons (see
+[Your own controls](#your-own-controls)). The workspace is always the page:
+Import and Export open dialogs, and each data library opens in a large
+dialog over the workspace.
 
 The component is self-contained: it injects its own design tokens into the
 document head and needs no server.
@@ -80,8 +82,8 @@ Every field is optional; every default is the plain web behavior.
   {load}
   options={{
     defaultLayout: [{ type: 'scarf', x: 0, y: 0 }],
-    saveFile: (content, fileName, extension) => mySave(content, fileName),
-    openFiles: async () => myFilePicker(),
+    saveFile: async (content, fileName, extension) => mySave(content, fileName),
+    openFiles: async pick => myFilePicker(pick),
     colors: { brand: '#0055ff' },
   }}
 />
@@ -92,21 +94,30 @@ Every field is optional; every default is the plain web behavior.
   chosen by the data: spatial data opens with a Scanpath on top. Event-only
   data always opens with Event Comparison, and workspace files keep their
   saved layout. Omitted snapshot fields get per-plot defaults.
-- `saveFile: (content, fileName, extension) => void`: delivers one export
-  file. Default: browser download. `fileName` arrives with the extension
-  applied; `extension` is separate for native save-dialog filters.
+- `saveFile: (content, fileName, extension) => Promise<boolean>`: delivers
+  one export file and resolves `true` once it is written, `false` when the
+  user cancelled your save dialog (then nothing counts as saved or exported).
+  Default: browser download. `fileName` arrives with the extension applied;
+  `extension` is separate for native save-dialog filters.
 - `pickSaveTarget: (suggestedName, extension) => Promise<SaveTarget | null>`:
-  the save-as dialog for the workspace file. Default: the browser's file
+  the save-as dialog for the workspace file. A target's `write(content)`
+  resolves `true` once written, `false` when nothing was written. Default: the browser's file
   picker where it can write files. Elsewhere, or with `null`, workspaces are
   downloaded through `saveFile`.
-- `openFiles: () => Promise<File[]>`: what the upload button opens. Default:
-  browser file picker. `[]` means cancelled. Drag-and-drop is unaffected.
+- `openFiles: (pick: 'files' | 'folder') => Promise<Upload[]>`: what the
+  Import buttons open, files or one folder. An `Upload` is a `File` or a
+  folder `{ name, files: { path, file }[] }`, paths inside the folder with
+  `/`. Default: the browser's picker. `[]` means cancelled. Drag-and-drop is
+  unaffected.
 - `colors: GazePlotterColors`: partial palette override; unset keys keep the
   builtin, borders and shadows follow `black`. Applies reactively, so themes
   switch without remounting.
 - `quietInitialLoad: boolean`: no success notification when `load` finishes,
   for hosts that announce the result themselves. Failures and warnings still
   show. Default: `false`.
+- `examples: { name: string; load: DataLoader }[]`: studies anyone may open
+  from Import, listed by name. `fromUrl(url)` makes a loader for a file on
+  the web. Opening one asks before it replaces unsaved work. Default: none.
 
 The web defaults are exported for wrapping instead of replacing:
 `triggerDownload`, `openFilesViaBrowser`, `INGEST_FILE_ACCEPT`.
@@ -125,8 +136,8 @@ page has a bar along the bottom edge, set `--gp-toaster-bottom` (for example
 
 - `gestures`: what the plain mouse wheel and a single finger do over the
   workspace. `'cooperative'` (default) leaves both to the page, as an embedded
-  map does, and shows a short "Ctrl + scroll to zoom" hint; use it when the
-  workspace sits inside a scrolling page. `'canvas'` makes the wheel and one
+  map does; Ctrl or Cmd + wheel still zooms. Use it when the workspace sits
+  inside a scrolling page. `'canvas'` makes the wheel and one
   finger pan the workspace; use it when GazePlotter fills the screen.
 - `controls`: `false` hides the built-in rail (add plot, undo/redo, zoom),
   for hosts that provide their own.
@@ -144,31 +155,47 @@ with reactive flags for whether each action may run right now:
 
 ```svelte
 <script>
-  import { GazePlotter } from 'gazeplotter'
+  import { GazePlotter, LIBRARY_LABELS } from 'gazeplotter'
   let plotter = $state()
   const actions = $derived(plotter?.getActions())
 </script>
 
 <nav>
-  <button disabled={!actions?.canImport} onclick={() => actions?.openImport()}>
-    Import
-  </button>
-  <button disabled={!actions?.canExport} onclick={() => actions?.openExport()}>
-    Export
-  </button>
-  <button onclick={() => actions?.openMetadata()}>Metadata</button>
+  <button disabled={!actions?.canImport} onclick={() => actions?.openImport()}>Import</button>
+  {#each actions?.libraries ?? [] as library}
+    <button disabled={!actions?.canPrepare} onclick={() => actions?.openLibrary(library)}>
+      {LIBRARY_LABELS[library]}
+    </button>
+  {/each}
+  <button disabled={!actions?.canExport} onclick={() => actions?.openExport()}>Export</button>
 </nav>
 <GazePlotter bind:this={plotter} {load} />
 ```
 
-- `openImport()`, `openExport()`, `openMetadata()`: the file picker (same
-  pipeline as drag-and-drop), the export dialog, the dataset details.
+- `openImport()`: the Import dialog: files, a link, the host's examples,
+  and where the loaded data came from. `openFiles()` always opens the file
+  picker, same pipeline as drag-and-drop.
+- `loadFiles(files)`: loads files and folders as a drop on the workspace
+  does. A file dropped anywhere on GazePlotter goes here; to take drops on
+  your own page around it too, pass `allowFileDrag` to `dragover`, and on
+  `drop` the files and folders `unclaimedDrop(event)` gives (a promise, or
+  `null` when the drop is not yours) to `loadFiles` on the window. Over a dialog other
+  than Import, a drop is refused with the reason.
+- `libraries`, `openLibrary(library)`, `closeLibrary()`, `library`: the data
+  libraries this dataset has (`'stimuli'`, `'aois'`, `'participants'`,
+  `'events'` only with events, `'eyeMovements'`), opening one in its dialog
+  (replacing the one open), closing it, and the one open or `null`.
+  `LIBRARY_LABELS` names them as the app does.
+- `openExport()`: the export dialog (figures, data, the workspace file).
+- `openLayers`, `closeLayer()`: how many layers (the library dialog, other dialogs)
+  are open, and closing the frontmost one. gazeplotter.com maps them to
+  browser history so Back closes a layer instead of leaving the app.
 - `save()`, `saveAs()`: write the workspace file. `save()` asks where only the
   first time, `saveAs()` always asks. Where the browser can only download,
   both open the export dialog.
 - `undo()`, `redo()`, `zoomIn()`, `zoomOut()`, `resetZoom()`, `zoomToFit()`.
-- `canImport`, `canExport`, `canShowMetadata`, `canUndo`, `canRedo`, `zoom`:
-  read them in markup or `$derived` and they stay current.
+- `canImport`, `canPrepare`, `canExport`, `canUndo`, `canRedo`, `zoom`: read
+  them in markup or `$derived` and they stay current.
 - `hasUnsavedWork`: true when closing or a new upload would lose edits.
 - `saveIndicator`: `'unsaved'`, `'saved'`, or `'new'`, for a marker on your
   export control; `null` while export is unavailable.
@@ -187,7 +214,7 @@ with reactive flags for whether each action may run right now:
 - `plotter.getActions()`: see [Your own controls](#your-own-controls).
 - `plotter.getSession()`: the session object. Useful entries:
   `ingest.loadFiles(files)` (same pipeline as drag-and-drop),
-  `ingest.openAndLoadFiles()` (what the upload button calls),
+  `ingest.openAndLoadFiles(pick)` (what the Import buttons call, `'files'` or `'folder'`),
   `ingest.applyEmpty()` (clear all data).
 
 ## Desktop shells (Tauri, Electron)
@@ -207,9 +234,10 @@ const saveFile = async (content, fileName, extension) => {
     defaultPath: fileName,
     filters: [{ name: extension.slice(1).toUpperCase(), extensions: [extension.slice(1)] }],
   })
-  if (!path) return
+  if (!path) return false
   if (typeof content === 'string') await writeTextFile(path, content)
   else await writeFile(path, new Uint8Array(await content.arrayBuffer()))
+  return true
 }
 ```
 

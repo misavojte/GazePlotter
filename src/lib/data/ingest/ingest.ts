@@ -1,83 +1,217 @@
 /**
  * One upload, in process: the steps the app's ingest service runs around the
  * worker (partition, starter seeding, event files) as plain functions, and
- * `ingest`, which composes them with the job for headless callers. Files are
- * `File`s: a browser upload, or in Node `new File([await openAsBlob(path)], name)`.
+ * `ingest`, which composes them with the job for headless callers. An upload
+ * is files and folders (`Upload`): `File`s of a browser upload, or in Node
+ * `new File([await openAsBlob(path)], name)`, and a dropped folder with its
+ * files by path.
  */
 import { DataEngine } from '../engine/dataEngine.svelte'
-import type { DataType, EventDataUpdate } from '../types'
-import type { WorkspaceLayoutItem } from '../types'
+import type { DataType } from '../types'
+import { cellParticipants, type EventEntry } from '../events/store'
+import type { PartPatch } from '../parts/table'
+import type { EngineMetadata, WorkspaceLayoutItem } from '../types'
+import type { WorkspaceCommand } from '$lib/workspace/commands/types'
+import { planAoi } from '../aois/plan'
+import { planMediaChanges, type ScreenChange } from '../media/mediaChange'
+import { NONE } from '../parts/table'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import { mediaKindOf } from '../media/stimulusMedia'
-import { foldMerges } from '../merge/applyMerges'
-import {
-  buildDataTypeFromCsvEvents,
-  describeUnmatchedEvents,
-  mergeIntoStimulusMap,
-  parseCsvEventText,
-  resolveContributionsForEngine,
-  type StimulusMap,
-  type UnmatchedEventRows,
-} from './formats/csvEvent'
-import { FORMAT_REGISTRY, detectEnrichmentFormat } from './formats/registry'
-import type { EnrichmentFormatDefinition } from './kernel/format'
+import { isBeGazeAoiFile } from '../aois/aoiFiles'
+import { buildDataTypeFromCsvEvents, parseCsvEventText } from './formats/csvEvent'
+import { FORMAT_REGISTRY, claimsWholeFolder, detectEnrichmentFormat } from './formats/registry'
 import { IngestJob } from './kernel/job'
 import { answerWords } from './kernel/question'
 import { QUESTIONS } from './formats/questions'
-import type { IngestResult } from './kernel/result'
+import type { IngestResult, ReadFile, ScreenRead } from './kernel/result'
+import { formatFileSize, sumFileSizes } from '$lib/shared/format'
 import type { FileMetadataType, ParseSettings } from './types'
-import type { EventContribution } from './kernel/sink'
+import { ChannelChange, describeUnmatchedEvents, resolveEvents, type EventContribution, type UnmatchedEventRows } from './kernel/sink'
 import { blobSource, probeFromText } from './kernel/source'
+import { v6OverlapNote } from './overlapReport'
 
-/** An upload file claimed by an enrichment format during partition. */
-export type ClaimedEventFile = { file: File; format: EnrichmentFormatDefinition }
+/** A dropped or picked folder: its name and its files, each by its path inside it (`sub/name`). */
+export interface UploadFolder {
+  name: string
+  files: readonly { path: string; file: File }[]
+}
+
+/** What a person hands over: files, and folders. */
+export type Upload = File | UploadFolder
+
+/** A file the job reads, with its path: its own name, or `folder/sub/name` in a folder kept together. */
+export interface UploadFile {
+  path: string
+  file: File
+}
+
+export const isFolder = (item: Upload): item is UploadFolder => 'files' in item
+
+/** An upload's size: a folder's is all its files'. */
+export const uploadBytes = (item: Upload): number => (isFolder(item) ? item.files.reduce((sum, f) => sum + f.file.size, 0) : item.size)
 
 /**
- * Partitions uploaded files into eye-tracking sources (for the job), event
+ * Files as a person names what they loaded: each folder once, by its name,
+ * with its files in it; each other file on its own. In the order given.
+ */
+export function readEntries<T extends { name: string }>(files: readonly T[]): { name: string; files: T[] }[] {
+  const out: { name: string; files: T[] }[] = []
+  const folders = new Map<string, { name: string; files: T[] }>()
+  for (const file of files) {
+    const at = file.name.indexOf('/')
+    if (at < 0) {
+      out.push({ name: file.name, files: [file] })
+      continue
+    }
+    const name = file.name.slice(0, at)
+    const known = folders.get(name)
+    if (known) known.files.push(file)
+    else {
+      const entry = { name, files: [file] }
+      folders.set(name, entry)
+      out.push(entry)
+    }
+  }
+  return out
+}
+
+/**
+ * Why a read cannot be trusted, or null: the parser took in other than the
+ * sizes of the files it read (a 7.8 GiB file once read as its first 3.8).
+ * Worked out each time it is shown, never stored. Null for a record that
+ * did not measure it (`bytesRead` absent).
+ */
+export function shortfall(meta: FileMetadataType): string | null {
+  if (meta.status !== 'success' || meta.bytesRead === undefined) return null
+  const expected = sumFileSizes(meta.fileSizes)
+  if (meta.bytesRead === expected) return null
+  const names = readEntries(meta.fileNames.map(name => ({ name }))).map(entry => entry.name)
+  return (
+    `read ${formatFileSize(meta.bytesRead)} of ${formatFileSize(expected)} in ${names.join(', ')}: ` +
+    (meta.bytesRead < expected ? 'the files were not read to their end' : 'more was read than the files hold')
+  )
+}
+
+/**
+ * Partitions an upload into eye-tracking sources (for the job), event
  * files (claimed by ENRICHMENT_FORMATS, consumed after the load), and
- * stimulus reference media (images/videos, matched to stimuli by file name
- * after the load). Detection is registry-driven. One routing policy lives
- * here, not in a format: a LONE .json upload is a workspace (workspace
- * precedence), unless `loneJsonMayBeEvents` asks for the content to decide:
- * the app does, when a loaded dataset could take the events.
+ * screen files: pictures, videos and AOI files, matched to the study's
+ * screens by file name after the load (`screenFiles.ts`). A folder an
+ * archive format reads whole (a BeGaze experiment folder) goes to the job
+ * as it is, its files by path; any other folder's files go as if dropped
+ * one by one. Detection is registry-driven. One routing policy lives here,
+ * not in a format: a LONE .json upload is a workspace (workspace
+ * precedence), unless `loneJsonMayBeData` asks for the content to decide:
+ * the app does, when a loaded dataset could take the events or AOIs.
  */
 export async function partitionUploadFiles(
-  files: File[],
-  { loneJsonMayBeEvents = false }: { loneJsonMayBeEvents?: boolean } = {}
+  items: readonly Upload[],
+  { loneJsonMayBeData = false }: { loneJsonMayBeData?: boolean } = {}
 ): Promise<{
-  eyeFiles: File[]
-  eventFiles: ClaimedEventFile[]
-  mediaFiles: File[]
+  eyeFiles: UploadFile[]
+  eventFiles: File[]
+  screenFiles: File[]
 }> {
-  const eyeFiles: File[] = []
-  const eventFiles: ClaimedEventFile[] = []
-  const mediaFiles: File[] = []
+  const eyeFiles: UploadFile[] = []
+  const eventFiles: File[] = []
+  const screenFiles: File[] = []
+  const files: File[] = []
+  for (const item of items) {
+    if (!isFolder(item)) {
+      files.push(item)
+      continue
+    }
+    const inFolder = item.files.map(f => ({ path: `${item.name}/${f.path}`, file: f.file }))
+    if (await claimsWholeFolder(inFolder)) eyeFiles.push(...inFolder)
+    else files.push(...item.files.map(f => f.file))
+  }
   for (const file of files) {
     const ext = file.name.split('.').pop()?.toLowerCase()
-    const loneJson = ext === 'json' && files.length === 1 && !loneJsonMayBeEvents
+    const loneJson = ext === 'json' && files.length === 1 && eyeFiles.length === 0 && !loneJsonMayBeData
     if (ext === 'gazeplotter' || loneJson) {
-      eyeFiles.push(file)
+      eyeFiles.push({ path: file.name, file })
       continue
     }
     // Media is claimed by mime/extension BEFORE the text probe: the content
     // is binary and no data format could ever claim it.
     if (mediaKindOf(file) !== null) {
-      mediaFiles.push(file)
+      screenFiles.push(file)
       continue
     }
     try {
       const slice = await file.slice(0, 256 * 1024).text()
-      const format = detectEnrichmentFormat(probeFromText(slice, { fileName: file.name }))
-      if (format) {
-        eventFiles.push({ file, format })
+      if (looksLikeAoiFile(ext ?? '', slice)) {
+        screenFiles.push(file)
+        continue
+      }
+      if (detectEnrichmentFormat(probeFromText(slice, { fileName: file.name }))) {
+        eventFiles.push(file)
         continue
       }
     } catch {
       // Unreadable probe: let the job report the real error.
     }
-    eyeFiles.push(file)
+    eyeFiles.push({ path: file.name, file })
   }
-  return { eyeFiles, eventFiles, mediaFiles }
+  return { eyeFiles, eventFiles, screenFiles }
+}
+
+/**
+ * A fresh dataset's screens (`ScreenRead`) as screen changes: names
+ * resolved to the stimulus and participant they name, and each file's path
+ * to the uploaded File it names (`uploaded`), so screens naming one path
+ * share one File and the plan stores it once. `notes` names what matched
+ * nothing and the AOIs left out, each once.
+ */
+export function screenChangesOf(meta: EngineMetadata, screens: readonly ScreenRead[], uploaded: readonly UploadFile[]): { changes: ScreenChange[]; notes: string[] } {
+  const byPath = new Map(uploaded.map(f => [f.path, f.file]))
+  const changes: ScreenChange[] = []
+  const notes = new Set<string>()
+  for (const screen of screens) {
+    const stimulus = meta.stimuli.itemNamed(screen.stimulus)
+    const participant = screen.participant === null ? null : meta.participants.itemNamed(screen.participant)
+    if (stimulus === NONE || participant === NONE) {
+      notes.add(`${screen.stimulus}${screen.participant === null ? '' : `, ${screen.participant}`}: no recording to show it on.`)
+      continue
+    }
+    if (screen.file) {
+      const { path, ...read } = screen.file
+      const blob = byPath.get(path)
+      if (blob) changes.push({ stimulus, participant, file: { ...read, blob } })
+      else notes.add(`${path}: not in the upload.`)
+    }
+    if (screen.region && participant === null) changes.push({ stimulus, region: screen.region })
+    if (screen.aois) {
+      changes.push({ stimulus, participant, aois: screen.aois, keep: false })
+      for (const l of screen.aois.left) notes.add(`${screen.stimulus}: ${l.name}, ${l.why}`)
+    }
+  }
+  return { changes, notes: [...notes] }
+}
+
+/**
+ * Steps a load sets directly, outside the command bus: a load's history
+ * starts fresh, so what rides along with it is part of it, no step of its own.
+ */
+export function applyLoadSteps(engine: DataEngine, steps: readonly WorkspaceCommand[]): void {
+  for (const step of steps) {
+    const now = engine.metadata
+    if (step.type === 'media.put') engine.applyMedia(step)
+    else if (now && (step.type === 'aoi.put' || step.type === 'track.put')) engine.applyAoiEdit(planAoi(now, [step]).edit)
+    else throw new Error(`A load does not apply ${step.type}`)
+  }
+}
+
+/**
+ * Whether a file's first bytes read as a vendor AOI file: BeGaze AOI XML,
+ * or Tobii AOIs (.aois, or JSON with AOIs and key frames). The whole file
+ * is read after the load (`readAoiFile`); one that then reads as none is
+ * named in a warning.
+ */
+function looksLikeAoiFile(ext: string, slice: string): boolean {
+  if (isBeGazeAoiFile(slice)) return true
+  if (ext === 'aois') return true
+  return ext === 'json' && /"Aois"\s*:/.test(slice) && /"KeyFrames"\s*:/.test(slice)
 }
 
 /** Fresh datasets get the starter metric library; a workspace carries its own. */
@@ -108,91 +242,42 @@ export function eventOnlyDataset(
   return { data: seedStarterMetrics(built.data), warnings: built.warnings }
 }
 
-/** CSV event rows resolved against the loaded dataset's stimulus and
- *  participant names, merged into one map per stimulus. `unmatched` counts
- *  and names the rows that matched nothing; `unmatchedFiles` names the files
- *  none of whose rows matched. */
-export function resolveCsvEvents(
+/**
+ * CSV event files for the LOADED dataset, resolved file by file into one
+ * event import (`events.put`) by `resolveEvents`. `unmatched` counts and
+ * names the rows that matched nothing; `unmatchedFiles` names the files none
+ * of whose rows matched; `matched` says whether any row did. `update` holds
+ * only the (stimulus row, part, participant row) cells whose occurrences
+ * differ from what counts now, as the store's next entry, with the channel
+ * parts and stimulus rows it changes; null when the files bring nothing new.
+ */
+export function eventChangeForLoaded(
   engine: DataEngine,
   byFile: { name: string; contributions: EventContribution[] }[]
 ): {
-  stimulusMap: StimulusMap
   unmatched: UnmatchedEventRows
   unmatchedFiles: string[]
+  matched: boolean
+  update: { patch: PartPatch; entry: EventEntry; channels: number; stimuli: number } | null
 } {
-  const meta = engine.metadata!
-  const stimulusMap: StimulusMap = new Map()
+  const meta = engine.metadata
+  if (!meta) throw new Error('No dataset is loaded')
+  const change = new ChannelChange(meta.channels, meta.participants.partIds)
   const unmatched: UnmatchedEventRows = { rows: 0, stimuli: [], participants: [] }
   const unmatchedFiles: string[] = []
-  const addUnique = (target: string[], names: string[]) => {
-    for (const name of names) if (!target.includes(name)) target.push(name)
-  }
+  let rows = 0
   for (const { name, contributions } of byFile) {
-    const resolved = resolveContributionsForEngine(
-      contributions,
-      meta.stimuli.data,
-      meta.participants.data,
-      meta.participants.data.length,
-      meta.aois.data
-    )
-    unmatched.rows += resolved.unmatched.rows
-    addUnique(unmatched.stimuli, resolved.unmatched.stimuli)
-    addUnique(unmatched.participants, resolved.unmatched.participants)
-    if (resolved.stimulusMap.size === 0) unmatchedFiles.push(name)
-    mergeIntoStimulusMap(stimulusMap, resolved.stimulusMap)
+    const before = unmatched.rows
+    resolveEvents(meta.stimuli, meta.participants, meta.channels, contributions, { aois: meta.aois, change, unmatched })
+    if (unmatched.rows - before === contributions.length) unmatchedFiles.push(name)
+    rows += contributions.length
   }
-  return { stimulusMap, unmatched, unmatchedFiles }
-}
-
-/**
- * Event channels folded into the LOADED dataset's channels, as the
- * per-stimulus replacement payloads `updateEventDataBatch` and the
- * `updateEventData` command take. A channel whose name equals an existing
- * channel's displayed name joins it (occurrences concatenated per
- * participant, the rule files of one upload already follow); any other is
- * appended after the existing ones, whose display order is kept.
- * `channels` counts the distinct channel names brought in, `stimuli` the
- * stimuli they land on.
- */
-export function eventUpdatesMergedWithLoaded(
-  engine: DataEngine,
-  stimulusMap: StimulusMap
-): { updates: EventDataUpdate[]; channels: number; stimuli: number } {
-  const meta = engine.metadata!
-  const participantCount = meta.participants.data.length
-  const reader = engine.getEventReader()
-  const names = new Set<string>()
-  const updates: EventDataUpdate[] = []
-  for (const [stimulusId, incoming] of stimulusMap) {
-    if (incoming.size === 0) continue
-    const channelDefs = (meta.eventData.data[stimulusId] ?? []).map(def => [...def])
-    const existingBuffers = reader.getStimulusJson(stimulusId)
-    const eventBuffers = channelDefs.map((_, c) =>
-      Array.from({ length: participantCount }, (_, p) => [...(existingBuffers[c]?.[p] ?? [])])
-    )
-    const stored = meta.eventData.orderVector?.[stimulusId] ?? []
-    const orderVector =
-      stored.length === channelDefs.length ? [...stored] : channelDefs.map((_, i) => i)
-    const byDisplayedName = new Map(channelDefs.map((def, i) => [def[1] || def[0], i]))
-
-    for (const [name, entry] of incoming) {
-      names.add(name)
-      let index = byDisplayedName.get(name)
-      if (index === undefined) {
-        index = channelDefs.length
-        channelDefs.push([...entry.def])
-        eventBuffers.push(Array.from({ length: participantCount }, () => []))
-        orderVector.push(index)
-        byDisplayedName.set(name, index)
-      }
-      const target = eventBuffers[index]
-      entry.perParticipant.forEach((occurrences, p) => {
-        if (p < participantCount) target[p].push(...occurrences)
-      })
-    }
-    updates.push({ stimulusId, channelDefs, eventBuffers, orderVector })
-  }
-  return { updates, channels: names.size, stimuli: updates.length }
+  const store = engine.eventStore
+  const all = change.cells()
+  const cells = store.novel(all)
+  // An event file names only the participants with an occurrence: those are what it covers.
+  const update = cells ? { patch: change.patch, entry: { ...cells, id: store.nextId, covers: cellParticipants(all) }, channels: new Set(cells.part).size, stimuli: new Set(cells.stimulus).size } : null
+  return { unmatched, unmatchedFiles, matched: unmatched.rows < rows, update }
 }
 
 export interface IngestOptions {
@@ -210,28 +295,23 @@ export interface Ingested {
   /** A workspace file's stimulus media, by stimulus id: slices of the file, read when written. */
   mediaBlobs?: Record<number, Blob>
   /**
-   * Recordings: how they were read. `files` are the gaze recordings, with the
-   * sizes their `File`s report; `bytesRead` is counted by the parser as it
-   * took bytes in, so it is the sum of those sizes when all was read.
+   * Recordings: how they were read. `files` are the files read (a folder's
+   * only those its format read, by their paths in the upload), with the sizes
+   * their `File`s report; `bytesRead` is counted by the parser as it took
+   * bytes in, so it is the sum of those sizes when all was read.
    */
-  parsed?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: { name: string; bytes: number }[] }
-  /** A workspace file: the record of the files it was made from, as saved in it. */
-  fileMetadata?: FileMetadataType | null
+  parsed?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: ReadFile[] }
+  /** A workspace file: the records of the reads it was made from, as saved in it, oldest first. */
+  reads?: FileMetadataType[]
   /** Recordings added to a study in this upload: how they were read, as `parsed` says it for a dataset. */
-  appended?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: { name: string; bytes: number }[] }
+  appended?: { settings: ParseSettings; formats: string[]; bytesRead: number; files: ReadFile[] }
 }
 
-/** The whole upload, headless: no worker, no dialogs, no media decoding. */
-export async function ingest(files: File[], options: IngestOptions = {}): Promise<Ingested> {
-  const { eyeFiles, eventFiles, mediaFiles } = await partitionUploadFiles(files)
-  const warnings = mediaFiles.map(f => `${f.name}: reference media is not loaded headlessly`)
-  const csvFiles: File[] = []
-  for (const { file, format } of eventFiles) {
-    if (format.consume !== 'contributions')
-      throw new Error(`${file.name}: ${format.displayName} files are mapped in the app, not headlessly`)
-    csvFiles.push(file)
-  }
-  const events = await csvEventContributions(csvFiles)
+/** The whole upload, headless: no worker, no dialogs, no media decoding. A folder's screens are put on the study as read, not decoded. */
+export async function ingest(items: readonly Upload[], options: IngestOptions = {}): Promise<Ingested> {
+  const { eyeFiles, eventFiles, screenFiles } = await partitionUploadFiles(items)
+  const warnings = screenFiles.map(f => `${f.name}: pictures, videos and AOI files are added in the app, not headlessly`)
+  const events = await csvEventContributions(eventFiles)
   warnings.push(...events.warnings)
 
   const engine = new DataEngine()
@@ -244,71 +324,55 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     return { engine, kind: 'dataset', warnings }
   }
 
-  let bytesRead = 0
-  /** One job over `group`: workspaces combine, recordings parse into one dataset. */
-  const read = async (group: File[]): Promise<IngestResult> => {
-    const job = new IngestJob(
-      group.map(f => f.name),
-      FORMAT_REGISTRY,
-      {
-        // A prompt is a parsing decision; headless, it is answered up front or
-        // the run stops, never guessed.
-        prompt: async id => {
-          const answer = options.prompts?.[id]
-          const question = QUESTIONS.find(q => q.id === id)!
-          if (answer === undefined)
-            throw new Error(`${question.text} The answer is ${answerWords(question)}: pass prompts: { '${id}': answer }`)
-          return answer
-        },
-        reportBytes: n => {
-          bytesRead += n
-        },
-      }
-    )
-    let out: IngestResult | null = null
-    for (const file of group) out = await job.add(blobSource(file.name, file))
-    if (!out) throw new Error('No files to ingest')
-    return out
-  }
-  // A study and recordings: the recordings are added to the study, as a later
-  // collection of it (`combineWorkspaces`: matched by name in the file, so the
-  // study's renames, selections, design, metrics, plots and media hold for them).
-  const studies = eyeFiles.filter(f => /\.gazeplotter$/i.test(f.name))
-  const recordings = eyeFiles.filter(f => !studies.includes(f))
-  let result: IngestResult
-  let appended: { files: File[]; settings: ParseSettings; formats: string[]; bytesRead: number } | null = null
-  if (studies.length > 0 && recordings.length > 0) {
-    const study = await read(studies)
-    bytesRead = 0
-    const added = await read(recordings)
-    if (study.kind !== 'workspace' || added.kind !== 'dataset') throw new Error('No files to ingest')
-    appended = { files: recordings, settings: added.settings, formats: added.formats ?? [added.settings.type], bytesRead }
-    const { combineWorkspaces } = await import('./workspace/combine')
-    // The study is the base: its ids, layout and library stay. The recordings bring no library of
-    // their own, so a starter metric the study replaced does not come back beside it.
-    const wrapped = { kind: 'workspace' as const, version: study.version, data: { ...added.data, metricInstances: [] }, fileMetadata: null, gridItems: [] }
-    result = combineWorkspaces(
-      [
-        { name: studies.map(f => f.name).join(', '), workspace: study },
-        { name: recordings.map(f => f.name).join(', '), workspace: wrapped },
-      ],
-      { base: 'first' }
-    )
-  } else result = await read(eyeFiles)
+  // One job over every gaze file: a study among them takes the recordings in
+  // as a later collection, its name map applied first (`IngestJob`).
+  const job = new IngestJob(
+    eyeFiles.map(f => f.path),
+    FORMAT_REGISTRY,
+    {
+      // A prompt is a parsing decision; headless, it is answered up front or
+      // the run stops, never guessed.
+      prompt: async id => {
+        const answer = options.prompts?.[id]
+        const question = QUESTIONS.find(q => q.id === id)!
+        if (answer === undefined)
+          throw new Error(`${question.text} The answer is ${answerWords(question)}: pass prompts: { '${id}': answer }`)
+        return answer
+      },
+      // Headless, nothing shows progress; the job counts the bytes read itself.
+      reportBytes: () => {},
+      skipBytes: () => {},
+    }
+  )
+  let out: IngestResult | null = null
+  for (const { path, file } of eyeFiles) out = await job.add(blobSource(path, file))
+  if (!out) throw new Error('No files to ingest')
+  const result: IngestResult = out
+  const appended = result.kind === 'workspace' ? (result.appended ?? null) : null
   if (result.kind === 'dataset') seedStarterMetrics(result.data)
-  warnings.push(...(result.warnings ?? []))
+  warnings.push(...(result.warnings ?? []), ...(result.kind === 'dataset' ? (result.report ?? []) : (appended?.report ?? [])))
   for (const dropped of result.data.dataExclusions ?? []) {
-    warnings.push(`${dropped.participant} on ${dropped.stimulus} excluded: malformed interval markers`)
+    warnings.push(`${dropped.participant} on ${dropped.stimulus} excluded: its start and end markers do not pair`)
   }
-  // A workspace file is original-on-disk: pristine data plus the merge log,
-  // folded on load as the app does in applyParsedData.
-  engine.loadDataset(result.kind === 'workspace' ? foldMerges(result.data) : result.data)
+  engine.loadDataset(result.data)
+  const meta = engine.metadata
+  const cells = engine.cells
+  if (result.kind === 'dataset' && result.screens.length > 0 && meta && cells) {
+    const { changes, notes } = screenChangesOf(meta, result.screens, eyeFiles)
+    warnings.push(...notes)
+    applyLoadSteps(engine, planMediaChanges(meta, cells, changes, 'ingest.screens'))
+  }
+  // A study opened from a version 6 file says once what its overlapping AOIs now do in plots.
+  const v6Note = result.kind === 'workspace' && result.fromV6 ? v6OverlapNote(engine) : null
+  if (v6Note) warnings.push(v6Note)
   if (events.byFile.length > 0) {
-    const resolved = resolveCsvEvents(engine, events.byFile)
+    const resolved = eventChangeForLoaded(engine, events.byFile)
     const skipped = describeUnmatchedEvents(resolved.unmatched)
     if (skipped) warnings.push(skipped)
-    // Merged, not replaced: the gaze files may bring channels of their own.
-    engine.updateEventDataBatch(eventUpdatesMergedWithLoaded(engine, resolved.stimulusMap).updates)
+    // A newer entry: per recording and channel it supersedes what the gaze files brought.
+    // Rows that all matched nothing are told by `skipped` alone.
+    if (resolved.update) engine.applyEvents(resolved.update.patch, [resolved.update.entry], [])
+    else if (resolved.matched) warnings.push('Nothing new in these files.')
   }
   return {
     engine,
@@ -316,10 +380,10 @@ export async function ingest(files: File[], options: IngestOptions = {}): Promis
     warnings,
     ...(result.kind === 'workspace' ? { gridItems: result.gridItems, mediaBlobs: result.mediaBlobs } : {}),
     ...(result.kind === 'dataset'
-      ? { parsed: { settings: result.settings, formats: result.formats ?? [result.settings.type], bytesRead, files: eyeFiles.map(f => ({ name: f.name, bytes: f.size })) } }
-      : { fileMetadata: result.fileMetadata }),
+      ? { parsed: { settings: result.settings, formats: result.formats ?? [result.settings.type], bytesRead: result.bytesRead, files: result.files } }
+      : { reads: result.reads }),
     ...(appended
-      ? { appended: { settings: appended.settings, formats: appended.formats, bytesRead: appended.bytesRead, files: appended.files.map(f => ({ name: f.name, bytes: f.size })) } }
+      ? { appended: { settings: appended.settings, formats: appended.formats, bytesRead: appended.bytesRead, files: appended.files } }
       : {}),
   }
 }

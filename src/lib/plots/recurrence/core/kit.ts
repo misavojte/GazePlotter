@@ -6,7 +6,7 @@
  * object, so a resize only re-blits it.
  */
 import { clamp } from '$lib/shared/math'
-import { convertToHex, hexToRgb } from '$lib/color/conversions'
+import { colorToRgb, packRgba } from '$lib/color/conversions'
 import {
   alignToPixelCenter,
   cachedRaster,
@@ -18,8 +18,8 @@ import type { CursorRead } from '$lib/plots/shared/cursorMarks'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/drawCanvasPlaceholder'
 import { trackOnlyHit } from '$lib/plots/shared/frame'
 import { defineKit, memoByRef, type KitChrome, type SceneContext } from '$lib/plots/shared/kit'
-import { packRgb } from '$lib/plots/shared/matrixTexture'
 import { indexTicksFor } from '$lib/plots/shared/ticks'
+import { JOIN_TICK_COLOR } from '$lib/plots/shared/timelineUtils'
 import { RECURRENCE_LAYOUT } from '../const'
 import type { RecurrenceData, RecurrenceHighlight, RecurrenceMasking } from '../types'
 import { fixationAt, fixationMidpoint } from './collector'
@@ -38,9 +38,9 @@ const DOT_MODE_MIN = 5
 // N runs to thousands: the texture's resolution is capped, and the blit scales it.
 const MAX_TEXTURE_PX = 1600
 
-const DOT_RGB = packRgb(hexToRgb(L.dotColor))
-const DIAGONAL_RGB = packRgb(hexToRgb(L.diagonalColor))
-const DIMMED_RGB = packRgb(hexToRgb(L.dimmedColor))
+const DOT_RGB = packRgba(colorToRgb(L.dotColor))
+const DIAGONAL_RGB = packRgba(colorToRgb(L.diagonalColor))
+const DIMMED_RGB = packRgba(colorToRgb(L.dimmedColor))
 
 const FEWER_THAN_TWO: PlotPlaceholderContent = {
   message: 'Fewer than 2 fixations to compare.',
@@ -84,7 +84,7 @@ function columnColors(data: RecurrenceData) {
   for (let j = 0; j < n; j++) {
     const c = data.fixationAoiColors[j]
     if (c) {
-      rgb[j] = packRgb(hexToRgb(convertToHex(c)))
+      rgb[j] = packRgba(colorToRgb(c))
       hasAoi[j] = 1
     } else {
       rgb[j] = DOT_RGB
@@ -112,7 +112,7 @@ function textureOf(
         columnRgb: rgb,
         columnHasAoi: hasAoi,
         highlightMask: activeMask,
-        accentRgb: packRgb(hexToRgb(highlightColor(highlight))),
+        accentRgb: packRgba(colorToRgb(highlightColor(highlight))),
         diagonalRgb: DIAGONAL_RGB,
         dimmedRgb: DIMMED_RGB,
         dimmedByte: Math.round(L.dimmedAlpha * 255),
@@ -221,8 +221,10 @@ function drawMatrix(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
 
   if (s.dense) {
     drawTexture(ctx, s)
+    drawJoins(ctx, s)
     return
   }
+  drawJoins(ctx, s)
   if (s.masking === 'diagonalLower') {
     // The diagonal and the visual lower triangle (i < j) as one grey region.
     ctx.fillStyle = L.diagonalColor
@@ -233,6 +235,26 @@ function drawMatrix(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
     ctx.closePath()
     ctx.fill()
   }
+}
+
+/** A line on both axes between the last fixation of one span and the first of the next: no pair across it recurs. */
+function drawJoins(ctx: CanvasRenderingContext2D, s: RecurrenceScene) {
+  const { joins } = s.data
+  if (joins.length === 0) return
+  ctx.save()
+  ctx.strokeStyle = JOIN_TICK_COLOR
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let k = 0; k < joins.length; k++) {
+    const at = alignToPixelCenter((xOf(s, joins[k] - 1) + xOf(s, joins[k])) / 2)
+    const up = alignToPixelCenter((yOf(s, joins[k] - 1) + yOf(s, joins[k])) / 2)
+    ctx.moveTo(at, s.y)
+    ctx.lineTo(at, s.y + s.side)
+    ctx.moveTo(s.x, up)
+    ctx.lineTo(s.x + s.side, up)
+  }
+  ctx.stroke()
+  ctx.restore()
 }
 
 /**
@@ -332,9 +354,10 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
   label: 'Recurrence Plot visualization',
 
   // No fit guard: a dense matrix draws as a texture. The placeholders are no
-  // data and a matrix that is recurrent everywhere.
+  // window, the AOI method on shown AOIs that share fixations, and no data.
   chrome: (input): KitChrome => {
-    if (input.noWindow) return { placeholder: input.noWindow }
+    if (input.noRange) return { placeholder: input.noRange }
+    if (input.refusal) return { placeholder: input.refusal }
     const n = input.data?.fixationCount ?? 0
     if (n < 2) return { placeholder: FEWER_THAN_TWO }
     // Fixation k sits ON its tick: 1 at the axis line, N on the opposite border.
@@ -354,7 +377,7 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
         outline: 'axes',
       },
       gutters: { aspect: 1, pad: { top: L.edgePadPx, right: L.edgePadPx } },
-      placeholder: input.warning,
+      placeholder: null,
     }
   },
 
@@ -370,7 +393,7 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
 
   overlay: {
     key: (scene, cursor, input) =>
-      cursorFixations(scene.data, input.settings.participantId, cursor).join(','),
+      cursorFixations(scene.data, input.participant, cursor).join(','),
 
     /** Dashed guides along the hovered pair's row i and column j, and along both
         lines of the cursor's fixation (every fixation that recurred with it). */
@@ -385,7 +408,7 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
         const lx = alignToPixelCenter(xOf(scene, j))
         segments.push(lx, y, lx, y + side)
       }
-      for (const k of cursorFixations(scene.data, input.settings.participantId, cursor)) {
+      for (const k of cursorFixations(scene.data, input.participant, cursor)) {
         rowLine(k)
         colLine(k)
       }
@@ -428,10 +451,7 @@ export const recurrenceKit = defineKit<RecurrenceInput, Cell>()({
     act.publish(
       cell && {
         // Reads back empty, never [undefined], if the participant is gone.
-        participants: () => {
-          const id = act.input().settings.participantId
-          return id === undefined ? [] : [id]
-        },
+        participants: () => [act.input().participant],
         times: () => cellTimes(act.scene()?.data ?? null, cell),
       }
     )

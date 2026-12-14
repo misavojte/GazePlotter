@@ -1,39 +1,6 @@
 /**
- * Unified constants and identifiers for the Scarf Plot.
+ * Unified constants for the Scarf Plot.
  */
-
-export const SCARF_IDENTIFIERS = {
-  AOI: 'a', // Segment is an Area of Interest fixation
-  CATEGORY: 'ac', // Segment is a category (e.g. Saccade)
-  EVENT: 'e', // Visibility event marker
-  NOT_DEFINED: 'N', // Fallback for null/empty categories or AOIs
-} as const
-
-/**
- * Whether a highlight identifier targets the fixation/AOI layer (AOI slices
- * and the No-AOI band). The ONE owner of the prefix-collision rule — AOI
- * ('a') is a string prefix of CATEGORY ('ac'), so a bare
- * `startsWith(AOI)` would also claim category highlights; longest prefix
- * wins here so no caller re-derives it.
- */
-export function isAoiLayerHighlight(identifier: string): boolean {
-  return (
-    identifier.startsWith(SCARF_IDENTIFIERS.AOI) &&
-    !identifier.startsWith(SCARF_IDENTIFIERS.CATEGORY)
-  )
-}
-
-/**
- * Whether a highlight identifier names a stimulus-scoped entity — AOI slices,
- * the No-AOI band and event channels all carry per-stimulus ids. Only the
- * eye-movement categories ('ac') are global.
- */
-export function isStimulusScopedHighlight(identifier: string): boolean {
-  return (
-    isAoiLayerHighlight(identifier) ||
-    identifier.startsWith(SCARF_IDENTIFIERS.EVENT)
-  )
-}
 
 export const SCARF_LAYOUT = {
   // One px tighter than PLOT_LEGEND_GAP; the title-to-items gap took that pixel.

@@ -5,12 +5,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { indexTicksFor } from '$lib/plots/shared/ticks'
-import {
-  buildRecurrenceTooltipContent,
-  latticeOffset,
-  latticeStep,
-  nearestFixation,
-} from '$lib/plots/recurrence/core'
+import { buildRecurrenceTooltipContent } from '$lib/plots/recurrence/core/tooltip'
+import { latticeOffset, latticeStep, nearestFixation } from '$lib/plots/recurrence/core/lattice'
 import type { RecurrenceData } from '$lib/plots/recurrence/types'
 
 describe('indexTicksFor', () => {
@@ -71,7 +67,7 @@ describe('buildRecurrenceTooltipContent', () => {
     fixationAois,
     fixationStarts: Float64Array.from([0, 300]),
     fixationEnds: Float64Array.from([100, 450]),
-    aoisInEveryFixation: [],
+    joins: new Uint32Array(0),
   })
 
   it('names the pair 1-based and whether it recurs', () => {
@@ -85,12 +81,12 @@ describe('buildRecurrenceTooltipContent', () => {
     })
   })
 
-  it('names a shared AOI once, else both sides, and None for no AOI', () => {
+  it('names a shared AOI once, else both sides, and the entry of a fixation in no AOI', () => {
     const aoi = (names: string[], row: number, col: number) =>
       buildRecurrenceTooltipContent(data(false, names), row, col).find(r => r.key === 'AOI')
     expect(aoi(['Logo, Text', 'Logo, Text'], 0, 1)?.value).toBe('Logo, Text')
     expect(aoi(['Logo', 'Text'], 1, 0)?.value).toBe('i Text; j Logo')
-    expect(aoi(['', 'Text'], 0, 1)?.value).toBe('i None; j Text')
+    expect(aoi(['Outside the stimulus', 'Text'], 0, 1)?.value).toBe('i Outside the stimulus; j Text')
     // A stimulus without AOIs gets no AOI row.
     expect(buildRecurrenceTooltipContent(data(false), 0, 1).some(r => r.key === 'AOI')).toBe(false)
   })

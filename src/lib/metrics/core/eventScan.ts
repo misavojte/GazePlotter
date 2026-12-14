@@ -1,52 +1,34 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { EVENT_STRIDE } from '$lib/data/binary'
 import { getEventChannels } from '$lib/data/engine'
-import {
-  groupByDisplayedName,
-  type GroupedByDisplayedName,
-} from '$lib/data/engine/utils/grouping'
-import type { ExtendedInterpretedDataType } from '$lib/data/types'
-import { getRecipe } from './defineMetric'
+import type { ColouredItemView } from '$lib/data/types'
+import type { ScanSource } from './dsl'
+import type { PartTable } from '$lib/data/parts/table'
 
 /**
- * THE canonical event axis of one stimulus: one entry per displayed-name
- * MERGE of its channel table, in orderVector order. The ORDER CONTRACT
- * between event-vector recipes, whose finalize vector is indexed by it, the
+ * THE canonical event axis of one stimulus: its channel items with
+ * occurrences, in the channel library's order. The ORDER CONTRACT between
+ * event-vector recipes, whose finalize vector is indexed by it, the
  * `pick-event` projection, which resolves names against it, and every
  * consumer labeling per-channel values. Per stimulus, unlike categoryGroups.
  */
-export function eventGroups(
-  engine: DataEngine,
-  stimulusId: number
-): GroupedByDisplayedName<ExtendedInterpretedDataType>[] {
-  return groupByDisplayedName(getEventChannels(engine, stimulusId))
+export function eventGroups(engine: DataEngine, stimulusId: number): ColouredItemView[] {
+  return getEventChannels(engine, stimulusId)
 }
 
-/** The axis's display names, in `eventGroups` order. */
-export function eventGroupNames(
-  engine: DataEngine,
-  stimulusId: number
-): string[] {
-  return eventGroups(engine, stimulusId).map(g => g.displayedName)
+/** The axis's names, in `eventGroups` order. */
+export function eventGroupNames(engine: DataEngine, stimulusId: number): string[] {
+  return eventGroups(engine, stimulusId).map(g => g.name)
 }
 
 /**
- * Workspace-wide union of axis names, first occurrence wins (stimulus id
- * order). Instances are workspace-global while channels are per-stimulus, so
- * the pick-event picker offers this.
+ * Every channel item's name, in the channel library's order. Instances are
+ * workspace-global while a stimulus shows only its channels, so the
+ * pick-event picker offers this.
  */
 export function eventGroupNamesUnion(engine: DataEngine): string[] {
-  const stimuliCount = engine.metadata?.eventData.data.length ?? 0
-  const seen = new Set<string>()
-  const names: string[] = []
-  for (let s = 0; s < stimuliCount; s++) {
-    for (const name of eventGroupNames(engine, s)) {
-      if (seen.has(name)) continue
-      seen.add(name)
-      names.push(name)
-    }
-  }
-  return names
+  const channels = engine.metadata?.channels
+  return channels ? Array.from(channels.order, id => channels.itemName[id]) : []
 }
 
 /**
@@ -73,29 +55,24 @@ export function resolveEventScan(
   participantId: number
 ): EventScanStream {
   const groups = eventGroups(engine, stimulusId)
-  const reader = engine.getEventReader()
+  const view = engine.events
+  const buffers = groups.map(g => (view ? view.occurrences(stimulusId, g.id, participantId) : new Float32Array(0)))
 
   let total = 0
-  for (const g of groups) {
-    for (const id of g.memberIds) {
-      total += reader.getOccurrences(stimulusId, id, participantId).length
-    }
-  }
+  for (const buf of buffers) total += buf.length
   const count = total / EVENT_STRIDE
 
   const starts = new Float64Array(count)
   const durations = new Float64Array(count)
   const slots = new Int16Array(count)
   let k = 0
-  for (let s = 0; s < groups.length; s++) {
-    for (const id of groups[s].memberIds) {
-      const buf = reader.getOccurrences(stimulusId, id, participantId)
-      for (let i = 0; i < buf.length; i += EVENT_STRIDE) {
-        starts[k] = buf[i]
-        durations[k] = buf[i + 1]
-        slots[k] = s
-        k++
-      }
+  for (let s = 0; s < buffers.length; s++) {
+    const buf = buffers[s]
+    for (let i = 0; i < buf.length; i += EVENT_STRIDE) {
+      starts[k] = buf[i]
+      durations[k] = buf[i + 1]
+      slots[k] = s
+      k++
     }
   }
 
@@ -124,22 +101,37 @@ export function resolveEventScan(
 
 /**
  * Event results depend on state the reader-keyed bucket cannot see: the
- * occurrence buffers (`eventVersion` bumps on load, upload, create-intervals,
- * deletion — all via `updateEventDataBatch`) and the per-stimulus channel
- * table (rename, MERGE fold, reorder edit metadata and bump nothing). Both
- * ride the key; neither subsumes the other. Empty for every other recipe, so
+ * event view (`eventVersion` bumps on load and on every change to the
+ * occurrences, the axes or the channels' parts) and the channel items' names
+ * and order (a rename or reorder bumps nothing). Both ride the key. Empty for every other recipe, so
  * event edits never evict fixation-metric entries. Reading `eventVersion`
- * ($state) here also hands reactive consumers their dependency.
+ * ($state) here also hands reactive consumers their dependency. Built once
+ * per (channel table, event view, version, stimulus): the table is immutable,
+ * so the same inputs give the one string the cache interns.
  */
 export function eventCacheToken(
   engine: DataEngine,
-  baseId: string,
+  scanSource: ScanSource | undefined,
   stimulusId: number
 ): string {
-  if (getRecipe(baseId)?.scanSource !== 'events') return ''
-  // '\x1f' separators (the slotSignatures convention) — displayed names are
+  if (scanSource !== 'events') return ''
+  const version = engine.eventVersion
+  const channels = engine.metadata?.channels
+  if (!channels) return eventToken(engine, version, stimulusId)
+  let byStimulus = _eventTokens.get(channels)
+  if (!byStimulus) _eventTokens.set(channels, (byStimulus = new Map()))
+  const memo = byStimulus.get(stimulusId)
+  if (memo && memo.version === version && memo.view === engine.events) return memo.token
+  const token = eventToken(engine, version, stimulusId)
+  byStimulus.set(stimulusId, { version, view: engine.events, token })
+  return token
+}
+const _eventTokens = new WeakMap<PartTable, Map<number, { version: number; view: DataEngine['events']; token: string }>>()
+
+function eventToken(engine: DataEngine, version: number, stimulusId: number): string {
+  // '\x1f' separators (the slotSignatures convention): names are
   // free text, so a typable delimiter could make two tables collide.
-  return `e${engine.eventVersion}|${getEventChannels(engine, stimulusId)
-    .map(c => `${c.id}\x1f${c.displayedName}`)
+  return `e${version}|${getEventChannels(engine, stimulusId)
+    .map(c => `${c.id}\x1f${c.name}`)
     .join('\x1f')}|`
 }

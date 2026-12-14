@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { runMigrations as runMigrationsTyped } from '../src/lib/data/ingest/workspace/migrations'
+import { migrateNoAoiHistory, runMigrations as runMigrationsTyped } from '../src/lib/data/ingest/workspace/migrations'
 const runMigrations = runMigrationsTyped as (parsedJson: unknown) => any
 import {
+  carryNoAoiParam,
   carrySummaryStatistic,
+  createMetricInstance,
   createDefaultMetricInstances,
   isStrandedAoiAggregate,
   picksUnnamed,
@@ -45,7 +47,6 @@ function buildV4File(
         orderVector: [[]],
         dynamicVisibility: overrides.dynamicVisibility ?? {},
       },
-      capabilities: { segmented: true, spatial: false, event: false },
       noAoiTreatment: { color: '#cbd5e1', displayedName: 'No AOI' },
       isOrdinalOnly: false,
     },
@@ -74,14 +75,13 @@ describe('V4 → V5 consolidated migration: metric-instance seeding', () => {
     expect(ids.has('rqaDet')).toBe(true)
   })
 
-  it('materializes eventData from legacy dynamicVisibility', () => {
-    const migrated = runMigrations(buildV4File([]))
-    // With an empty dynamicVisibility, eventData's top-level arrays exist
-    // and are sized per-stimulus (1 stimulus in the fixture).
-    const ed = migrated.data.eventData
-    expect(Array.isArray(ed.data)).toBe(true)
-    expect(ed.data.length).toBe(1)
-    expect(Array.isArray(ed.events)).toBe(true)
+  it('materializes the event occurrences from legacy dynamicVisibility', () => {
+    const migrated = runMigrations(buildV4File([], { dynamicVisibility: { '0_AOI 1': [1, 2] } }))
+    // Events are the store's entries (none here: the visibility names no AOI of S1); the channels are a library.
+    expect(migrated.data.eventData).toBeUndefined()
+    expect(migrated.data.occurrences).toBeUndefined()
+    expect(migrated.data.events).toEqual({ entries: [] })
+    expect(Array.isArray(migrated.data.channels.items)).toBe(true)
   })
 })
 
@@ -155,8 +155,8 @@ describe('V4 → V5 transition-matrix settings migration', () => {
       const created = (m.data.metricInstances as MetricInstance[]).find(i => i.id === id)
       expect(created).toBeDefined()
       expect(created!.baseId).toBe('transitionProbability')
-      // The parameter every transition metric has since 1.11 comes in at its default.
-      expect(created!.params).toEqual({ mode: 'fixation', step, skip_no_aoi: false })
+      // Fixations in no AOI rides its default, so it is not stored.
+      expect(created!.params).toEqual({ mode: 'fixation', step })
     }
   })
 
@@ -881,5 +881,87 @@ describe('raw-JSON projection helpers without a projection', () => {
   it('carrySummaryStatistic only consumes the stale param, inventing no projection', () => {
     const out = carrySummaryStatistic({ baseId: 'fixationDuration', params: { statistic: 'median' } })
     expect(out).toEqual({ baseId: 'fixationDuration', params: {} })
+  })
+})
+
+describe('version-independent: skip_no_aoi and include_no_aoi become no_aoi', () => {
+  const raw = (baseId: string, params: Record<string, unknown>, projection: Record<string, unknown> = { kind: 'identity-scalar' }) => ({
+    id: 'x',
+    baseId,
+    params,
+    label: 'X',
+    projection,
+  })
+  const fileWith = (instances: unknown[], history?: unknown[]): Record<string, unknown> => ({
+    version: 5,
+    data: { metricInstances: instances, ...(history ? { history } : {}) },
+    gridItems: [],
+    fileMetadata: null,
+  })
+  const paramsOf = (inst: unknown) => (carryNoAoiParam(inst) as { params: Record<string, unknown> }).params
+  const fresh = (baseId: string, params: Record<string, unknown>) => createMetricInstance({ baseId, params, id: 'x', label: 'X' })?.params
+
+  it('maps each retired value through the table', () => {
+    expect(paramsOf(raw('rqaDet', { l_min: 3, include_no_aoi: true }))).toEqual({ l_min: 3, no_aoi: 'keep' })
+    expect(paramsOf(raw('transitionProbability', { mode: 'fixation', step: 2, skip_no_aoi: true }))).toEqual({ mode: 'fixation', step: 2, no_aoi: 'skip' })
+  })
+
+  it('an old default becomes the family default, stored as a fresh instance stores it', () => {
+    expect(paramsOf(raw('rqaRec', { include_no_aoi: false }))).toEqual({})
+    expect(JSON.stringify(paramsOf(raw('rqaRec', { include_no_aoi: false })))).toBe(JSON.stringify(fresh('rqaRec', {})))
+    expect(paramsOf(raw('returnCount', { mode: 'visit', skip_no_aoi: false }))).toEqual({ mode: 'visit' })
+    expect(JSON.stringify(paramsOf(raw('returnCount', { mode: 'visit', skip_no_aoi: false })))).toBe(JSON.stringify(fresh('returnCount', { mode: 'visit' })))
+  })
+
+  it('leaves alone an instance without a retired key, and is idempotent', () => {
+    const similarity = raw('scanpathLevenshteinSimilarity', { collapsed: true })
+    expect(carryNoAoiParam(similarity)).toBe(similarity)
+    const duration = raw('fixationDuration', {})
+    expect(carryNoAoiParam(duration)).toBe(duration)
+    const once = carryNoAoiParam(raw('rqaDet', { l_min: 3, include_no_aoi: true }))
+    expect(carryNoAoiParam(once)).toEqual(once)
+  })
+
+  it('runs in the load chain, after the legacy pair similarity split', () => {
+    const migrated = runMigrations(
+      fileWith([
+        raw('rqaDet', { l_min: 3, include_no_aoi: true }),
+        { ...raw('participantPairSimilarity', { method: 'levenshtein', collapsed: false }), id: 'y' },
+      ])
+    ).data.metricInstances
+    expect(migrated[0].params).toEqual({ l_min: 3, no_aoi: 'keep' })
+    expect(migrated[1].baseId).toBe('scanpathLevenshteinSimilarity')
+    expect(migrated[1].params).toEqual({ collapsed: false })
+  })
+
+  it('history: the token changes, the old lines go to typed when there are none', () => {
+    const entry = { when: 't', gazeplotter: '1.11.0', recordings: [], do: ['metric r = rqaRec include_no_aoi=true across mean'] }
+    expect(migrateNoAoiHistory([entry])).toEqual([{ ...entry, do: ['metric r = rqaRec no_aoi=keep across mean'], typed: entry.do }])
+  })
+
+  it('history: typed already present stays untouched', () => {
+    const entry = { when: 't', gazeplotter: '1.11.0', recordings: [], do: ['metric r = rqaRec include_no_aoi=false across mean'], typed: ['metric r = rqaRec'] }
+    expect(migrateNoAoiHistory([entry])).toEqual([{ ...entry, do: ['metric r = rqaRec no_aoi=skip across mean'] }])
+  })
+
+  it('history: only the token changes in a long line', () => {
+    const line = 'metric t = transitionCount mode=visit skip_no_aoi=false of total sum excluding self-transitions across sum'
+    const [migrated] = migrateNoAoiHistory([{ when: 't', gazeplotter: '1.11.0', recordings: [], do: [line] }]) as { do: string[] }[]
+    expect(migrated.do).toEqual(['metric t = transitionCount mode=visit no_aoi=keep of total sum excluding self-transitions across sum'])
+  })
+
+  it('history: other lines and entries stay byte-identical, with no typed added', () => {
+    const entries = [
+      { when: 't', gazeplotter: '1.11.0', recordings: [], do: ['rename aois skip_no_aoi=true Logo', 'metric f = fixationDuration of any fixation stat mean across mean'] },
+      { when: 't', gazeplotter: '1.11.0', recordings: ['P1'] },
+    ]
+    const migrated = migrateNoAoiHistory(entries)
+    expect(migrated[0]).toBe(entries[0])
+    expect(migrated[1]).toBe(entries[1])
+  })
+
+  it('history runs in the load chain', () => {
+    const history = [{ when: 't', gazeplotter: '1.11.0', recordings: [], do: ['metric r = rqaRec include_no_aoi=true across mean'] }]
+    expect(runMigrations(fileWith([], history)).data.history[0].do).toEqual(['metric r = rqaRec no_aoi=keep across mean'])
   })
 })

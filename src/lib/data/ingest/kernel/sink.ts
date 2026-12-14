@@ -1,13 +1,22 @@
-import type { DataType, DatasetExclusionIssue, DatasetExclusionNotice } from '$lib/data/types'
+import { AoiTable } from '$lib/data/aois/table'
+import { NONE, PartTable, nameKey, writtenName, type PartPatch } from '$lib/data/parts/table'
+import { emptyEvidence } from '$lib/data/evidence/store'
+import { MediaTable } from '$lib/data/media/table'
+import type { DataType, DatasetExclusionIssue } from '$lib/data/types'
 import { DEFAULT_NO_AOI_TREATMENT } from '$lib/data/types'
-import type { ParseSettings, SegmentRow } from '../types'
-import { SegmentWriter } from './segmentWriter'
-import { binaryEventsToJson, emptyEventBuffers, jsonEventsToBinary } from '$lib/data/binary/reader.event'
+import type { SegmentRow } from '../types'
+import type { PackedSamples } from '$lib/data/evidence/samples'
+import { EventCellsBuilder, EventStore, coversOf, type EventCells } from '$lib/data/events/store'
+import { NO_RECIPES, draftNameErrors, planIntervals, proposePairsBySuffix, withRecipes, type IntervalDraft, type SuffixPair } from '$lib/data/events/intervals'
+import type { Classifier } from '$lib/data/eyeMovements/setting'
+import { CHANNEL_IMPORTED } from '$lib/data/libraries'
+import { countText, listNames } from '$lib/shared/format'
+import { aoiColourOfName } from '$lib/data/aois/catalog'
 
 /**
  * One event-channel occurrence contributed by a format — the ingest seam
  * for non-gaze instruments (marker streams, triggers, stimulus events).
- * Lands in `DataType.eventData` keyed by stimulus/participant ORIGINAL
+ * Lands in the channels and occurrences, keyed by stimulus/participant ORIGINAL
  * names; occurrences referencing names that no segment produced are
  * dropped and reported as warnings.
  */
@@ -23,6 +32,14 @@ export interface EventContribution {
   color?: string
 }
 
+/** A discrete event of a device recording, placed in its section: rows, and ms from the section's start. */
+export interface PlacedEvent {
+  stimulus: number
+  participant: number
+  channel: string
+  startMs: number
+}
+
 /**
  * Typed contributions out — what formats write into. One method per
  * contribution kind; a future continuous-signal kind would be added here
@@ -30,9 +47,9 @@ export interface EventContribution {
  */
 export interface DatasetSink {
   /**
-   * Hot path: emit one segment as raw bytes. This is a PREBOUND function —
+   * Hot path: emit one segment as raw bytes. This is a PREBOUND function:
    * grab the reference once before a row loop so the per-row call stays
-   * monomorphic (mirrors the old `writer.addSegmentBytes.bind(writer)`).
+   * monomorphic.
    */
   readonly addSegmentBytes: (
     start: number,
@@ -41,7 +58,9 @@ export interface DatasetSink {
     stimulus: Uint8Array,
     participant: Uint8Array,
     aoi: Uint8Array[] | null,
-    spatial?: { x: number; y: number } | null
+    /** The segment's point; NaN (the default) when it has none. */
+    x?: number,
+    y?: number
   ) => void
   /**
    * Intern an eye-movement-category NAME (decoded string) and return its stable
@@ -51,6 +70,46 @@ export interface DatasetSink {
    * across multi-file uploads. PREBOUND, like `addSegmentBytes`.
    */
   readonly internCategory: (name: string) => number
+  /**
+   * Opens a recording on the device clock (sources with one clock for a whole
+   * recording) that starts at `originUs` µs, and returns its handle. A
+   * participant's second recording is a row named alike, settled by the twin
+   * rule. COLD PATH. Sources with no shared clock write cells through
+   * `addSegmentBytes`.
+   */
+  beginRecording(participant: string, name: string, originUs: number): number
+  /** Where a recording shows `stimulus`: [startUs, endUs) on its clock. A stimulus shown again is a row of its own. COLD PATH. */
+  addSection(recording: number, stimulus: string, startUs: number, endUs: number): void
+  /**
+   * Hot path: one unit of a recording from the file, µs on its clock. Units
+   * are cut at section edges when the import is built. PREBOUND, like
+   * `addSegmentBytes`.
+   */
+  readonly addRecordingSegment: (recording: number, startUs: number, endUs: number, category: number, x: number, y: number) => void
+  /**
+   * The AOIs (the file's names) that the unit `addRecordingSegment` wrote
+   * last for the recording hit: given spans over its parts in sections,
+   * judged on the file's units. Once per unit with hits.
+   */
+  addRecordingHits(recording: number, aois: readonly string[]): void
+  /** An event of a recording at `timeUs` on its clock, placed in the stimulus shown then (none: dropped and counted). COLD PATH. */
+  addRecordingEvent(recording: number, channel: string, timeUs: number): void
+  /** A recording's gaze samples as they encode (`SampleBuffers.pack`), once. COLD PATH. */
+  addSamples(recording: number, samples: Promise<PackedSamples>): void
+  /**
+   * Resolves once fewer than `SAMPLE_ENCODES_IN_FLIGHT` recordings are
+   * encoding: a format awaits it before reading on, so the planes waiting to
+   * deflate stay bounded however fast the file reads.
+   */
+  samplesRoom(): Promise<void>
+  /**
+   * The classification setting the files ask for (a Pro Lab project's gaze
+   * filter): the study gets it as `DataType.classification` and every
+   * eye-movement type its method writes; the engine classifies after load.
+   * Without one, an import with gaze samples and no fixations gets I-VT
+   * with the Fixation preset. COLD PATH, once.
+   */
+  useClassification(setting: Classifier): void
   /** Slow path: emit one segment as strings (archive formats). */
   addSegment(row: SegmentRow): void
   /** Emit one event-channel occurrence. */
@@ -58,19 +117,11 @@ export interface DatasetSink {
   /** Report a non-fatal issue (surfaced as a toast after the upload). */
   addWarning(message: string): void
   /**
-   * Open a (stimulus, participant) group as PROVISIONAL and return a stable
-   * handle. Segments written under these exact byte keys are held back from the
-   * dataset until `commitProvisionalGroup(handle)` confirms the group valid; an
-   * unconfirmed group is dropped at finalize. A gating format (Tobii interval
-   * mode) calls this for every interval group it emits, then commits only the
-   * groups whose markers validate — invalid or never-validated data therefore
-   * never reaches the writer's output. COLD PATH (once per group, not per row).
+   * Declare an AOI the file defines on a stimulus (decoded names), so it
+   * exists with zero hits when nobody looked at it. COLD PATH (once per
+   * declared AOI). A stimulus no segment names gets nothing.
    */
-  beginProvisionalGroup(stimulus: Uint8Array, participant: Uint8Array): number
-  /** Confirm a provisional group valid so its segments are materialized. */
-  commitProvisionalGroup(handle: number): void
-  /** Reject a provisional group: its segments are discarded. */
-  dropProvisionalGroup(handle: number): void
+  declareAoi(stimulus: string, aoi: string): void
   /**
    * Record a persisted exclusion notice (decoded names + the pairing issues
    * behind the drop). Surfaced as a post-upload toast and in the metadata view.
@@ -85,228 +136,223 @@ export interface DatasetSink {
 }
 
 /**
- * The kernel's sink implementation: `SegmentWriter` for segments plus an
- * event accumulator, merged into one `DataType` by `buildFinalData`.
- * The job owns the instance; formats only ever see the `DatasetSink` view.
+ * Folds event contributions into a dataset being built: resolved by
+ * `resolveEvents`, the occurrences become one new entry of the event store,
+ * holding only the cells that change what counts. `placed` events (device
+ * recordings) name their rows already. Returns the warning for the rows
+ * that matched nothing, as `describeUnmatchedEvents` says it.
  */
-export class DatasetBuilder implements DatasetSink {
-  private readonly writer = new SegmentWriter()
-  private readonly events: EventContribution[] = []
-  private readonly exclusions: DatasetExclusionNotice[] = []
-
-  /** Resolution warnings produced by `buildFinalData` (read by the job). */
-  readonly warnings: string[] = []
-
-  readonly addSegmentBytes = this.writer.addSegmentBytes.bind(this.writer)
-  readonly internCategory = this.writer.internCategory.bind(this.writer)
-
-  /** Called by the job before each file's read (never by formats). */
-  beginFile(
-    settings: ParseSettings,
-    emptyDatasetError: string | null = null,
-    /** The file's name, said when a cell several files hold is joined. */
-    name = ''
-  ): void {
-    this.writer.setEncoding(settings.encoding)
-    this.writer.setEmptyDatasetError(emptyDatasetError)
-    this.writer.beginFile(name)
+export function mergeEvents(data: DataType, events: readonly EventContribution[], placed: readonly PlacedEvent[] = []): string[] {
+  const { change, unmatched } = resolveEvents(data.stimuli, data.participants, data.channels, events)
+  for (const e of placed) change.add(e.stimulus, change.part(e.channel, '#888888'), e.participant, e.startMs, 0)
+  const cells = data.events.novel(change.cells())
+  if (cells) {
+    data.channels = data.channels.apply(change.patch)
+    // The import read every recording it holds: a participant without an occurrence has none of these events.
+    data.events = data.events.adding(cells, coversOf(data.evidence.recordings.map(r => r.participant)))
   }
+  const skipped = describeUnmatchedEvents(unmatched)
+  return skipped ? [skipped] : []
+}
 
-  addSegment(row: SegmentRow): void {
-    this.writer.add(row)
-  }
-
-  addEvent(event: EventContribution): void {
-    this.events.push(event)
-  }
-
-  addWarning(message: string): void {
-    this.warnings.push(message)
-  }
-
-  beginProvisionalGroup(stimulus: Uint8Array, participant: Uint8Array): number {
-    return this.writer.beginProvisionalGroup(stimulus, participant)
-  }
-
-  commitProvisionalGroup(handle: number): void {
-    this.writer.commitProvisionalGroup(handle)
-  }
-
-  dropProvisionalGroup(handle: number): void {
-    this.writer.dropProvisionalGroup(handle)
-  }
-
-  recordExclusion(
-    stimulus: string,
-    participant: string,
-    issues: DatasetExclusionIssue[]
-  ): void {
-    this.exclusions.push({ stimulus, participant, issues })
-  }
-
-  buildFinalData(): DataType {
-    const data = this.writer.buildFinalData()
-    this.warnings.push(...this.writer.skippedSegmentWarnings(), ...this.writer.joinedCellWarnings())
-    // Events for an excluded (stimulus, participant) group are dropped too:
-    // the group was excluded because its stimulus extent is invalid, so events
-    // timed against it are meaningless. `'*'` (all-participant) events carry no
-    // specific participant and are never matched by an exclusion key.
-    const excludedKeys = new Set(
-      this.exclusions.map(e => `${e.stimulus} ${e.participant}`)
-    )
-    let events = this.events
-    if (excludedKeys.size > 0) {
-      const kept = this.events.filter(
-        e => !excludedKeys.has(`${e.stimulus} ${e.participant}`)
-      )
-      // Surface this drop: segment exclusion is reported to the user, so the
-      // event occurrences discarded with those groups must be counted too,
-      // not dropped silently (parity with mergeEvents' unknown-name accounting).
-      const dropped = this.events.length - kept.length
-      if (dropped > 0) {
-        this.warnings.push(
-          `${dropped} event(s) belonged to excluded interval group(s) and were dropped`
-        )
-      }
-      events = kept
+/**
+ * The interval channels the declared marker pairs make: per stem that has
+ * both a start and an end channel, an interval channel with its recipe,
+ * planned as the event library plans them (`planIntervals`). The marker
+ * channels stay. Returns the import record's lines: a pair whose name is
+ * taken, a marker without its other half, and how many were made.
+ */
+export function declaredIntervals(data: DataType, markers: readonly SuffixPair[]): string[] {
+  const channels = data.channels
+  const names = Array.from(channels.order, item => channels.itemName[item])
+  const drafts: IntervalDraft[] = []
+  const lines: string[] = []
+  for (const { startSuffix, endSuffix } of markers) {
+    const { proposals, oneSided } = proposePairsBySuffix(names, startSuffix, endSuffix)
+    drafts.push(...proposals)
+    for (const name of oneSided) {
+      const start = name.endsWith(startSuffix)
+      const stem = name.slice(0, name.length - (start ? startSuffix : endSuffix).length)
+      lines.push(`${name} has no ${stem}${start ? endSuffix : startSuffix}.`)
     }
-    if (events.length > 0) {
-      this.warnings.push(...mergeEvents(data, events))
-    }
-    if (this.exclusions.length > 0) {
-      data.dataExclusions = this.exclusions
-    }
-    return data
+  }
+  const errors = draftNameErrors(channels, drafts)
+  const made = drafts.filter((draft, i) => {
+    if (errors[i] === null) return true
+    const taken = channels.itemNamed(draft.name) !== NONE
+    lines.push(`${draft.startName} and ${draft.endName} were not paired: ${taken ? `an event named ${draft.name} exists` : `another pair is named ${draft.name}`}.`)
+    return false
+  })
+  if (made.length === 0) return lines
+  const change = planIntervals(channels, data.intervalRecipes, made)
+  if (!change.ok) return [...lines, `No lasting events were made from the start and end markers: ${change.reason}`]
+  data.channels = channels.apply(change.patch)
+  data.intervalRecipes = withRecipes(data.intervalRecipes, change.recipes)
+  return [...lines, `${countText(made.length, 'lasting event')} found. Pick one at Start in a plot's Time range.`]
+}
+
+/**
+ * The row of a lead-id library a name in the file refers to: the row of
+ * that exact written name, else the one row of its name key, else the item
+ * of that name (a lead-id item is a row; the data may have been renamed or
+ * joined). Twins (rows one name apart only by case or surrounding spaces)
+ * are told apart by the exact name; a name that fits several rows and none
+ * exactly is no row.
+ */
+const rowOfName = (table: PartTable): ((name: string) => number | undefined) => {
+  const exact = new Map<string, number>()
+  const byKey = new Map<string, number>()
+  const note = (map: Map<string, number>, name: string, row: number) => map.set(name, map.has(name) ? NONE : row)
+  for (let row = 0; row < table.partIds; row++) {
+    note(exact, writtenName(table.partName[row]), row)
+    note(byKey, nameKey(table.partName[row]), row)
+  }
+  return name => {
+    const row = exact.get(writtenName(name)) ?? byKey.get(nameKey(name)) ?? table.itemNamed(name)
+    return row === NONE ? undefined : row
   }
 }
 
 /**
- * Folds accumulated event contributions into `DataType.eventData`, using
- * the same layout the engine maintains:
- * `data[stimulusId][channelId] = [originalName, displayedName, color]`,
- * `events[stimulusId][channelId][participantId] = stride-2 [start, duration, …]`.
- *
- * `participant: '*'` applies the occurrence to every participant.
- * Contributions referencing unknown stimulus/participant names are dropped;
- * the returned warnings aggregate the drops per unknown name.
- *
- * Exported as THE event resolution rule — the post-load enrichment flows
- * reuse it instead of maintaining a parallel implementation.
+ * Imported events added to a dataset's channels, without changing them: each
+ * channel name is one imported channel part, study-wide (an existing part of
+ * that name is reused); a new part counts for the item of its name, or a new
+ * item named like it. The occurrences are cells of one import (`cells`),
+ * which becomes an entry of the event store with `patch` (`events.put`).
  */
-export function mergeEvents(
-  data: DataType,
-  events: EventContribution[]
-): string[] {
-  const stimulusIdByName = new Map<string, number>()
-  data.stimuli.data.forEach((row, i) => stimulusIdByName.set(row[0], i))
-  const participantIdByName = new Map<string, number>()
-  data.participants.data.forEach((row, i) => participantIdByName.set(row[0], i))
+export class ChannelChange {
+  readonly #channels: PartTable
+  readonly #participants: number
+  readonly #items: { id: number; rec: { name: string; color: string } }[] = []
+  readonly #parts: { id: number; rec: { kind: number; name: string; item: number } }[] = []
+  readonly #order: number[]
+  readonly #newItems = new Map<string, number>()
+  readonly #partOf = new Map<string, number>()
+  readonly #cells = new EventCellsBuilder()
 
-  const stimuliCount = data.stimuli.data.length
-  const participantCount = data.participants.data.length
-  const allParticipantIds = Array.from(
-    { length: participantCount },
-    (_, i) => i
-  )
+  constructor(channels: PartTable, participants: number) {
+    this.#channels = channels
+    this.#participants = participants
+    this.#order = Array.from(channels.order)
+  }
 
-  // channelId lookup per stimulus, keyed by channel name.
-  const channelIdByName: Array<Map<string, number>> = Array.from(
-    { length: stimuliCount },
-    () => new Map()
-  )
+  /** The imported part named `raw`, made (with its item, in `color`) when there is none. */
+  part(raw: string, color: string): number {
+    const name = writtenName(raw)
+    const known = this.#partOf.get(name)
+    if (known !== undefined) return known
+    const channels = this.#channels
+    let id = channels.partNamed(CHANNEL_IMPORTED, name)
+    if (id === NONE) {
+      let item = channels.itemNamed(name)
+      if (item === NONE) item = this.#newItems.get(nameKey(name)) ?? NONE
+      if (item === NONE) {
+        item = channels.itemIds + this.#items.length
+        this.#newItems.set(nameKey(name), item)
+        this.#items.push({ id: item, rec: { name, color } })
+        this.#order.push(item)
+      }
+      id = channels.partIds + this.#parts.length
+      this.#parts.push({ id, rec: { kind: CHANNEL_IMPORTED, name, item } })
+    }
+    this.#partOf.set(name, id)
+    return id
+  }
 
-  const ed = data.eventData
-  // Built nested, stored binary: occurrences arrive in any order.
-  const nested = binaryEventsToJson(ed.events)
-  while (nested.length < stimuliCount) nested.push([])
-  let anyEvent = false
-  const droppedByStimulus = new Map<string, number>()
-  const droppedByParticipant = new Map<string, number>()
+  /** One occurrence of `part` for a participant row, or for every participant row (`participant` -1). */
+  add(stimulus: number, part: number, participant: number, start: number, duration: number): void {
+    if (participant >= 0) this.#cells.add(stimulus, part, participant, start, duration)
+    else for (let p = 0; p < this.#participants; p++) this.#cells.add(stimulus, part, p, start, duration)
+  }
 
+  get patch(): PartPatch {
+    return this.#items.length > 0 || this.#parts.length > 0 ? { items: this.#items, order: Uint32Array.from(this.#order), parts: this.#parts } : {}
+  }
+
+  /** The occurrences added, as the cells of one import. */
+  cells(): EventCells {
+    return this.#cells.build()
+  }
+}
+
+/** Rows that matched no stimulus or participant: counted and named, so they are reported, never dropped silently. */
+export interface UnmatchedEventRows {
+  rows: number
+  /** Unknown stimulus names, unique, in file order. */
+  stimuli: string[]
+  /** Unknown participant names, unique, in file order. */
+  participants: string[]
+}
+
+/** The one report of unmatched rows, null when every row matched: 'Skipped 3 event rows with no loaded stimulus "A" or participant "P9".' */
+export function describeUnmatchedEvents({ rows, stimuli, participants }: UnmatchedEventRows): string | null {
+  if (rows === 0) return null
+  const quoted = (names: string[]) => listNames(names.map(name => `"${name}"`))
+  const named = [stimuli.length > 0 && `stimulus ${quoted(stimuli)}`, participants.length > 0 && `participant ${quoted(participants)}`].filter(Boolean)
+  return `Skipped ${countText(rows, 'event row')} with no loaded ${named.join(' or ')}.`
+}
+
+/**
+ * THE event resolution rule, for a dataset being built and a loaded one:
+ * stimuli and participants by `rowOfName`, `participant: '*'` for every
+ * participant row. Each channel name is one imported channel part (see
+ * `ChannelChange.part`), coloured, when new, like the AOI of its name when
+ * `aois` are given, else as the event says, else grey. Resolves into
+ * `change` and `unmatched` when given (several files, one import).
+ */
+export function resolveEvents(
+  stimuli: PartTable,
+  participants: PartTable,
+  channels: PartTable,
+  events: readonly EventContribution[],
+  {
+    aois,
+    change = new ChannelChange(channels, participants.partIds),
+    unmatched = { rows: 0, stimuli: [], participants: [] },
+  }: { aois?: AoiTable; change?: ChannelChange; unmatched?: UnmatchedEventRows } = {}
+): { change: ChannelChange; unmatched: UnmatchedEventRows } {
+  const stimulusRow = rowOfName(stimuli)
+  const participantRow = rowOfName(participants)
+  const skip = (names: string[], name: string) => {
+    unmatched.rows++
+    if (!names.includes(name)) names.push(name)
+  }
   for (const event of events) {
-    const sId = stimulusIdByName.get(event.stimulus)
-    if (sId === undefined) {
-      droppedByStimulus.set(
-        event.stimulus,
-        (droppedByStimulus.get(event.stimulus) ?? 0) + 1
-      )
+    const s = stimulusRow(event.stimulus)
+    if (s === undefined) {
+      skip(unmatched.stimuli, event.stimulus)
       continue
     }
-    let pIds: number[]
-    if (event.participant === '*') {
-      pIds = allParticipantIds
-    } else {
-      const pId = participantIdByName.get(event.participant)
-      if (pId === undefined) {
-        droppedByParticipant.set(
-          event.participant,
-          (droppedByParticipant.get(event.participant) ?? 0) + 1
-        )
-        continue
-      }
-      pIds = [pId]
+    const p = event.participant === '*' ? -1 : participantRow(event.participant)
+    if (p === undefined) {
+      skip(unmatched.participants, event.participant)
+      continue
     }
-
-    let chId = channelIdByName[sId].get(event.channel)
-    if (chId === undefined) {
-      chId = ed.data[sId].length
-      channelIdByName[sId].set(event.channel, chId)
-      ed.data[sId].push([
-        event.channel,
-        event.channel,
-        event.color ?? '#888888',
-      ])
-      nested[sId].push(Array.from({ length: participantCount }, () => [] as number[]))
-    }
-    for (const pId of pIds) {
-      nested[sId][chId][pId].push(event.start, event.duration)
-    }
-    anyEvent = true
+    const color = (aois && aoiColourOfName(aois, event.channel)) ?? event.color ?? '#888888'
+    change.add(s, change.part(event.channel, color), p, event.start, event.duration)
   }
-
-  ed.events = jsonEventsToBinary(nested)
-
-  // Per-stimulus channel order, mirroring the engine's updateEventDataBatch
-  // bookkeeping.
-  ed.orderVector = Array.from({ length: stimuliCount }, (_, s) =>
-    ed.data[s].map((_, i) => i)
-  )
-
-  if (anyEvent) data.capabilities.event = true
-
-  const warnings: string[] = []
-  for (const [name, count] of droppedByStimulus) {
-    warnings.push(`${count} event(s) referenced unknown stimulus '${name}'`)
-  }
-  for (const [name, count] of droppedByParticipant) {
-    warnings.push(`${count} event(s) referenced unknown participant '${name}'`)
-  }
-  return warnings
+  return { change, unmatched }
 }
 
 /** A dataset with no stimuli, participants or segments; fresh objects per call. */
 export function blankDataset(): DataType {
   return {
     isOrdinalOnly: false,
-    capabilities: { segmented: false, spatial: false, event: false },
-    stimuli: { data: [], orderVector: [] },
-    participants: { data: [], orderVector: [] },
+    stimuli: PartTable.empty(),
+    participants: PartTable.empty(),
     participantsSelections: [],
     stimuliSelections: [],
     categoriesSelections: [],
     eventsSelections: [],
     metricInstances: [],
-    categories: { data: [], orderVector: [] },
+    categories: PartTable.empty(),
+    channels: PartTable.empty(),
+    intervalRecipes: NO_RECIPES,
+    classification: null,
     noAoiTreatment: { ...DEFAULT_NO_AOI_TREATMENT },
-    aois: { data: [], orderVector: [] },
-    segments: {
-      segmentBuffer: new Float32Array(0),
-      indexTable: new Uint32Array(0),
-      aoiPool: new Uint16Array(0),
-      hasSpatialData: false,
-      maxParticipants: 0,
-      stimuliCount: 0,
-    },
-    eventData: { data: [], orderVector: [], events: emptyEventBuffers() },
+    aois: AoiTable.empty(),
+    evidence: emptyEvidence(),
+    events: EventStore.empty(),
+    media: MediaTable.empty(),
   }
 }

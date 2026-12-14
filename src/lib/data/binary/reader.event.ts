@@ -1,233 +1,104 @@
-import {
-  type BinaryEventBuffers,
-  EVENT_STRIDE,
-} from './schema'
+import { type BinaryEventBuffers, EVENT_STRIDE } from './schema'
 
 const EMPTY_OCCURRENCES = new Float32Array(0)
 
-/**
- * Convert the legacy `number[][][][]` event layout
- * (`[stimulus][channel][participant] → stride-2 [start, duration, ...]`)
- * into contiguous binary buffers. This is to events what
- * `jsonSegmentsToBinary` is to segments: the in-memory representation is
- * binary, the serialized/wire shape stays `number[][][][]`.
- */
-export function jsonEventsToBinary(
-  events: number[][][][]
-): BinaryEventBuffers {
-  const stimuliCount = events.length
-  const channelOffsets = new Uint32Array(stimuliCount + 1)
-
-  let totalChannels = 0
-  let maxParticipants = 0
-  let totalElements = 0
-  for (let s = 0; s < stimuliCount; s++) {
-    const channels = events[s] ?? []
-    channelOffsets[s] = totalChannels
-    totalChannels += channels.length
-    for (let c = 0; c < channels.length; c++) {
-      const participants = channels[c] ?? []
-      if (participants.length > maxParticipants) {
-        maxParticipants = participants.length
-      }
-      for (let p = 0; p < participants.length; p++) {
-        totalElements += participants[p]?.length ?? 0
-      }
-    }
-  }
-  channelOffsets[stimuliCount] = totalChannels
-
-  const occurrenceBuffer = new Float32Array(totalElements)
-  const indexTable = new Uint32Array(totalChannels * maxParticipants * 2)
-
-  let cursor = 0
-  for (let s = 0; s < stimuliCount; s++) {
-    const channels = events[s] ?? []
-    const channelBase = channelOffsets[s]
-    for (let c = 0; c < channels.length; c++) {
-      const participants = channels[c] ?? []
-      const globalChannel = channelBase + c
-      for (let p = 0; p < participants.length; p++) {
-        const buffer = participants[p] ?? []
-        const idx = (globalChannel * maxParticipants + p) * 2
-        indexTable[idx] = cursor
-        for (let i = 0; i < buffer.length; i++) {
-          occurrenceBuffer[cursor++] = buffer[i]
-        }
-        indexTable[idx + 1] = cursor
-      }
-    }
-  }
-
-  return {
-    occurrenceBuffer,
-    channelOffsets,
-    indexTable,
-    maxParticipants,
-    stimuliCount,
-  }
-}
+/** No occurrences on no rows. */
+const noBuffers = (): BinaryEventBuffers => ({
+  occurrenceBuffer: new Float32Array(0),
+  channelOffsets: new Uint32Array(1),
+  channelPart: new Uint32Array(0),
+  indexTable: new Uint32Array(0),
+  maxParticipants: 0,
+  stimuliCount: 0,
+})
 
 /**
- * Zero-allocation reader over binary event occurrences — the event
- * counterpart of {@link BinaryBufferReader}. Owned by the data engine
- * OUTSIDE Svelte runes, so hot loops (scarf event overlay) read raw numbers
- * without per-element proxy `get` traps. Rebuilt wholesale on event
- * mutation, exactly as `AoiGroupReader` rebuilds its group pool — events
- * change only on import, interval derivation, and channel deletion, never
- * inside a render loop.
+ * Zero-allocation reader over what counts of the event occurrences, by
+ * row: the binary form the engine resolves from its `EventStore` (newest
+ * entry per cell, and the derived cells) and keeps outside runes. Plots read
+ * items through the engine's `EventView`, which gathers rows and parts into
+ * items; this is what the view and the event library read. Rebuilt
+ * wholesale when events change (an import, its undo, an interval derived or
+ * taken away), never in a render loop.
  */
 export class EventBufferReader {
-  private occurrenceBuffer: Float32Array = EMPTY_OCCURRENCES
-  private channelOffsets: Uint32Array = new Uint32Array(1)
-  private indexTable: Uint32Array = new Uint32Array(0)
-  private maxParticipants = 0
-  private stimuliCount = 0
+  #buffers: BinaryEventBuffers = noBuffers()
 
-  #buffers: BinaryEventBuffers | null = null
-
-  constructor(buffers?: BinaryEventBuffers) {
-    if (buffers) this.adopt(buffers)
+  constructor(buffers: BinaryEventBuffers | null = null) {
+    if (buffers) this.#buffers = buffers
   }
 
-  /** Rebuild the binary form from the legacy `number[][][][]` layout. */
-  load(events: number[][][][]): void {
-    this.adopt(jsonEventsToBinary(events))
-  }
-
-  /** The buffers read; empty ones before any were given. */
   get buffers(): BinaryEventBuffers {
-    return (this.#buffers ??= jsonEventsToBinary([]))
+    return this.#buffers
   }
 
   adopt(buffers: BinaryEventBuffers): void {
     this.#buffers = buffers
-    this.occurrenceBuffer = buffers.occurrenceBuffer
-    this.channelOffsets = buffers.channelOffsets
-    this.indexTable = buffers.indexTable
-    this.maxParticipants = buffers.maxParticipants
-    this.stimuliCount = buffers.stimuliCount
   }
 
-  /** Number of channels stored for a stimulus. */
-  getChannelCount(stimulusId: number): number {
-    if (stimulusId < 0 || stimulusId >= this.stimuliCount) return 0
-    return (
-      this.channelOffsets[stimulusId + 1] - this.channelOffsets[stimulusId]
-    )
+  get stimuliCount(): number {
+    return this.#buffers.stimuliCount
   }
 
-  /**
-   * Direct subarray view of one cell's stride-2 occurrences
-   * `[start, duration, ...]`. Zero allocations — a window into the shared
-   * buffer. Returns an empty view when the cell has no occurrences or the
-   * indices are out of range.
-   */
-  getOccurrences(
-    stimulusId: number,
-    channelId: number,
-    participantId: number
-  ): Float32Array {
-    if (stimulusId < 0 || stimulusId >= this.stimuliCount) {
-      return EMPTY_OCCURRENCES
-    }
-    if (participantId < 0 || participantId >= this.maxParticipants) {
-      return EMPTY_OCCURRENCES
-    }
-    const channelBase = this.channelOffsets[stimulusId]
-    const channelEnd = this.channelOffsets[stimulusId + 1]
-    const globalChannel = channelBase + channelId
-    if (channelId < 0 || globalChannel >= channelEnd) return EMPTY_OCCURRENCES
-
-    const idx = (globalChannel * this.maxParticipants + participantId) * 2
-    const start = this.indexTable[idx]
-    const end = this.indexTable[idx + 1]
-    if (end <= start) return EMPTY_OCCURRENCES
-    return this.occurrenceBuffer.subarray(start, end)
+  get participantCount(): number {
+    return this.#buffers.maxParticipants
   }
 
-  /** Total occurrences for one (stimulus, channel) across all participants. */
-  getChannelOccurrenceCount(stimulusId: number, channelId: number): number {
+  /** Channels stored for a stimulus row. */
+  channelCount(stimulus: number): number {
+    const b = this.#buffers
+    return stimulus < 0 || stimulus >= b.stimuliCount ? 0 : b.channelOffsets[stimulus + 1] - b.channelOffsets[stimulus]
+  }
+
+  /** The channel part of a stimulus row's channel `c`. */
+  channelPart(stimulus: number, c: number): number {
+    return this.#buffers.channelPart[this.#buffers.channelOffsets[stimulus] + c]
+  }
+
+  /** The stimulus row's channel holding `part`, or -1. */
+  channelOf(stimulus: number, part: number): number {
+    const n = this.channelCount(stimulus)
+    for (let c = 0; c < n; c++) if (this.channelPart(stimulus, c) === part) return c
+    return -1
+  }
+
+  /** A view of one cell's stride-2 occurrences; empty out of range. */
+  occurrences(stimulus: number, c: number, participant: number): Float32Array {
+    const b = this.#buffers
+    if (participant < 0 || participant >= b.maxParticipants || c < 0 || c >= this.channelCount(stimulus)) return EMPTY_OCCURRENCES
+    const at = ((b.channelOffsets[stimulus] + c) * b.maxParticipants + participant) * 2
+    const start = b.indexTable[at]
+    const end = b.indexTable[at + 1]
+    return end > start ? b.occurrenceBuffer.subarray(start, end) : EMPTY_OCCURRENCES
+  }
+
+  /** Occurrences of `part` on every stimulus and participant. */
+  partOccurrenceCount(part: number): number {
+    const b = this.#buffers
     let total = 0
-    for (let p = 0; p < this.maxParticipants; p++) {
-      total += this.getOccurrences(stimulusId, channelId, p).length / EVENT_STRIDE
+    for (let g = 0; g < b.channelPart.length; g++) {
+      if (b.channelPart[g] !== part) continue
+      for (let p = 0; p < b.maxParticipants; p++) {
+        const at = (g * b.maxParticipants + p) * 2
+        total += (b.indexTable[at + 1] - b.indexTable[at]) / EVENT_STRIDE
+      }
     }
     return total
   }
 
-  /** Earliest occurrence start for one (stimulus, channel), or Infinity. */
-  getChannelFirstOnset(stimulusId: number, channelId: number): number {
-    let onset = Infinity
-    for (let p = 0; p < this.maxParticipants; p++) {
-      const buf = this.getOccurrences(stimulusId, channelId, p)
-      for (let i = 0; i < buf.length; i += EVENT_STRIDE) {
-        if (buf[i] < onset) onset = buf[i]
-      }
-    }
-    return onset
-  }
-
-  /** True if a stimulus has any occurrence in any channel/participant. */
-  hasEventsForStimulus(stimulusId: number): boolean {
-    const count = this.getChannelCount(stimulusId)
-    for (let c = 0; c < count; c++) {
-      for (let p = 0; p < this.maxParticipants; p++) {
-        if (this.getOccurrences(stimulusId, c, p).length > 0) return true
-      }
-    }
-    return false
-  }
-
-  /** Per-stimulus event-presence flags (drives `eventsPerStimulus`). */
-  presencePerStimulus(): boolean[] {
-    const out = new Array<boolean>(this.stimuliCount)
-    for (let s = 0; s < this.stimuliCount; s++) {
-      out[s] = this.hasEventsForStimulus(s)
-    }
-    return out
-  }
-
-  /** True if any stimulus has any occurrence (drives `capabilities.event`). */
+  /** True if any stimulus has any occurrence. */
   hasAnyEvents(): boolean {
-    for (let s = 0; s < this.stimuliCount; s++) {
-      if (this.hasEventsForStimulus(s)) return true
-    }
-    return false
+    return this.#buffers.occurrenceBuffer.length > 0
   }
 
-  /**
-   * Reconstruct one stimulus's `number[][][]` (channel × participant ×
-   * stride-2 buffer). Cold-path helper for command inverses, interval
-   * derivation, and channel-removal payloads that still operate on the
-   * legacy nested shape.
-   */
-  getStimulusJson(stimulusId: number): number[][][] {
-    const channelCount = this.getChannelCount(stimulusId)
-    const out: number[][][] = new Array(channelCount)
-    for (let c = 0; c < channelCount; c++) {
-      const channel: number[][] = new Array(this.maxParticipants)
-      for (let p = 0; p < this.maxParticipants; p++) {
-        channel[p] = Array.from(this.getOccurrences(stimulusId, c, p))
-      }
-      out[c] = channel
-    }
-    return out
-  }
-
-  /** Reconstruct the full `number[][][][]` (export / serialization). */
-  toJson(): number[][][][] {
-    const out: number[][][][] = new Array(this.stimuliCount)
-    for (let s = 0; s < this.stimuliCount; s++) {
-      out[s] = this.getStimulusJson(s)
+  /** One stimulus row, nested: per channel `[part, buffer per participant row]`. */
+  stimulusJson(stimulus: number): [number, number[][]][] {
+    const out: [number, number[][]][] = []
+    for (let c = 0; c < this.channelCount(stimulus); c++) {
+      const buffers: number[][] = []
+      for (let p = 0; p < this.#buffers.maxParticipants; p++) buffers.push(Array.from(this.occurrences(stimulus, c, p)))
+      out.push([this.channelPart(stimulus, c), buffers])
     }
     return out
   }
 }
-
-/** The nested `[stimulus][channel][participant] → [start, duration, ...]` form a file stores. */
-export const binaryEventsToJson = (buffers: BinaryEventBuffers): number[][][][] =>
-  new EventBufferReader(buffers).toJson()
-
-/** No occurrences, for `stimuli` stimuli without channels. */
-export const emptyEventBuffers = (stimuli = 0): BinaryEventBuffers =>
-  jsonEventsToBinary(Array.from({ length: stimuli }, () => []))

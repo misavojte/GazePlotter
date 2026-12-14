@@ -8,11 +8,11 @@ const provenance: MetricProvenance = {
   projection: { kind: 'identity-aoi-vector' },
 }
 
-const slots = { totalSlots: 3, noAoiSlot: 2, anyFixationSlot: 1 }
+const slots = { totalSlots: 4, noAoiSlot: 1, outsideSlot: 2, anyFixationSlot: 3, entries: [1] }
 
 const scalar:                  MetricResult = { shape: 'scalar', metricId: 'm', unit: 'ms', value: 42, isFinite: true, provenance }
 const aoiVector:               MetricResult = { shape: 'aoi-vector', metricId: 'm', unit: 'ms', values: [1, 2, 3], slots, provenance }
-const aoiPairMatrix:           MetricResult = { shape: 'aoi-pair-matrix', metricId: 'm', unit: 'count', matrix: [0, 1, 2, 3], size: 2, provenance }
+const aoiPairMatrix:           MetricResult = { shape: 'aoi-pair-matrix', metricId: 'm', unit: 'count', matrix: [0, 1, 2, 3, 4, 5, 6, 7, 8], size: 3, slots, provenance }
 const participantPairMatrix:   MetricResult = { shape: 'participant-pair-matrix', metricId: 'm', unit: '%', matrix: [0, 0.5, 0.5, 0], size: 2, participantIds: [1, 2], provenance }
 const scalarTimeseries:        MetricResult = { shape: 'scalar-timeseries', metricId: 'm', unit: 'ms', values: [1, 2], timeline: [0, 100], provenance }
 const aoiVectorTimeseries:     MetricResult = { shape: 'aoi-vector-timeseries', metricId: 'm', unit: 'ms', vectors: [[1, 2], [3, 4]], timeline: [0, 100], slots, provenance }
@@ -30,11 +30,12 @@ describe('asShape: happy path', () => {
     expect(r!.values).toEqual([1, 2, 3])
     expect(r!.slots).toEqual(slots)
   })
-  it('aoi-pair-matrix preserves matrix and size', () => {
+  it('aoi-pair-matrix preserves matrix, size and slots', () => {
     const r = asShape(aoiPairMatrix, 'aoi-pair-matrix')
     expect(r).not.toBeNull()
-    expect(r!.matrix).toEqual([0, 1, 2, 3])
-    expect(r!.size).toBe(2)
+    expect(r!.matrix).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    expect(r!.size).toBe(3)
+    expect(r!.slots).toEqual(slots)
   })
   it('participant-pair-matrix preserves matrix and participantIds', () => {
     const r = asShape(participantPairMatrix, 'participant-pair-matrix')

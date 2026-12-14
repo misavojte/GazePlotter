@@ -1,5 +1,6 @@
 import { GRIDLINE_PRIMARY, GRIDLINE_SECONDARY, FONT_PRIMARY, PLOT_AXIS_TITLE_GAP, PLOT_TICK_LABEL_GAP, SCALE_TEXT_COLOR } from './const'
 import { indexStride } from './ticks'
+import { withQualifiers } from './labels'
 import {
   estimateTextWidth,
   truncateTextToPixelWidth,
@@ -137,8 +138,8 @@ export function drawXAxisLabel(
 
 /**
  * Draws the main Y-axis label (rotated 90°, outside the left edge of the plot).
- * Wraps to the plot height (≤ {@link MAX_AXIS_TITLE_LINES} lines); extra lines
- * stack outward (away from the plot) so they fall within the reserved gutter.
+ * Wraps to the plot height (≤ {@link MAX_AXIS_TITLE_LINES} lines), stacked by
+ * {@link fillRotatedTitleLines} within the reserved gutter.
  */
 export function drawYAxisMainLabel(
   ctx: CanvasRenderingContext2D,
@@ -160,20 +161,42 @@ export function drawYAxisMainLabel(
   ctx.textBaseline = 'bottom'
   ctx.fillStyle = config.color
 
-  // After the −90° rotation, local −y points away from the plot (leftward), so
-  // each extra wrapped line sits further into the gutter at −i·lineHeight.
   const lines = wrapTextToWidth(label, Math.floor(plotAreaHeight), config.fontSize, config.fontFamily, MAX_AXIS_TITLE_LINES)
-  const lineHeight = axisTitleLineHeight(config.fontSize)
-  for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], 0, -i * lineHeight)
-  }
+  fillRotatedTitleLines(ctx, lines, axisTitleLineHeight(config.fontSize))
   ctx.restore()
 }
+
+/**
+ * Stacks a wrapped title in a context already rotated by -90 degrees (text reads
+ * bottom to top), anchored at local y = 0 next to the plot. Local -y points away
+ * from the plot and the lines read left to right on screen, so the first line
+ * goes farthest out and the last line sits at the anchor. Every rotated left
+ * title stacks through here.
+ */
+export function fillRotatedTitleLines(
+  ctx: Pick<CanvasRenderingContext2D, 'fillText'>,
+  lines: readonly string[],
+  lineHeight: number
+): void {
+  const last = lines.length - 1
+  for (let i = 0; i <= last; i++) {
+    ctx.fillText(lines[i], 0, (i - last) * lineHeight)
+  }
+}
+
+/** The canvas members an axis text draw uses. */
+export type AxisTextContext = Pick<
+  CanvasRenderingContext2D,
+  'save' | 'restore' | 'translate' | 'rotate' | 'fillText' | 'font' | 'fillStyle' | 'textAlign' | 'textBaseline'
+>
 
 /** Gap (px) from the plot's left edge to the right-aligned index tick labels. */
 const INDEX_AXIS_TICK_GAP = 8
 
-/** Distance (px) from the plot's left edge to the centre of the rotated two-line index title. */
+/** The participant-index axis title, in the one label grammar. */
+const PARTICIPANT_INDEX_TITLE = withQualifiers('Participants', 'order indices')
+
+/** Distance (px) from the plot's left edge to the centre of the rotated index title (two lines at most). */
 function indexAxisTitleOffset(count: number, config: AxisConfig = AXIS_CONFIG): number {
   const widest = estimateTextWidth(String(Math.max(0, count - 1)), config.fontSize, config.fontFamily)
   return INDEX_AXIS_TICK_GAP + Math.ceil(widest) + PLOT_AXIS_TITLE_GAP + axisTitleLineHeight(config.fontSize)
@@ -185,12 +208,12 @@ export const participantIndexAxisWidth = (count: number): number =>
 
 /**
  * Rotated participant-index Y axis for compact participant-row plots (scarf,
- * evolving-metrics heatmap): a two-line "Participants / [order indices]" title
- * in the left gutter plus index labels every {@link indexStride} rows (the
+ * evolving-metrics heatmap): a "Participants (order indices)" title, on two
+ * lines (before the qualifier) where the rows are too short for one, in the left gutter plus index labels every {@link indexStride} rows (the
  * same rule as every axis), with the last index always shown.
  */
 export function drawParticipantIndexAxis(
-  ctx: CanvasRenderingContext2D,
+  ctx: AxisTextContext,
   count: number,
   plotLeft: number,
   plotTop: number,
@@ -207,8 +230,13 @@ export function drawParticipantIndexAxis(
   ctx.translate(plotLeft - indexAxisTitleOffset(count, config), plotTop + (count * rowPitch) / 2)
   ctx.rotate(-Math.PI / 2)
   const lineHeight = axisTitleLineHeight(config.fontSize)
-  ctx.fillText('Participants', 0, -lineHeight / 2)
-  ctx.fillText('[order indices]', 0, lineHeight / 2)
+  // One line where the rows are tall enough, else broken before the qualifier, never inside it nor cut (a short plot lets it run past the rows).
+  const split = PARTICIPANT_INDEX_TITLE.indexOf(' (')
+  const lines =
+    estimateTextWidth(PARTICIPANT_INDEX_TITLE, config.fontSize, config.fontFamily) <= count * rowPitch
+      ? [PARTICIPANT_INDEX_TITLE]
+      : [PARTICIPANT_INDEX_TITLE.slice(0, split), PARTICIPANT_INDEX_TITLE.slice(split + 1)]
+  lines.forEach((line, i) => ctx.fillText(line, 0, (i - (lines.length - 1) / 2) * lineHeight))
   ctx.restore()
 
   ctx.textAlign = 'right'

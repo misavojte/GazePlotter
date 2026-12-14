@@ -1,8 +1,10 @@
-import { getNumberOfFixations, getParticipant, getParticipantsIds, getStimuliInSelection } from '$lib/data/engine'
+import { getNumberOfFixations, getParticipant, getParticipantsIds } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
 import type { DistributionAxis, DistributionSlot } from './types'
-import { resolveWindows } from '$lib/data/engine/timeWindow'
+import { highlightRef, type HighlightKind } from '$lib/data/highlightRef'
+import { resolveRanges, spansAt, type LeftOut } from '$lib/data/engine/timeRange'
+import { columnRanges, comparisonColumns, type ColumnSettings } from '$lib/plots/shared/columns'
 import { timeRangeOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 /**
@@ -21,55 +23,60 @@ export function distributionParticipants(
     }
 ): Pick<DistributionAxis, 'scopes' | 'participantNames' | 'leftOut'> {
   // Each participant's own window: an event range differs per trial.
-  const { participantIds, windows, leftOut } = resolveWindows(
+  const windows = resolveRanges(
     engine,
     settings.stimulusId,
     getParticipantsIds(engine, settings, settings.stimulusId),
     timeRangeOf(settings)
   )
+  const { participantIds, leftOut } = windows
   return {
     scopes: participantIds.map((participantId, i) => ({
       engine,
       stimulusId: settings.stimulusId,
       participantId,
-      ...windows[i],
+      spans: spansAt(windows, i),
       aoiSelectionId: settings.aoiSelectionId,
     })),
-    participantNames: participantIds.map(id => getParticipant(engine, id).displayedName),
+    participantNames: participantIds.map(id => getParticipant(engine, id).name),
     ...(leftOut ? { leftOut } : {}),
   }
 }
 
 /**
- * The axis whose slots are stimuli: the stimuli of the plot's selection, each
- * with the participants recorded on it. One with no fixation on a stimulus was
- * not shown it, and has no value there rather than a zero.
+ * The axis whose slots are columns (`comparisonColumns`): the stimuli of the
+ * plot's selection over the plot's time range, or lasting events of one stimulus. Each
+ * slot has the participants recorded on its stimulus whose window is defined
+ * there. One with no fixation on a stimulus was not shown it, and has no
+ * value there rather than a zero.
  */
-export function stimulusAxis(
-  engine: DataEngine,
-  settings: ParticipantScope & { stimulusSelectionId?: number },
-  color: string
-): DistributionAxis {
-  const stimuli = getStimuliInSelection(engine, settings.stimulusSelectionId)
-  const slotScopes = stimuli.map(stimulus => {
-    const ids = getParticipantsIds(engine, settings, stimulus.id).filter(
-      id => getNumberOfFixations(engine, stimulus.id, id) > 0
-    )
+export function columnAxis(engine: DataEngine, settings: ParticipantScope & ColumnSettings, color: string): DistributionAxis {
+  const columns = comparisonColumns(engine, settings)
+  let leftOut: LeftOut | undefined
+  const slotScopes = columns.map(column => {
+    const { stimulusId } = column
+    const ids = getParticipantsIds(engine, settings, stimulusId).filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
+    const windows = columnRanges(engine, column, ids)
+    if (windows.leftOut)
+      leftOut = { count: (leftOut?.count ?? 0) + windows.leftOut.count, reason: leftOut?.reason ?? windows.leftOut.reason }
     return {
-      scopes: ids.map(participantId => ({ engine, stimulusId: stimulus.id, participantId })),
-      participantNames: ids.map(id => getParticipant(engine, id).displayedName),
+      scopes: windows.participantIds.map((participantId, i) => ({ engine, stimulusId, participantId, spans: spansAt(windows, i) })),
+      participantNames: windows.participantIds.map(id => getParticipant(engine, id).name),
+      ...(windows.leftOut ? { leftOut: windows.leftOut } : {}),
     }
   })
   return {
-    slots: stimuli.map((stimulus, slot) => ({ slot, id: String(stimulus.id), label: stimulus.displayedName, color })),
+    slots: columns.map((column, slot) => ({ slot, label: column.label, color, ...(column.highlight === undefined ? {} : { id: column.highlight }) })),
     scopes: slotScopes.flatMap(s => s.scopes),
     participantNames: slotScopes.flatMap(s => s.participantNames),
     slotScopes,
+    ...(leftOut ? { leftOut } : {}),
   }
 }
 
-/** One slot per entity, labelled with its displayed name and highlighted by its id. */
+/** One slot per entity of `kind`, labelled with its displayed name and highlighted by its ref. */
 export const entitySlots = (
-  entities: readonly { slot: number; id: number; displayedName: string; color: string }[]
+  kind: HighlightKind,
+  entities: readonly { slot: number; id: number; name: string; color: string }[]
 ): DistributionSlot[] =>
-  entities.map(e => ({ slot: e.slot, id: String(e.id), label: e.displayedName, color: e.color }))
+  entities.map(e => ({ slot: e.slot, id: highlightRef(kind, e.id), label: e.name, color: e.color }))

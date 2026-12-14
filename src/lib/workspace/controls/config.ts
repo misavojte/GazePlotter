@@ -20,6 +20,8 @@ export interface ControlAction {
   label: string
   /** Muted second line in the menu. */
   detail?: string
+  /** Muted text at the row's end: its shortcut. */
+  aside?: string
   run?: () => void
   /** When present, this action is a submenu parent: it carries no `run`, and
    *  its children render as a nested menu. */
@@ -80,8 +82,8 @@ const controlIcons = {
 export function createToolControls(
   options: CreateToolControlsOptions
 ): ControlConfig[] {
-  const undoLabel = options.undoLabel ?? 'Nothing to undo'
-  const redoLabel = options.redoLabel ?? 'Nothing to redo'
+  const undoLabel = options.undoLabel ?? (options.canUndo ? 'Undo' : 'Nothing to undo')
+  const redoLabel = options.redoLabel ?? (options.canRedo ? 'Redo' : 'Nothing to redo')
 
   return [
     {
@@ -154,6 +156,7 @@ export function toMenuItem(action: ControlAction): MenuItem {
   return {
     label: action.label,
     detail: action.detail,
+    aside: action.aside,
     thumbnail: action.thumbnail,
     keywords: action.keywords,
     disabled: action.disabled,

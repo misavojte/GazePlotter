@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { plotRegistry } from '../src/lib/plots/registry'
 import { makeTestEngine } from './helpers/testEngine'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
 
 const def = plotRegistry.stimulusComparison
 const any = { kind: 'pick-any-fixation' as const }
@@ -25,20 +26,20 @@ const engine = () =>
 const settings = (over: Record<string, unknown> = {}) => ({ ...def.getDefaultSettings(), metricInstanceIds: ['count'], ...over })
 
 describe('stimulus comparison', () => {
-  it('is registered beside its siblings, with stimuli where they have one stimulus', () => {
+  it('is registered beside its siblings, with stimuli and their time range where they have one stimulus', () => {
     expect(def.name).toBe('Stimulus Comparison')
     expect(def.group).toBe('metric')
     expect(def.consumesMetrics).toMatchObject({ outputShape: 'scalar', crossParticipant: 'distribution' })
     expect(def.paneSections.map(s => (typeof s === 'string' ? s : s.key))).toEqual([
-      'participants',
       'stimuli',
+      'timelineRange',
+      'participants',
       'metric',
       'stimulusComparison:visualization',
     ])
     const defaults = def.getDefaultSettings()
-    expect(defaults).toMatchObject({ orderBy: 'stimulus', statisticalOverlay: 'meanCi95' })
+    expect(defaults).toMatchObject({ orderBy: 'stimulus', statisticalOverlay: 'meanCi95', columns: 'stimuli', timelineStart: 0 })
     expect(defaults).not.toHaveProperty('stimulusId')
-    expect(defaults).not.toHaveProperty('timelineStart')
   })
 
   it('draws one distribution per stimulus, a dot per participant recorded on it', () => {
@@ -59,7 +60,7 @@ describe('stimulus comparison', () => {
     // Nobody of the selection on any stimulus: the placeholder, not an empty frame.
     const nobody = makeTestEngine([[[], []]], { participants: [['P0', 'P0'], ['P1', 'P1']], metricInstances: INSTANCES })
     expect(def.collect(nobody, settings()).noParticipants).toBe(true)
-    expect(def.collect(engine(), settings({ metricInstanceIds: ['perAoi'] })).noMetric).toBe(true)
-    expect(def.collect(engine(), settings({ metricInstanceIds: [] })).noMetric).toBe(true)
+    expect(def.collect(engine(), settings({ metricInstanceIds: ['perAoi'] })).refusal).toBe(METRIC_MISSING_MESSAGE)
+    expect(def.collect(engine(), settings({ metricInstanceIds: [] })).refusal).toBe(METRIC_MISSING_MESSAGE)
   })
 })

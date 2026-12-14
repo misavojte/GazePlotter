@@ -26,8 +26,8 @@ function inst(baseId: string, params: Record<string, unknown>): MetricInstance {
 
 describe('paramToLabel (single readout rule)', () => {
   const mode = enumParam('mode', 'Count mode', 'fixation', [
-    { value: 'fixation', label: 'Fixation pairs' },
-    { value: 'visit', label: 'Visit changes' },
+    { value: 'fixation', label: 'Fixation pairs', help: '' },
+    { value: 'visit', label: 'Visit changes', help: '' },
   ])
 
   it('enum → the selected option label (always)', () => {
@@ -86,6 +86,16 @@ describe('formatParamReadout (full — same in selector and on plots)', () => {
       .toEqual([])
     expect(formatParamReadout(inst('scanpathNeedlemanWunschSimilarity', { collapsed: true })))
       .toEqual(['collapsed'])
+  })
+  it('Fixations in no AOI: a default prints nothing, a non-default its qualifier', () => {
+    expect(formatParamReadout(inst('transitionCount', { mode: 'fixation' }))).toEqual(['Fixation pairs'])
+    expect(formatParamReadout(inst('transitionCount', { mode: 'fixation', no_aoi: 'skip' }))).toEqual(['Fixation pairs', 'Fixations in no AOI skipped'])
+    expect(formatParamReadout(inst('transitionCount', { mode: 'fixation', no_aoi: 'skip_outside' }))).toEqual(['Fixation pairs', 'Outside the stimulus skipped'])
+    expect(formatParamReadout(inst('rqaRec', {}))).toEqual([])
+    expect(formatParamReadout(inst('rqaRec', { no_aoi: 'keep' }))).toEqual(['Fixations in no AOI kept'])
+    expect(formatParamReadout(inst('scanpathLevenshteinSimilarity', { collapsed: false, no_aoi: 'skip_outside' }))).toEqual([])
+    expect(formatParamReadout(inst('scanpathLevenshteinSimilarity', { collapsed: false, no_aoi: 'keep' }))).toEqual(['Fixations in no AOI kept'])
+    expect(formatParamReadout(inst('transitionSimilarity', { mode: 'visit', no_aoi: 'skip' }))).toEqual(['Visit changes', 'Fixations in no AOI skipped'])
   })
   it('stays purely params — the reduction is composed separately', () => {
     // formatParamReadout never carries the reduction; that keeps it composable.
@@ -252,7 +262,7 @@ describe('projection readout: the slice and the window are separable', () => {
 
   it("'full' states both; 'leaf' drops only the window", () => {
     expect(buildMetricLabel(windowedPick('Logo'), { projection: 'full' }))
-      .toBe('Fixation duration / ms (mean; AOI "Logo"; 1000 ms window, 100 ms step)')
+      .toBe('Fixation duration / ms (mean; AOI "Logo"; 1000 ms bins, 100 ms step)')
     expect(buildMetricLabel(windowedPick('Logo'), { projection: 'leaf' }))
       .toBe('Fixation duration / ms (mean; AOI "Logo")')
   })

@@ -15,6 +15,7 @@ export const evolvingMetricsDefinition = definePlot<
   keywords: 'moving window over time',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participants',
     'metric',
     {
@@ -31,7 +32,6 @@ export const evolvingMetricsDefinition = definePlot<
             { label: 'Overlay', value: 'overlay', detail: 'One line per participant over time' },
           ],
           default: 'heatmap',
-          summary: true,
         },
         {
           kind: 'colorScale',
@@ -41,7 +41,6 @@ export const evolvingMetricsDefinition = definePlot<
         },
       ],
     },
-    'timelineRange',
     'aoi',
   ],
   view: {
@@ -59,7 +58,7 @@ export const evolvingMetricsDefinition = definePlot<
     timelineStart: 0,
     timelineEnd: 0,
   }),
-  requireCapabilities: ['segmented'],
+  requires: ['eyeMovements'],
   consumesMetrics: {
     outputShape: 'scalar',
     windowing: 'required',

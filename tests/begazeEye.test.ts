@@ -7,9 +7,10 @@ import { describe, expect, it } from 'vitest'
 import { IngestJob } from '$lib/data/ingest/kernel/job'
 import { streamSource } from '$lib/data/ingest/kernel/source'
 import { FORMAT_REGISTRY } from '$lib/data/ingest/formats/registry'
-import { BinaryBufferReader } from '$lib/data/binary'
+import { TestRows } from './helpers/evidenceFixtures'
 import { BeGazeRowParser, hasBothEyes } from '$lib/data/ingest/formats/lib/rows/BeGazeRowParser'
 import { createAdapterHarness } from './helpers/ingestAdapterHarness'
+import type { EventContribution } from '$lib/data/ingest/kernel/sink'
 
 const HEADER = [
   'Stimulus',
@@ -38,6 +39,10 @@ const ROWS = [
   'Map_A\tP1\tLeft Click\t-\t350\t-\t-\t-\t-',
 ]
 
+
+/** A row without length (BeGaze writes `-` for its end) is a point event in a channel named by its category. */
+const CLICK: EventContribution = { stimulus: 'Map_A', participant: 'P1', channel: 'Left Click', start: 350, duration: 0 }
+
 const file = (rows: string[], header = HEADER) => [header.join('\t'), ...rows].join('\n')
 const rightOnly = ROWS.filter(row => !row.includes('\tLeft\t'))
 
@@ -65,10 +70,12 @@ describe('BeGaze eye question: the chosen eye is read', () => {
     const sut = new BeGazeRowParser(HEADER, '\t', 'utf-8', eye, 'data.txt')
     const warnings: string[] = []
     sut.onWarning = message => warnings.push(message)
+    const events: EventContribution[] = []
+    sut.onEvent = event => events.push(event)
     const { outputs, processRow } = createAdapterHarness(sut)
     for (const row of rows) processRow(row)
     sut.finalize()
-    return { segments: outputs.map(o => [o.start, o.end, o.spatial ?? null]), warnings }
+    return { segments: outputs.map(o => [o.start, o.end, o.spatial ?? null]), warnings, events }
   }
 
   // Each answer, with what it keeps and what it reports.
@@ -99,10 +106,11 @@ describe('BeGaze eye question: the chosen eye is read', () => {
       const result = read(eye)
       expect(result.segments).toEqual(segments)
       expect(result.warnings).toEqual([warning])
+      expect(result.events).toEqual([CLICK])
     })
   }
 
-  it('reads a one-eye file without a report', () => {
+  it('reads a one-eye file without an eye report', () => {
     expect(read(null, rightOnly).warnings).toEqual([])
   })
 
@@ -110,6 +118,30 @@ describe('BeGaze eye question: the chosen eye is read', () => {
     expect(read(null).warnings).toEqual([
       'data.txt: both eyes are in the file, but its first rows hold only one, so no eye was asked for and both were read: where the eyes differ, a fixation is counted twice.',
     ])
+  })
+})
+
+describe('BeGaze rows with times that are not numbers', () => {
+  // A spreadsheet saved the export and read small decimals as dates (Czech: 3.IX is 3 September).
+  const damaged = [
+    'Map_A\tP1\tFixation\tRight\t3.IX\t100\t-\t10\t20',
+    'Map_A\tP1\tFixation\tLeft\t3.IX\t100\t-\t10\t20',
+    'Map_A\tP1\tSaccade\tRight\t100\t4.IX\t-\t-\t-',
+    'Map_A\tP1\tFixation\tRight\t150\t300\t-\t30\t40',
+    'Map_A\tP1\tFixation\tLeft\t150\t300\t-\t30\t40',
+  ]
+
+  it('skips them, guesses nothing, and reports them for the eye read', () => {
+    const sut = new BeGazeRowParser(HEADER, '\t', 'utf-8', 'right', 'data.txt')
+    const warnings: string[] = []
+    sut.onWarning = message => warnings.push(message)
+    const { outputs, processRow } = createAdapterHarness(sut)
+    for (const row of damaged) processRow(row)
+    sut.finalize()
+    expect(outputs.map(o => [o.start, o.end])).toEqual([[150, 300]])
+    expect(warnings[0]).toBe(
+      'data.txt: 2 rows not read (1 Fixation, 1 Saccade): a start or end time is not a number, such as "3.IX". A spreadsheet may have turned decimals into dates; export the file from BeGaze again.'
+    )
   })
 })
 
@@ -124,7 +156,7 @@ describe('BeGaze eye question: one answer per upload', () => {
           asked.push(id)
           return answer
         },
-        reportBytes: () => {},
+        reportBytes: () => {}, skipBytes: () => {},
       }
     )
     let result = null
@@ -158,7 +190,7 @@ describe('BeGaze eye question: one answer per upload', () => {
     expect(result.kind).toBe('dataset')
     if (result.kind !== 'dataset') return
     expect(result.settings.userInputSetting).toBe('begaze-eye=right')
-    const reader = new BinaryBufferReader(result.data.segments)
+    const reader = new TestRows(result.data)
     for (const p of [0, 1]) {
       const fixations: number[][] = []
       reader.forEachSegment(0, p, i => {

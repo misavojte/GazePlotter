@@ -1,4 +1,4 @@
-import { buildMetricLabel } from '$lib/plots/shared'
+import { buildMetricLabel, leftOutQualifier, type Sample } from '$lib/plots/shared'
 import { rangeQualifierOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { MetricInstance } from '$lib/metrics'
 
@@ -14,23 +14,26 @@ export const TRANSITION_MATRIX_DEFAULTS = {
  * and the plot-level facts trail as mid-dot qualifiers — never brackets or
  * parentheticals, and always derived so a rename can't drop them.
  *
- *   - `"No-AOI excluded"` discloses that the No-AOI (Outside) row/column is
- *     hidden: for normalised metrics the visible rows then exclude that mass
- *     and may not sum to 100%.
+ *   - `"AOIs only"` discloses that "AOIs only" hid the No AOI and Outside the
+ *     stimulus rows and columns the result carries: for normalised metrics
+ *     the visible rows then exclude that mass and may not sum to 100%.
  *   - the time-range qualifier signals a sub-stimulus extent — the matrix has
- *     no time axis, so the range would otherwise be invisible.
+ *     no time axis, so the range would otherwise be invisible; beside it, the
+ *     N the range left (`N = 28 of 30`) when it left participants out.
  */
 export function getLegendTitle(
   instance: MetricInstance | null | undefined,
-  hideNoAoi = false,
-  range: TimelineRangeSettings = {}
+  hidEntries = false,
+  range: TimelineRangeSettings = {},
+  sample?: Sample
 ): string {
   return buildMetricLabel(instance, {
     fallback: 'Transition value',
     projection: 'full',
     extra: [
-      hideNoAoi && 'No-AOI excluded',
+      hidEntries && 'AOIs only',
       rangeQualifierOf(range),
+      sample && leftOutQualifier([sample]),
     ],
   })
 }

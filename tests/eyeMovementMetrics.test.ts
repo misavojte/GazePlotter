@@ -1,3 +1,4 @@
+import { joinPatch } from '../src/lib/data/parts/library'
 /**
  * Eye-movement metrics: the category-vector shape (`scanSource: 'categories'`)
  * and the fixation-gap metric.
@@ -13,7 +14,7 @@
  * table changes under an unchanged reader.
  */
 import { describe, it, expect } from 'vitest'
-import { ALL_CAPS, makeTestEngine, testInstance } from './helpers/testEngine'
+import { ALL_BITS, makeTestEngine, testInstance } from './helpers/testEngine'
 import {
   getMetric,
   metricIsCreatableInContract,
@@ -26,7 +27,17 @@ import {
 } from '../src/lib/metrics'
 import { getRecipe } from '../src/lib/metrics/core/defineMetric'
 import { recipeSupports } from '../src/lib/metrics/core/validation'
-import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { EventStore } from '../src/lib/data/events/store'
+import { trackOf } from '../src/lib/data/aois/outlines'
+import { makeDataType } from './helpers/dataTypeFixtures'
+import { tableOfNames, tableOfRows } from './helpers/libraryTables'
+import { aoisFromRows } from './helpers/aoiTable'
+import { evidenceOf } from './helpers/evidenceFixtures'
+import { box, key } from './helpers/outlines'
+import { mediaTable } from './helpers/media'
+import { span } from './helpers/testEngine'
+import { wholeRecording } from '../src/lib/data/engine/timeRange'
 const STIM = 1
 
 const CATEGORIES = [
@@ -77,14 +88,14 @@ function windowedPickInst(id: string, baseId: string, categoryName: string): Met
   }, { id })
 }
 
-function vectorValues(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): number[] {
-  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, ...scope })
+function vectorValues(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): readonly number[] {
+  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
   if (r.shape !== 'category-vector') throw new Error(`unexpected shape ${r.shape}`)
   return r.values
 }
 
 function scalarValue(engine: DataEngine, inst: MetricInstance, scope: Partial<Scope> = {}): number {
-  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, ...scope })
+  const r = query(inst, { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
   if (r.shape !== 'scalar') throw new Error(`unexpected shape ${r.shape}`)
   return r.value
 }
@@ -94,7 +105,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     const engine = createEngine()
     const fc = query(
       { id: 'fc', baseId: 'fixationCount', params: {}, label: '', projection: { kind: 'identity-aoi-vector' } },
-      { engine: engine, stimulusId: STIM, participantId: 0 },
+      { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() },
     )
     if (fc.shape !== 'aoi-vector') throw new Error('unexpected shape')
     const anyFixationTotal = fc.values[fc.slots.anyFixationSlot]
@@ -138,7 +149,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
       kind: 'windowed',
       window: { windowSize: 200, stepSize: 200 },
       inner: { kind: 'pick-category', categoryName: 'Fixation', statistic: 'max' },
-    }, { id: 'wm' }), { engine: engine, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400 })
+    }, { id: 'wm' }), { engine: engine, stimulusId: STIM, participantId: 0, spans: span(0, 400) })
     if (wmax.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     expect(wmax.values).toEqual([100, 80])
     // Declaration gate, mirroring aggregate-aoi: a statistic is valid only
@@ -155,7 +166,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     const engine = createEngine()
     const perSlot = queryIndividualsAllSlots(
       vectorInst('d', 'movementDuration'),
-      { engine: engine, stimulusId: STIM, participantId: 0 }
+      { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() }
     )
     // Per-event durations on the canonical axis: fixations, saccades, blink.
     expect(perSlot).toEqual([[100, 70, 80, 60], [30, 40], [20]])
@@ -172,7 +183,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
 
   it('time-bounded scope: midpoint membership gates counts, overlap clips time', () => {
     const engine = createEngine()
-    const bounded = { timeStart: 0, timeEnd: 320 }
+    const bounded = { spans: span(0, 320) }
     // Midpoints in [0, 320): fixations 50/165/260 (370 is out), saccades 115
     // (320 is out), blink 210.
     expect(vectorValues(engine, vectorInst('c', 'movementCount'), bounded)).toEqual([3, 1, 1])
@@ -187,11 +198,11 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     expect(vectorValues(engine, vectorInst('s', 'movementTimeShare'))).toEqual([77.5, 17.5, 5])
     // Bounded [0, 320): clipped 250/50/20 of 320.
     expect(
-      vectorValues(engine, vectorInst('s2', 'movementTimeShare'), { timeStart: 0, timeEnd: 320 })
+      vectorValues(engine, vectorInst('s2', 'movementTimeShare'), { spans: span(0, 320) })
     ).toEqual([78.125, 15.625, 6.25])
     // Windowed pick-category: each window's share is of the WINDOW size.
     const windowed = query(windowedPickInst('ws', 'movementTimeShare', 'Saccade'), {
-      engine: engine, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400,
+      engine: engine, stimulusId: STIM, participantId: 0, spans: span(0, 400),
     })
     if (windowed.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     expect(windowed.values).toEqual([0, 30, 0, 40])
@@ -200,7 +211,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
   it('windowed pick-category counts compose to the unwindowed total', () => {
     const engine = createEngine()
     const windowed = query(windowedPickInst('wc', 'movementCount', 'Saccade'), {
-      engine: engine, stimulusId: STIM, participantId: 0, timeStart: 0, timeEnd: 400,
+      engine: engine, stimulusId: STIM, participantId: 0, spans: span(0, 400),
     })
     if (windowed.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
     expect(windowed.values).toEqual([0, 1, 0, 1])
@@ -229,21 +240,24 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
       pickInst('mt', 'movementTime', 'Saccade'),
     ]
 
-    const batch = queryBatch(instances(), { engine: e1, stimulusId: STIM, participantId: 0 })
+    const batch = queryBatch(instances(), { engine: e1, stimulusId: STIM, participantId: 0, spans: wholeRecording() })
     for (const inst of instances()) {
-      const single = query(inst, { engine: e2, stimulusId: STIM, participantId: 0 })
+      const single = query(inst, { engine: e2, stimulusId: STIM, participantId: 0, spans: wholeRecording() })
       expect(batch.get(inst.id), inst.baseId).toEqual(single)
     }
   })
 
   it('a category MERGE under an unchanged reader invalidates (cache token pin)', () => {
-    // Folds edit metadata only — the reader (the cache's WeakMap key) and the
-    // structural version both stay put, so freshness must come from the
-    // category table riding in the cache KEY: the axis itself changes shape.
+    // A join changes the category table only: the reader (the cache's
+    // WeakMap key) and the structural version both stay put, so freshness must
+    // come from the category table riding in the cache KEY: the axis itself
+    // changes shape. Saccade joins Blink, which keeps its place and name.
     const engine = createEngine()
     expect(vectorValues(engine, vectorInst('c', 'movementCount'))).toEqual([4, 2, 1])
 
-    engine.metadata!.categories.data[1] = ['Saccade', 'Blink', '#111111']
+    const categories = engine.metadata?.categories
+    if (!categories) throw new Error('no categories')
+    engine.applyLibrary('categories', joinPatch(categories, [1], 2, 'lead'))
     expect(vectorValues(engine, vectorInst('c', 'movementCount'))).toEqual([4, 3])
   })
 
@@ -270,7 +284,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     expect(v[2]).toBeNaN() // Blink is on the axis but absent for the participant
     const ttff = query(
       { id: 't', baseId: 'timeToFirstFixation', params: {}, label: '', projection: { kind: 'pick-any-fixation' } },
-      { engine: engine, stimulusId: STIM, participantId: 0 },
+      { engine: engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() },
     )
     if (ttff.shape !== 'scalar') throw new Error('unexpected shape')
     expect(v[0]).toBe(ttff.value)
@@ -326,7 +340,7 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
     // progress when the range starts, so its latency is 0 (never the clip, never
     // the onset before the range); the others count from 110.
     expect(
-      vectorValues(engine, vectorInst('l', 'movementLatency'), { timeStart: 110, timeEnd: 400 })
+      vectorValues(engine, vectorInst('l', 'movementLatency'), { spans: span(110, 400) })
     ).toEqual([20, 0, 90])
   })
 
@@ -342,14 +356,14 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
         outputShape: 'scalar',
         windowing: 'required',
         crossParticipant: 'per-participant',
-      }, ALL_CAPS)
+      }, ALL_BITS)
     ).toBe(false)
     expect(
       metricIsCreatableInContract(getMetric('movementLatency')!, {
         outputShape: 'category-vector',
         windowing: 'forbidden',
         crossParticipant: 'distribution',
-      }, ALL_CAPS)
+      }, ALL_BITS)
     ).toBe(true)
   })
 
@@ -365,10 +379,61 @@ describe('category-vector eye-movement metrics (scanSource: categories)', () => 
       crossParticipant: 'per-participant',
     } as const satisfies PlotMetricContract
 
-    expect(metricIsCreatableInContract(getMetric('movementCount')!, vectorContract, ALL_CAPS)).toBe(true)
-    expect(metricIsCreatableInContract(getMetric('fixationCount')!, vectorContract, ALL_CAPS)).toBe(false)
+    expect(metricIsCreatableInContract(getMetric('movementCount')!, vectorContract, ALL_BITS)).toBe(true)
+    expect(metricIsCreatableInContract(getMetric('fixationCount')!, vectorContract, ALL_BITS)).toBe(false)
     // Metric Matrix / Correlation / Timeline consume one type via pick-category.
-    expect(metricIsCreatableInContract(getMetric('movementTimeShare')!, scalarContract, ALL_CAPS)).toBe(true)
+    expect(metricIsCreatableInContract(getMetric('movementTimeShare')!, scalarContract, ALL_BITS)).toBe(true)
   })
 })
 
+
+// A saccade or blink has no gaze point, so an outline cannot judge it: that
+// leaves the AOI metrics, never the type metrics, which read no AOI slot.
+describe('eye-movement metrics on a stimulus with outline AOIs', () => {
+  function outlineEngine(): DataEngine {
+    // 2 s screen video, one participant: fixation [0,100] on the outline,
+    // saccade [100,130], fixation [130,200], blink [200,220], saccade [220,260].
+    const evidence = evidenceOf(
+      [[[[0, 100, 0], [100, 130, 1], [130, 200, 0], [200, 220, 2], [220, 260, 1]]]],
+      [[[[50, 50], null, [50, 50], null, null]]]
+    )
+    const engine = new DataEngine()
+    engine.loadDataset(
+      makeDataType([], {
+        stimuli: tableOfRows([['Screen', 'Screen']]),
+        participants: tableOfRows([['P0', 'P0']]),
+        categories: tableOfNames(['Fixation', 'Saccade', 'Blink'], ['#000000', '#111111', '#222222']),
+        ...aoisFromRows([[]], [], evidence, {
+          catalog: [{ name: 'Logo', color: '#ff0000', countBy: 'outline' }],
+          outlines: { 0: { Logo: [trackOf([key(null, box(50, 50, 100, 100))])] } },
+        }),
+        events: EventStore.empty(),
+        media: mediaTable([{ stimulus: 0, kind: 'video', name: 'screen.mp4', width: 100, height: 100, frameUs: 10000, lengthUs: 2e6 }]),
+      })
+    )
+    return engine
+  }
+
+  const scope = (engine: DataEngine): Scope => ({ engine, stimulusId: 0, participantId: 0, spans: wholeRecording() })
+
+  it('counts and times every saccade and blink', () => {
+    const engine = outlineEngine()
+    expect(vectorValues(engine, vectorInst('c', 'movementCount'), { stimulusId: 0 })).toEqual([2, 2, 1])
+    expect(vectorValues(engine, vectorInst('t', 'movementTime'), { stimulusId: 0 })).toEqual([170, 70, 20])
+    expect(vectorValues(engine, vectorInst('l', 'movementLatency'), { stimulusId: 0 })).toEqual([0, 100, 200])
+  })
+
+  it('the windowed driver visits them too', () => {
+    const engine = outlineEngine()
+    const r = query(windowedPickInst('w', 'movementTime', 'Saccade'), { ...scope(engine), spans: span(0, 300) })
+    if (r.shape !== 'scalar-timeseries') throw new Error('unexpected shape')
+    expect(r.values).toEqual([0, 30, 40])
+  })
+
+  it('the AOI metrics still read only the fixations', () => {
+    const engine = outlineEngine()
+    const r = query(testInstance('fixationCount', { kind: 'pick-any-fixation' }, { id: 'f' }), scope(engine))
+    if (r.shape !== 'scalar') throw new Error('unexpected shape')
+    expect(r.value).toBe(2)
+  })
+})

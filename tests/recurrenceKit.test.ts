@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { recurrenceKit } from '$lib/plots/recurrence/core/kit'
 import type { RecurrenceInput } from '$lib/plots/recurrence/core/view'
-import { fixationMidpoint } from '$lib/plots/recurrence/core'
+import { fixationMidpoint } from '$lib/plots/recurrence/core/collector'
 import { RECURRENCE_LAYOUT } from '$lib/plots/recurrence/const'
 import type { RecurrenceData, RecurrencePlotSettings } from '$lib/plots/recurrence/types'
 import type { SceneContext } from '$lib/plots/shared/kit'
@@ -26,7 +26,7 @@ function data(n: number, over: Partial<RecurrenceData> = {}): RecurrenceData {
     fixationAois: null,
     fixationStarts: Float64Array.from({ length: n }, (_, k) => k * 100),
     fixationEnds: Float64Array.from({ length: n }, (_, k) => k * 100 + 80),
-    aoisInEveryFixation: [],
+    joins: new Uint32Array(0),
     ...over,
   }
 }
@@ -39,9 +39,10 @@ function input(
   return {
     data: d,
     settings: { highlight: 'none', masking: 'none', participantId: PID, ...settings } as RecurrencePlotSettings,
-    noWindow: null,
+    participant: settings.participantId ?? PID,
+    noRange: null,
     highlightMask: null,
-    warning: null,
+    refusal: null,
     ...over,
   }
 }
@@ -69,7 +70,7 @@ afterEach(() => {
 })
 
 describe('recurrence kit', () => {
-  it('placeholders fewer than two fixations and passes the warning through', () => {
+  it('placeholders fewer than two fixations and passes the refusal through', () => {
     const size = { width: 300, height: 300, margin: 0 }
     expect(recurrenceKit.chrome!(input(null), size).placeholder).toMatchObject({
       message: 'Fewer than 2 fixations to compare.',
@@ -77,8 +78,8 @@ describe('recurrence kit', () => {
     expect(recurrenceKit.chrome!(input(data(1)), size).placeholder).toMatchObject({
       message: 'Fewer than 2 fixations to compare.',
     })
-    const warning = { message: 'AOI in every fixation' }
-    expect(recurrenceKit.chrome!(input(data(4), {}, { warning }), size).placeholder).toBe(warning)
+    const refusal = { message: 'Legend and Visualization share 6 fixations. This plot needs one AOI per fixation.', steps: [] }
+    expect(recurrenceKit.chrome!(input(null, {}, { refusal }), size).placeholder).toBe(refusal)
     const chrome = recurrenceKit.chrome!(input(data(4)), size)
     expect(chrome.placeholder).toBeNull()
     expect(chrome.gutters?.aspect).toBe(1)
@@ -279,7 +280,7 @@ describe('recurrence kit', () => {
     expect(masked.times()).toEqual([])
 
     // The participant is read when the record is read, not when it was published.
-    current = { ...current, settings: { ...current.settings, participantId: 9 } }
+    current = { ...current, settings: { ...current.settings, participantId: 9 }, participant: 9 }
     expect(pair.participants()).toEqual([9])
 
     recurrenceKit.hover!(null, act)

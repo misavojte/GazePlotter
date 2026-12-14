@@ -1,11 +1,12 @@
 import {
-  type NameSelection,
+  type StoredSelection,
+  type ColouredItemView,
   type EngineMetadata,
-  type ExtendedInterpretedDataType,
 } from '$lib/data/types'
-import type { BinaryBufferReader } from '$lib/data/binary'
+import type { CellView } from '../cellView'
 import type { DataEngine } from '../dataEngine.svelte'
-import { getAoiRaw } from '../utils/interpreters'
+import { getAoiAt } from '../utils/interpreters'
+import { nameKey } from '$lib/data/parts/table'
 
 /**
  * What narrows a stimulus's AOIs to a reduced alphabet: a saved selection's id
@@ -17,19 +18,21 @@ export type AoiNarrowing = number | ReadonlySet<string>
 /**
  * Displayed-AOI list cache.
  *
- * Keyed by the underlying `BinaryBufferReader`: a fresh reader on every
+ * Keyed by the engine's `CellView`: a fresh one on every
  * `DataEngine.loadDataset` makes the prior bucket unreachable, so the
- * WeakMap GC's it for free. The string key folds in `stimulusId` and
- * `AoiGroupReader.version` (bumps on every `updateMap()` call), so AOI
- * renames and grouping changes invalidate automatically without explicit
- * plumbing.
- *
- * Mirrors the metric cache strategy in `$lib/metrics/core/runtime.ts`.
+ * WeakMap GC's it for free. Within it, one entry per stimulus, keyed by
+ * number, holding the lists of the hit index's current epoch version (it
+ * moves on every AOI edit, so a new name, colour, order or label invalidates
+ * them without explicit plumbing). An entry of an older version is replaced,
+ * not kept beside the new one, and a lookup builds no key.
  */
-const _aoisCache = new WeakMap<
-  BinaryBufferReader,
-  Map<string, readonly ExtendedInterpretedDataType[]>
->()
+type StimulusAois = {
+  appearance: number
+  base: readonly ColouredItemView[]
+  /** Narrowed lists by the token of their kept AOI ids. */
+  narrowed: Map<string, readonly ColouredItemView[]>
+}
+const _aoisCache = new WeakMap<CellView, Map<number, StimulusAois>>()
 
 /**
  * Selection-resolution memo, layered over `_aoisCache`.
@@ -39,9 +42,9 @@ const _aoisCache = new WeakMap<
  * 10^4-10^5 calls per plot recompute — and the find/name-set/filter/token
  * work above the token cache dominated. Keyed purely on identities that
  * change exactly when their input changes: the frozen base array (rebuilt
- * whenever AOI names/merges/appearance change — see `baseKey`) and
- * the `selections` array (`DataEngine.setAoiSelections` replaces it wholesale
- * on every selection edit; selection objects are never mutated in place — the
+ * whenever AOI names/merges/appearance change, see `stimulusAois`) and
+ * the `selections` array (`group.put` replaces it wholesale on every group
+ * edit; selection objects are never mutated in place — the
  * AOI modal saves fresh objects). Both layers are WeakMaps, so stale entries
  * die with their keys.
  *
@@ -51,41 +54,31 @@ const _aoisCache = new WeakMap<
  * selections — is unchanged.
  */
 const _selectionMemo = new WeakMap<
-  readonly ExtendedInterpretedDataType[],
-  WeakMap<NameSelection[], Map<number, readonly ExtendedInterpretedDataType[]>>
+  readonly ColouredItemView[],
+  WeakMap<StoredSelection<string>[], Map<number, readonly ColouredItemView[]>>
 >()
 
-const getAoiOrderVectorFromData = (
-  stimulusId: number,
-  metadata: EngineMetadata
-): number[] => {
-  const stimulusAois = metadata.aois.data[stimulusId]
-  if (!stimulusAois)
-    throw new Error(`AOI data for stimulus ${stimulusId} not found`)
-
-  const order = metadata.aois.orderVector?.[stimulusId]
-  if (order == null || order.length === 0) {
-    return Array.from({ length: stimulusAois.length }, (_, i) => i)
+/** The stimulus's AOI lists for the current appearance version, built when it moved. */
+function stimulusAois(engine: DataEngine, reader: CellView, stimulusId: number, meta: EngineMetadata): StimulusAois {
+  const appearance = engine.hits?.epoch.version ?? 0
+  let byStimulus = _aoisCache.get(reader)
+  if (!byStimulus) _aoisCache.set(reader, (byStimulus = new Map()))
+  let entry = byStimulus.get(stimulusId)
+  if (!entry || entry.appearance !== appearance) {
+    entry = { appearance, base: baseAois(engine, stimulusId, meta), narrowed: new Map() }
+    byStimulus.set(stimulusId, entry)
   }
-  return order
+  return entry
 }
 
-/** Get-or-create the reader's cache bucket and store `list` under `key`. */
-const cachePut = (
-  reader: BinaryBufferReader,
-  key: string,
-  list: readonly ExtendedInterpretedDataType[]
-): void => {
-  let bucket = _aoisCache.get(reader)
-  if (!bucket) {
-    bucket = new Map()
-    _aoisCache.set(reader, bucket)
-  }
-  bucket.set(key, list)
+/** The stimulus's AOIs, frozen: shared by every caller regardless of selection. */
+function baseAois(engine: DataEngine, stimulusId: number, meta: EngineMetadata): readonly ColouredItemView[] {
+  const slots = engine.hits?.slotsOn(stimulusId) ?? new Int32Array(0)
+  return Object.freeze(Array.from(slots, slot => getAoiAt(slot, meta)))
 }
 
-/** All named AOI SELECTIONS (see {@link NameSelection}). */
-export const getAoiSelections = (engine: DataEngine): NameSelection[] =>
+/** All named AOI SELECTIONS, members by displayed name (see {@link StoredSelection}). */
+export const getAoiSelections = (engine: DataEngine): StoredSelection<string>[] =>
   engine.metadata?.aois.selections ?? []
 
 /**
@@ -94,7 +87,7 @@ export const getAoiSelections = (engine: DataEngine): NameSelection[] =>
  * post-merge AOIs (matched by displayed name).
  * Returns `null` whenever the selection applies NO narrowing — "All"/unset/
  * unknown selection, or a selection covering every AOI — meaning no
- * filtering (the plot shows every AOI, byte-identical to before this feature).
+ * filtering (the plot shows every AOI).
  * AOIs NOT in the returned set collapse to no-AOI in the compute-honest
  * mechanism.
  *
@@ -121,30 +114,19 @@ export const resolveAoiSelectionVisibleIds = (
  * array, so one buildAoiSlots + slot-signature entry and one metric cache.
  */
 function narrowByNames(
-  base: readonly ExtendedInterpretedDataType[],
-  baseKey: string,
-  reader: ReturnType<DataEngine['getReader']>,
+  base: readonly ColouredItemView[],
+  entry: StimulusAois | null,
   names: ReadonlySet<string>
-): readonly ExtendedInterpretedDataType[] {
-  const filtered = base.filter(a => names.has(a.displayedName))
+): readonly ColouredItemView[] {
+  const keys = new Set([...names].map(nameKey))
+  const filtered = base.filter(a => keys.has(nameKey(a.name)))
   if (filtered.length === base.length) return base
-  const selKey = `${baseKey}|s${filtered.map(a => a.id).join('.')}`
-  const shared = reader ? _aoisCache.get(reader)?.get(selKey) : undefined
+  const token = filtered.map(a => a.id).join('.')
+  const shared = entry?.narrowed.get(token)
   if (shared) return shared
-  const resolved = Object.freeze(filtered) as readonly ExtendedInterpretedDataType[]
-  if (reader) cachePut(reader, selKey, resolved)
+  const resolved = Object.freeze(filtered) as readonly ColouredItemView[]
+  entry?.narrowed.set(token, resolved)
   return resolved
-}
-
-export const getAllAois = (
-  engine: DataEngine,
-  stimulusId: number
-): ExtendedInterpretedDataType[] => {
-  const meta = engine.metadata
-  if (!meta) throw new Error('Data engine metadata not available')
-  return getAoiOrderVectorFromData(stimulusId, meta).map(id =>
-    getAoiRaw(stimulusId, id, meta)
-  )
 }
 
 export const getAois = (
@@ -155,39 +137,24 @@ export const getAois = (
    * returned list is the base list narrowed to that selection's members (by
    * displayed name) — the reduced alphabet a compute-honest plot ranges over.
    * Unset / 0 / unknown / selection-covers-everything → the shared base list
-   * BY REFERENCE (byte-identical to before this parameter existed).
+   * BY REFERENCE.
    * A set of displayed names narrows the same way, without a saved selection.
    */
   aoiSelectionId?: AoiNarrowing
-): readonly ExtendedInterpretedDataType[] => {
+): readonly ColouredItemView[] => {
   const meta = engine.metadata
   if (!meta) throw new Error('Data engine metadata not available')
 
-  const reader = engine.getReader()
-  // Display-side cache: key on appearanceVersion so color / displayed-name
-  // edits refresh getAois even when the structural version doesn't change.
-  const appearance = engine.getAoiGroupReader?.()?.appearanceVersion ?? 0
-  const baseKey = `${stimulusId}|a${appearance}`
-
-  // The base list = every logical AOI — shared by every caller regardless of
-  // selection, so its frozen identity is stable.
-  let base = reader ? _aoisCache.get(reader)?.get(baseKey) : undefined
-  if (!base) {
-    const ids = getAoiOrderVectorFromData(stimulusId, meta)
-    const uniqueMappedIds = Array.from(
-      new Set(ids.map(id => engine.getAoiMapping(stimulusId, id)))
-    )
-
-    base = Object.freeze(
-      uniqueMappedIds.map(id => getAoiRaw(stimulusId, id, meta))
-    ) as readonly ExtendedInterpretedDataType[]
-
-    if (reader) cachePut(reader, baseKey, base)
-  }
+  const reader = engine.cells
+  // Display-side cache on the hit index's epoch, so colour and name edits
+  // refresh getAois even when no number changes. The base list's frozen
+  // identity is stable while the epoch stays.
+  const entry = reader ? stimulusAois(engine, reader, stimulusId, meta) : null
+  const base = entry ? entry.base : baseAois(engine, stimulusId, meta)
 
   // An export's ticked names: the same narrowing as a selection with them.
   if (aoiSelectionId instanceof Set) {
-    return narrowByNames(base, baseKey, reader, aoiSelectionId)
+    return narrowByNames(base, entry, aoiSelectionId)
   }
 
   // No per-plot selection → the base list, by reference.
@@ -200,13 +167,13 @@ export const getAois = (
   const memoized = byBase?.get(selections)?.get(aoiSelectionId)
   if (memoized) return memoized
 
-  let resolved: readonly ExtendedInterpretedDataType[]
+  let resolved: readonly ColouredItemView[]
   const selection = selections.find(s => s.id === aoiSelectionId)
   if (!selection) {
     // Unknown selection id → base (self-healing, byte-identical to unset).
     resolved = base
   } else {
-    resolved = narrowByNames(base, baseKey, reader, new Set(selection.names))
+    resolved = narrowByNames(base, entry, new Set(selection.members))
   }
 
   if (!byBase) {

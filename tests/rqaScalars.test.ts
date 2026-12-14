@@ -51,6 +51,16 @@ describe('sequence RQA scalars equal the recurrence-matrix computation', () => {
       seq.push(i > 0 && rnd() < stick ? seq[i - 1] : Math.floor(rnd() * categories))
     cases.push([seq, 2 + Math.floor(rnd() * 5)])
   }
+  // Long sequences and long lines: the scratch grows and the table probes past collisions.
+  for (let t = 0; t < 40; t++) {
+    const N = 200 + Math.floor(rnd() * 600)
+    const categories = 1 + Math.floor(rnd() * 25)
+    const stick = rnd()
+    const seq: number[] = []
+    for (let i = 0; i < N; i++)
+      seq.push(i > 0 && rnd() < stick ? seq[i - 1] : Math.floor(rnd() * categories))
+    cases.push([seq, 2 + Math.floor(rnd() * 19)])
+  }
 
   it('REC, DET and LAM, including the no-pair and no-recurrence cases', () => {
     for (const [seq, L] of cases) {

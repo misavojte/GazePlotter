@@ -1,32 +1,24 @@
 import type { Answer } from '../../../kernel/question'
+import type { SuffixPair } from '$lib/data/events/intervals'
+
+/** The event names that open and close an interval in a Tobii Pro Lab export: `Task 3 IntervalStart`. */
+export const TOBII_INTERVAL_MARKERS: SuffixPair = { startSuffix: 'IntervalStart', endSuffix: 'IntervalEnd' }
 
 /**
- * How the Tobii parser finds stimuli. Keys are opt-in; `{}` is media-column
- * parsing. Suffix keys match Event-row names; the rest names the stimulus.
- * Events need no config: intervals are derived after import
+ * How the Tobii parser reads a file: `{}` is media-column parsing without
+ * frame lanes. Events need no config: intervals are derived after import
  * (`$lib/data/engine/eventIntervals.ts`).
  */
 export interface TobiiParsingConfig {
-  /** Suffix of Event rows that OPEN a stimulus interval (name = rest). */
-  stimulusStartSuffix?: string
-  /** Suffix of Event rows that CLOSE a stimulus interval. */
-  stimulusEndSuffix?: string
-  /** Present when URLStart/URLEnd web-stimulus events define stimuli. */
-  stimulusWeb?: true
+  /** URLStart/URLEnd web-stimulus events define the stimuli instead of the media column. */
+  web?: boolean
+  /** The interval markers whose open intervals bound mapped gaze (frame lanes). */
+  markers?: SuffixPair
 }
 
 /** The config an answer names; none (no Event column) is media parsing. */
 export function tobiiConfig(answer: Answer | null): TobiiParsingConfig {
-  switch (answer?.word) {
-    case 'intervals':
-      return { stimulusStartSuffix: 'IntervalStart', stimulusEndSuffix: 'IntervalEnd' }
-    case 'web':
-      return { stimulusWeb: true }
-    case 'markers':
-      return { stimulusStartSuffix: answer.params[0], stimulusEndSuffix: answer.params[1] }
-    default:
-      return {}
-  }
+  return { web: answer?.word === 'web', markers: TOBII_INTERVAL_MARKERS }
 }
 
 /**

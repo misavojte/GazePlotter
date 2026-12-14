@@ -1,5 +1,5 @@
 import type { MetricInstance } from '$lib/metrics'
-import { buildMetricLabel } from '$lib/plots/shared/labels'
+import { buildMetricLabel, leftOutQualifier, type Sample } from '$lib/plots/shared/labels'
 import { rangeQualifierOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 import type { StatisticalOverlayType } from './types'
 
@@ -10,11 +10,11 @@ import type { StatisticalOverlayType } from './types'
  * `distributionVisualizationSection`.
  */
 const OVERLAYS = [
-  // value, pane option, pane-summary abbreviation, the statistic as a mid-dot qualifier (never brackets)
-  { value: 'none', label: 'None', summary: 'No overlay', statistic: null },
-  { value: 'meanCi95', label: 'Mean ± 95% CI', summary: 'M ± 95% CI', statistic: 'mean ± 95% CI' },
-  { value: 'meanSd', label: 'Mean ± SD', summary: 'M ± SD', statistic: 'mean ± SD' },
-  { value: 'boxplot', label: 'Boxplot', summary: 'Boxplot', statistic: 'median, IQR' },
+  // value, pane option, the statistic as a mid-dot qualifier (never brackets)
+  { value: 'none', label: 'None', statistic: null },
+  { value: 'meanCi95', label: 'Mean ± 95% CI', statistic: 'mean ± 95% CI' },
+  { value: 'meanSd', label: 'Mean ± SD', statistic: 'mean ± SD' },
+  { value: 'boxplot', label: 'Boxplot', statistic: 'median, IQR' },
 ] as const
 const overlayRow = (overlay: string) => OVERLAYS.find(o => o.value === overlay)
 export const OVERLAY_OPTIONS = OVERLAYS.map(({ label, value }) => ({ label, value }))
@@ -27,7 +27,6 @@ export const DIRECTION_OPTIONS = [
   { label: 'Descending', value: 'desc' },
 ]
 
-export const overlaySummaryLabel = (overlay: string): string => overlayRow(overlay)?.summary ?? 'Boxplot'
 export const statisticQualifier = (overlay: StatisticalOverlayType): string | null =>
   overlayRow(overlay)?.statistic ?? null
 
@@ -36,12 +35,15 @@ export const statisticQualifier = (overlay: StatisticalOverlayType): string | nu
  * `"<quantity> / <unit> · <statistic> · t ∈ [a, b] ms"`. The quantity is the
  * instance name (carries its projection), the unit comes from the metric, and
  * the statistic + sub-stimulus time range trail as mid-dot qualifiers. The
- * figure has no time axis, so the time range is disclosed here.
+ * figure has no time axis, so the time range is disclosed here, and the N it
+ * left when it left participants out (`N = 28 of 30`; over columns `N = 28 to
+ * 30 of 30`).
  */
 export function getDistributionAxisLabel(
   instance: MetricInstance | null | undefined,
   range: TimelineRangeSettings,
-  overlay: StatisticalOverlayType = 'none'
+  overlay: StatisticalOverlayType = 'none',
+  samples: readonly Sample[] = []
 ): string {
   return buildMetricLabel(instance, {
     projection: 'full',
@@ -55,6 +57,7 @@ export function getDistributionAxisLabel(
     extra: [
       statisticQualifier(overlay),
       rangeQualifierOf(range),
+      leftOutQualifier(samples),
     ],
   })
 }

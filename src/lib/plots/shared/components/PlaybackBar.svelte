@@ -1,7 +1,8 @@
 <!--
   The play bar under a stimulus-space figure, on screen only: play/pause, the
   seek rail with the trail filled, the trail's draggable left edge, and the
-  time readout. Its own row below the canvas, not keyed on async media
+  time readout. Over every occurrence of an event the rail runs over their
+  spans only, a 1 px tick at each join, named on hover ("2nd Task 3 starts"). Its own row below the canvas, not keyed on async media
   readiness, so the height never jumps.
 -->
 <script module lang="ts">
@@ -15,9 +16,12 @@
   import Play from 'lucide-svelte/icons/play'
   import Pause from 'lucide-svelte/icons/pause'
   import { isTextEntryTarget } from '$lib/workspace/keys'
-  import type { StimulusMedia } from '$lib/data/types'
+  import type { MediaKind } from '$lib/data/media/stimulusMedia'
   import type { PlaybackClock } from '../playbackClock.svelte'
   import type { PlotPlayback } from '../playback.svelte'
+  import { placeTooltip, useTooltip, useTooltipAction } from '$lib/tooltip'
+  import { coveredTime, nthWord, recordingTimeAt } from '$lib/data/engine/timeRange'
+  import type { CoveredPlay } from '../stimulusSpace'
 
   interface Props {
     playback: PlotPlayback | null
@@ -29,9 +33,12 @@
     isPlaying: boolean
     /** The committed trail length (ms); 0 = All. */
     trailLength: number
-    media: StimulusMedia | null
-    /** The decoded video element, null while a video still decodes. */
-    videoElement: HTMLVideoElement | null
+    /** Over every occurrence: the spans the rail runs over; null for one stretch. */
+    covered: CoveredPlay | null
+    /** The kind of the file shown; null without one. */
+    kind: MediaKind | null
+    /** The video's frame source has read the file; false while it opens. */
+    videoReady: boolean
     mediaFailed: boolean
     /** The figure's host: Space toggles playback while the pointer is over it or focus is inside. */
     host: HTMLElement | null
@@ -48,24 +55,45 @@
     playTime,
     isPlaying,
     trailLength,
-    media,
-    videoElement,
+    covered,
+    kind,
+    videoReady,
     mediaFailed,
     host,
     onDraft,
     onHoverTime,
   }: Props = $props()
+  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltip()
 
   const spanMs = $derived(span.end - span.start)
-  // Disabled only while a set video is still decoding; a plain image or no
+  // Disabled only while a set video is still opening; a plain image or no
   // media plays off the fixations' recording-time extent directly.
   const disabled = $derived(
-    spanMs <= 0 || !clock || (media?.kind === 'video' && !videoElement && !mediaFailed)
+    spanMs <= 0 || !clock || (kind === 'video' && !videoReady && !mediaFailed)
   )
 
   const toggle = () => playback?.toggle()
 
-  const railPos = (t: number) => (spanMs > 0 ? clamp((t - span.start) / spanMs, 0, 1) : 0)
+  // The rail is the time the range covers: one span, or every occurrence's
+  // laid end to end. Positions are covered time; the clock keeps recording time.
+  const railSpans = $derived(covered?.spans ?? Float64Array.of(span.start, span.end))
+  const railMs = $derived(coveredTime(railSpans, Infinity))
+  const railAt = (t: number) => coveredTime(railSpans, t)
+  const railPos = (t: number) => (railMs > 0 ? clamp(railAt(t) / railMs, 0, 1) : 0)
+
+  /** Each join's place on the rail, %, from the 2nd occurrence on. */
+  const joins = $derived(
+    covered ? Array.from({ length: railSpans.length / 2 - 1 }, (_, i) => railPos(railSpans[(i + 1) * 2]) * 100) : []
+  )
+  /** The joins as a 1 px tick each, drawn over the rail's own fill. */
+  const joinTicks = $derived(
+    joins.length === 0
+      ? undefined
+      : `linear-gradient(to right, ${joins
+          .map(p => `transparent ${p}%, var(--c-white) ${p}%, var(--c-white) calc(${p}% + 1px), transparent calc(${p}% + 1px)`)
+          .join(', ')})`
+  )
 
   /** A trail length being dragged, before it is committed. */
   let windowDraft = $state<number | null>(null)
@@ -85,13 +113,31 @@
     if (!railEl) return span.start
     const rect = railEl.getBoundingClientRect()
     const f = rect.width > 0 ? (clientX - rect.left) / rect.width : 0
-    return span.start + clamp(f, 0, 1) * spanMs
+    return recordingTimeAt(railSpans, clamp(f, 0, 1) * railMs)
   }
 
-  // Hovering the rail marks that moment on the stimulus's other plots.
+  /** The join under the pointer, within 4 px: its index, or -1. */
+  let hoveredJoin = -1
+
+  // Hovering the rail marks that moment on the stimulus's other plots; over a
+  // join, it says which occurrence starts there.
   function onRailHover(event: PointerEvent) {
     if (spanMs <= 0) return
     onHoverTime?.(timeAtRail(event.clientX))
+    if (!covered || !railEl) return
+    const rect = railEl.getBoundingClientRect()
+    const near = joins.findIndex(p => Math.abs(rect.left + (p / 100) * rect.width - event.clientX) <= 4)
+    if (near === hoveredJoin) return
+    hoveredJoin = near
+    if (near === -1) return tooltip.update(null)
+    const x = rect.left + (joins[near] / 100) * rect.width
+    tooltip.update(placeTooltip(new DOMRect(x, rect.top, 1, rect.height), { content: `${nthWord(near + 2)} ${covered.event} starts` }))
+  }
+
+  function onRailLeave() {
+    onHoverTime?.(null)
+    if (hoveredJoin !== -1) tooltip.update(null)
+    hoveredJoin = -1
   }
 
   // Dragging the trail's left edge sets its length (the rail start = All),
@@ -113,8 +159,7 @@
   function onHandleMove(event: PointerEvent) {
     if (windowDraft === null || playTime === null) return
     const at = timeAtRail(event.clientX)
-    const allZone = span.start + spanMs * 0.01
-    setDraft(at <= allZone ? 0 : Math.max(100, Math.round((playTime - at) / 10) * 10))
+    setDraft(railAt(at) <= railMs * 0.01 ? 0 : Math.max(100, Math.round((playTime - at) / 10) * 10))
   }
 
   function onHandleUp() {
@@ -145,7 +190,7 @@
     if (disabled) return
     const focusInside = !!host && host.contains(document.activeElement)
     if (!hovered && !focusInside) return
-    if (isTextEntryTarget(event) && (event.target as HTMLInputElement).type !== 'range') return
+    if (isTextEntryTarget(event)) return
     event.preventDefault()
     toggle()
   }
@@ -173,21 +218,23 @@
     bind:this={railEl}
     data-owns-drag
     onpointermove={onRailHover}
-    onpointerleave={() => onHoverTime?.(null)}
+    onpointerleave={onRailLeave}
   >
+    <!-- The input runs in covered time, as the rail is drawn. -->
     <input
       class="pill-seek"
       type="range"
-      min={span.start}
-      max={span.end > span.start ? span.end : span.start + 1}
+      min={0}
+      max={railMs > 0 ? railMs : 1}
       step="10"
-      value={shownTime}
-      oninput={e => playback?.seek(Number(e.currentTarget.value))}
+      value={railAt(shownTime)}
+      oninput={e => playback?.seek(recordingTimeAt(railSpans, Number(e.currentTarget.value)))}
       onchange={() => playback?.commitTime()}
       {disabled}
       aria-label="Playback position"
       style:--trail-from={`${fromPct}%`}
       style:--seek-progress={`${nowPct}%`}
+      style:--join-ticks={joinTicks}
     />
     {#if playTime !== null && !disabled}
       <!-- A button so the workspace never pans from it. Pointer only: the
@@ -206,8 +253,8 @@
     {/if}
   </div>
   {#if mediaFailed}
-    <span class="pill-note" title="Reattach it as MP4 (H.264) or WebM in Edit stimuli &amp; selections.">
-      {media?.kind === 'video' ? 'Video' : 'Image'} can't be decoded in this browser
+    <span class="pill-note" use:tooltipAction={{ content: 'Reattach it as MP4 (H.264) or WebM in Edit stimuli & selections.' }}>
+      {kind === 'video' ? 'Video' : 'Image'} can't be decoded in this browser
     </span>
   {/if}
   <span class="pill-time">
@@ -281,7 +328,7 @@
     border: none;
     outline: none;
     border-radius: 2px;
-    background: linear-gradient(
+    background: var(--join-ticks, linear-gradient(transparent, transparent)), linear-gradient(
       to right,
       var(--c-midgrey) var(--trail-from, 0%),
       var(--c-brand) var(--trail-from, 0%),

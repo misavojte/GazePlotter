@@ -14,7 +14,7 @@ export const workspaceJsonFormat: WorkspaceFormatDefinition = {
   displayName: 'GazePlotter workspace',
   matchesFileName: name => name.toLowerCase().endsWith('.json'),
 
-  async read(file) {
+  async read(file, ctx) {
     // Lazy on purpose: the migration chain materializes metric instances
     // through the metric registry — the whole metric library. Loading it here,
     // only when a workspace file is actually opened, keeps that library out of
@@ -22,6 +22,9 @@ export const workspaceJsonFormat: WorkspaceFormatDefinition = {
     // their starter seeding happens on the main thread, see
     // IngestService.handleDone).
     const { processJsonFileWithGrid } = await import('../workspace/parser')
-    return { kind: 'workspace', ...processJsonFileWithGrid(await file.text()) }
+    // A JSON file holds no bytes: its media keep their rows, without backdrops.
+    const { v6MediaEntries: _, ...opened } = processJsonFileWithGrid(await file.text())
+    ctx.reportBytes(file.size, true)
+    return { kind: 'workspace', ...opened }
   },
 }

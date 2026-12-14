@@ -1,3 +1,6 @@
+import { stimulusRows } from './helpers/evidenceFixtures'
+import { rowsPatch } from '../src/lib/data/parts/library'
+import type { DataType } from '../src/lib/data/types'
 import { describe, expect, it } from 'vitest'
 import { exportAnalysis } from '../src/lib/data/analysis'
 import { listMetrics } from '../src/lib/metrics/core/defineMetric'
@@ -31,6 +34,9 @@ async function play(lines: string[]) {
   return { data, said, failed }
 }
 
+/** The vendor strings each stimulus declares, as `[string, AOI name]` rows. */
+const rowsOf = (data: DataType) => Array.from({ length: data.stimuli.partIds }, (_, s) => stimulusRows(data, s))
+
 describe('operation words', () => {
   it('splits on spaces, with quotes holding them', () => {
     expect(words('rename aois "Logo *" Logo')).toEqual(['rename', 'aois', 'Logo *', 'Logo'])
@@ -49,25 +55,43 @@ describe('operation words', () => {
 })
 
 describe('applyOperation', () => {
+  it('makes AOI changes through the planner: a whole AOI renamed takes its selections along; part of one moves its rows', async () => {
+    const whole = await play(['selection aois G = Region_1', 'rename aois Region_1 Face'])
+    expect(whole.failed).toEqual([])
+    expect(whole.data.aois.list.map(e => e.name)).toEqual(['Face', 'Region_2'])
+    expect(whole.data.aois.selections?.map(g => g.members)).toEqual([['Face']])
+    const part = await play(['rename aois Region_2 Face in Map_A'])
+    expect(part.data.aois.list.map(e => e.name)).toEqual(['Region_1', 'Region_2', 'Face'])
+    expect(rowsOf(part.data).map(rows => rows.map(row => row[1]))).toEqual([['Region_1', 'Face'], ['Region_1', 'Region_2']])
+    // A file that requires a feature this build does not know: AOI lines are refused, the No AOI bucket is not.
+    const locked = { ...(await fresh()), flags: { features: ['x'], requires: ['x'] } }
+    expect(applyOperation(locked, 'rename aois Region_1 Face').unmatched).toEqual(['This file needs a newer GazePlotter to edit AOIs.'])
+    expect(applyOperation(locked, 'selection aois G = Region_1').unmatched).toEqual(['This file needs a newer GazePlotter to edit AOIs.'])
+    expect(applyOperation(locked, 'noaoi = Elsewhere').unmatched).toEqual([])
+    // What is left of one, renamed: the AOI renamed, in its place.
+    const split = await play(['rename aois Region_2 Face in Map_A', 'rename aois Region_2 Hand in Map_B'])
+    expect(split.data.aois.list.map(e => e.name)).toEqual(['Region_1', 'Hand', 'Face'])
+  })
+
   it('renames, and says how many rows in how many stimuli', async () => {
     const { data, said, failed } = await play(['rename aois "Region_*" Region'])
     expect(failed).toEqual([])
-    expect(said).toEqual(['4 AOIs in 2 stimuli, merged into Region'])
-    expect(data.aois.data.flat().map(row => row[1])).toEqual(['Region', 'Region', 'Region', 'Region'])
+    expect(said).toEqual(['4 AOIs in 2 stimuli, joined into Region'])
+    expect(rowsOf(data).flat().map(row => row[1])).toEqual(['Region', 'Region', 'Region', 'Region'])
     expect((await play(['rename aois Region_2 Face in Map_A'])).said).toEqual(['1 AOI in 1 stimulus'])
     expect((await play(['rename stimuli Map_A A'])).said).toEqual(['1 stimulus'])
   })
 
   it('renames a name shown, so renames chain; file: asks for the name in the file', async () => {
     // What was one AOI before is not said to be merged again.
-    expect((await play(['rename aois "Region_*" Region', 'rename aois Region R'])).said).toEqual(['4 AOIs in 2 stimuli, merged into Region', '4 AOIs in 2 stimuli'])
+    expect((await play(['rename aois "Region_*" Region', 'rename aois Region R'])).said).toEqual(['4 AOIs in 2 stimuli, joined into Region', '4 AOIs in 2 stimuli'])
     const chain = await play(['rename aois Region_1 Face', 'rename aois Face Head'])
     expect(chain.failed).toEqual([])
     expect(chain.said).toEqual(['2 AOIs in 2 stimuli', '2 AOIs in 2 stimuli'])
-    expect(chain.data.aois.data.flat().map(row => row[1] || row[0])).toEqual(['Head', 'Region_2', 'Head', 'Region_2'])
+    expect(rowsOf(chain.data).flat().map(row => row[1] || row[0])).toEqual(['Head', 'Region_2', 'Head', 'Region_2'])
     // Per stimulus: a name shown in one stimulus only renames there.
     const one = await play(['rename aois Region_1 Face in Map_A', 'rename aois Face Head'])
-    expect(one.data.aois.data.map(rows => rows.map(row => row[1] || row[0]))).toEqual([['Head', 'Region_2'], ['Region_1', 'Region_2']])
+    expect(rowsOf(one.data).map(rows => rows.map(row => row[1] || row[0]))).toEqual([['Head', 'Region_2'], ['Region_1', 'Region_2']])
     // The name in the file of a row renamed away, while another row is shown under it: unclear, said with both ways out.
     const both = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois Region_2 X'])
     expect(both.failed).toEqual([
@@ -76,17 +100,19 @@ describe('applyOperation', () => {
     // The way out it offers for the first works.
     const first = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois file:Region_1 X'])
     expect(first.failed).toEqual([])
-    expect(first.data.aois.data[0].map(row => row[1] || row[0])).toEqual(['X', 'Region_1x'])
+    expect(rowsOf(first.data)[0].map(row => row[1] || row[0])).toEqual(['X', 'Region_1x'])
     const file = await play(['rename aois Region_2 Region_1x', 'rename aois Region_1 Region_2', 'rename aois file:Region_2 X'])
     expect(file.failed).toEqual([])
-    expect(file.data.aois.data[0].map(row => row[1] || row[0])).toEqual(['Region_2', 'X'])
+    expect(rowsOf(file.data)[0].map(row => row[1] || row[0])).toEqual(['Region_2', 'X'])
   })
 
   it('lists a rename that matches nothing, and a line that is not one', async () => {
     expect((await play(['rename aois Nope X'])).failed[0]).toContain('Nope')
     expect((await play(['rename colours a b'])).failed[0]).toContain('no axis colours.')
     expect((await play(['rename aois a'])).failed[0]).toContain('usage: rename <axis>')
-    expect((await play(['rename stimuli a b in Map'])).failed[0]).toContain('in only for aois and events')
+    expect((await play(['rename stimuli a b in Map'])).failed[0]).toContain('in only for aois')
+    // Event channels are study-wide: a rename of one is not limited to some stimuli.
+    expect((await play(['rename events a b in Map'])).failed[0]).toContain('event channels are named across every stimulus')
     expect((await play(['selectin participants X = P1'])).failed[0]).toContain('Did you mean selection?')
     expect((await play(['rename aois "a b'])).failed).toEqual(['a " is not closed'])
   })
@@ -95,7 +121,7 @@ describe('applyOperation', () => {
     const made = await play(['selection participants Experts = P1', 'selection aois Both = Region_1 Region_2', "selection stimuli Maps = 'Map_*'"])
     expect(made.failed).toEqual([])
     expect(made.said).toEqual(['made, 1 participant', 'made, 2 AOIs', 'made, 2 stimuli'])
-    expect(made.data.participantsSelections.find(s => s.name === 'Experts')?.participantsIds).toHaveLength(1)
+    expect(made.data.participantsSelections.find(s => s.name === 'Experts')?.members).toHaveLength(1)
     expect(made.data.aois.selections?.map(s => s.name)).toEqual(['Both'])
 
     const again = await play(['selection participants Experts = P1', 'selection participants Experts = P1 P2'])
@@ -109,6 +135,59 @@ describe('applyOperation', () => {
     expect((await play(['selection participants Ghosts = P9'])).failed[0]).toContain('no participant P9')
     // The key ends at a = of its own.
     expect((await play(['selection participants Experts P1'])).failed[0]).toContain('usage: selection <axis> <name> = [members...]')
+  })
+
+  it('says how many members plots use and how many are not in this study; only the selection of the line changes', async () => {
+    const base = await fresh()
+    // P2 left the study; G and H still hold its row, as the app keeps it.
+    const P2 = base.participants.itemNamed('P2')
+    const data: DataType = {
+      ...base,
+      participants: base.participants.apply({ items: [{ id: P2, rec: null }], parts: [{ id: P2, rec: null }], order: Uint32Array.of(base.participants.itemNamed('P1')) }),
+      participantsSelections: [
+        { id: 1, name: 'G', members: [0, P2] },
+        { id: 2, name: 'H', members: [P2] },
+      ],
+    }
+    const step = (before: DataType, line: string) => applyOperation(before, line)
+    const kept = step(data, 'selection participants G = P1 P2')
+    expect(kept.unmatched).toEqual([])
+    expect(kept.said).toBe('replaced, 1 participant, 1 not in this study')
+    expect(kept.data.participantsSelections).toEqual(data.participantsSelections)
+    const dropped = step(data, 'selection participants G = P1')
+    expect(dropped.said).toBe('replaced, 1 participant')
+    expect(dropped.data.participantsSelections).toEqual([{ id: 1, name: 'G', members: [0] }, { id: 2, name: 'H', members: [P2] }])
+    const empty = step(data, 'selection participants G =')
+    expect(empty.said).toBe('replaced, 0 participants')
+    expect(empty.data.participantsSelections[0].members).toEqual([])
+    expect(step(data, 'selection participants H = P2').said).toBe('replaced, 0 participants, 1 not in this study')
+    // A selection that does not hold the name cannot take it.
+    expect(step(data, 'selection participants K = P2').unmatched).toEqual(['selection K: no participant P2'])
+    const removed = step(data, 'remove selection participants G')
+    expect(removed.said).toBe('removed')
+    expect(removed.data.participantsSelections).toEqual([{ id: 2, name: 'H', members: [P2] }])
+    // Made: what plots use, nothing about names not in the study when there are none.
+    expect(step(data, 'selection participants K = P1').said).toBe('made, 1 participant')
+    expect(step(data, "selection stimuli K = 'Map_*'").said).toBe('made, 2 stimuli')
+    expect(step(data, 'selection aois K = Region_1').said).toBe('made, 1 AOI')
+    expect(step(data, 'selection categories K =').said).toBe('made, 0 eye-movement types')
+  })
+
+  it('keeps event channel names not in this study by name, and leaves the other selections as stored', async () => {
+    const data: DataType = {
+      ...(await fresh()),
+      eventsSelections: [
+        { id: 1, name: 'E', members: ['Gone', 'Left'] },
+        { id: 2, name: 'F', members: ['Gone'] },
+      ],
+    }
+    const one = applyOperation(data, 'selection events E = gone')
+    expect(one.unmatched).toEqual([])
+    expect(one.said).toBe('replaced, 0 event channels, 1 not in this study')
+    expect(one.data.eventsSelections).toEqual([{ id: 1, name: 'E', members: ['Gone'] }, { id: 2, name: 'F', members: ['Gone'] }])
+    const none = applyOperation(data, 'selection events E =')
+    expect(none.said).toBe('replaced, 0 event channels')
+    expect(none.data.eventsSelections).toEqual([{ id: 1, name: 'E', members: [] }, { id: 2, name: 'F', members: ['Gone'] }])
   })
 
   it('keeps the id of a selection, so a plot showing it keeps showing it', async () => {
@@ -246,7 +325,7 @@ describe('analysisToOperations, a swap', () => {
     expect(replay.failed).toEqual([])
     expect(exportAnalysis(replay.data)).toEqual(analysis)
     // A spare never takes a name a row of the study has, shown or in the file.
-    const taken = { ...swapped.data, participants: { ...swapped.data.participants, data: [...swapped.data.participants.data, ['P1 (swap)']] } }
+    const taken = { ...swapped.data, participants: swapped.data.participants.apply(rowsPatch(swapped.data.participants, ['P1 (swap)'])) }
     expect(analysisToOperations(analysis, taken).find(l => l.startsWith('rename participants'))).toBe("rename participants file:P1 'P1 (swap)~'")
   })
 })

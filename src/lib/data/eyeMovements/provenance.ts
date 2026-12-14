@@ -1,0 +1,314 @@
+import { lacking, type CapabilityKey } from '$lib/data/capabilities'
+import { andList, plural } from '$lib/data/library/format'
+import { firstAtOrAbove } from '$lib/data/sorted'
+import { FIXATION_CATEGORY_ID } from '$lib/data/types'
+import { hasGeometry, readSamples } from '$lib/data/evidence/samples'
+import { readRows, rowRanges } from '$lib/data/evidence/store'
+import type { Evidence, Recording, SampleRecord } from '$lib/data/evidence/types'
+import type { MovementRows } from '$lib/data/evidence/derivedRows'
+import type { FixationSpans } from './compare'
+import { FIXATION } from './gaze'
+import { CLASSIFIERS, classifiable, derivedSetName, methodsOf, recordingRefusal, refusalKey, requiredMask, sameRows, type Refusal } from './methods'
+import type { CompareTrial } from './runner'
+import type { Classifier } from './setting'
+
+/** Where one recording's cells read their eye movements, and why the setting's method left it unclassified. */
+export interface ClassificationSource {
+  /** GazePlotter's rows of the setting, the file's rows, or none at all. */
+  from: 'derived' | 'file' | null
+  /** The software that made the file's rows the recording holds, or null without any. */
+  software: string | null
+  /**
+   * The capability the setting's method needs and the recording lacks
+   * (`gazeSamples`, `visualAngle`); with the files as the setting and no
+   * file rows, `eyeMovements`. Null otherwise.
+   */
+  lacking: CapabilityKey | null
+  /** Why the method does not classify the recording although it has what the method needs; null without one. */
+  refusal: Refusal | null
+}
+
+/**
+ * Who classified a study's eye movements, recording by recording, as the
+ * cells read them (`readRows`): GazePlotter's method under the setting, or
+ * the file's software; and why the method left the others. Mixed
+ * provenance is never silent: the library, the methods paragraph and
+ * `inspect` read this. Counts come from `sourceCounts`.
+ */
+export interface ClassificationSources {
+  setting: Classifier | null
+  /** By recording id. */
+  recordings: ClassificationSource[]
+  /** The methods paragraph: the setting's, then a sentence per other source and for recordings left out; empty without eye movements. */
+  methods: string
+}
+
+/** Each recording's source. `bits`: per recording its capability bits (`DataEngine.recordingCapabilities`). */
+export function classificationSources(evidence: Evidence, setting: Classifier | null, bits: Uint8Array): ClassificationSources {
+  const read = readSources(evidence, setting)
+  const sampled = new Map(evidence.samples.map(record => [record.recording, record]))
+  const older = setting !== null && setting.version !== CLASSIFIERS[setting.method].version
+  const recordings = read.map(({ from, software }, id): ClassificationSource => {
+    if (!setting) return { from, software, lacking: from ? null : 'eyeMovements', refusal: null }
+    if (from === 'derived') return { from, software, lacking: null, refusal: null }
+    const samples = sampled.get(id)
+    const missing = lacking(bits[id] ?? 0, requiredMask(setting))
+    if (missing || !samples) return { from, software, lacking: missing?.key ?? 'gazeSamples', refusal: null }
+    // Another build's setting: recordings that lost their rows are classified again only on Run again.
+    const refusal = recordingRefusal(setting, samples).refusal ?? (older ? { kind: 'older' as const } : null)
+    return { from, software, lacking: null, refusal }
+  })
+  const rates = recordings.flatMap((source, id) => (source.from === 'derived' ? [sampled.get(id)?.nominalHz ?? Number.NaN] : []))
+  return { setting, recordings, methods: methodsText(setting, recordings, rates) }
+}
+
+/** The software of file rows whose import record names none (a 1.x workspace, a generic CSV). */
+export const UNNAMED_SOFTWARE = 'The file'
+
+/** Per recording id, which rows its cells read (`readRows`) and the software of its file's rows. */
+function readSources(evidence: Evidence, setting: Classifier | null): Pick<ClassificationSource, 'from' | 'software'>[] {
+  // Per recording, its classification rows and the unit set of its file's rows (-1 for none).
+  const { derived, importedSet } = rowRanges(evidence)
+  return evidence.recordings.map((_, id) => {
+    const held = derived[id * 2] < derived[id * 2 + 1]
+    const set = importedSet[id] < 0 ? undefined : evidence.unitSets[importedSet[id]]
+    const record = set?.importRecord == null ? undefined : evidence.importRecords[set.importRecord]
+    const software = set ? (record?.software || UNNAMED_SOFTWARE) : null
+    return { from: setting && held ? 'derived' : software === null ? null : 'file', software }
+  })
+}
+
+/**
+ * Who classified one recording's eye movements, as the exports' Classified
+ * by column and the study's word (`classifiedBy`) name it: the method
+ * ("GazePlotter I-VT"), the file's software ("Tobii Pro Lab"), or empty for
+ * a recording left out.
+ */
+export function recordingClassifiedBy(source: Pick<ClassificationSource, 'from' | 'software'>, setting: Classifier | null): string {
+  if (source.from === 'derived' && setting) return derivedSetName(setting)
+  return source.from === 'file' ? (source.software ?? '') : ''
+}
+
+/** Per recording id, `recordingClassifiedBy`: what the exports write, without the capability facts. */
+export const classifiedByRecording = (evidence: Evidence, setting: Classifier | null): string[] =>
+  readSources(evidence, setting).map(source => recordingClassifiedBy(source, setting))
+
+/** What `classificationSources` says, counted: the one place counts come from. */
+export interface SourceCounts {
+  /** Recordings reading GazePlotter's rows. */
+  derived: number
+  /** Recordings reading their file's rows, by the software that made them. */
+  file: { software: string; recordings: number }[]
+  /** Recordings the method did not reach, by the capability they lack. */
+  lacking: { key: CapabilityKey; recordings: number }[]
+  /** Recordings with what the method needs that it did not classify, by reason. */
+  refused: { reason: Refusal; recordings: number }[]
+  /** Recordings with no eye movements at all. */
+  none: number
+}
+
+export function sourceCounts(sources: readonly ClassificationSource[]): SourceCounts {
+  const software = new Map<string, number>()
+  const missing = new Map<CapabilityKey, number>()
+  const refused = new Map<string, { reason: Refusal; recordings: number }>()
+  let derived = 0
+  let none = 0
+  for (const source of sources) {
+    if (source.from === 'derived') derived++
+    else if (source.from === 'file' && source.software !== null) software.set(source.software, (software.get(source.software) ?? 0) + 1)
+    else none++
+    if (source.lacking) missing.set(source.lacking, (missing.get(source.lacking) ?? 0) + 1)
+    if (source.refusal) {
+      const key = refusalKey(source.refusal)
+      refused.set(key, { reason: source.refusal, recordings: (refused.get(key)?.recordings ?? 0) + 1 })
+    }
+  }
+  return {
+    derived,
+    file: [...software].map(([name, n]) => ({ software: name, recordings: n })),
+    lacking: [...missing].map(([key, n]) => ({ key, recordings: n })),
+    refused: [...refused.values()],
+    none,
+  }
+}
+
+/**
+ * Who classified the eye movements the cells read, in the words of the
+ * Classification row, the plot pane's "Classified by" and the exports: the
+ * method ("GazePlotter I-VT") or the files' software ("Tobii Pro Lab"; "From
+ * files" when several programs or an unnamed one made them), "2
+ * sources" when recordings read different ones, "None" without any;
+ * "Classifying" while the setting's run goes.
+ */
+export function classifiedBy(sources: ClassificationSources, classifying: boolean): string {
+  if (classifying) return 'Classifying'
+  const words = new Set(sources.recordings.map(source => recordingClassifiedBy(source, sources.setting)).filter(Boolean))
+  if (words.size > 1) return sources.setting ? `${words.size} sources` : 'From files'
+  const word = words.values().next().value ?? 'None'
+  return word === UNNAMED_SOFTWARE ? 'From files' : word
+}
+
+/**
+ * The methods paragraph: the setting's method over the recordings it
+ * classified; then the recordings keeping their files' eye movements, by
+ * why and by software; then those left out.
+ */
+function methodsText(setting: Classifier | null, recordings: readonly ClassificationSource[], rates: readonly number[]): string {
+  const sentences: string[] = []
+  if (setting && rates.length > 0) sentences.push(methodsOf(setting, rates))
+  const kept = (pick: (s: ClassificationSource) => boolean) => sourceCounts(recordings.filter(s => s.from === 'file' && pick(s))).file
+  const named = (software: string) => (software === UNNAMED_SOFTWARE ? "the eye tracker's software" : software)
+  const by = (files: SourceCounts['file']) => (files.length === 1 ? named(files[0].software) : andList(files.map(f => `${named(f.software)} (${f.recordings})`)))
+  if (!setting) {
+    const files = kept(() => true)
+    if (files.length > 0) sentences.push(`Eye movements are those classified by ${by(files)}, as exported.`)
+  } else {
+    const groups = [
+      { why: 'had no gaze samples with visual angle', files: kept(s => s.lacking !== null) },
+      { why: 'could not be classified with these values', files: kept(s => s.refusal !== null && s.refusal.kind !== 'older') },
+      { why: 'had not been classified by GazePlotter', files: kept(s => s.refusal?.kind === 'older') },
+    ]
+    for (const { why, files } of groups) {
+      const n = files.reduce((sum, f) => sum + f.recordings, 0)
+      if (n > 0) sentences.push(`${plural(n, 'recording', 'recordings')} ${why}; ${n === 1 ? 'its' : 'their'} eye movements are those classified by ${by(files)}, as exported.`)
+    }
+  }
+  const none = recordings.filter(s => s.from === null).length
+  if (none > 0 && sentences.length > 0) sentences.push(`${plural(none, 'recording', 'recordings')} had no fixations and ${none === 1 ? 'was' : 'were'} left out.`)
+  return sentences.join(' ')
+}
+
+
+/** Samples counted, and those in which each eye was found (gaze point a number). */
+export interface EyesFound {
+  samples: number
+  left: number
+  right: number
+}
+
+/** A record's counts over the whole recording and per section (in the recording's section order). */
+export interface RecordingEyesFound {
+  whole: EyesFound
+  sections: EyesFound[]
+}
+
+/** Counted once per record: the samples never change after import. */
+const counted = new WeakMap<SampleRecord, Promise<RecordingEyesFound>>()
+
+/**
+ * In how many of a recording's samples each eye was found, over the whole
+ * recording and per section (Pro Lab's "Gaze samples" measure). Reads the
+ * two gaze x columns only, once per record and session.
+ */
+export function eyesFound(record: SampleRecord, recording: Recording): Promise<RecordingEyesFound> {
+  const known = counted.get(record)
+  if (known) return known
+  const made = countEyes(record, recording)
+  counted.set(record, made)
+  return made
+}
+
+async function countEyes(record: SampleRecord, recording: Recording): Promise<RecordingEyesFound> {
+  const names = record.eyes === 'both' ? (['lx', 'rx'] as const) : record.eyes === 'left' ? (['lx'] as const) : (['rx'] as const)
+  const { timeUs, columns } = await readSamples(record, names)
+  const left = record.eyes === 'right' ? null : columns[0]
+  const right = record.eyes === 'left' ? null : columns[record.eyes === 'both' ? 1 : 0]
+  const range = (from: number, to: number): EyesFound => {
+    let l = 0
+    let r = 0
+    for (let i = from; i < to; i++) {
+      if (left && left[i] === left[i]) l++
+      if (right && right[i] === right[i]) r++
+    }
+    return { samples: to - from, left: l, right: r }
+  }
+  // Times are in order (`readSamples` checks): each section is one run of samples.
+  const at = (us: number) => firstAtOrAbove(timeUs, us)
+  return {
+    whole: range(0, timeUs.length),
+    sections: recording.sections.map(section => (recording.clock === 'cell' ? range(0, timeUs.length) : range(at(section.startUs), at(section.endUs)))),
+  }
+}
+
+
+/**
+ * Per recording, its fixations in the sections of the stimuli `shown`
+ * takes (by stimulus row), in the rows its cells read (`readRows`).
+ */
+export function fixationCounts(evidence: Evidence, shown: (stimulus: number) => boolean): Uint32Array {
+  const { startUs, category } = evidence.segments
+  const read = readRows(evidence)
+  const out = new Uint32Array(evidence.recordings.length)
+  evidence.recordings.forEach((recording, r) => {
+    const sections = recording.sections.filter(s => shown(s.stimulus))
+    if (sections.length === 0) return
+    let n = 0
+    for (let row = read[r * 2]; row < read[r * 2 + 1]; row++) {
+      if (category[row] !== FIXATION_CATEGORY_ID) continue
+      const t = startUs[row]
+      if (recording.clock === 'cell' || sections.some(s => t >= s.startUs && t < s.endUs)) n++
+    }
+    out[r] = n
+  })
+  return out
+}
+
+
+/** The fixation rows in [r0, r1) of the segment table, or null for no rows. */
+function fixationSpans(evidence: Evidence, r0: number, r1: number): FixationSpans | null {
+  if (r0 >= r1) return null
+  const { startUs, endUs, category } = evidence.segments
+  const rows: number[] = []
+  for (let row = r0; row < r1; row++) if (category[row] === FIXATION_CATEGORY_ID) rows.push(row)
+  return { count: rows.length, startUs: Float64Array.from(rows, row => startUs[row]), endUs: Float64Array.from(rows, row => endUs[row]) }
+}
+
+/** The fixations among held rows. */
+function heldSpans(rows: MovementRows): FixationSpans {
+  const at: number[] = []
+  for (let i = 0; i < rows.count; i++) if (rows.kind[i] === FIXATION) at.push(i)
+  return { count: at.length, startUs: Float64Array.from(at, i => rows.startUs[i]), endUs: Float64Array.from(at, i => rows.endUs[i]) }
+}
+
+/**
+ * One trial per recording for comparing the study's setting `own` with
+ * `compared` (null: the files' own rows). Each side holds only rows its
+ * choice made: under a method, a recording that keeps its file's rows has
+ * no current side, so a column named "I-VT" never counts Tobii Pro Lab's
+ * fixations. The compared side is the rows
+ * `held` holds for that setting, else classified from the samples where the
+ * method takes the recording. The sample table is counted only where both
+ * sides lie on the samples' clock: GazePlotter's rows, or file rows of the
+ * very import that brought the samples (a Pro Lab TSV); elsewhere the event
+ * measures alone compare, as they do without visual angle.
+ */
+export function compareTrials(
+  evidence: Evidence,
+  own: Classifier | null,
+  compared: Classifier | null,
+  held: { setting: Classifier; rows: ReadonlyMap<number, MovementRows> } | null
+): CompareTrial[] {
+  const { imported, importedSet, derived } = rowRanges(evidence)
+  const read = readRows(evidence)
+  const sampled = new Map(evidence.samples.map(record => [record.recording, record]))
+  const useHeld = compared !== null && held !== null && sameRows(held.setting, compared) ? held.rows : null
+  return evidence.recordings.map((recording, r): CompareTrial => {
+    const record = sampled.get(r) ?? null
+    const onClock = (fromApp: boolean) => fromApp || (record !== null && record.importRecord !== null && evidence.unitSets[importedSet[r]]?.importRecord === record.importRecord)
+    const currentFromApp = derived[r * 2] <= derived[r * 2 + 1]
+    const current = own !== null && !currentFromApp ? null : fixationSpans(evidence, read[r * 2], read[r * 2 + 1])
+    const kept = useHeld?.get(r)
+    const classify = compared !== null && !kept && record !== null && classifiable(compared, [record]).length > 0
+    const given = compared === null ? fixationSpans(evidence, imported[r * 2], imported[r * 2 + 1]) : kept ? heldSpans(kept) : null
+    const comparedOnClock = compared !== null || onClock(false)
+    return {
+      sections: recording.sections,
+      record,
+      current,
+      given,
+      classify,
+      // The samples are read through `gazeInput`, which takes them with visual angle only.
+      table: record !== null && hasGeometry(record) && current !== null && (classify || given !== null) && onClock(currentFromApp) && comparedOnClock,
+    }
+  })
+}

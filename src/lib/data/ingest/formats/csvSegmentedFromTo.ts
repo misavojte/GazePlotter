@@ -6,6 +6,8 @@ import { CsvSegmentedFromToRowParser } from './lib/rows/CsvSegmentedFromToRowPar
 export const csvSegmentedFromToFormat = defineRowFormat({
   ids: ['csv-segmented'],
   displayName: 'CSV (segmented, From/To)',
+  software: null,
+  brings: [],
   detect: probe =>
     probe.slice.includes('From') &&
     probe.slice.includes('To') &&

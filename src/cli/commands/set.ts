@@ -1,15 +1,18 @@
+import { declaredAoiNames } from '$lib/data/aois/catalog'
+import { NONE, type PartTable } from '$lib/data/parts/table'
 import { existsSync } from 'node:fs'
 import { rename, writeFile } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { inspect } from '$lib/data/analysis'
 import { getAllParticipants, getStimuli } from '$lib/data/engine/selectors'
 import { buildWorkspace } from '$lib/data/export/controller'
 import type { DatasetHistoryEntry } from '$lib/data/types'
+import { isFolder, shortfall } from '$lib/data/ingest/ingest'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { factorsFromNames } from '../design'
 import { settle, type Io } from '../io'
 import { load, readStudy, sameFile, sha256 } from '../load'
-import { fileMetadata, shortfall } from '../source'
+import { fileMetadata } from '../source'
 import type { Values } from '../options'
 
 export async function setCommand(args: string[], values: Values, io: Io): Promise<void> {
@@ -22,44 +25,27 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   if (recordings.some(path => sameFile(path, study))) throw new Error(`${study} is the study, not a recording; give it once, first.`)
   // The study as it was: a run record made of it before this change names this hash.
   const before = exists ? await sha256(study) : undefined
-  const { engine, files, unmatched, said, operations, normalised, from, parsed, appended, fileMetadata: kept, gridItems, mediaBlobs } = await load(
+  const { engine, files, unmatched, said, operations, normalised, from, parsed, appended, reads: kept, gridItems, mediaBlobs } = await load(
     exists ? [study, ...recordings] : recordings,
     values,
     io
-  ).catch(async error => {
-    // Joined participants or stimuli would have to be joined again over the new ones: a new study is made instead.
-    if (!(exists && error instanceof Error && /has merged stimuli or participants/.test(error.message))) throw error
-    const inputs = (await readStudy(study)).source?.inputs.map(input => input.name) ?? []
-    const next = study.replace(/(\.gazeplotter)$/i, '-all$1')
-    throw new Error(
-      `${study} has participants or stimuli joined by a rename, so recordings are not added to it in place. Make the study of all the recordings, with its analysis:\n` +
-        `  gazeplotter set ${next} ${inputs.length > 0 ? inputs.join(' ') : '<its recordings>'} ${recordings.join(' ')} --do ${study}`
-    )
-  })
+  )
   // Recordings added to a study: what it had, to say what is new.
   const was = appended ? await readStudy(study) : null
   const pattern = engine.metadata!.design?.stimulus
   const by = pattern === undefined ? null : factorsFromNames(engine, getStimuli(engine).map(s => s.id), pattern, unmatched)
   const readNow = parsed ?? appended
-  // Added recordings join the study's record of what it was read from.
-  const record =
-    appended && kept?.status === 'success'
-      ? {
-          ...kept,
-          fileNames: [...kept.fileNames, ...appended.files.map(f => f.name)],
-          fileSizes: [...kept.fileSizes, ...appended.files.map(f => f.bytes)],
-          ...(kept.bytesRead !== undefined ? { bytesRead: kept.bytesRead + appended.bytesRead } : {}),
-        }
-      : parsed
-        ? fileMetadata(parsed)
-        : kept
+  // Recordings read now are a read of their own, after the study's.
+  const reads = parsed ? [fileMetadata(parsed)] : appended ? [...kept, fileMetadata({ ...appended, warnings: [] })] : kept
   // Only a read made now is judged, so a study saved under --lenient with a shortfall is not refused at every later change.
   const short = readNow && shortfall(fileMetadata({ ...readNow, ms: 0, warnings: [] }))
   if (short) unmatched.push(short)
   // Time 0 is where each importer puts it: one study holds one format, whether its recordings come
   // in one call or are added later. This guards what is written, so it stops the write itself;
   // --lenient skips lines, never this.
-  const formats = [...new Set([...(appended && kept?.status === 'success' ? [kept.parseSettings.type] : []), ...(readNow?.formats ?? [])])]
+  const formats = [
+    ...new Set([...(appended ? kept.flatMap(read => (read.status === 'success' ? [read.parseSettings.type] : [])) : []), ...(readNow?.formats ?? [])]),
+  ]
   if (formats.length > 1)
     throw new Error(
       `the recordings are read as ${formats.join(' and ')}${appended ? ` (the study as ${formats[0]})` : ''}: ` +
@@ -69,8 +55,22 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   for (const line of said) io.stderr(`${line}\n`)
   if (by) io.stderr(by.note)
   const offset = exists ? 1 : 0
+  // Each file read, by its name in the record, on disk: a folder's files by their paths in it.
+  const onDisk = new Map<string, string>()
+  recordings.forEach((path, i) => {
+    const item = files[i + offset]
+    if (!isFolder(item)) {
+      onDisk.set(item.name, path)
+      return
+    }
+    for (const f of item.files) {
+      onDisk.set(`${item.name}/${f.path}`, join(path, f.path))
+      // A folder no format reads whole gives its files as if each were named.
+      if (!onDisk.has(f.file.name)) onDisk.set(f.file.name, join(path, f.path))
+    }
+  })
   const sources = await Promise.all(
-    recordings.map(async (path, i) => ({ name: files[i + offset].name, bytes: files[i + offset].size, sha256: await sha256(path) }))
+    (readNow?.files ?? []).map(async f => ({ name: f.name, bytes: f.bytes, sha256: await sha256(onDisk.get(f.name) ?? f.name) }))
   )
   // Normalised operations replay the changes; the typed form is kept when it differs.
   const entry: DatasetHistoryEntry = {
@@ -95,7 +95,7 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
       Object.entries(mediaBlobs).map(async ([id, blob]) => [id, new Blob([await blob.arrayBuffer()], { type: blob.type })])
     )
   ) as Record<string, Blob>
-  const { content } = await buildWorkspace(data, gridItems, record, { getBlob: id => media[id] ?? null })
+  const { content } = await buildWorkspace(data, gridItems, reads, { getBlob: id => media[id] ?? null })
   // Write beside, then move over, so a study is never left half written.
   const temporary = `${study}.writing`
   await writeFile(temporary, Buffer.from(await content.arrayBuffer()))
@@ -103,12 +103,12 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
     .catch(error => {
       throw new Error(`${study}: cannot write there (${(error as NodeJS.ErrnoException).code})`)
     })
-  const [participants, stimuli] = [getAllParticipants(engine).map(p => p.displayedName), getStimuli(engine).map(s => s.displayedName)]
+  const [participants, stimuli] = [getAllParticipants(engine).map(p => p.name), getStimuli(engine).map(s => s.name)]
   if (!was) io.stderr(`Wrote ${study}: ${participants.length} participants, ${stimuli.length} stimuli\n`)
   else {
     // What the recordings added: new names, and what no line of the analysis covers yet.
-    const shown = (rows: (string[] | null)[]) => rows.flatMap(row => (row ? [row[1] || row[0]] : []))
-    const [hadParticipants, hadStimuli] = [new Set(shown(was.participants.data)), new Set(shown(was.stimuli.data))]
+    const shown = (table: PartTable) => Array.from(table.order, id => table.itemName[id])
+    const [hadParticipants, hadStimuli] = [new Set(shown(was.participants)), new Set(shown(was.stimuli))]
     const newParticipants = participants.filter(name => !hadParticipants.has(name))
     const newStimuli = stimuli.filter(name => !hadStimuli.has(name))
     const plus = (n: number) => (n > 0 ? ` (+${n})` : '')
@@ -118,9 +118,11 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
         `${newStimuli.length > 0 ? `; stimuli ${newStimuli.join(', ')}` : ''}\n`
     )
     io.stderr(`Wrote ${study}: ${participants.length} participants${plus(newParticipants.length)}, ${stimuli.length} stimuli${plus(newStimuli.length)}\n`)
+    // The AOIs a stimulus's declared vendor strings count for.
     const aoisOf = (d: typeof was, name: string) => {
-      const s = d.stimuli.data.findIndex(row => row && (row[1] || row[0]) === name)
-      return s < 0 ? [] : shown(d.aois.data[s] ?? [])
+      const s = d.stimuli.itemNamed(name)
+      // Every row of the stimulus declares its vendor strings.
+      return s === NONE ? [] : [...new Set(d.stimuli.partsOf(s).flatMap(row => declaredAoiNames(d.aois, d.evidence, row)))]
     }
     const after = engine.toDataType()!
     const newAois = stimuli
@@ -132,11 +134,13 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   }
   // The first look only when the study is made, not at each change.
   if (exists) return
-  const seen = inspect(engine)
+  const seen = await inspect(engine)
   const list = (names: string[]) => `${names.slice(0, 6).join(', ')}${names.length > 6 ? `, … ${names.length}` : ''}`
   io.stderr(`note: ${seen.participants.length} participants: ${list(seen.participants)}; ${seen.stimuli.length} stimuli: ${list(seen.stimuli.map(s => s.name))}\n`)
   const shared = [seen.aois && `AOIs: ${list(seen.aois)}`, seen.events && `events: ${list(seen.events)}`].filter(Boolean)
   if (shared.length > 0) io.stderr(`note: ${shared.join('; ')} (every stimulus)\n`)
-  if (seen.trials.withoutFixation > 0) io.stderr(`note: ${seen.trials.withoutFixation}/${seen.trials.total} trials no fixation\n`)
-  io.stderr(`note: per-trial metrics: ${seen.metrics.filter(m => m.shape === 'scalar' && m.table !== false).map(m => m.id).join(', ')}\n`)
+  const { of } = seen.capabilities
+  const without = of.withoutFixation + of.notRecorded
+  if (without > 0) io.stderr(`note: ${without}/${of.trials + of.notRecorded} recordings without fixation\n`)
+  io.stderr(`note: per-recording metrics: ${seen.metrics.filter(m => m.shape === 'scalar' && m.table !== false).map(m => m.id).join(', ')}\n`)
 }

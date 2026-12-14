@@ -76,3 +76,28 @@ export function intervalAt(
   }
   return -1
 }
+
+/** The colour of a join tick: where a time axis over every occurrence leaves the time between two out. */
+export const JOIN_TICK_COLOR = '#374151'
+
+/**
+ * Ticks along the bottom edge of a covered time axis, one per distinct join
+ * (`coveredJoins`), 1 px wide and 6 px high: where some participant's time
+ * between two occurrences is left out. A rug, so where many fall shows.
+ */
+export function paintJoinTicks(
+  ctx: CanvasRenderingContext2D,
+  frame: { x: number; width: number; bottom: number },
+  timeline: TimelineDomain,
+  joins: ArrayLike<number>
+): void {
+  if (joins.length === 0 || frame.width <= 0) return
+  ctx.save()
+  ctx.fillStyle = JOIN_TICK_COLOR
+  for (let i = 0; i < joins.length; i++) {
+    if (joins[i] <= timeline.minValue || joins[i] >= timeline.maxValue) continue
+    const x = Math.round(frame.x + getTimelinePositionRatio(timeline, joins[i]) * frame.width)
+    ctx.fillRect(x - 0.5, frame.bottom - 6, 1, 6)
+  }
+  ctx.restore()
+}

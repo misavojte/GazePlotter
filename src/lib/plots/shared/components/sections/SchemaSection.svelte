@@ -13,12 +13,12 @@
   import { paletteScale, type ColorScale } from '$lib/color/scale'
   import { createBulkContext } from './common'
   import { segmentable } from './segmentable'
-  import { fieldDefault, sameValue, tracksDefault } from './defaults'
+  import { sameValue } from '$lib/data/fields'
+  import { fieldDefault, tracksDefault } from './defaults'
   import ColorScaleField from '../ColorScaleField.svelte'
   import ScaleRangePair from './ScaleRangePair.svelte'
   import { buildValueRangePatch } from '../../valueRange'
-  import ContractMetricSelect from '../ContractMetricSelect.svelte'
-  import { INCLUDED_LABEL, ONE_ITEM_LABEL } from './labels'
+  import MetricSelect from '../MetricSelect.svelte'
   import { resolvePlotDefinition } from '$lib/plots/registry'
   import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
   import type {
@@ -32,14 +32,14 @@
    * The one renderer behind every schema pane section (`fields`-shaped
    * `PaneSectionEntry`). Owns what the hand-written sections used to repeat:
    * bulk context + command provenance, Mixed display, `?? default` fallbacks,
-   * the collapsed-header summary, visibility gating, and the layout: one row
+   * visibility gating, and the layout: one row
    * per field (label | control), an "Edit…" beside a select. Nothing more by
    * design.
    */
   let { item, entry }: { item: PaneSectionItem; entry: SchemaPaneSectionEntry } =
     $props()
 
-  const { engine, workspace, modalState } = getGazePlotterSession()
+  const { engine, workspace, modalState, prepare } = getGazePlotterSession()
   const source = $derived(createCommandSourcePlotPattern(item, 'pane'))
   // The renderer is deliberately untyped over the concrete settings shape;
   // schema fields are validated against the plot's defaults at registration.
@@ -49,6 +49,7 @@
     engine,
     workspace,
     modalState,
+    prepare,
     get item() { return item },
     get source() { return source },
     get settings() {
@@ -96,7 +97,7 @@
     if (!tracksDefault(f) || !('key' in f)) return false
     const d = fieldDefault(f, defaults)
     const state = bulk.common(s => (s as Record<string, unknown>)[f.key] ?? d)
-    return !state.mixed && !sameValue(state.value, d)
+    return !state.mixed && !sameValue(state.value ?? null, d ?? null)
   }
 
   function rangeChanged(f: SectionField): boolean {
@@ -143,16 +144,6 @@
   const editOf = (f: SectionField) =>
     f.edit ? { label: f.edit.label, onclick: () => f.edit!.onclick(ctx) } : undefined
 
-  const summary = $derived.by(() => {
-    if (entry.summary) return entry.summary(ctx)
-    const enums = entry.fields.filter(f => f.kind === 'enum')
-    const sf = enums.find(f => f.summary) ?? enums[0]
-    if (!sf) return undefined
-    const { value, mixed } = fieldState(sf)
-    if (mixed) return 'Mixed'
-    // Option values are always strings; numeric settings compare via String().
-    return optionsOf(sf).find(o => o.value === String(value))?.label ?? String(value ?? '')
-  })
 
   function commitNumber(
     f: Extract<SectionField, { kind: 'number' }>,
@@ -214,6 +205,7 @@
       <Select
         options={visible ? optionsOf(f) : []}
         label={label}
+        definition={f === entry.fields[0] ? entry.definition : undefined}
         compact
         value={String(state.value ?? '')}
         mixed={state.mixed}
@@ -301,11 +293,11 @@
         }}
       />
     {:else if f.kind === 'info'}
-      <p class="info-description">{f.description}</p>
+      <p class="info-description">{visible ? (typeof f.description === 'function' ? f.description(ctx) : f.description) : ''}</p>
     {:else if f.kind === 'metrics'}
       {@const contract = resolvePlotDefinition(item.type).consumesMetrics}
       {#if contract}
-        <ContractMetricSelect
+        <MetricSelect
           {engine}
           {contract}
           mixed={state.mixed}
@@ -313,7 +305,7 @@
           onMetricsChange={ids => {
             bulk.update({ [f.key]: ids })
           }}
-          label={contract.multiSelect ? INCLUDED_LABEL : ONE_ITEM_LABEL}
+          label={contract.multiSelect ? 'Metrics' : 'Metric'}
           editAction={editOf(f)}
         />
       {/if}
@@ -322,9 +314,6 @@
 {/snippet}
 
 <PaneSection
-  title={entry.title}
-  definition={entry.definition}
-  {summary}
   onReset={sectionChanged ? resetSection : undefined}
 >
   {#each entry.fields as f, i (i)}

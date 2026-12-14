@@ -1,181 +1,65 @@
-import type { EventDataUpdate } from '$lib/data/types'
 import type { DataEngine } from './dataEngine.svelte'
+import { EVENT_STRIDE } from '../binary/schema'
+import { CHANNEL_INTERVAL } from '../libraries'
+import { NONE } from '../parts/table'
+import { RowPairing, RowSource, draftNameErrors, pairRows, partsNamed, planIntervals, recipeOf, type IntervalChange, type IntervalDraft, type PairingErrorKind } from '../events/intervals'
 import { getParticipant, getStimulus } from './selectors/entitySelectors'
-import {
-  pairIntervalTimes,
-  type PairingErrorKind,
-  type PairingResult,
-} from '../intervalPairing'
-
-// Re-exported as the interval domain's public surface; the canonical
-// implementation lives in the dependency-free `intervalPairing` module so the
-// ingest layer can share it without importing the engine.
-export {
-  pairIntervalTimes,
-}
 
 /**
- * Derived interval channels — the event-library operation that constructs
- * a NEW duration channel from two existing channels (start markers + end
- * markers). Originals are immutable: parsers import events verbatim
- * (discrete, or with the source format's native duration) and derivation
- * only APPENDS; the sources stay untouched and visible. Derived defs carry
- * `INTERVAL_CHANNEL_MARKER` at index 3, so the Create-intervals step can
- * list them for reversal. Reversal is structural — delete the derived
- * channel — and never depends on the undo stack.
- *
- * Interval boundaries are event ONSETS (the stride-2 start times), so any
- * channel can serve as a boundary, including one that already carries
- * durations.
- *
- * Pairing rule: strict alternation per (stimulus, participant) — a start
- * opens an interval, the next end closes it. `pairIntervalTimes` reports
- * everything else as errors while still pairing what alternates cleanly
- * (keep-first), so its `pairs` output doubles as the lenient
- * "create valid intervals only" result. The UI decides strict vs lenient
- * by which drafts it builds; this module is policy-free.
- *
- * Everything here resolves into plain `updateEventData` payloads — the
- * command/undo layer only ever sees "events changed".
+ * Interval channels as the event library plans them: Create puts a channel
+ * part of kind `CHANNEL_INTERVAL` (and an item of its name) with its recipe,
+ * the start and end item names; taking it away removes the part and its
+ * recipe. Both are one `library.put` that carries no occurrence: the engine
+ * derives them (`$lib/data/events/intervals`). Interval boundaries are event
+ * onsets, so any channel can serve as a boundary, including one with
+ * durations; an item gathers every part of it on a row. The preview, Check
+ * and Create pair with the same {@link RowPairing} as the derivation.
  */
 
-/* ── Suffix-pattern pair proposals ───────────────────────────────── */
+/* ── Channel summary ─────────────────────────────────────────────── */
 
-export interface SuffixPair {
-  startSuffix: string
-  endSuffix: string
-}
-
-/**
- * Guess the start/end naming convention from the channel names (e.g.
- * `task-0`/`task-1` → `-0`/`-1`, `music start`/`music end` →
- * ` start`/` end`). Pairwise longest-common-prefix voting: every ordered
- * name pair with a non-empty shared stem votes for its suffix pair; the
- * winner needs at least two distinct stems (one match is as likely
- * coincidence as convention). Ties go to the longer combined suffix.
- *
- * Count and weight can never separate a direction from its mirror
- * (`-0`/`-1` and `-1`/`-0` collect the same stems), so the DIRECTION is
- * resolved from `firstOnsetByName` when given: per stem, the start
- * marker's first occurrence should precede the end marker's; majority
- * wins. Without onset data the direction falls back to name enumeration
- * order. Only ever used to PREFILL the pattern inputs — a wrong guess
- * costs the user one glance at the proposal preview.
- */
-export function detectSuffixPair(
-  names: string[],
-  firstOnsetByName?: ReadonlyMap<string, number>
-): SuffixPair | null {
-  const isSeparator = (char: string) => /[\s\-_./]/.test(char)
-  const votes = new Map<string, { pair: SuffixPair; stems: Set<string> }>()
-  for (const a of names) {
-    for (const b of names) {
-      if (a === b) continue
-      let common = 0
-      const max = Math.min(a.length, b.length)
-      while (common < max && a[common] === b[common]) common++
-      // Pull trailing separators out of the stem into the suffixes, so
-      // `task-0`/`task-1` detects as `-0`/`-1` (stem `task`), not `0`/`1`.
-      while (common > 0 && isSeparator(a[common - 1])) common--
-      const stem = a.slice(0, common)
-      const startSuffix = a.slice(common)
-      const endSuffix = b.slice(common)
-      if (!stem.trim() || !startSuffix || !endSuffix) continue
-      const key = `${startSuffix}\u0000${endSuffix}`
-      let entry = votes.get(key)
-      if (!entry) {
-        entry = { pair: { startSuffix, endSuffix }, stems: new Set() }
-        votes.set(key, entry)
-      }
-      entry.stems.add(stem)
-    }
-  }
-  let best: {
-    pair: SuffixPair
-    stems: Set<string>
-    count: number
-    weight: number
-  } | null = null
-  for (const { pair, stems } of votes.values()) {
-    const count = stems.size
-    if (count < 2) continue
-    const weight = pair.startSuffix.length + pair.endSuffix.length
-    if (!best || count > best.count || (count === best.count && weight > best.weight)) {
-      best = { pair, stems, count, weight }
-    }
-  }
-  if (!best) return null
-  if (firstOnsetByName) {
-    const { startSuffix, endSuffix } = best.pair
-    const mirror = votes.get(`${endSuffix}\u0000${startSuffix}`)
-    if (mirror) {
-      let forward = 0
-      let reversed = 0
-      for (const stem of best.stems) {
-        const start = firstOnsetByName.get(stem + startSuffix)
-        const end = firstOnsetByName.get(stem + endSuffix)
-        if (start === undefined || end === undefined) continue
-        if (start < end) forward++
-        else if (end < start) reversed++
-      }
-      if (reversed > forward) return mirror.pair
-    }
-  }
-  return best.pair
-}
-
-/**
- * Marker stored at index 3 of a channel def (`[original, displayed, color,
- * marker]`) identifying a derived interval channel. It rides along the
- * def through commands, undo, and workspace serialization; imported
- * channels simply have no fourth element.
- */
-export const INTERVAL_CHANNEL_MARKER = 'interval'
-
-/** A proposed/declared interval channel: `name` from `startName`→`endName`. */
-export interface IntervalDraft {
+/** One channel item as the interval step reads it. */
+export interface ChannelOccurrences {
   name: string
-  startName: string
-  endName: string
+  /** Stimuli (items) it is on. */
+  stimulusCount: number
+  occurrenceCount: number
+  /** Earliest occurrence start anywhere; Infinity when it has none. */
+  firstOnset: number
+  /** It holds a part derived by Create intervals. */
+  isInterval: boolean
 }
 
 /**
- * Pair proposals for a suffix convention: one draft per stem where BOTH
- * `stem+startSuffix` and `stem+endSuffix` exist as channels, named by the
- * trimmed stem. Names matching exactly one suffix are reported in
- * `oneSided` so the UI can surface them — never silently dropped.
+ * Every channel item, in the channel library's order, with its occurrences
+ * over all stimuli: what the suffix detection and the proposals read.
  */
-export function proposePairsBySuffix(
-  names: string[],
-  startSuffix: string,
-  endSuffix: string
-): { proposals: IntervalDraft[]; oneSided: string[] } {
-  if (!startSuffix || !endSuffix || startSuffix === endSuffix) {
-    return { proposals: [], oneSided: [] }
+export const getEventChannelSummary = (engine: DataEngine): ChannelOccurrences[] => {
+  const meta = engine.metadata
+  if (!meta) return []
+  const channels = meta.channels
+  const stimuli = meta.stimuli
+  const reader = engine.getEventReader()
+  const out = new Map<number, ChannelOccurrences & { on: Set<number> }>()
+  for (const id of channels.order) {
+    const isInterval = channels.partsOf(id).some(p => channels.partKind[p] === CHANNEL_INTERVAL)
+    out.set(id, { name: channels.itemName[id], stimulusCount: 0, occurrenceCount: 0, firstOnset: Infinity, isInterval, on: new Set() })
   }
-  const nameSet = new Set(names)
-  const proposals: IntervalDraft[] = []
-  const oneSided: string[] = []
-  for (const name of names) {
-    if (name.endsWith(startSuffix)) {
-      const stem = name.slice(0, name.length - startSuffix.length)
-      if (!stem.trim()) continue
-      if (nameSet.has(stem + endSuffix)) {
-        proposals.push({
-          name: stem.trim(),
-          startName: name,
-          endName: stem + endSuffix,
-        })
-      } else {
-        oneSided.push(name)
+  for (let s = 0; s < reader.stimuliCount; s++) {
+    for (let c = 0; c < reader.channelCount(s); c++) {
+      const part = reader.channelPart(s, c)
+      const entry = channels.isPart(part) ? out.get(channels.partItem[part]) : undefined
+      if (!entry) continue
+      entry.on.add(s < stimuli.partIds ? stimuli.partItem[s] : s)
+      for (let p = 0; p < reader.participantCount; p++) {
+        const buf = reader.occurrences(s, c, p)
+        if (buf.length === 0) continue
+        entry.occurrenceCount += buf.length / EVENT_STRIDE
+        for (let i = 0; i < buf.length; i += EVENT_STRIDE) if (buf[i] < entry.firstOnset) entry.firstOnset = buf[i]
       }
-    } else if (name.endsWith(endSuffix)) {
-      const stem = name.slice(0, name.length - endSuffix.length)
-      if (!stem.trim()) continue
-      if (!nameSet.has(stem + startSuffix)) oneSided.push(name)
     }
   }
-  return { proposals, oneSided }
+  return Array.from(out.values(), ({ on, ...entry }) => ({ ...entry, stimulusCount: on.size }))
 }
 
 /* ── Draft preview (validation) ──────────────────────────────────── */
@@ -189,213 +73,123 @@ interface IntervalPairError {
   timeMs: number
 }
 
-export interface IntervalDraftPreview {
-  draft: IntervalDraft
-  /** Intervals that pair cleanly across all stimuli and participants. */
+/** The first skipped occurrences a preview names; the rest are counted. */
+const NAMED_ERRORS = 3
+
+/** How one start and end pair, over the whole study: what the preview and Check count. */
+export interface DraftPairing {
+  /** Intervals that pair, over all stimuli and participants. */
   pairedCount: number
-  /** Offending occurrences (= errors) that lenient mode would skip. */
+  /** Occurrences the pairing skips (two starts in a row, an end with no start, a start never ended). */
   skippedCount: number
+  /** The first few skipped occurrences, where and what. */
   errors: IntervalPairError[]
+  /** The channel already made from this start and end, or null. */
+  madeAs: string | null
+}
+
+export interface IntervalDraftPreview extends DraftPairing {
+  draft: IntervalDraft
   /** Set when the draft cannot be built regardless of pairing. */
   nameError?: string
 }
 
 /**
- * Validate drafts against the dataset: pair every (stimulus, participant)
- * occurrence stream and flag name problems (empty, collision with an
- * existing channel, duplicate among the drafts). Pure read — the UI calls
- * this on every draft change.
+ * How each draft's start and end pair: every recording row paired with the
+ * derivation's own pairing, and whether the pair is already made. Reads no
+ * name of a new channel, so typing one never pairs again ({@link previewIntervalDrafts}).
  */
-export const previewIntervalDrafts = (
-  engine: DataEngine,
-  drafts: IntervalDraft[]
-): IntervalDraftPreview[] => {
+export const pairDrafts = (engine: DataEngine, drafts: readonly Pick<IntervalDraft, 'startName' | 'endName'>[]): DraftPairing[] => {
   const meta = engine.metadata
   if (!meta) return []
-  const ed = meta.eventData
-
-  const existingNames = new Set<string>()
-  for (const defs of ed.data) {
-    for (const def of defs ?? []) existingNames.add(def[0])
-  }
-  const draftNameCounts = new Map<string, number>()
-  for (const draft of drafts) {
-    draftNameCounts.set(draft.name, (draftNameCounts.get(draft.name) ?? 0) + 1)
-  }
-
+  const channels = meta.channels
+  const source = new RowSource(engine.getEventReader())
+  const pairing = new RowPairing()
   return drafts.map(draft => {
-    let nameError: string | undefined
-    if (!draft.name.trim()) {
-      nameError = 'Name the new channel'
-    } else if (existingNames.has(draft.name)) {
-      nameError = `A channel named '${draft.name}' already exists`
-    } else if ((draftNameCounts.get(draft.name) ?? 0) > 1) {
-      nameError = `'${draft.name}' is used by another pair`
-    }
-
     let pairedCount = 0
+    let skippedCount = 0
     const errors: IntervalPairError[] = []
-    forEachPairing(engine, draft, (s, p, result) => {
-      pairedCount += result.pairs.length
-      for (const error of result.errors) {
+    pairRows(source, partsNamed(channels, draft.startName), partsNamed(channels, draft.endName), meta.stimuli.partIds, meta.participants.partIds, pairing, (s, p) => {
+      pairedCount += pairing.pairCount
+      skippedCount += pairing.skipCount
+      for (let k = 0; k < pairing.skipCount && errors.length < NAMED_ERRORS; k++) {
         errors.push({
           startChannel: draft.startName,
           endChannel: draft.endName,
-          stimulus: getStimulus(engine, s).displayedName,
-          participant: getParticipant(engine, p).displayedName,
-          kind: error.kind,
-          timeMs: error.time,
+          stimulus: getStimulus(engine, s).name,
+          participant: getParticipant(engine, p).name,
+          kind: pairing.skipKindOf(k),
+          timeMs: pairing.skipTime[k],
         })
       }
     })
-
-    return {
-      draft,
-      pairedCount,
-      skippedCount: errors.length,
-      errors,
-      ...(nameError !== undefined ? { nameError } : {}),
-    }
+    const made = recipeOf(meta.intervalRecipes, draft.startName, draft.endName)
+    const madeAs = made !== NONE && channels.isPart(made) ? (channels.itemName[channels.partItem[made]] ?? null) : null
+    return { pairedCount, skippedCount, errors, madeAs }
   })
 }
 
-/* ── Payload building ────────────────────────────────────────────── */
+/**
+ * The drafts' pairings with their name checks, as Create plans them. A
+ * caller that types names passes `pairings` it keeps apart, so a name
+ * change checks names only.
+ */
+export const previewIntervalDrafts = (
+  engine: DataEngine,
+  drafts: readonly IntervalDraft[],
+  pairings: readonly DraftPairing[] = pairDrafts(engine, drafts)
+): IntervalDraftPreview[] => {
+  const channels = engine.metadata?.channels
+  if (!channels) return []
+  const names = draftNameErrors(channels, drafts)
+  return pairings.map((pairing, i) => {
+    const nameError = names[i]
+    return { ...pairing, draft: drafts[i], ...(nameError !== null ? { nameError } : {}) }
+  })
+}
 
-/** Interval derivation emits the standard event replacement payload. */
-export type IntervalUpdate = EventDataUpdate
+/* ── Changes: one library.put each ───────────────────────────────── */
 
 /**
- * Per-stimulus replacement payloads (for `updateEventData` commands) that
- * APPEND one derived channel per draft to every stimulus where the draft's
- * start or end channel exists. All existing channels are kept, emitted in
- * the stimulus's current display order (the engine resets `orderVector`
- * to identity on replacement, so order survives by construction).
- * Derived defs are tagged with `INTERVAL_CHANNEL_MARKER`.
- *
- * Pairing is keep-first (lenient by construction) — pass only clean drafts
- * for strict semantics. Throws on drafts the preview would have flagged
- * (empty/duplicate names): a programming error, not a data condition.
+ * Create intervals: per draft an interval part with its recipe and an item
+ * named by the draft (in the start channel's colour, after the other
+ * channels); the engine derives its occurrences on every stimulus row where
+ * its start or end channel has any. Lands on the first new channel.
+ * Refused when a draft's name is taken or empty, a draft pairs no interval
+ * or is already made, or a recipe would be made from itself.
  */
-export const buildEventDataWithIntervalChannels = (
-  engine: DataEngine,
-  drafts: IntervalDraft[]
-): IntervalUpdate[] => {
+export const planIntervalChannels = (engine: DataEngine, drafts: readonly IntervalDraft[]): IntervalChange => {
   const meta = engine.metadata
-  if (!meta) return []
-
-  const seenNames = new Set<string>()
-  for (const draft of drafts) {
-    if (!draft.name.trim() || seenNames.has(draft.name)) {
-      throw new Error(`Invalid interval channel draft name: '${draft.name}'`)
-    }
-    seenNames.add(draft.name)
+  if (!meta) return { ok: false, reason: 'Nothing is loaded.' }
+  if (drafts.length === 0) return { ok: false, reason: 'Pick at least one pair.' }
+  for (const p of previewIntervalDrafts(engine, drafts)) {
+    if (p.nameError !== undefined) return { ok: false, reason: `${p.nameError}.` }
+    if (p.madeAs !== null) return { ok: false, reason: `${p.draft.startName} to ${p.draft.endName} is already made as ${p.madeAs}.` }
+    if (p.pairedCount === 0) return { ok: false, reason: `${p.draft.name} has no occurrence.` }
   }
-
-  const ed = meta.eventData
-  const reader = engine.getEventReader()
-  const updates: IntervalUpdate[] = []
-
-  for (let s = 0; s < ed.data.length; s++) {
-    const defs = ed.data[s]
-    if (!defs?.length) continue
-    const idByName = new Map(defs.map((def, id) => [def[0], id] as const))
-    const buffers = reader.getStimulusJson(s)
-    const participantCount = buffers[0]?.length ?? 0
-
-    const appendedDefs: string[][] = []
-    const appendedBuffers: number[][][] = []
-
-    for (const draft of drafts) {
-      const startId = idByName.get(draft.startName)
-      const endId = idByName.get(draft.endName)
-      if (startId === undefined && endId === undefined) continue
-
-      const startBuffers = startId !== undefined ? (buffers[startId] ?? []) : []
-      const endBuffers = endId !== undefined ? (buffers[endId] ?? []) : []
-      const slots = Math.max(
-        startBuffers.length,
-        endBuffers.length,
-        participantCount
-      )
-      const merged: number[][] = []
-      for (let p = 0; p < slots; p++) {
-        const starts = strideStarts(startBuffers[p]).sort((a, b) => a - b)
-        const ends = strideStarts(endBuffers[p]).sort((a, b) => a - b)
-        const result = pairIntervalTimes(starts, ends)
-        const buffer: number[] = []
-        for (const [si, ei] of result.pairs) {
-          buffer.push(starts[si], ends[ei] - starts[si])
-        }
-        merged.push(buffer)
-      }
-
-      const color =
-        (startId !== undefined ? defs[startId][2] : undefined) ??
-        (endId !== undefined ? defs[endId][2] : undefined) ??
-        '#888888'
-      appendedDefs.push([draft.name, draft.name, color, INTERVAL_CHANNEL_MARKER])
-      appendedBuffers.push(merged)
-    }
-
-    if (appendedDefs.length === 0) continue
-
-    const order = ed.orderVector?.[s]
-    const orderedIds =
-      order && order.length > 0
-        ? order
-        : Array.from({ length: defs.length }, (_, i) => i)
-
-    updates.push({
-      stimulusId: s,
-      channelDefs: [
-        ...orderedIds.map(id => [...defs[id]]),
-        ...appendedDefs,
-      ],
-      eventBuffers: [
-        ...orderedIds.map(id => (buffers[id] ?? []).map(buffer => [...buffer])),
-        ...appendedBuffers,
-      ],
-    })
-  }
-
-  return updates
+  return planIntervals(meta.channels, meta.intervalRecipes, drafts)
 }
 
-/* ── Internals ───────────────────────────────────────────────────── */
-
-/** Run keep-first pairing for one draft on every (stimulus, participant). */
-const forEachPairing = (
-  engine: DataEngine,
-  draft: IntervalDraft,
-  visit: (stimulusId: number, participantId: number, result: PairingResult) => void
-): void => {
-  const ed = engine.metadata!.eventData
-  const reader = engine.getEventReader()
-  for (let s = 0; s < ed.data.length; s++) {
-    const defs = ed.data[s]
-    if (!defs?.length) continue
-    const idByName = new Map(defs.map((def, id) => [def[0], id] as const))
-    const startId = idByName.get(draft.startName)
-    const endId = idByName.get(draft.endName)
-    if (startId === undefined && endId === undefined) continue
-
-    const buffers = reader.getStimulusJson(s)
-    const startBuffers = startId !== undefined ? (buffers[startId] ?? []) : []
-    const endBuffers = endId !== undefined ? (buffers[endId] ?? []) : []
-    const slots = Math.max(startBuffers.length, endBuffers.length)
-    for (let p = 0; p < slots; p++) {
-      const starts = strideStarts(startBuffers[p]).sort((a, b) => a - b)
-      const ends = strideStarts(endBuffers[p]).sort((a, b) => a - b)
-      if (starts.length === 0 && ends.length === 0) continue
-      visit(s, p, pairIntervalTimes(starts, ends))
-    }
+/**
+ * Delete an interval channel: the item and every part of it, with their
+ * recipes. Only an item made wholly of interval parts goes; one holding an
+ * imported channel is refused, as imported channels are never taken away
+ * here.
+ */
+export const planIntervalRemoval = (engine: DataEngine, item: number): IntervalChange => {
+  const meta = engine.metadata
+  if (!meta) return { ok: false, reason: 'Nothing is loaded.' }
+  const channels = meta.channels
+  const parts = channels.isItem(item) ? channels.partsOf(item) : []
+  if (parts.length === 0 || parts.some(p => channels.partKind[p] !== CHANNEL_INTERVAL)) return { ok: false, reason: 'Only events made from a start and an end event can be deleted.' }
+  return {
+    ok: true,
+    patch: {
+      parts: parts.map(id => ({ id, rec: null })),
+      items: [{ id: item, rec: null }],
+      order: Uint32Array.from(Array.from(channels.order).filter(id => id !== item)),
+    },
+    recipes: parts.map(part => ({ part, recipe: null })),
+    focus: null,
   }
-}
-
-/** Even-index time points of a stride-2 [start, duration, …] buffer. */
-const strideStarts = (buffer: number[] | undefined): number[] => {
-  if (!buffer || buffer.length === 0) return []
-  const out: number[] = []
-  for (let i = 0; i + 1 < buffer.length; i += 2) out.push(buffer[i])
-  return out
 }

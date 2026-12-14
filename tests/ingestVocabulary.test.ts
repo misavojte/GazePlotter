@@ -23,8 +23,14 @@ const sources = import.meta.glob('../src/lib/data/ingest/**/*.ts', {
 
 const BANNED = /adapter|deserializer|reducer|pipeline|classifier/i
 
-/** Frozen user-facing strings that legitimately contain a banned word. */
+/**
+ * Frozen user-facing strings that legitimately contain a banned word, and
+ * the eye-movement classification setting (`Classifier`, `CLASSIFIERS` in
+ * src/lib/data/eyeMovements), which an import writes: a classifier of gaze
+ * samples, never a name for a Probe.
+ */
 const ALLOWED: ReadonlyArray<{ file: RegExp; line: RegExp }> = [
+  { file: /./, line: /\bClassifier\b|\bCLASSIFIERS\b|\bclassifierLabel\b|\breadClassifier\b/ },
   {
     // Pre-refactor parse error, pinned by RowParser tests — frozen surface.
     file: /\/formats\/lib\/rows\/RowParser\.ts$/,

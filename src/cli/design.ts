@@ -34,7 +34,7 @@ export function factorsFromNames(engine: DataEngine, stimulusIds: number[], sour
   const unclear: string[] = []
   const read = new Map<number, string[]>()
   for (const id of stimulusIds) {
-    const name = getStimulus(engine, id).displayedName
+    const name = getStimulus(engine, id).name
     const hit = pattern.match(name)
     if (hit === 'none') none.push(name)
     else if (hit === 'ambiguous') unclear.push(name)

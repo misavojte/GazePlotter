@@ -7,14 +7,15 @@
  * Pins: hand-computed per-type literals for every family instance, the
  * NaN-drop rule (a participant with no such segments leaves the distribution
  * instead of dragging it), the recipe-side share denominator (bounded range
- * vs recording length via ctx.scopeDurationMs), the noMetric fallback, and
+ * vs recording length via ctx.scopeDurationMs), the pick-a-metric card, and
  * the per-plot eye-movement-type SELECTION gate (Fixation is an ordinary member
  * of the axis, so the seeded "Just fixations" row leaves its slot alone — same
  * semantics as scarf).
  */
 import { describe, it, expect } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
-import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison'
+import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/drawCanvasPlaceholder'
+import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison/definition'
 import { seededCategoriesSelection } from '../src/lib/data/types'
 
 const getEyeMovementComparisonData = eyeMovementComparisonDefinition.collect
@@ -149,12 +150,12 @@ describe('eye-movement comparison transformer', () => {
     expect(share.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([15.625, 15.625])
   })
 
-  it('a missing or contract-rejected instance yields the noMetric fallback', () => {
+  it('a missing or contract-rejected instance yields the pick-a-metric card', () => {
     const missing = getEyeMovementComparisonData(
       createEngine(),
       makeSettings({ metricInstanceIds: ['nope'] })
     )
-    expect(missing.noMetric).toBe(true)
+    expect(missing.refusal).toBe(METRIC_MISSING_MESSAGE)
     expect(missing.data).toEqual([])
   })
 
@@ -164,10 +165,10 @@ describe('eye-movement comparison transformer', () => {
       participants: [['P0', 'P0'], ['P1', 'P1']],
       metricInstances: INSTANCES,
       categoriesSelections: [
-        { id: 5, name: 'Saccades only', memberIds: [1] },
-        { id: 6, name: 'Fix + saccades', memberIds: [0, 1] },
+        { id: 5, name: 'Saccades only', members: [1] },
+        { id: 6, name: 'Fix + saccades', members: [0, 1] },
         seededCategoriesSelection(7),
-        { id: 8, name: 'Nothing', memberIds: [] },
+        { id: 8, name: 'Nothing', members: [] },
       ],
     })
     // Fixation is a full SELECTION-domain member: a selection without id 0

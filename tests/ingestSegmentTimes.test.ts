@@ -1,3 +1,4 @@
+import { stimulusRows } from './helpers/evidenceFixtures'
 /**
  * Impossible segment times never reach the dataset. The writer drops any
  * segment whose start or end is not finite or whose end precedes its start,
@@ -9,7 +10,8 @@ import { describe, expect, test } from 'vitest'
 import { IngestJob } from '$lib/data/ingest/kernel/job'
 import { streamSource } from '$lib/data/ingest/kernel/source'
 import { FORMAT_REGISTRY } from '$lib/data/ingest/formats/registry'
-import { SEGMENT_STRIDE, SegmentField } from '$lib/data/binary'
+import type { Evidence } from '$lib/data/evidence/types'
+import { US_PER_MS } from '$lib/data/evidence/store'
 import { SegmentWriter } from '$lib/data/ingest/kernel/segmentWriter'
 
 function streamFromString(content: string) {
@@ -25,7 +27,7 @@ function streamFromString(content: string) {
 async function parse(fileName: string, content: string) {
   const job = new IngestJob([fileName], FORMAT_REGISTRY, {
     prompt: async () => '',
-    reportBytes: () => {},
+    reportBytes: () => {}, skipBytes: () => {},
   })
   const result = await job.add(
     streamSource(fileName, streamFromString(content))
@@ -34,16 +36,10 @@ async function parse(fileName: string, content: string) {
   return result
 }
 
-/** [start, end] of every written segment, in buffer order. */
-function spans(buffer: Float32Array): [number, number][] {
-  const out: [number, number][] = []
-  for (let i = 0; i < buffer.length; i += SEGMENT_STRIDE) {
-    out.push([
-      buffer[i + SegmentField.START_TIME],
-      buffer[i + SegmentField.END_TIME],
-    ])
-  }
-  return out
+/** [start, end] in ms of every written segment, in row order. */
+function spans(evidence: Evidence): [number, number][] {
+  const { startUs, endUs } = evidence.segments
+  return Array.from(startUs, (start, i) => [start / US_PER_MS, endUs[i] / US_PER_MS])
 }
 
 describe('impossible segment times', () => {
@@ -52,7 +48,7 @@ describe('impossible segment times', () => {
       'series.csv',
       ['Time,Participant,Stimulus,AOI', '1,P1,S1,A1', '0,P1,S1,A1', '2,P1,S1,A2'].join('\n')
     )
-    expect(spans(result.data.segments.segmentBuffer)).toEqual([[1, 1]])
+    expect(spans(result.data.evidence)).toEqual([[1, 1]])
     expect(result.warnings).toEqual(['1 segment skipped: end time before start time'])
   })
 
@@ -61,7 +57,7 @@ describe('impossible segment times', () => {
       'fromto.csv',
       ['From,To,Participant,Stimulus,AOI', '0,5,P1,S1,A1', '10,0,P1,S1,A2'].join('\n')
     )
-    expect(spans(result.data.segments.segmentBuffer)).toEqual([[0, 5]])
+    expect(spans(result.data.evidence)).toEqual([[0, 5]])
     expect(result.warnings).toEqual(['1 segment skipped: end time before start time'])
   })
 
@@ -75,10 +71,10 @@ describe('impossible segment times', () => {
         '300,-1,A2,P1,S1,0',
       ].join('\n')
     )
-    expect(spans(result.data.segments.segmentBuffer)).toEqual([[0, 50]])
+    expect(spans(result.data.evidence)).toEqual([[0, 50]])
     expect(result.warnings).toEqual(['2 segments skipped: end time before start time'])
     // A2 was hit only by a skipped segment, so it is not registered.
-    expect(result.data.aois.data[0].map(a => a[0])).toEqual(['A1'])
+    expect(stimulusRows(result.data, 0).map(a => a[0])).toEqual(['A1'])
   })
 
   test('Varjo rows whose Time is not yyyy:MM:dd:HH:mm:ss:SSS', async () => {
@@ -95,7 +91,7 @@ describe('impossible segment times', () => {
         '2022:11:11:15:50:18:50;A3',
       ].join('\n')
     )
-    expect(spans(result.data.segments.segmentBuffer)).toEqual([
+    expect(spans(result.data.evidence)).toEqual([
       [0, 10],
       [20, 20],
     ])
@@ -112,8 +108,8 @@ describe('impossible segment times', () => {
     w.addSegmentBytes(Number.NaN, 10, 0, s, p, null)
     w.addSegmentBytes(0, Number.POSITIVE_INFINITY, 0, s, p, null)
     w.addSegmentBytes(5, 4, 0, s, p, null)
-    expect(spans(w.buildFinalData().segments.segmentBuffer)).toEqual([[0, 10]])
-    expect(w.skippedSegmentWarnings()).toEqual([
+    expect(spans(w.buildFinalData().evidence)).toEqual([[0, 10]])
+    expect(w.warnings).toEqual([
       '2 segments skipped: start or end time is not a number',
       '1 segment skipped: end time before start time',
     ])

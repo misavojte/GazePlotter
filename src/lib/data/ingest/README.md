@@ -10,13 +10,13 @@ of those nouns:
 
 | Noun         | What it is                                                        | Where                 |
 | ------------ | ----------------------------------------------------------------- | --------------------- |
-| **Source**   | Named one-shot byte stream coming in (a dropped file, a buffer)   | `kernel/source.ts`    |
+| **Source**   | Named one-shot byte stream coming in (a dropped file by its path) | `kernel/source.ts`    |
 | **Probe**    | The first chunk of a source, decoded — all that detection may see | `kernel/source.ts`    |
 | **Format**   | Self-contained module that detects its files and reads them       | `formats/*.ts`        |
 | **Registry** | The ordered list of all formats — order IS the detection contract | `formats/registry.ts` |
 | **Sink**     | Typed dataset contributions out (segments and events)             | `kernel/sink.ts`      |
 | **Job**      | One upload: probe → detect → read → finalize                      | `kernel/job.ts`       |
-| **Result**   | `{ kind: 'dataset' }` or `{ kind: 'workspace' }` envelope         | `kernel/result.ts`    |
+| **Result**   | `{ kind: 'dataset', screens }` or `{ kind: 'workspace' }`         | `kernel/result.ts`    |
 
 Reading order for a newcomer: this file → `kernel/format.ts` → any small
 format (`formats/csv.ts`) → `formats/registry.ts`. That is full competence
@@ -38,9 +38,15 @@ enforces it. The replacement for all of them: a **format** detects, and its
      sniff, a column delimiter, and a `createRowParser` factory (a
      `RowParser` subclass in `formats/lib/rows/`). See `formats/csv.ts`
      (smallest) or `formats/tobii.ts` (prompt + variants).
-   - Binary bundle → implement `ArchiveFormatDefinition` (claimed by file
-     name, receives all its files as buffers in one call). See
-     `formats/pupilCloudZip.ts`.
+   - Binary bundle or experiment folder → implement
+     `ArchiveFormatDefinition`: `claim` takes the files it reads from the
+     upload's `{ path, file }` list (by name, or a whole folder by its
+     index file), and `read` gets them by reference, a `Blob` each, and
+     reads only the ranges it needs. It may return `screens` (pictures,
+     videos and AOI outlines by stimulus and participant names), which the
+     main thread puts on the study in the same undo step as the import.
+     See `formats/pupilCloudZip.ts` (a zip) and `formats/begazeFolder/`
+     (a folder).
 2. Add it to the matching list in `formats/registry.ts`, at the right
    specificity position. Done — detection, the worker, persistence, and the
    UI all derive from the registry.
@@ -106,15 +112,24 @@ AOI-visibility XML/JSON) need the mapping modal and stay in
 
 ## Policy: mixed uploads
 
-If the FIRST file of an upload is a workspace file, every file must be one
-and they combine into one workspace (`workspace/combine.ts`: entities match
-by original name, the first file's layout and names win, a cell held by two
-files is refused); a non-workspace file alongside is an error (characterized
-in `tests/ingestCharacterization.protocol.test.ts`). Otherwise archive files are
-read first as one group, then stream files sequentially in upload order
-(dictionary ids are assigned first-seen, so order is observable).
+Workspace files anywhere in an upload are the study, read first; several
+combine into one workspace (`workspace/combine.ts`: entities match by
+original name, the earliest file's layout and names win, a cell held by two
+files is refused). The other gaze files are recordings: with a study they
+are added to it as a later collection, the study's name map applied first,
+so a vendor string the study counts for an AOI counts for it again and no
+name of theirs decides anything (`IngestJob`, characterized in
+`tests/workspaceCombine.test.ts` and
+`tests/ingestCharacterization.protocol.test.ts`). Recordings are read with
+archive files first (each archive format claims its files, in registry
+order), then stream files sequentially in upload order (dictionary ids are
+assigned first-seen, so order is observable). A dropped folder that an
+archive format claims whole (`claimsWholeFolder`, e.g. a BeGaze experiment
+folder by its `experiment.sql`) goes to the job as one upload, its files
+named `Folder/path`; any other folder goes as its files, as if dropped one
+by one.
 Enrichment sources are claimed during the main-thread partition (a lone
-.json upload is never claimed — workspace precedence) and processed after
+.json upload is never claimed: it is a workspace) and processed after
 the dataset exists; fresh datasets that gained event channels surface a
 non-blocking toast pointing at Events & selections; no import-time
 prompt, since events are additive and curated later.

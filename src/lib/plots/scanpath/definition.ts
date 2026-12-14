@@ -15,6 +15,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
   keywords: 'gaze plot path fixations order',
   paneSections: [
     'stimulus',
+    'timelineRange',
     'participant',
     {
       key: 'scanpath:visualization',
@@ -29,7 +30,6 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
             { label: 'Time gradient', value: 'time' },
             { label: 'Solid', value: 'solid' },
           ],
-          summary: true,
         },
         {
           kind: 'colorScale',
@@ -50,7 +50,6 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
         ...playbackPaneFields,
       ],
     },
-    'timelineRange',
   ],
   view: { deriveView: deriveScanpathView },
   cursor: { time: s => s.stimulusId, stimulus: s => s.stimulusId },
@@ -70,5 +69,5 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
     playbackSpeed: 1,
   }),
   size: { min: { w: 12, h: 10 }, w: 16 },
-  requireCapabilities: ['segmented', 'spatial'],
+  requires: ['eyeMovements', 'gazePositions'],
 })

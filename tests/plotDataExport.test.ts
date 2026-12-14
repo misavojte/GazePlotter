@@ -14,7 +14,7 @@ describe('a plot\'s data export', () => {
     )!
     expect(data.label).toBe('Download data')
     expect(data.title).toBe(
-      "Metric CSV, preset to this plot's metrics, stimulus, participants, AOI selection, hidden No AOI"
+      "Metric CSV, preset to this plot's metrics, stimulus, participants, AOI selection, AOIs only"
     )
     void data.open()
     expect(modalState.activeModal?.definition).toEqual(exportMetricDataModal)
@@ -26,6 +26,37 @@ describe('a plot\'s data export', () => {
       hideNoAoi: true,
     })
     expect(modalState.activeModal?.props).not.toHaveProperty('hideEmptyParticipants')
+  })
+
+  it("hands the plot's time range over as one range", () => {
+    const { engine, modalState } = createGazePlotterSession()
+    const data = plotDataExport(
+      {
+        metricInstanceIds: ['m'],
+        stimulusId: 1,
+        timelineStart: -200,
+        timelineStartEvent: 'Task 3',
+        timelineStartOccurrence: 0,
+        timelineEndEvent: 'Task 3',
+        timelineEndPoint: 'end',
+      },
+      engine,
+      modalState
+    )
+    expect(data?.title).toBe("Metric CSV, preset to this plot's metrics, stimulus, participants, time range")
+    void data?.open()
+    expect(modalState.activeModal?.props).toMatchObject({
+      range: { start: -200, end: 0, startEvent: 'Task 3', startOccurrence: 0, endEvent: 'Task 3', endPoint: 'end' },
+    })
+    expect(Object.keys(modalState.activeModal?.props ?? {}).filter(k => k.startsWith('time'))).toEqual([])
+  })
+
+  it('hands over no range from a plot whose columns are events, each during its own', () => {
+    const { engine, modalState } = createGazePlotterSession()
+    const data = plotDataExport({ metricInstanceIds: ['m'], columns: 'events', timelineStart: 500 }, engine, modalState)
+    expect(data?.title).toBe("Metric CSV, preset to this plot's metrics, participants")
+    void data?.open()
+    expect(modalState.activeModal?.props).toMatchObject({ range: undefined })
   })
 
   it('offers nothing for a plot without metrics on a dataset without segments', () => {

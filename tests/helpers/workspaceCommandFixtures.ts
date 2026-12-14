@@ -1,10 +1,18 @@
+import { writeAoiEdit, type AoiEdit } from '../../src/lib/data/aois/plan'
+import { AoiTable } from '../../src/lib/data/aois/table'
+import { aoisFromRows } from './aoiTable'
 import { vi } from 'vitest'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { EventBufferReader, emptyEventBuffers } from '$lib/data/binary'
+import { EventBufferReader } from '$lib/data/binary'
+import { EventStore } from '$lib/data/events/store'
+import { PartTable, type PartPatch } from '$lib/data/parts/table'
+import { MediaTable } from '$lib/data/media/table'
+import type { LibraryKey } from '$lib/data/libraries'
+import { tableOfRows } from './libraryTables'
 import type {
   DataType,
   NoAoiTreatmentType,
-  ParticipantsSelection,
+  StoredSelection,
 } from '$lib/data/types'
 import type { WorkspaceCommandChain } from '$lib/workspace/commands'
 import type { MetricInstance } from '$lib/metrics'
@@ -17,11 +25,11 @@ import {
   calculateViewportGridColumns,
 } from '$lib/workspace/grid'
 import type { ScarfPlotSettings } from '$lib/plots/scarf/types'
-import type { AoiComparisonSettings } from '$lib/plots/aoi-comparison'
+import type { AoiComparisonSettings } from '$lib/plots/aoi-comparison/definition'
 import type { AoiStreamPlotSettings } from '$lib/plots/aoi-stream/types'
 
-export type MockMetadata = Omit<DataType, 'segments' | 'participantsSelections'> & {
-  participantsSelections: ParticipantsSelection[]
+export type MockMetadata = Omit<DataType, 'evidence' | 'events' | 'participantsSelections'> & {
+  participantsSelections: StoredSelection<number>[]
 }
 
 export type MockEngine = DataEngine & {
@@ -31,7 +39,7 @@ export type MockEngine = DataEngine & {
 type GridStoreMock = Partial<GridState> & Pick<GridState, 'items'>
 type Mutable<T> = T extends readonly (infer U)[]
   ? Mutable<U>[]
-  : T extends Blob // mapping a Blob would strip its method signatures
+  : T extends Blob | ArrayBufferView // mapping a Blob or a typed array would strip its method signatures
     ? T
     : T extends object
       ? { -readonly [K in keyof T]: Mutable<T[K]> }
@@ -41,54 +49,36 @@ export function createMockMetadata(
   overrides: Partial<MockMetadata> = {}
 ): MockMetadata {
   return {
-    aois: {
-      data: [
-        [],
-        [
-          ['AOI1', 'AOI 1', '#FF0000', '0,0,100,100'],
-          ['AOI2', 'AOI 2', '#00FF00', '100,100,200,200'],
-        ],
+    aois: aoisFromRows([
+      [],
+      [
+        ['AOI1', 'AOI 1', '#FF0000'],
+        ['AOI2', 'AOI 2', '#00FF00'],
       ],
-      orderVector: [],
-    },
-    participants: {
-      data: [
-        ['Participant1', 'Participant 1'],
-        ['Participant2', 'Participant 2'],
-      ],
-      orderVector: [],
-    },
-    stimuli: {
-      data: [
-        ['Stimulus1', 'Stimulus 1'],
-        ['Stimulus2', 'Stimulus 2'],
-      ],
-      orderVector: [],
-    },
-    categories: {
-      data: [],
-      orderVector: [],
-    },
+    ]).aois,
+    participants: tableOfRows([
+      ['Participant1', 'Participant 1'],
+      ['Participant2', 'Participant 2'],
+    ]),
+    stimuli: tableOfRows([
+      ['Stimulus1', 'Stimulus 1'],
+      ['Stimulus2', 'Stimulus 2'],
+    ]),
+    categories: PartTable.empty(),
+    channels: PartTable.empty(),
+    intervalRecipes: new Map(),
+    classification: null,
+    media: MediaTable.empty(),
     participantsSelections: [
       {
         id: 1,
         name: 'Group 1',
-        participantsIds: [1, 2],
+        members: [1, 2],
       },
     ],
     metricInstances: [],
     noAoiTreatment: createNoAoiTreatment(),
     isOrdinalOnly: false,
-    capabilities: {
-      segmented: true,
-      spatial: false,
-      event: false,
-    },
-    eventData: {
-      data: [[], []],
-      orderVector: [],
-      events: emptyEventBuffers(2),
-    },
     ...overrides,
   }
 }
@@ -97,22 +87,10 @@ export function createEmptyMockMetadata(
   overrides: Partial<MockMetadata> = {}
 ): MockMetadata {
   return createMockMetadata({
-    aois: {
-      data: [],
-      orderVector: [],
-    },
-    participants: {
-      data: [],
-      orderVector: [],
-    },
-    stimuli: {
-      data: [],
-      orderVector: [],
-    },
-    categories: {
-      data: [],
-      orderVector: [],
-    },
+    aois: AoiTable.empty(),
+    participants: PartTable.empty(),
+    stimuli: PartTable.empty(),
+    categories: PartTable.empty(),
     participantsSelections: [],
     ...overrides,
   })
@@ -138,16 +116,26 @@ export function setMockEngineMetadata(
   // Occurrence buffers live in the engine's binary reader, not metadata —
   // mirror the production split so reader-backed reads (command inverses,
   // selectors) work against the mock.
-  const reader = new EventBufferReader(metadata?.eventData?.events)
+  const reader = new EventBufferReader(EventStore.empty().current(metadata?.stimuli.partIds ?? 0, metadata?.participants.partIds ?? 0))
   Object.defineProperty(engine, 'getEventReader', {
     value: () => reader,
     writable: true,
     configurable: true,
   })
-  // The `updateAois` handler writes straight into the engine batch; a spy
-  // lets registry tests assert the payload without a real DataEngine.
-  Object.defineProperty(engine, 'updateAoisBatch', {
-    value: vi.fn(),
+  // A library change applies its patch to the library's table, as the engine does.
+  Object.defineProperty(engine, 'applyLibrary', {
+    value: vi.fn((key: LibraryKey, patch: PartPatch) => {
+      if (engine.metadata) engine.metadata[key] = engine.metadata[key].apply(patch)
+    }),
+    writable: true,
+    configurable: true,
+  })
+  // The AOI commands write their edit into the dataset as the engine does,
+  // without a reader behind it; a spy lets registry tests assert the edit.
+  Object.defineProperty(engine, 'applyAoiEdit', {
+    value: vi.fn((edit: AoiEdit) => {
+      if (engine.metadata) writeAoiEdit(engine.metadata, edit)
+    }),
     writable: true,
     configurable: true,
   })

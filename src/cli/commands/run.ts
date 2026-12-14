@@ -12,13 +12,14 @@ import { type Io, Unmatched, json, settle } from '../io'
 import { load, sha256 } from '../load'
 import { missingReferences, unfit } from '../metrics'
 import { OPTIONS, type Values } from '../options'
-import { resolveScope, timeRange } from '../query'
+import { cliRange, cliRangeText, resolveScope } from '../query'
+import { rangeRepeats, rangeSummary } from '$lib/plots/shared/timeRange'
 
 export async function runCommand(paths: string[], values: Values, io: Io): Promise<void> {
   const format = values.format as 'long' | 'wide'
   const { decimal } = values
-  const range = timeRange(values, io)
-  const { startBound, endBound, timeStart, timeEnd, events, rangeText } = range
+  const asked = cliRange(values, io)
+  const rowsPer = values.rows === 'occurrence' ? 'occurrence' : 'recording'
   const out = values.out && (/\.csv$/i.test(values.out) ? values.out : `${values.out}.csv`)
   const stem = out?.slice(0, -4)
   const same = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
@@ -36,10 +37,11 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const made = out && engine.metadata!.source?.inputs.find(i => i.name.toLowerCase() === basename(out).toLowerCase())
   if (made) throw new Error(`--out ${values.out} is named like ${made.name}, a recording this study was made from; choose another name.`)
   const instances = engine.metadata!.metricInstances
-  const whyNot = (inst: MetricInstance) => unfit(inst, format, engine.capabilities)
+  const whyNot = (inst: MetricInstance) => unfit(inst, format, engine.studyBits)
   // A table column is a configured instance (base, parameters, projection), so the choice is explicit.
   const fit = instances.filter(i => !whyNot(i))
-  const { participantIds, stimulusIds, aois, by } = resolveScope(engine, values, range, unmatched)
+  const { participantIds, stimulusIds, aois, by, ranges } = resolveScope(engine, values, asked, unmatched)
+  const rangeTexts = ranges.flatMap(range => cliRangeText(range) ?? [])
   if (!values.metrics) {
     settle(unmatched, values.lenient, io, 'computed')
     const library = fit.map(i => `  ${i.id}  ${i.label}`)
@@ -98,7 +100,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   if (series.length > 0)
     io.stderr(`note: windowed left out (name to include): ${series.map(i => i.id).join(', ')}\n`)
   if (shaped.length > 0)
-    io.stderr(`note: scalar: ${chosen.length} per-trial instances, ${shaped.length} of other shape left out\n`)
+    io.stderr(`note: scalar: ${chosen.length} per-recording instances, ${shaped.length} of other shape left out\n`)
   engine.setMetricInstances(chosen)
 
   const result = await exportMetrics(engine, {
@@ -110,9 +112,8 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     metricInstanceIds: chosen.map(i => i.id),
     format,
     csvOptions: { decimalSeparator: decimal as '.' | ',' },
-    timeStart,
-    timeEnd,
-    ...events,
+    ranges,
+    rowsPer,
     hideNoAoi: values['hide-no-aoi'],
     includeCodebook: values.codebook,
   }).catch(error => {
@@ -122,25 +123,31 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
         'a transition matrix has a row for every pair of AOIs, so grouping AOIs (renaming them to one name) shrinks it most.'
     )
   })
+  for (const id of result.refMissing)
+    io.stderr(`warning: ${id}: AOI, type or channel missing on some stimuli (empty there)\n`)
+  // A metric has no rows where the AOIs refuse it (they share fixations, or when one is visible is not known).
+  // Said before an empty table is refused: then it is why the table is empty.
+  for (const { metric, stimulus, reason } of result.notComputed)
+    io.stderr(`warning: ${metric} on ${stimulus}: not computed, ${reason}\n`)
   if (result.rows === 0) {
     // Never done, --lenient or not: exit 0 is read as a result.
     throw new Unmatched('the table has no rows')
   }
-  for (const id of result.refMissing)
-    io.stderr(`warning: ${id}: AOI, type or channel missing on some stimuli (empty there)\n`)
   // Last, so a reader who keeps only the tail still gets the facts that change the table.
   if (by) io.stderr(by.note)
-  // A trial missing the event its range starts or ends at has no time range, so no rows.
-  const trials = participantIds.length * stimulusIds.length
+  // A recording without a range (an event it lacks) has no rows there.
+  // With several ranges, each recording counts once per range. The range in the pane's words.
+  const recordings = participantIds.length * stimulusIds.length * ranges.length
+  const summaries = rangeTexts.length > 0 ? ranges.map(range => rangeSummary(range, rangeRepeats(engine, stimulusIds, range))) : []
   const left = result.leftOut[0]
   const why = [
-    ...(rangeText ? [`range ${rangeText}`] : []),
-    ...(left ? [`${result.leftOut.length} lack event: ${left.reason}${out ? '' : ` (${left.participant} on ${left.stimulus})`}`] : []),
+    ...summaries,
+    ...(left ? [`${result.leftOut.length} left out: ${left.reason}${out ? '' : ` (${left.participant} on ${left.stimulus})`}`] : []),
     ...(result.noFixation.length > 0 ? [noFixationText(result.noFixation.length)] : []),
   ]
   if (why.length > 0)
     io.stderr(
-      `note: ${trials - result.leftOut.length - result.noFixation.length}/${trials} trials in table (${why.join('; ')})` +
+      `note: ${recordings - result.leftOut.length - result.noFixation.length * ranges.length} of ${recordings} ${ranges.length > 1 ? 'recording ranges' : 'recordings'} (${why.join('; ')})` +
         (out ? `; ${stem}.run.json lists the rest\n` : '\n')
     )
 
@@ -152,7 +159,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     })
   await write(out, lines(result.dataContent))
   if (result.codebookContent !== null) await write(`${stem}-codebook.csv`, lines(result.codebookContent))
-  const kept = (['metrics', 'participants', 'stimuli', 'aois', 'start', 'end', 'format', 'decimal'] as const).flatMap(name =>
+  const kept = (['metrics', 'participants', 'stimuli', 'aois', 'start', 'end', 'rows', 'format', 'decimal'] as const).flatMap(name =>
     values[name] !== undefined && values[name] !== (OPTIONS[name] as { default?: string }).default
       ? [`--${name}=${values[name]}`]
       : []
@@ -161,28 +168,34 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
     `${stem}.run.json`,
     json({
       gazeplotter: GAZEPLOTTER_VERSION,
-      study: { name: basename(paths[0]), bytes: (await stat(paths[0])).size, sha256: await sha256(paths[0]) },
+      // A study is one file; recordings read straight from a folder have no one hash: set makes a study of them.
+      study: (await stat(paths[0])).isDirectory()
+        ? { name: basename(paths[0]) }
+        : { name: basename(paths[0]), bytes: (await stat(paths[0])).size, sha256: await sha256(paths[0]) },
       inputs: engine.metadata!.source?.inputs ?? [],
-      participants: participantIds.map(id => getParticipant(engine, id).displayedName),
-      stimuli: stimulusIds.map(id => getStimulus(engine, id).displayedName),
+      participants: participantIds.map(id => getParticipant(engine, id).name),
+      stimuli: stimulusIds.map(id => getStimulus(engine, id).name),
     ...(aois ? { aois: [...aois] } : {}),
       ...(by ? { design: { stimulus: by.pattern, factors: Object.fromEntries(by.names.map((name, i) => [name, by.levels[i]])) } } : {}),
       // Each as its full line, defaults written out: the numbers are defined here, not only in the study, which a later set changes.
       metrics: chosen.map(inst => printMetric(inst)),
       leftOut: [...leftOut, ...series, ...shaped].map(i => i.id),
-      timeStart,
-      timeEnd,
-      ...(rangeText && (startBound.event || endBound.event) ? { timeRange: rangeText } : {}),
+      // Each range as the engine reads it, and in the codebook's words.
+      ranges,
+      ...(rangeTexts.length > 0 ? { timeRange: rangeTexts.join('; ') } : {}),
+      rowsPer,
       format,
       decimal,
       rows: result.rows,
       noFixation: result.noFixation,
       noTimeRange: result.leftOut,
+      notComputed: result.notComputed,
       notApplied,
       rerun: [
         'run',
         ...paths,
         ...kept,
+        ...values.during.map(d => `--during=${d}`),
         ...(values['hide-no-aoi'] ? ['--hide-no-aoi'] : []),
         ...(values.lenient ? ['--lenient'] : []),
       ],

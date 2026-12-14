@@ -1,12 +1,11 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipant, getParticipantsIds } from '$lib/data/engine'
-import type { BinaryBufferReader } from '$lib/data/binary'
-import { mediaRegionOf } from '$lib/data/media/stimulusMedia'
+import { getParticipant, getParticipantsIds, shownMedium } from '$lib/data/engine'
+import { pictureRegion } from '$lib/data/media/table'
+import type { CellView } from '$lib/data/engine/cellView'
 import type { Rect } from '$lib/data/media/mediaAlignment'
-import type { StimulusMedia } from '$lib/data/types'
 import { memoByRef } from '$lib/plots/shared/kit'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
-import { resolveWindows, type LeftOut } from '$lib/data/engine/timeWindow'
+import { resolveRanges, type LeftOut, type Ranges } from '$lib/data/engine/timeRange'
 import {
   autoRadius,
   densityExtent,
@@ -24,10 +23,10 @@ import type {
   HeatmapParticipant,
 } from '../types'
 
-/** Recent maps per reader by their compute key, so colour, opacity and scale edits never recompute. */
-const mapsOf = memoByRef((_reader: BinaryBufferReader) => new Map<string, FixationHeatmapTransformResult>())
+/** Recent maps per cell view by their compute key, so colour, opacity and scale edits never recompute. */
+const mapsOf = memoByRef((_cells: CellView) => new Map<string, FixationHeatmapTransformResult>())
 
-/** Recent maps kept per reader: enough for a workspace of side-by-side heatmaps. */
+/** Recent maps kept per cell view: enough for a workspace of side-by-side heatmaps. */
 const MAP_CACHE_SIZE = 16
 
 const inside = (r: Rect, x: number, y: number) =>
@@ -50,66 +49,61 @@ export function getFixationHeatmapData(
   engine: DataEngine,
   settings: FixationHeatmapPlotSettings
 ): FixationHeatmapTransformResult {
-  const reader = engine.getReader()
-  const spatial = reader?.hasSpatialData ? reader.getBuffers().spatialBuffer : undefined
-  if (!reader || !spatial) return unavailable('no-spatial-data')
+  const cells = engine.cells
+  if (!cells?.hasSpatialData) return unavailable('no-spatial-data')
 
   const { stimulusId } = settings
-  const media = engine.metadata?.stimuliMedia?.[stimulusId] ?? null
-  const radius = settings.radius > 0 ? settings.radius : autoRadius(reader, media)
-  const { participantIds: ids, windows, leftOut } = resolveWindows(
-    engine,
-    stimulusId,
-    getParticipantsIds(engine, settings, stimulusId),
-    timeRangeOf(settings)
-  )
+  const selected = getParticipantsIds(engine, settings, stimulusId)
+  // The picture every selected participant saw; null when they saw different screens.
+  const picture = pictureRegion(shownMedium(engine, stimulusId, selected))
+  const radius = settings.radius > 0 ? settings.radius : autoRadius(cells, picture)
+  const windows = resolveRanges(engine, stimulusId, selected, timeRangeOf(settings))
+  const { participantIds: ids, leftOut } = windows
   if (ids.length === 0 && leftOut) return unavailable('no-window', leftOut)
-  const names = ids.map(id => getParticipant(engine, id).displayedName)
+  const names = ids.map(id => getParticipant(engine, id).name)
 
   // Everything the map depends on; view-only settings (colours, opacity, scale) are not in it.
-  const region = media ? mediaRegionOf(media) : null
+  const region = picture
   const key = JSON.stringify([
     stimulusId,
     settings.accumulate,
     settings.normalization,
     radius,
-    windows,
+    Array.from(windows.offsets),
+    Array.from(windows.spans),
     leftOut,
     ids,
     names,
     region && [region.x, region.y, region.width, region.height],
   ])
-  const maps = mapsOf(reader)
+  const maps = mapsOf(cells)
   const cached = maps.get(key)
   if (cached) {
     maps.delete(key)
     maps.set(key, cached)
     return cached
   }
-  const result = computeHeatmap(reader, spatial, settings, media, radius, ids, windows, names, leftOut)
+  const result = computeHeatmap(cells, settings, picture, radius, windows, names, leftOut)
   maps.set(key, result)
   if (maps.size > MAP_CACHE_SIZE) maps.delete(maps.keys().next().value!)
   return result
 }
 
 function computeHeatmap(
-  reader: BinaryBufferReader,
-  spatial: Float32Array,
+  cells: CellView,
   settings: FixationHeatmapPlotSettings,
-  media: StimulusMedia | null,
+  media: Rect | null,
   radius: number,
-  ids: number[],
-  windows: { timeStart: number; timeEnd: number }[],
+  windows: Ranges,
   names: string[],
   leftOut: LeftOut | undefined
 ): FixationHeatmapTransformResult {
   const { stimulusId } = settings
-  const recorded = ids.filter(id => reader.getSegmentCount(stimulusId, id) > 0).length
+  const ids = windows.participantIds
+  const recorded = ids.filter(id => cells.count(stimulusId, id) > 0).length
   const { xs, ys, weights: raw, starts, ends, owner, total, inRange, withoutCoordinates } = scopedFixations(
-    reader,
-    spatial,
+    cells,
     stimulusId,
-    ids,
     windows,
     settings.accumulate
   )
@@ -143,7 +137,7 @@ function computeHeatmap(
   }
 
   // A located fixation exists (count > 0), so without media the stimulus extent does too.
-  const extent = densityExtent(reader, stimulusId, media)!
+  const extent = densityExtent(cells, stimulusId, media)!
   // What is drawn: heat is clipped to the media; without media the view keeps the kernel margin.
   const drawn = media
     ? extent

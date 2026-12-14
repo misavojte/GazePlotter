@@ -4,6 +4,7 @@ import {
   LEGEND_CONFIG,
   type LegendItem,
 } from '$lib/plots/shared'
+import { highlightRef } from '$lib/data/highlightRef'
 
 // In the vitest `node` environment there is no `document`, so estimateTextWidth
 // uses its deterministic char-count fallback (length * fontSize * 0.55). All
@@ -13,7 +14,7 @@ const CFG = LEGEND_CONFIG
 
 function items(names: string[], type: LegendItem['type']): LegendItem[] {
   return names.map((name, i) => ({
-    identifier: `item:${i}`,
+    identifier: highlightRef('aoi', i),
     name,
     color: '#3366cc',
     type,

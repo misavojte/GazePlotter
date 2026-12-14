@@ -1,17 +1,26 @@
-import { jsonEventsToBinary } from '$lib/data/binary'
+import { CHANNEL_IMPORTED, CHANNEL_INTERVAL } from '$lib/data/libraries'
+import { blankScreens } from './helpers/media'
+import { EventCellsBuilder } from '$lib/data/events/store'
+import { orderPatch, renamePatch } from '$lib/data/parts/library'
+import { channelsOfRows, tableOfRows } from './helpers/libraryTables'
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import type { ToastAction } from '$lib/toaster/types'
 import type { ErrorService } from '../src/lib/errors'
 import { createWorkspaceCommandRegistry } from '../src/lib/workspace/commands/registry'
 import { WorkspaceCommandBus } from '../src/lib/workspace/commands/bus'
 import { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
-import { interpretBaseRows } from '../src/lib/data/engine/utils/interpreters'
 import type {
   WorkspaceCommand,
   WorkspaceCommandChain,
 } from '../src/lib/workspace/commands'
 import { GridState } from '../src/lib/workspace/grid'
-import type { StimulusMedia } from '../src/lib/data/types'
+import { planMediaChanges, planPlacement, type MediaChange, type ReadMediaFile } from '../src/lib/data/media/mediaChange'
+import { stimulusMedium } from '../src/lib/data/engine'
+import { NONE } from '../src/lib/data/parts/table'
 import { makeDataType, normalizeSegments } from './helpers/dataTypeFixtures'
+import { aoisFromRows } from './helpers/aoiTable'
+import { stillTrack } from '../src/lib/data/aois/outlines'
+import { box } from './helpers/outlines'
 import {
   createAoiComparisonGridItem,
   createChainedCommand,
@@ -83,8 +92,8 @@ describe('Workspace Command Reversal', () => {
       })
 
       expectReverseReportsError(
-        createChainedCommand({ type: 'updateEntities', axis: 'participant', items: [] }),
-        { type: 'updateEntities' }
+        createChainedCommand({ type: 'library.put', library: 'participants', patch: {} }),
+        { type: 'library.put' }
       )
     })
 
@@ -217,74 +226,46 @@ describe('Workspace Command Reversal', () => {
 
     it.each([
       {
-        label: 'updateAois',
+        label: 'aoi.put (rename)',
         command: createChainedCommand({
-          type: 'updateAois',
-          updates: [{ stimulusId: 1, aois: [] }],
+          type: 'aoi.put',
+          put: [{ name: 'Face', color: '#FF0000', countBy: 'given', was: 'AOI 1' }],
+          remove: [],
         }),
-        // The inverse carries the (empty = identity) order vector verbatim.
+        // The inverse is the patch of what the rename changed: the AOI's record, by id. No part is rewritten.
         expected: createChainedCommand({
-          type: 'updateAois',
-          updates: [
-            {
-              stimulusId: 1,
-              aois: [
-                {
-                  id: 0,
-                  originalName: 'AOI1',
-                  displayedName: 'AOI 1',
-                  color: '#FF0000',
-                },
-                {
-                  id: 1,
-                  originalName: 'AOI2',
-                  displayedName: 'AOI 2',
-                  color: '#00FF00',
-                },
-              ],
-              orderVector: [],
-            },
-          ],
+          type: 'aoi.restore',
+          edit: {
+            parts: { items: [{ id: 0, rec: { name: 'AOI 1', color: '#FF0000' } }] },
+            aois: [{ id: 0, rec: { countBy: 'given', planned: false, keeps: [], extra: null } }],
+          },
         }),
       },
       {
-        label: 'updateEntities (participant)',
+        label: 'library.put (participant rename)',
         command: createChainedCommand({
-          type: 'updateEntities',
-          axis: 'participant',
-          items: [],
+          type: 'library.put',
+          library: 'participants',
+          patch: { items: [{ id: 1, rec: { name: 'Anna', color: '' } }] },
         }),
+        // The inverse is the record as it is now, by id: nothing else.
         expected: createChainedCommand({
-          type: 'updateEntities',
-          axis: 'participant',
-          items: [
-            {
-              id: 0,
-              originalName: 'Participant1',
-              displayedName: 'Participant 1',
-            },
-            {
-              id: 1,
-              originalName: 'Participant2',
-              displayedName: 'Participant 2',
-            },
-          ],
+          type: 'library.put',
+          library: 'participants',
+          patch: { items: [{ id: 1, rec: { name: 'Participant 2', color: '' } }] },
         }),
       },
       {
-        label: 'updateEntities (stimulus)',
+        label: 'library.put (stimulus order)',
         command: createChainedCommand({
-          type: 'updateEntities',
-          axis: 'stimulus',
-          items: [],
+          type: 'library.put',
+          library: 'stimuli',
+          patch: { order: Uint32Array.of(1, 0) },
         }),
         expected: createChainedCommand({
-          type: 'updateEntities',
-          axis: 'stimulus',
-          items: [
-            { id: 0, originalName: 'Stimulus1', displayedName: 'Stimulus 1' },
-            { id: 1, originalName: 'Stimulus2', displayedName: 'Stimulus 2' },
-          ],
+          type: 'library.put',
+          library: 'stimuli',
+          patch: { order: Uint32Array.of(0, 1) },
         }),
       },
       {
@@ -301,7 +282,7 @@ describe('Workspace Command Reversal', () => {
             {
               id: 1,
               name: 'Group 1',
-              participantsIds: [1, 2],
+              members: [1, 2],
             },
           ],
         }),
@@ -310,185 +291,116 @@ describe('Workspace Command Reversal', () => {
       expect(reverseCommand(command)).toEqual(expected)
     })
 
-    it('reverses updateEventData restoring defs and order', () => {
-      setMockEngineMetadata(
-        mockEngine,
-        createMockMetadata({
-          eventData: {
-            data: [
-              [
-                ['X', 'X', '#111111'],
-                ['Y', 'Y', '#222222'],
-              ],
-            ],
-            events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]]]),
-            orderVector: [[1, 0]],
-          },
-        })
-      )
+    it('reverses a channel change with the inverse patch and the recipes it replaced', () => {
+      const { channels, intervalRecipes } = channelsOfRows([[['X', 'X', '#111111'], ['Y', 'Y', '#222222', 'interval', 'X', 'X']]], [[[[10, 0]], []]])
+      setMockEngineMetadata(mockEngine, createMockMetadata({ channels, intervalRecipes }))
 
       expect(
         reverseCommand(
           createChainedCommand({
-            type: 'updateEventData',
-            stimulusId: 0,
-            channelDefs: [],
-            eventBuffers: [],
-          })
-        )
-      ).toEqual(
-        createChainedCommand({
-          type: 'updateEventData',
-          stimulusId: 0,
-          channelDefs: [
-            ['X', 'X', '#111111'],
-            ['Y', 'Y', '#222222'],
-          ],
-          eventBuffers: [[[10, 0]], [[20, 0]]],
-          orderVector: [1, 0],
-        })
-      )
-    })
-
-    it('returns an empty AOI list when the target stimulus has no AOIs', () => {
-      expect(
-        reverseCommand(
-          createChainedCommand({
-            type: 'updateAois',
-            updates: [{ stimulusId: 999, aois: [] }],
-          })
-        )
-      ).toEqual(
-        createChainedCommand({
-          type: 'updateAois',
-          updates: [{ stimulusId: 999, aois: [], orderVector: [] }],
-        })
-      )
-    })
-
-    // The all-stimuli scope sends one entry per stimulus; the inverse must
-    // snapshot EVERY listed stimulus in its own display order (undo restores a
-    // custom order), skip id-gap null rows (never resurrected as ghost AOIs),
-    // and carry each order vector verbatim.
-    it('snapshots every listed stimulus in display order, skipping null rows', () => {
-      setMockEngineMetadata(
-        mockEngine,
-        createMockMetadata({
-          aois: {
-            data: [
-              [
-                ['X', 'X', '#111111'],
-                ['Y', 'Y', '#222222'],
-              ],
-              [null, ['P', 'P', '#333333'], ['Q', 'Q', '#444444']],
-            ] as unknown as string[][][],
-            orderVector: [[1, 0], []],
-          },
-        })
-      )
-      expect(
-        reverseCommand(
-          createChainedCommand({
-            type: 'updateAois',
-            updates: [
-              { stimulusId: 0, aois: [] },
-              { stimulusId: 1, aois: [] },
+            type: 'library.put',
+            library: 'channels',
+            patch: { items: [{ id: 2, rec: { name: 'Z', color: '#333333' } }], order: Uint32Array.of(0, 1, 2), parts: [{ id: 2, rec: { kind: CHANNEL_INTERVAL, name: 'Z', item: 2 } }] },
+            recipes: [
+              { part: 2, recipe: { start: 'X', end: 'Y' } },
+              { part: 1, recipe: { start: 'X', end: 'Z' } },
             ],
           })
         )
       ).toEqual(
         createChainedCommand({
-          type: 'updateAois',
-          updates: [
-            {
-              stimulusId: 0,
-              aois: [
-                { id: 1, originalName: 'Y', displayedName: 'Y', color: '#222222' },
-                { id: 0, originalName: 'X', displayedName: 'X', color: '#111111' },
-              ],
-              orderVector: [1, 0],
-            },
-            {
-              stimulusId: 1,
-              aois: [
-                { id: 1, originalName: 'P', displayedName: 'P', color: '#333333' },
-                { id: 2, originalName: 'Q', displayedName: 'Q', color: '#444444' },
-              ],
-              orderVector: [],
-            },
+          type: 'library.put',
+          library: 'channels',
+          patch: { items: [{ id: 2, rec: null }], order: Uint32Array.of(0, 1), parts: [{ id: 2, rec: null }] },
+          recipes: [
+            { part: 2, recipe: null },
+            { part: 1, recipe: { start: 'X', end: 'X' } },
           ],
         })
       )
     })
 
-    it('follows a stale (shorter) order vector rather than appending orphans', () => {
+    it('refuses an AOI command that names no AOI or part of the study', () => {
+      expect(
+        reverseCommand(
+          createChainedCommand({ type: 'aoi.put', put: [{ name: 'Brand', color: '#000', countBy: 'given', was: 'Logo' }], remove: [] })
+        )
+      ).toBeNull()
+      expect(
+        reverseCommand(createChainedCommand({ type: 'part.put', moves: [{ part: 999, stimulus: null, aoi: 'AOI 1' }] }))
+      ).toBeNull()
+    })
+
+    it('reverses a delete with the patch of what went: the AOI, its place and its parts', () => {
       setMockEngineMetadata(
         mockEngine,
         createMockMetadata({
-          aois: {
-            data: [
-              [
-                ['X', 'X', '#111111'],
-                ['Y', 'Y', '#222222'],
-              ],
+          aois: aoisFromRows([[], [['AOI1', 'AOI 1'], ['AOI2', 'AOI 2'], ['AOI3', 'AOI 1']]], [], undefined, {
+            catalog: [
+              { name: 'AOI 1', color: '#FF0000', countBy: 'given' },
+              { name: 'AOI 2', color: '#00FF00', countBy: 'outline' },
             ],
-            orderVector: [[1]],
+            selections: [{ id: 1, name: 'G', members: ['AOI 1', 'AOI 2'] }],
+          }).aois,
+        })
+      )
+      // Groups hold AOI ids, so they need no patch: the restored id is the same.
+      expect(
+        reverseCommand(createChainedCommand({ type: 'aoi.put', put: [], remove: ['AOI 1'] }))
+      ).toEqual(
+        createChainedCommand({
+          type: 'aoi.restore',
+          edit: {
+            parts: {
+              items: [{ id: 0, rec: { name: 'AOI 1', color: '#FF0000' } }],
+              order: Uint32Array.of(0, 1),
+              parts: [
+                { id: 0, rec: { kind: 0, name: 'AOI1', item: 0 } },
+                { id: 2, rec: { kind: 0, name: 'AOI3', item: 0 } },
+              ],
+            },
+            aois: [{ id: 0, rec: { countBy: 'given', planned: false, keeps: [], extra: null } }],
           },
         })
       )
+    })
+
+    it('reverses a reorder with the order only', () => {
       expect(
-        reverseCommand(
-          createChainedCommand({
-            type: 'updateAois',
-            updates: [{ stimulusId: 0, aois: [] }],
-          })
-        )
-      ).toEqual(
-        createChainedCommand({
-          type: 'updateAois',
-          updates: [
-            {
-              stimulusId: 0,
-              aois: [
-                { id: 1, originalName: 'Y', displayedName: 'Y', color: '#222222' },
-              ],
-              orderVector: [1],
-            },
-          ],
-        })
-      )
+        reverseCommand(createChainedCommand({ type: 'aoi.order', names: ['AOI 2', 'AOI 1'] }))
+      ).toEqual(createChainedCommand({ type: 'aoi.restore', edit: { parts: { order: Uint32Array.of(0, 1) } } }))
     })
 
     it.each([
       {
         label: 'participants',
-        command: createChainedCommand({ type: 'updateEntities', axis: 'participant', items: [] }),
+        command: createChainedCommand({ type: 'library.put', library: 'participants', patch: {} }),
       },
       {
         label: 'stimuli',
-        command: createChainedCommand({ type: 'updateEntities', axis: 'stimulus', items: [] }),
+        command: createChainedCommand({ type: 'library.put', library: 'stimuli', patch: {} }),
       },
       {
         label: 'participant selections',
         command: createChainedCommand({ type: 'updateSelections', axis: 'participant', selections: [] }),
       },
-    ])('returns an empty list for $label when metadata is empty', ({ command }) => {
+    ])('returns an empty change for $label when metadata is empty', ({ command }) => {
       setMockEngineMetadata(mockEngine, createEmptyMockMetadata())
       // The inverse of an empty update is that same empty update.
       expect(reverseCommand(command)).toEqual(command)
     })
 
     it.each([null, undefined] as const)(
-      'returns null for updateEntities when metadata is %s',
+      'returns null for library.put when metadata is %s',
       metadata => {
         setMockEngineMetadata(mockEngine, metadata)
 
         expect(
           reverseCommand(
             createChainedCommand({
-              type: 'updateEntities',
-              axis: 'participant',
-              items: [],
+              type: 'library.put',
+              library: 'participants',
+              patch: {},
             })
           )
         ).toBeNull()
@@ -501,8 +413,8 @@ describe('Workspace Command Reversal', () => {
 // 4. Undo round-trip through the bus (real engine + real grid)
 // ============================================================================
 // The user contract: apply -> undo restores the workspace exactly. One table
-// row per command type; mergeEntities/unmergeEntities/reconcileMerges have
-// their own round-trips in mergeCommand.test.ts.
+// row per command type; the joins and owns of the named libraries have their
+// own round-trips in partLibrary.test.ts.
 describe('Undo round-trip through the command bus', () => {
   // Every axis carries a non-empty saved selection and stimulus 0 carries two
   // event channels, so each command in the table has real state to restore.
@@ -513,37 +425,19 @@ describe('Undo round-trip through the command bus', () => {
         [[[10, 20, 0, 0]], []],
       ],
       {
-        capabilities: { segmented: true, spatial: false, event: true },
-        // Fixation's displayed name is locked (categoryUpdaters), so the
-        // updateCategories row renames Saccade instead.
-        categories: {
-          data: [
-            ['Fixation', 'Fixation', '#000000'],
-            ['Saccade', 'Saccade', '#ff00ff'],
-          ],
-          orderVector: [0, 1],
-        },
-        participantsSelections: [{ id: 1, name: 'G', participantsIds: [0, 1] }],
-        stimuliSelections: [{ id: 1, name: 'SG', memberIds: [0] }],
-        categoriesSelections: [{ id: 1, name: 'CG', memberIds: [0] }],
-        eventsSelections: [{ id: 1, name: 'EG', names: ['X'] }],
-        aois: {
-          data: [[['A', 'A', '#ff0000']], [['A', 'A', '#ff0000']]],
-          orderVector: [[0], [0]],
-          selections: [{ id: 1, name: 'AG', names: ['A'] }],
-        },
-        eventData: {
-          data: [
-            [
-              ['X', 'X', '#111111'],
-              ['Y', 'Y', '#222222'],
-            ],
-            [],
-          ],
-          orderVector: [[0, 1], []],
-          events: jsonEventsToBinary([[[[10, 0]], [[20, 0]]], []]),
-        },
-      }
+        categories: tableOfRows([
+          ['Fixation', 'Fixation', '#000000'],
+          ['Saccade', 'Saccade', '#ff00ff'],
+        ]),
+        participantsSelections: [{ id: 1, name: 'G', members: [0, 1] }],
+        stimuliSelections: [{ id: 1, name: 'SG', members: [0] }],
+        categoriesSelections: [{ id: 1, name: 'CG', members: [0] }],
+        eventsSelections: [{ id: 1, name: 'EG', members: ['X'] }],
+        ...channelsOfRows([[['X', 'X', '#111111'], ['Y', 'Y', '#222222']], []], [[[[10, 0]], [[20, 0]]], []]),
+        // Outlines sit on media: each stimulus has one, without a file.
+        media: blankScreens(2),
+      },
+      { rows: [[['A', 'A', '#ff0000'], ['B', 'B', '#00ff00']], [['A', 'A', '#ff0000']]], selections: [{ id: 1, name: 'AG', members: ['A', 'B'] }] }
     )
 
   let engine: DataEngine
@@ -561,7 +455,7 @@ describe('Undo round-trip through the command bus', () => {
       engine,
       errorService: { report },
       grid,
-      toastState: { addSuccess: vi.fn() },
+      toastState: { addSuccess: vi.fn(), remove: vi.fn() },
     })
   })
 
@@ -578,96 +472,89 @@ describe('Undo round-trip through the command bus', () => {
     )
 
   const source = 'test.roundTrip'
+  const table = (key: 'participants' | 'channels') => {
+    const meta = engine.metadata
+    if (!meta) throw new Error('no dataset')
+    return meta[key]
+  }
   const rows: {
     label: string
     command: () => WorkspaceCommand
     mutates?: boolean
   }[] = [
     {
-      label: 'updateAois',
+      label: 'aoi.put (rename)',
+      command: () => ({ type: 'aoi.put', put: [{ name: 'A renamed', color: '#ff0000', countBy: 'given', was: 'A' }], remove: [], source }),
+    },
+    {
+      // A join moves B's part into A on every stimulus.
+      label: 'part.put (join)',
+      command: () => ({ type: 'part.put', moves: [{ part: 1, stimulus: null, aoi: 'A' }], source }),
+    },
+    {
+      label: 'aoi.put (colour and counting source)',
+      command: () => ({ type: 'aoi.put', put: [{ name: 'A', color: '#0000ff', countBy: 'outline' }], remove: [], source }),
+    },
+    {
+      label: 'aoi.put (delete)',
+      command: () => ({ type: 'aoi.put', put: [], remove: ['A'], source }),
+    },
+    {
+      label: 'aoi.order',
+      command: () => ({ type: 'aoi.order', names: ['B', 'A'], source }),
+    },
+    {
+      label: 'part.put (one stimulus)',
+      command: () => ({ type: 'part.put', moves: [{ part: 0, stimulus: 0, aoi: 'B' }], source }),
+    },
+    {
+      label: 'track.put (a new drawn part)',
+      command: () => ({ type: 'track.put', tracks: [{ medium: 1, part: { drawn: 'A', aoi: 'A' }, outlines: [stillTrack(box(5, 5, 4, 4))] }], source }),
+    },
+    {
+      label: 'library.put (participant rename)',
+      command: () => ({ type: 'library.put', library: 'participants', patch: renamePatch(table('participants'), 0, 'P0 renamed'), source }),
+    },
+    {
+      label: 'library.put (stimulus order)',
+      command: () => ({ type: 'library.put', library: 'stimuli', patch: orderPatch([1, 0]), source }),
+    },
+    {
+      label: 'library.put (a new interval channel with its occurrences)',
       command: () => ({
-        type: 'updateAois',
-        updates: [
-          {
-            stimulusId: 0,
-            aois: [
-              { id: 0, originalName: 'A', displayedName: 'A renamed', color: '#00ff00' },
-            ],
-          },
-        ],
+        type: 'library.put',
+        library: 'channels',
+        patch: { items: [{ id: 2, rec: { name: 'Z', color: '#333333' } }], order: Uint32Array.of(0, 1, 2), parts: [{ id: 2, rec: { kind: CHANNEL_INTERVAL, name: 'Z', item: 2 } }] },
+        occurrences: [{ stimulus: 0, part: 2, buffers: [[5, 0]] }],
         source,
       }),
     },
     {
-      // The all-stimuli scope: one command, several stimuli, ONE undo step.
-      label: 'updateAois (two stimuli)',
-      command: () => ({
-        type: 'updateAois',
-        updates: [
-          {
-            stimulusId: 0,
-            aois: [{ id: 0, originalName: 'A', displayedName: 'A', color: '#00ff00' }],
-          },
-          {
-            stimulusId: 1,
-            aois: [{ id: 0, originalName: 'A', displayedName: 'A', color: '#0000ff' }],
-          },
-        ],
-        source,
-      }),
+      // A newer import: supersedes X for P0 on S0 and brings a channel W.
+      label: 'events.put (an import entry)',
+      command: () => {
+        const cells = new EventCellsBuilder()
+        cells.add(0, 0, 0, 11, 0)
+        cells.add(1, 2, 1, 3, 1)
+        return {
+          type: 'events.put',
+          patch: { items: [{ id: 2, rec: { name: 'W', color: '#444444' } }], order: Uint32Array.of(0, 1, 2), parts: [{ id: 2, rec: { kind: CHANNEL_IMPORTED, name: 'W', item: 2 } }] },
+          add: [{ ...cells.build(), id: engine.eventStore.nextId, covers: Uint32Array.of(0, 1) }],
+          drop: [],
+          source,
+        }
+      },
     },
     {
-      label: 'updateEntities (participant)',
-      command: () => ({
-        type: 'updateEntities',
-        axis: 'participant',
-        items: [
-          { id: 0, originalName: 'P0', displayedName: 'P0 renamed' },
-          { id: 1, originalName: 'P1', displayedName: 'P1' },
-        ],
-        source,
-      }),
-    },
-    {
-      label: 'updateEntities (stimulus)',
-      command: () => ({
-        type: 'updateEntities',
-        axis: 'stimulus',
-        items: [
-          { id: 0, originalName: 'S0', displayedName: 'S0 renamed' },
-          { id: 1, originalName: 'S1', displayedName: 'S1' },
-        ],
-        source,
-      }),
-    },
-    {
-      label: 'updateEventData',
-      command: () => ({
-        type: 'updateEventData',
-        stimulusId: 0,
-        channelDefs: [['Z', 'Z', '#333333']],
-        eventBuffers: [[[5, 0]]],
-        source,
-      }),
-    },
-    {
-      label: 'updateEventChannels (rename + reorder)',
-      command: () => ({
-        type: 'updateEventChannels',
-        stimulusId: 0,
-        channels: [
-          { id: 1, originalName: 'Y', displayedName: 'Y', color: '#222222' },
-          { id: 0, originalName: 'X', displayedName: 'X renamed', color: '#111111' },
-        ],
-        source,
-      }),
+      label: 'library.put (channel rename and reorder)',
+      command: () => ({ type: 'library.put', library: 'channels', patch: { ...renamePatch(table('channels'), 0, 'X renamed'), ...orderPatch([1, 0]) }, source }),
     },
     {
       label: 'updateSelections (participant)',
       command: () => ({
         type: 'updateSelections',
         axis: 'participant',
-        selections: [{ id: 1, name: 'G renamed', participantsIds: [0] }],
+        selections: [{ id: 1, name: 'G renamed', members: [0] }],
         source,
       }),
     },
@@ -677,8 +564,8 @@ describe('Undo round-trip through the command bus', () => {
         type: 'updateSelections',
         axis: 'stimulus',
         selections: [
-          { id: 1, name: 'SG', memberIds: [0] },
-          { id: 2, name: 'SG2', memberIds: [1] },
+          { id: 1, name: 'SG', members: [0] },
+          { id: 2, name: 'SG2', members: [1] },
         ],
         source,
       }),
@@ -697,47 +584,21 @@ describe('Undo round-trip through the command bus', () => {
       command: () => ({
         type: 'updateSelections',
         axis: 'event',
-        selections: [{ id: 1, name: 'EG', names: ['X', 'Y'] }],
+        selections: [{ id: 1, name: 'EG', members: ['X', 'Y'] }],
         source,
       }),
     },
     {
-      label: 'updateSelections (aoi)',
-      command: () => ({
-        type: 'updateSelections',
-        axis: 'aoi',
-        selections: [{ id: 1, name: 'AG renamed', names: ['A'] }],
-        source,
-      }),
+      label: 'group.put',
+      command: () => ({ type: 'group.put', put: [{ id: 1, name: 'AG renamed', members: ['A'] }], remove: [], source }),
     },
     {
-      label: 'updateNoAoiTreatment',
-      command: () => ({
-        type: 'updateNoAoiTreatment',
-        noAoiTreatment: { displayedName: 'Background', color: '#123456' },
-        source,
-      }),
+      label: 'noAoi.put',
+      command: () => ({ type: 'noAoi.put', name: 'Background', color: '#123456', source }),
     },
     {
-      label: 'updateCategories',
-      command: () => ({
-        type: 'updateCategories',
-        categories: [
-          {
-            id: 0,
-            originalName: 'Fixation',
-            displayedName: 'Fixation',
-            color: '#000000',
-          },
-          {
-            id: 1,
-            originalName: 'Saccade',
-            displayedName: 'Saccade renamed',
-            color: '#00ffff',
-          },
-        ],
-        source,
-      }),
+      label: 'library.put (eye-movement type rename and colour)',
+      command: () => ({ type: 'library.put', library: 'categories', patch: { items: [{ id: 1, rec: { name: 'Saccade renamed', color: '#00ffff' } }] }, source }),
     },
     {
       label: 'updateMetricInstances (cleared)',
@@ -809,56 +670,49 @@ describe('Undo round-trip through the command bus', () => {
   })
 })
 
-// A custom display order must survive apply -> undo: the inverse used to emit
-// rows in id order, so undoing a sort reset the order vector to identity.
-describe('updateEntities undo restores a custom order', () => {
+// A custom order must survive apply -> undo: the inverse carries the order as it was.
+describe('library.put undo restores a custom order', () => {
   it.each([
-    { axis: 'stimulus', table: 'stimuli', order: [3, 0, 1, 2] },
-    { axis: 'participant', table: 'participants', order: [2, 0, 1] },
-  ] as const)('$axis: sort then undo restores the order vector', ({ axis, table, order }) => {
+    { table: 'stimuli', order: [3, 0, 1, 2] },
+    { table: 'participants', order: [2, 0, 1] },
+  ] as const)('$table: sort then undo restores the order', ({ table, order }) => {
     const data = makeDataType(
       Array.from({ length: 4 }, () => Array.from({ length: 3 }, () => [[0, 100, 0, 0]]))
     )
-    data[table].orderVector = [...order]
     const engine = new DataEngine()
-    engine.loadDataset(data)
+    engine.loadDataset({ ...data, [table]: data[table].apply(orderPatch(order)) })
     const ws = new WorkspaceCommandBus({
       engine,
       errorService: { report: vi.fn() },
       grid: new GridState({ getAvailableColumns: () => 24 }),
-      toastState: { addSuccess: vi.fn() },
+      toastState: { addSuccess: vi.fn(), remove: vi.fn() },
     })
-    const sorted = interpretBaseRows(data[table].data).sort((a, b) => a.id - b.id)
+    const sorted = [...order].sort((a, b) => a - b)
 
-    expect(ws.apply({ type: 'updateEntities', axis, items: sorted, source: 'test' })).toBe(true)
-    expect(engine.metadata![table].orderVector).toEqual(sorted.map(e => e.id))
+    expect(ws.apply({ type: 'library.put', library: table, patch: orderPatch(sorted), source: 'test' })).toBe(true)
+    expect(Array.from(engine.metadata?.[table].order ?? [])).toEqual(sorted)
     expect(ws.undo()).toBe(true)
-    expect(engine.metadata![table].orderVector).toEqual(order)
+    expect(Array.from(engine.metadata?.[table].order ?? [])).toEqual(order)
   })
 })
 
 // ============================================================================
 // 5. Many stimuli in one command (the AOI modal's "All stimuli" scope)
 // ============================================================================
-// The reported bug: on a large dataset a bulk recolor used to be one root
+// The reported bug: on a large dataset a bulk edit used to be one root
 // command PER stimulus, so a single Undo reverted one stimulus and, past the
 // undo cap (50 chains), the oldest stimuli could never be reverted at all.
-describe('updateAois over many stimuli', () => {
+describe('AOI edits over many stimuli', () => {
   const N = 60 // deliberately above MAX_UNDO_STACK_SIZE
-  const colorOf = (i: number) =>
-    `#${(0x100000 + i * 7919).toString(16).slice(-6).padStart(6, '0')}`
   const makeManyStimuli = () =>
     makeDataType(
       Array.from({ length: N }, () => [[[0, 100, 0, 0]]]),
-      {
-        aois: {
-          data: Array.from({ length: N }, (_, i) => [['A', 'A', colorOf(i)]]),
-          orderVector: Array.from({ length: N }, () => [0]),
-        },
-      }
+      {},
+      // Every stimulus declares A; B is declared on the first only.
+      { rows: Array.from({ length: N }, (_, s) => (s === 0 ? [['A', 'A', '#ff0000'], ['B', 'B', '#00ff00']] : [['A', 'A', '#ff0000']])) }
     )
 
-  it('recolors every stimulus in one command that is ONE undo step restoring all', () => {
+  it('relabels every stimulus in one command that is ONE undo step restoring all', () => {
     const engine = new DataEngine()
     engine.loadDataset(makeManyStimuli())
     const grid = new GridState({ getAvailableColumns: () => 24 })
@@ -868,117 +722,148 @@ describe('updateAois over many stimuli', () => {
       engine,
       errorService: { report },
       grid,
-      toastState: { addSuccess: vi.fn() },
+      toastState: { addSuccess: vi.fn(), remove: vi.fn() },
     })
-    const snapshot = () =>
-      JSON.parse(JSON.stringify(normalizeSegments(engine.toDataType()!)))
+    const snapshot = () => {
+      const data = engine.toDataType()
+      if (!data) throw new Error('no data')
+      return JSON.parse(JSON.stringify(normalizeSegments(data)))
+    }
     const before = snapshot()
 
-    const updates = Array.from({ length: N }, (_, stimulusId) => ({
-      stimulusId,
-      aois: [{ id: 0, originalName: 'A', displayedName: 'A', color: '#00ff00' }],
-    }))
-    expect(ws.apply({ type: 'updateAois', updates, source: 'test.many' })).toBe(true)
-
-    for (let s = 0; s < N; s++) {
-      expect(engine.metadata!.aois.data[s][0][2]).toBe('#00ff00')
+    const aois = () => {
+      const table = engine.metadata?.aois
+      if (!table) throw new Error('no data')
+      return table
     }
+    const nameOn = (s: number) => aois().parts.itemName[aois().parts.itemOf(s, 0)]
+    const moves = Array.from({ length: N }, (_, stimulus) => ({ part: 0, stimulus, aoi: 'B' }))
+    expect(ws.apply({ type: 'part.put', moves, source: 'test.many' })).toBe(true)
+
+    for (let s = 0; s < N; s++) expect(nameOn(s)).toBe('B')
     expect(ws.history.undoStack.length).toBe(1)
 
     expect(ws.undo()).toBe(true)
     expect(snapshot()).toEqual(before)
-    for (let s = 0; s < N; s++) {
-      expect(engine.metadata!.aois.data[s][0][2]).toBe(colorOf(s))
-    }
+    for (let s = 0; s < N; s++) expect(nameOn(s)).toBe('A')
     expect(report).not.toHaveBeenCalled()
   })
 })
 
-describe('updateStimulusMedia over several stimuli', () => {
-  const media = (fileName: string): StimulusMedia => ({
+describe('media.put over several stimuli', () => {
+  const read = (name: string): ReadMediaFile => ({
+    file: { name, mime: 'image/png', lengthUs: Number.NaN, frames: null },
     kind: 'image',
-    mimeType: 'image/png',
-    fileName,
-    naturalWidth: 100,
-    naturalHeight: 50,
+    width: 100,
+    height: 50,
+    blob: new Blob([new Uint8Array([1])], { type: 'image/png' }),
+    timing: null,
   })
-  const blob = () => new Blob([new Uint8Array([1])], { type: 'image/png' })
-
-  it('attaches and replaces in ONE undo step that restores each previous medium', () => {
+  const setup = () => {
     const engine = new DataEngine()
     engine.loadDataset(makeDataType([[[[0, 100, 0, 0]]], [[[0, 100, 0, 0]]]]))
     const grid = new GridState({ getAvailableColumns: () => 24 })
     grid.items = [createScarfGridItem()]
     const report = vi.fn<ErrorService['report']>()
     const addSuccess = vi.fn()
-    const ws = new WorkspaceCommandBus({
-      engine,
-      errorService: { report },
-      grid,
-      toastState: { addSuccess },
-    })
-    try {
-      // Stimulus 0 already has media (as if attached earlier); 1 has none.
-      const oldBlob = blob()
-      engine.setStimulusMedia(0, media('old.png'), oldBlob)
+    const ws = new WorkspaceCommandBus({ engine, errorService: { report }, grid, toastState: { addSuccess, remove: vi.fn() } })
+    const plan = (changes: MediaChange[]) => {
+      const meta = engine.metadata
+      const cells = engine.cells
+      if (!meta || !cells) throw new Error('no data')
+      // Pictures for everyone: one media put.
+      const [planned] = planMediaChanges(meta, cells, changes, 'ingest.mediaUpload')
+      if (planned?.type !== 'media.put') throw new Error('nothing planned')
+      return planned
+    }
+    return { engine, ws, report, addSuccess, plan }
+  }
 
-      expect(
-        ws.apply({
-          type: 'updateStimulusMedia',
-          updates: [
-            { stimulusId: 0, media: media('new0.png'), blob: blob() },
-            { stimulusId: 1, media: media('new1.png'), blob: blob() },
-          ],
-          source: 'ingest.mediaUpload',
-        })
-      ).toBe(true)
-      expect(engine.metadata!.stimuliMedia![0].fileName).toBe('new0.png')
-      expect(engine.metadata!.stimuliMedia![1].fileName).toBe('new1.png')
+  it('attaches and replaces in ONE undo step that restores each previous file and its bytes', () => {
+    const { engine, ws, report, addSuccess, plan } = setup()
+    try {
+      // Stimulus 0 already has a picture (as if attached earlier); 1 has none.
+      const old = read('old.png')
+      engine.applyMedia(plan([{ stimulus: 0, participant: null, file: old }]))
+
+      expect(ws.apply(plan([{ stimulus: 0, participant: null, file: read('new0.png') }, { stimulus: 1, participant: null, file: read('new1.png') }]))).toBe(true)
+      expect(stimulusMedium(engine, 0)?.name).toBe('new0.png')
+      expect(stimulusMedium(engine, 1)?.name).toBe('new1.png')
       expect(ws.history.undoStack.length).toBe(1)
       // The upload pipeline toasts its own outcome; the bus stays quiet.
       expect(addSuccess).not.toHaveBeenCalled()
 
       expect(ws.undo()).toBe(true)
-      expect(engine.metadata!.stimuliMedia![0].fileName).toBe('old.png')
-      expect(engine.media.getBlob(0)).toBe(oldBlob)
-      expect(engine.metadata!.stimuliMedia![1]).toBeUndefined()
-      expect(engine.media.getBlob(1)).toBeNull()
+      const back = stimulusMedium(engine, 0)
+      expect(back?.name).toBe('old.png')
+      expect(back && engine.files.getBlob(back.file)).toBe(old.blob)
+      expect(stimulusMedium(engine, 1)).toBeNull()
+      expect(engine.metadata?.media.isFile(2)).toBe(false)
+      expect(engine.files.getBlob(2)).toBeNull()
       expect(report).not.toHaveBeenCalled()
       // A replay says what it reverted: nothing on the canvas may show it.
-      expect(addSuccess).toHaveBeenLastCalledWith('Undone: reference media update')
+      expect(addSuccess).toHaveBeenLastCalledWith('Undone: attach pictures to 2 stimuli')
       expect(ws.redo()).toBe(true)
-      expect(addSuccess).toHaveBeenLastCalledWith('Redone: reference media update')
+      expect(addSuccess).toHaveBeenLastCalledWith('Redone: attach pictures to 2 stimuli')
+      expect(stimulusMedium(engine, 1)?.name).toBe('new1.png')
     } finally {
-      engine.media.clear()
+      engine.files.clear()
     }
+  })
+
+  it('places a stimulus as one undo step that restores the placement it had, or none', () => {
+    const { engine, ws, plan, addSuccess } = setup()
+    engine.applyMedia(plan([{ stimulus: 0, participant: null, file: read('a.png') }]))
+    const meta = engine.metadata
+    if (!meta) throw new Error('no data')
+    const moved = { x: 20, y: 10, width: 200, height: 100 }
+    const step = planPlacement(meta, 0, moved, 'test')
+    if (!step) throw new Error('nothing planned')
+    expect(ws.apply(step)).toBe(true)
+    expect(stimulusMedium(engine, 0)?.region).toEqual(moved)
+    expect(ws.undo()).toBe(true)
+    expect(addSuccess).toHaveBeenLastCalledWith('Undone: placement of 1 stimulus')
+    expect(stimulusMedium(engine, 0)).toMatchObject({ mapping: NONE, region: { x: 0, y: 0, width: 100, height: 50 } })
+    expect(ws.redo()).toBe(true)
+    expect(stimulusMedium(engine, 0)?.region).toEqual(moved)
+    // Its own pixels at the origin again: the mapping goes.
+    const own = planPlacement(engine.metadata ?? meta, 0, { x: 0, y: 0, width: 100, height: 50 }, 'test')
+    if (!own) throw new Error('nothing planned')
+    expect(own.mappings).toEqual([{ id: 0, row: null }])
   })
 })
 
 describe('removal toast Undo', () => {
-  it('undoes the removal, and goes stale once a later step exists', () => {
+  it('undoes the removal, and goes stale and away once a later step exists', () => {
     const engine = new DataEngine()
     engine.loadDataset(makeDataType([[[[0, 100, 0, 0]]]]))
     const grid = new GridState({ getAvailableColumns: () => 24 })
     grid.items = [createScarfGridItem({ id: 1 }), createScarfGridItem({ id: 2, x: 30 })]
-    const addSuccess = vi.fn()
+    let next = 0
+    const addSuccess = vi.fn((_message: string, _action?: ToastAction) => ++next)
+    const remove = vi.fn()
     const ws = new WorkspaceCommandBus({
       engine,
       errorService: { report: vi.fn<ErrorService['report']>() },
       grid,
-      toastState: { addSuccess },
+      toastState: { addSuccess, remove },
     })
 
     ws.apply({ type: 'removeGridItems', itemIds: [1], source: 'workspace' })
     const action = addSuccess.mock.calls.at(-1)?.[1]
     expect(action?.label).toBe('Undo')
-    expect(action?.isAvailable()).toBe(true)
+    expect(action?.isAvailable?.()).toBe(true)
     action?.onAction()
     expect(grid.items.map(item => item.id).sort()).toEqual([1, 2])
 
     ws.apply({ type: 'removeGridItems', itemIds: [2], source: 'workspace' })
     const stale = addSuccess.mock.calls.at(-1)?.[1]
+    const staleToast = addSuccess.mock.results.at(-1)?.value
+    expect(remove).not.toHaveBeenCalledWith(staleToast)
     ws.apply({ type: 'removeGridItems', itemIds: [1], source: 'workspace' })
-    expect(stale?.isAvailable()).toBe(false)
+    expect(stale?.isAvailable?.()).toBe(false)
+    // The toast of a removal that is no longer the next Undo goes.
+    expect(remove).toHaveBeenCalledWith(staleToast)
     stale?.onAction()
     // The stale button did nothing: item 2 stays removed with item 1.
     expect(grid.items).toHaveLength(0)

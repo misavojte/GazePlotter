@@ -1,16 +1,33 @@
 import { defineMetric } from '../../core/defineMetric'
-import { boolParam, integerParam, type ParamDef } from '../../core/params'
-import { rqaScalar, type RqaMeasure } from '../../core/rqa'
+import { integerParam } from '../../core/params'
+import { inSequence, noAoiParam } from '../../core/noAoi'
+import { rqaScalarInBlocks, type RqaMeasure } from '../../core/rqa'
 
 /**
  * Shared scaffold for the AOI-sequence RQA scalars (REC/DET/LAM). All three
- * accumulate the same `{ seq: number[] }` (single-AOI fixations only, optional
- * off-AOI sentinel) and differ only in the measure, the min-line param, and
- * the no-recurrence value.
+ * accumulate the same `{ seq: number[] }` (each fixation's slot: an AOI, or
+ * No AOI or Outside where `no_aoi` keeps it, each a state that recurs only
+ * with itself) and differ only in the measure,
+ * the min-line param, and the no-recurrence value. The `rqa-aoi` category
+ * makes the plots refuse them on overlapping shown AOIs, so the label is the
+ * fixation's one AOI, or a split's longest piece.
  *
  * The only FIXATION-windowed metrics: `windowSize`/`stepSize` are fixation
  * counts, not ms, and the inner leaf must be `identity-scalar`.
+ *
+ * Over a window of several spans (every occurrence of an interval) the
+ * sequence keeps where each span begins (`blocks`, fixation indices): a pair
+ * of fixations in two spans recurs in nothing and no line crosses a span's
+ * edge, in the whole sequence and in every window of fixations alike.
  */
+interface RqaAcc {
+  seq: number[]
+  /** Index in `seq` where each span's fixations begin, the first 0. */
+  blocks: number[]
+  /** The span of the last fixation. */
+  span: number
+}
+
 export function defineRqaMetric(spec: {
   id: string
   label: string
@@ -26,11 +43,10 @@ export function defineRqaMetric(spec: {
   onNoRecurrence?: number
 }): void {
   const { measure, minLineParam, onNoRecurrence } = spec
-  const params: ParamDef<any>[] = [
-    ...(minLineParam
-      ? [integerParam(minLineParam, 'Min line', 2, { min: 2, max: 20 })]
-      : []),
-    boolParam('include_no_aoi', 'Include off-AOI fixations', false),
+  // Skip by default: a shared no-AOI state that recurs with itself inflates REC and DET.
+  const params = [
+    ...(minLineParam ? [integerParam(minLineParam, 'Min line', 2, { min: 2, max: 20 })] : []),
+    noAoiParam('skip'),
   ]
   const minLine = (p: Record<string, unknown>): number =>
     minLineParam ? (p[minLineParam] as number) : 2
@@ -40,25 +56,30 @@ export function defineRqaMetric(spec: {
     label: spec.label,
     description: spec.description,
     emptyWhen:
-      'The sequence has fewer than 2 fixations (only fixations in exactly one AOI count, off-AOI ones too ' +
-      'with include_no_aoi; within the time range, or the window of fixations)' +
+      'The sequence has fewer than 2 fixations (fixations in an AOI count, fixations in no AOI unless ' +
+      'no_aoi takes them out; within the time range, or the window of fixations)' +
       (onNoRecurrence === undefined ? ', or no AOI recurs in it at all (REC is then 0).' : '.'),
     unit: '%',
     category: 'rqa-aoi',
+    // Recurrence compares one AOI symbol per fixation.
+    needs: ['partition'],
     rawShape: 'scalar',
     windowUnit: 'fixations',
     measurementClass: 'intensive',
     searchTags: spec.searchTags,
     params,
     accumulation: 'stateful',
-    init: (): { seq: number[] } => ({ seq: [] }),
-    onFixation: (acc, { slots }, { slots: info, params: p }) => {
-      if (slots.length === 1) acc.seq.push(slots[0])
-      else if (p.include_no_aoi && slots.length === 0) acc.seq.push(info.noAoiSlot)
+    init: (): RqaAcc => ({ seq: [], blocks: [0], span: 0 }),
+    onFixation: (acc, { label, frame }, { slots: info, params: p }) => {
+      if (frame.span !== acc.span) {
+        acc.span = frame.span
+        if (acc.seq.length > acc.blocks[acc.blocks.length - 1]) acc.blocks.push(acc.seq.length)
+      }
+      if (inSequence(p.no_aoi, label, info.noAoiSlot)) acc.seq.push(label)
     },
     finalize: (acc, _slots, ctx) =>
-      [rqaScalar(acc.seq, minLine(ctx.params), measure, onNoRecurrence)],
+      [rqaScalarInBlocks(acc.seq, acc.blocks, 0, acc.seq.length, minLine(ctx.params), measure, onNoRecurrence)],
     windowedFinalize: (acc, from, to, ctx) =>
-      rqaScalar(acc.seq.slice(from, to), minLine(ctx.params), measure, onNoRecurrence),
+      rqaScalarInBlocks(acc.seq, acc.blocks, from, to, minLine(ctx.params), measure, onNoRecurrence),
   })
 }

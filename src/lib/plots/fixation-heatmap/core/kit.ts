@@ -203,8 +203,8 @@ function cellInfo(
 
 /** The grid cell under a canvas point, -1 off the grid or outside the media rect. */
 function cellAt(d: FixationHeatmapData, space: StimulusSpace, x: number, y: number, frame: PlotFrame): number {
-  const wx = (x - frame.x - space.view.offsetX) / space.view.scale
-  const wy = (y - frame.y - space.view.offsetY) / space.view.scale
+  const wx = (x - frame.x - space.view.x) / space.view.zoom
+  const wy = (y - frame.y - space.view.y) / space.view.zoom
   const c = d.clip
   if (c && (wx < c.x || wx > c.x + c.width || wy < c.y || wy > c.y + c.height)) return -1
   const g = d.grid
@@ -227,7 +227,7 @@ function overLegendTitle(legend: GradientLegendGeometry | null, x: number, y: nu
 }
 
 function drawFixationDots(ctx: CanvasRenderingContext2D, frame: PlotFrame, space: StimulusSpace, d: FixationHeatmapData) {
-  const { scale, offsetX, offsetY } = space.view
+  const { zoom: scale, x: offsetX, y: offsetY } = space.view
   const ox = frame.x + offsetX
   const oy = frame.y + offsetY
   const { xs, ys } = d
@@ -326,7 +326,7 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
       // The overlay is unclipped: keep the ring inside the plot area, off the axes.
       ctx.save()
       clipRect(ctx, frame)
-      strokeCrosshairRing(ctx, c.x, c.y, d.radius * space.view.scale)
+      strokeCrosshairRing(ctx, c.x, c.y, d.radius * space.view.zoom)
       ctx.restore()
     },
   },
@@ -338,7 +338,7 @@ export const fixationHeatmapKit = defineKit<FixationHeatmapInput, HeatmapHit>()(
     if (cell < 0 || !(d.values[cell] > 0)) return trackOnlyHit({ cell })
     const c = cellCentre(d, space!, cell, frame)
     // The ring's bottom-right corner, as other plots anchor at their mark's.
-    const r = d.radius * space!.view.scale
+    const r = d.radius * space!.view.zoom
     return {
       content: cellInfo(d, cell, scene.accumulate, scene.normalization).rows,
       anchorX: c.x + r,

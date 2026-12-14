@@ -26,8 +26,8 @@
     onBlur?: () => void
     /** Unit shown inside the field after the value (compact only), e.g. "ms". */
     unit?: string
-    /** The value actually used while the field is empty ("Auto"): shown after
-     *  the placeholder as "· 42 px", and kept while typing (compact only). */
+    /** The value actually used while the field is empty: shown after the
+     *  placeholder as "Auto (42 px)", and kept while typing (compact only). */
     autoValue?: string
     /** False when the field shares a row whose label is already shown;
      *  `label` then becomes the input's accessible name. */
@@ -85,10 +85,30 @@
   const inputId = $derived(id ?? generatedId)
 
   const shown = $derived(isFocused ? inputValue : mixed ? '' : formatInputNumberValue(value))
-  // Empty + an auto value: "Auto" (the placeholder) then "· 42 px", the value
-  // actually used in ink. Otherwise just the unit.
+  // Empty + an auto value: "Auto" (the placeholder) then "(42 px)", the value
+  // actually used. Otherwise just the unit, right after the number.
   const showAuto = $derived(compact && shown === '' && !!autoValue && !mixed)
+  // The text the field shows, which sizes the input so the unit follows it.
+  const sized = $derived(shown !== '' ? shown : ((mixed ? 'Mixed' : placeholder) ?? ''))
 </script>
+
+{#snippet field()}
+  <input
+    id={inputId}
+    type="number"
+    class:compact
+    aria-label={compact && !showLabel ? label : undefined}
+    {min}
+    {max}
+    {disabled}
+    {step}
+    placeholder={mixed ? 'Mixed' : placeholder}
+    oninput={handleInput}
+    onfocus={handleFocus}
+    onblur={handleBlur}
+    value={shown}
+  />
+{/snippet}
 
 <InputScaffold
   {label}
@@ -98,43 +118,22 @@
   {showLabel}
 >
   {#if compact}
-    <!-- The well holds the value and its unit as one right-aligned cluster. -->
-    <span class="well" class:disabled>
-      <input
-        id={inputId}
-        type="number"
-        class="compact"
-        aria-label={showLabel ? undefined : label}
-        {min}
-        {max}
-        {disabled}
-        {step}
-        placeholder={mixed ? 'Mixed' : placeholder}
-        oninput={handleInput}
-        onfocus={handleFocus}
-        onblur={handleBlur}
-        value={shown}
-      />
+    <!-- The well reads left to right like text: the value, then its unit or
+         the value Auto stands for. The whole well is the input's label, so a
+         click anywhere in it starts typing. -->
+    <label class="well" class:disabled for={inputId}>
+      <span class="value">
+        <span class="sizer" aria-hidden="true">{sized || ' '}</span>
+        {@render field()}
+      </span>
       {#if showAuto}
-        <span class="suffix" aria-hidden="true">· <span class="used">{autoValue}</span>{unit ? ` ${unit}` : ''}</span>
+        <span class="suffix" aria-hidden="true">({autoValue}{unit ? ` ${unit}` : ''})</span>
       {:else if unit && shown !== ''}
         <span class="suffix" aria-hidden="true">{unit}</span>
       {/if}
-    </span>
+    </label>
   {:else}
-    <input
-      id={inputId}
-      type="number"
-      {min}
-      {max}
-      {disabled}
-      {step}
-      placeholder={mixed ? 'Mixed' : placeholder}
-      oninput={handleInput}
-      onfocus={handleFocus}
-      onblur={handleBlur}
-      value={shown}
-    />
+    {@render field()}
   {/if}
 </InputScaffold>
 
@@ -166,7 +165,7 @@
   .well {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     height: 28px;
     width: 100%;
     box-sizing: border-box;
@@ -196,10 +195,31 @@
     cursor: not-allowed;
   }
 
-  input.compact {
-    flex: 1 1 auto;
+  /* The input takes its text's width, so the unit sits right after the
+     number, as text reads. */
+  .value {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
     min-width: 0;
-    width: auto;
+    max-width: 100%;
+    height: 100%;
+  }
+
+  /* The hidden copy of the shown text sizes the box; the input lies over it. */
+  .sizer {
+    visibility: hidden;
+    white-space: pre;
+    min-width: 1ch;
+    overflow: hidden;
+  }
+
+
+  input.compact {
+    position: absolute;
+    inset: 0;
+    min-width: 0;
+    width: 100%;
     height: 100%;
     padding: 0;
     border: 0;
@@ -208,7 +228,7 @@
     outline: none;
     font: inherit;
     color: var(--c-black);
-    text-align: right;
+    text-align: left;
     -moz-appearance: textfield;
     appearance: textfield;
   }
@@ -228,9 +248,5 @@
     flex: 0 0 auto;
     color: var(--c-darkgrey);
     white-space: nowrap;
-  }
-
-  .used {
-    color: var(--c-black);
   }
 </style>

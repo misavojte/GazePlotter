@@ -1,3 +1,5 @@
+import { fromWire } from '$lib/data/ingest/kernel/wire'
+import { stimulusRows } from './helpers/evidenceFixtures'
 /**
  * Worker ZIP failure paths — drives the REAL worker module (real job,
  * real Pupil Cloud format, real JSZip) with no mocks.
@@ -10,13 +12,16 @@
  */
 
 import JSZip from 'jszip'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   bootWorker,
   posted,
   resetWorkerGlobals,
   send,
 } from './helpers/ingestServiceHarness'
+import { studyFolder } from './begazeFolder.fixtures'
+import { workspaceFile } from './helpers/workspaceFile'
+import { makeDataType } from './helpers/dataTypeFixtures'
 
 const failMessage = () => {
   const fail = posted.find(p => p.message.type === 'fail')
@@ -88,10 +93,51 @@ describe('ingest worker ZIP handling', () => {
 
     const done = posted.find(p => p.message.type === 'done')
     expect(done).toBeDefined()
-    const data = done!.message.result.data
-    expect(data.stimuli.data).toEqual([['Scene_A']])
-    expect(data.participants.data).toEqual([['T4a_AZ_ZP']])
-    expect(data.aois.data[0].map((aoi: string[]) => aoi[0])).toEqual(['Face'])
-    expect(data.segments.segmentBuffer.length / 5).toBe(2)
+    // The AOI table travels in its file form; the main thread reads it back.
+    const data = fromWire(done!.message.result).data
+    expect(data.stimuli.partName).toEqual(['Scene_A'])
+    expect(data.participants.partName).toEqual(['T4a_AZ_ZP'])
+    expect(stimulusRows(data, 0).map(aoi => aoi[0])).toEqual(['Face'])
+    expect(data.evidence.segments.startUs.length).toBe(2)
+  })
+})
+
+describe('ingest worker progress', () => {
+  beforeEach(bootWorker)
+  afterEach(resetWorkerGlobals)
+
+  const progress = () => posted.filter(p => p.message.type === 'progress').map(p => p.message as { processedBytes: number; totalBytes: number })
+  const done = () => fromWire(posted.find(p => p.message.type === 'done')?.message.result)
+
+  it('posts a folder total only once the format has named what it reads: the sum of the files read, reached at the end', async () => {
+    const study = studyFolder()
+    await send('file-names', study.files.map(f => `Study/${f.path}`))
+    const last = study.files.at(-1)
+    for (const f of study.files.slice(0, -1)) await send('file', f.file)
+    // The last file runs the job, which asks which eye: answered while it waits.
+    const running = send('file', last?.file)
+    await vi.waitFor(() => expect(posted.some(p => p.message.type === 'prompt')).toBe(true))
+    await send('prompt-response', 'right')
+    await running
+    const result = done()
+    if (result.kind !== 'dataset') throw new Error('no dataset')
+    const read = result.files.reduce((n, f) => n + f.bytes, 0)
+    const all = study.files.reduce((n, f) => n + f.file.size, 0)
+    expect(read).toBeLessThan(all)
+    // Never the whole folder: the videos left before the first bytes were read.
+    expect(progress().length).toBeGreaterThan(0)
+    for (const p of progress()) expect(p.totalBytes).toBe(read)
+    expect(progress().at(-1)).toEqual({ type: 'progress', processedBytes: read, totalBytes: read })
+    expect(result.bytesRead).toBe(read)
+  })
+
+  it('a workspace open reports its bytes: its media leave the total, and the ring ends full', async () => {
+    const file = await workspaceFile(makeDataType([[[[0, 100, 0, 0]]]]))
+    await send('file-names', ['study.gazeplotter'])
+    await send('file', file)
+    expect(done().kind).toBe('workspace')
+    const last = progress().at(-1)
+    expect(last?.totalBytes).toBe(file.size)
+    expect(last?.processedBytes).toBe(file.size)
   })
 })

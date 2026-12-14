@@ -1,5 +1,12 @@
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+// The hit kernel's worker entry, bundled by the consumer's Vite (`?worker`).
+import HitsWorker from '$lib/data/hits/hits.worker?worker'
+import { inlineHits, WorkerHits } from '$lib/data/hits/runner'
+// The I-VT worker entry, bundled the same way.
+import ClassifyWorker from '$lib/data/eyeMovements/classify.worker?worker'
+import { inlineClassify, WorkerClassify } from '$lib/data/eyeMovements/runner'
 import { readMediaEntries } from '$lib/data/media/mediaEntries'
+import { writeMedia } from '$lib/data/media/table'
 import { readBlobZip } from '$lib/data/zip/blobZip'
 import { ErrorService } from '$lib/errors'
 import { browserPickSaveTarget, triggerDownload, type PickSaveTarget, type SaveFile } from './download'
@@ -9,10 +16,15 @@ import { openFilesViaBrowser, type OpenFiles } from './openFiles'
 import { WorkspaceFile } from './workspaceFile.svelte'
 import { ModalState } from '$lib/modals/modalState.svelte'
 import { ToastState } from '$lib/toaster/toastState.svelte'
+import { importModal } from '$lib/modals/import/import/definition'
+import { LibraryPanelState } from '$lib/prepare/panelState.svelte'
+import { libraryModals } from '$lib/prepare/definitions'
+import { LibraryUis } from '$lib/prepare/libraryUis.svelte'
 import { GridState } from '$lib/workspace/grid/gridState.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { GridItemSnapshot } from '$lib/workspace/grid/types'
 import type { GazePlotterColors } from '$lib/DesignTokens.svelte'
+import type { DataLoader } from '$lib/data/ingest/types'
 
 export type { SaveFile, PickSaveTarget, OpenFiles, GazePlotterColors }
 
@@ -34,6 +46,16 @@ export type GazePlotterOptions = {
   /** No success toast when `load` finishes, for a host that announces the
    *  result itself. Failures and warnings still show. Default: false. */
   quietInitialLoad?: boolean
+  /** Studies anyone may open from Import, each a name and its loader
+   *  (`fromUrl(url)` for a file on the web). Default: none. */
+  examples?: readonly ExampleData[]
+}
+
+/** A study the host offers to open from Import. */
+export type ExampleData = {
+  /** As Import lists it: "Demo study". */
+  name: string
+  load: DataLoader
 }
 
 export type GazePlotterSession = {
@@ -46,13 +68,27 @@ export type GazePlotterSession = {
   workspace: WorkspaceCommandBus
   modalState: ModalState
   toastState: ToastState
+  /** The data library open in its dialog, if any. */
+  prepare: LibraryPanelState
+  /** The host's examples, as Import lists them. */
+  examples: readonly ExampleData[]
 }
 
 export function createGazePlotterSession(
   options: GazePlotterOptions = {}
 ): GazePlotterSession {
-  const engine = new DataEngine()
   const grid = new GridState()
+  // Hits recount in one worker; inline only where none can exist (server rendering, tests).
+  const engine = new DataEngine(
+    {
+      runner: typeof Worker === 'function' ? new WorkerHits(() => new HitsWorker()) : inlineHits,
+      recounted: () => grid.triggerRedraw(),
+    },
+    {
+      runner: typeof Worker === 'function' ? new WorkerClassify(() => new ClassifyWorker()) : inlineClassify,
+      landed: () => grid.triggerRedraw(),
+    }
+  )
   const modalState = new ModalState()
   const toastState = new ToastState()
   const errorService = new ErrorService(toastState)
@@ -61,8 +97,12 @@ export function createGazePlotterSession(
     errorService,
     grid,
     toastState,
+    dialogs: modalState,
+    busy: () => ingest.isLoading,
   })
+  const prepare = new LibraryPanelState(modalState, libraryModals, new LibraryUis({ engine, workspace, notices: toastState, grid, land: step => prepare.land(step) }))
   const ingest: IngestService = new IngestService({
+    openImport: () => void modalState.open(importModal, {}),
     errorService,
     engine,
     grid,
@@ -71,8 +111,10 @@ export function createGazePlotterSession(
     resetWorkspaceHistory: () => {
       workspace.clearHistory()
       workspaceFile.reset()
+      prepare.uis.forget()
     },
-    applyCommand: command => workspace.apply(command),
+    applyCommand: (command, surface) => workspace.apply(command, surface),
+    surface: () => workspace.router.surface,
     defaultLayout: options.defaultLayout,
     openFiles: options.openFiles ?? openFilesViaBrowser,
     confirmReplace: (): boolean =>
@@ -95,11 +137,14 @@ export function createGazePlotterSession(
     ingest,
     // Media reads lazily from the file it came from; after a save, from the new one.
     rebindMedia: async written => {
+      const media = engine.metadata?.media
+      if (!media) return
       const entries = (await readBlobZip(written)).values()
-      const media = engine.metadata?.stimuliMedia ?? {}
-      const blobs = await readMediaEntries(written, entries, media)
+      // The save wrote each file at its position among the live files.
+      const { fileAt } = writeMedia(media)
+      const blobs = await readMediaEntries(written, entries, media, f => fileAt[f])
       for (const [id, blob] of Object.entries(blobs)) {
-        engine.media.rebindBlob(Number(id), blob, media[Number(id)].kind)
+        engine.files.rebindBlob(Number(id), blob, media.kindOfFile(Number(id)))
       }
     },
     pickSaveTarget:
@@ -121,6 +166,8 @@ export function createGazePlotterSession(
     workspace,
     modalState,
     toastState,
+    prepare,
+    examples: options.examples ?? [],
   }
 }
 

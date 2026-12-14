@@ -58,13 +58,11 @@ export function escapeCsvField(
   return needsEscaping ? `"${escaped}"` : stringValue
 }
 
-/**
- * Format helper for CSV encoding.
- * Knows NOTHING about Gaze data or application state.
- */
-
-function encodeCsvRow(fields: unknown[], delimiter: string): string {
-  return fields.map(f => escapeCsvField(f, delimiter)).join(delimiter)
+/** A row's cells, a number written by {@link formatNumberForCsv} with the file's decimal separator. */
+function encodeCsvRow(fields: unknown[], { delimiter, decimalSeparator }: Required<CsvFormatOptions>): string {
+  return fields
+    .map(f => escapeCsvField(typeof f === 'number' ? formatNumberForCsv(f, decimalSeparator) : f, delimiter))
+    .join(delimiter)
 }
 
 export function generateCsvString(
@@ -72,11 +70,11 @@ export function generateCsvString(
   rows: unknown[][],
   options?: CsvFormatOptions
 ): string {
-  const { delimiter, decimalSeparator } = resolveCsvFormatOptions(options)
-  const headerRow = encodeCsvRow(header, delimiter)
-  const bodyRows = rows.map(row => encodeCsvRow(row, delimiter))
+  const format = resolveCsvFormatOptions(options)
+  const headerRow = encodeCsvRow(header, format)
+  const bodyRows = rows.map(row => encodeCsvRow(row, format))
   // With a decimal comma the file is Excel's: a BOM, or it reads UTF-8 names (Sofía) as ANSI.
-  const bom = decimalSeparator === ',' ? '﻿' : ''
+  const bom = format.decimalSeparator === ',' ? '﻿' : ''
   return bom + [headerRow, ...bodyRows].join('\n')
 }
 
@@ -89,22 +87,21 @@ const PART_LENGTH = 1 << 20
  * string (which a large enough export cannot be) or one array of rows.
  */
 export class CsvFile {
-  readonly #delimiter: string
+  readonly #format: Required<CsvFormatOptions>
   readonly #parts: BlobPart[] = []
   #rows: string[] = []
   #length = 0
   #written = false
 
   constructor(header: string[], options?: CsvFormatOptions) {
-    const { delimiter, decimalSeparator } = resolveCsvFormatOptions(options)
-    this.#delimiter = delimiter
+    this.#format = resolveCsvFormatOptions(options)
     // With a decimal comma the file is Excel's: a BOM, or it reads UTF-8 names (Sofía) as ANSI.
-    if (decimalSeparator === ',') this.#parts.push('\uFEFF')
+    if (this.#format.decimalSeparator === ',') this.#parts.push('\uFEFF')
     this.add(header)
   }
 
   add(cells: unknown[]): void {
-    const row = encodeCsvRow(cells, this.#delimiter)
+    const row = encodeCsvRow(cells, this.#format)
     this.#rows.push(row)
     this.#length += row.length
     if (this.#length >= PART_LENGTH) this.#flush()

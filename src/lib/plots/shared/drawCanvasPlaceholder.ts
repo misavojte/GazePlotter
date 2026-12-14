@@ -1,4 +1,4 @@
-import { SYSTEM_SANS_SERIF_STACK, wrapTextToWidth } from '$lib/shared/textMeasure'
+import { estimateTextWidth, SYSTEM_SANS_SERIF_STACK, wrapTextToWidth } from '$lib/shared/textMeasure'
 
 /**
  * Standardized "empty state" copy. Each plot's figure paints this onto its
@@ -54,11 +54,24 @@ export function cannotFitPlaceholder(
   return { message, steps: [firstStep, ...extraSteps] }
 }
 
+/** The card's inner padding, its corner radius, and its widest outer width. */
+const CARD_PADDING = 20
+const CARD_RADIUS = 12
+const CARD_MAX_WIDTH = 440
+/** Room kept between the card and the plot area's edge. */
+const CARD_MARGIN = 8
+const ICON_SIZE = 32
+const ICON_GAP = 12
+const LINE_HEIGHT = 18
+const STEPS_GAP = 7
+
 /**
- * Paints a centered card/box with rounded corners (20px) and a triangle icon
- * onto the canvas. Used for all plot empty states, metrics missing, layout
- * failure, and render failure placeholders; `kind` picks the palette
- * (default 'warning').
+ * Paints a card hugging its content (the triangle icon, the message, then
+ * the steps, bulleted when there are two or more), centred in the plot area, onto the figure's canvas so
+ * exports carry it. Lines wrap to the card's widest width, at most
+ * {@link CARD_MAX_WIDTH} and never past the plot area. Used for all plot
+ * empty states, metrics missing, the fit guard and render failure; `kind`
+ * picks the palette (default 'warning').
  */
 export function drawCanvasPlaceholder(
   ctx: CanvasRenderingContext2D,
@@ -70,98 +83,122 @@ export function drawCanvasPlaceholder(
     PLACEHOLDER_PALETTES[
       (typeof message === 'object' ? message.kind : undefined) ?? 'warning'
     ]
-  ctx.save()
+  const mainMessage = typeof message === 'object' ? message.message : message
+  const actionableSteps = typeof message === 'object' ? (message.steps ?? []) : []
 
-  // Clear canvas so corners outside the rounded card are transparent
+  const maxTextWidth = Math.max(0, Math.min(CARD_MAX_WIDTH, width - CARD_MARGIN * 2) - CARD_PADDING * 2)
+  const wrap = (line: string) => {
+    const lines = wrapTextToWidth(line, maxTextWidth, PLACEHOLDER_FONT_SIZE, SYSTEM_SANS_SERIF_STACK)
+    return lines.length ? lines : ['']
+  }
+  const mainLines = mainMessage.split('\n').flatMap(wrap)
+  // A lone step is a plain line; bullets only mark a list of two or more.
+  const bullet = actionableSteps.length > 1 ? '• ' : ''
+  const stepLines = actionableSteps.flatMap(step => wrap(`${bullet}${step}`))
+
+  const textWidth = Math.max(
+    ...mainLines.map(line => estimateTextWidth(line, PLACEHOLDER_FONT_SIZE, SYSTEM_SANS_SERIF_STACK)),
+    ...stepLines.map(line => estimateTextWidth(line, PLACEHOLDER_FONT_SIZE, SYSTEM_SANS_SERIF_STACK))
+  )
+  const stepsGap = stepLines.length > 0 ? STEPS_GAP : 0
+  const contentHeight = ICON_SIZE + ICON_GAP + (mainLines.length + stepLines.length) * LINE_HEIGHT + stepsGap
+  const cardWidth = Math.min(Math.ceil(Math.max(ICON_SIZE, textWidth)) + CARD_PADDING * 2, width)
+  const cardHeight = Math.min(contentHeight + CARD_PADDING * 2, height)
+  const cardX = (width - cardWidth) / 2
+  const cardY = (height - cardHeight) / 2
+  const centerX = width / 2
+  const startY = (height - contentHeight) / 2
+
+  ctx.save()
+  // Clear the canvas so everything outside the card stays transparent.
   ctx.clearRect(0, 0, width, height)
 
-  const radius = 20 // Match grid item's rounded corners
+  const radius = Math.min(CARD_RADIUS, cardWidth / 2, cardHeight / 2)
   ctx.fillStyle = palette.bg
   ctx.beginPath()
   if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(0, 0, width, height, radius)
+    ctx.roundRect(cardX, cardY, cardWidth, cardHeight, radius)
   } else {
-    ctx.moveTo(radius, 0)
-    ctx.arcTo(width, 0, width, height, radius)
-    ctx.arcTo(width, height, 0, height, radius)
-    ctx.arcTo(0, height, 0, 0, radius)
-    ctx.arcTo(0, 0, width, 0, radius)
+    const right = cardX + cardWidth
+    const bottom = cardY + cardHeight
+    ctx.moveTo(cardX + radius, cardY)
+    ctx.arcTo(right, cardY, right, bottom, radius)
+    ctx.arcTo(right, bottom, cardX, bottom, radius)
+    ctx.arcTo(cardX, bottom, cardX, cardY, radius)
+    ctx.arcTo(cardX, cardY, right, cardY, radius)
     ctx.closePath()
   }
   ctx.fill()
 
-  let mainMessage: string
-  let actionableSteps: string[] = []
-
-  if (message && typeof message === 'object') {
-    mainMessage = message.message
-    actionableSteps = message.steps ?? []
-  } else {
-    mainMessage = message
-  }
-
-  // Wrapped to the card, clear of its rounded corners, so a narrow tile never cuts the copy.
-  const wrap = (line: string) => {
-    const lines = wrapTextToWidth(line, width - radius * 2, PLACEHOLDER_FONT_SIZE, SYSTEM_SANS_SERIF_STACK)
-    return lines.length ? lines : ['']
-  }
-  const mainLines = mainMessage.split('\n').flatMap(wrap)
-  const stepLines = actionableSteps.flatMap(step => wrap(`• ${step}`))
-
-  const lineHeight = 18
-  const mainTextHeight = mainLines.length * lineHeight
-  const stepsGap = stepLines.length > 0 ? 7 : 0
-  const stepsTextHeight = stepLines.length * lineHeight
-  
-  const iconSize = 32
-  const contentHeight = iconSize + 12 + mainTextHeight + stepsGap + stepsTextHeight
-  const startY = (height - contentHeight) / 2
-
-  // Draw warning triangle icon
-  const iconCenterX = width / 2
-  const iconCenterY = startY + iconSize / 2
-  
+  // Warning triangle icon
+  const iconCenterY = startY + ICON_SIZE / 2
   ctx.beginPath()
   ctx.lineJoin = 'round'
   ctx.lineWidth = 3
   ctx.strokeStyle = palette.icon
   ctx.fillStyle = palette.icon
-  
-  const triHeight = iconSize * 0.866
-  ctx.moveTo(iconCenterX, iconCenterY - triHeight / 2)
-  ctx.lineTo(iconCenterX + iconSize / 2, iconCenterY + triHeight / 2)
-  ctx.lineTo(iconCenterX - iconSize / 2, iconCenterY + triHeight / 2)
+  const triHeight = ICON_SIZE * 0.866
+  ctx.moveTo(centerX, iconCenterY - triHeight / 2)
+  ctx.lineTo(centerX + ICON_SIZE / 2, iconCenterY + triHeight / 2)
+  ctx.lineTo(centerX - ICON_SIZE / 2, iconCenterY + triHeight / 2)
   ctx.closePath()
   ctx.stroke()
   ctx.fill()
 
-  // Draw exclamation mark inside warning triangle
+  // Exclamation mark inside the triangle
   ctx.fillStyle = '#ffffff'
   ctx.font = `bold 18px ${SYSTEM_SANS_SERIF_STACK}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText('!', iconCenterX, iconCenterY + triHeight * 0.12)
+  ctx.fillText('!', centerX, iconCenterY + triHeight * 0.12)
 
-  // Draw text
   ctx.fillStyle = palette.text
   ctx.font = `${PLACEHOLDER_FONT_SIZE}px ${SYSTEM_SANS_SERIF_STACK}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-
-  let currentY = startY + iconSize + 12
+  let currentY = startY + ICON_SIZE + ICON_GAP
   for (const line of mainLines) {
-    ctx.fillText(line, width / 2, currentY)
-    currentY += lineHeight
+    ctx.fillText(line, centerX, currentY)
+    currentY += LINE_HEIGHT
   }
-
-  if (stepLines.length > 0) {
-    currentY += stepsGap
-    for (const step of stepLines) {
-      ctx.fillText(step, width / 2, currentY)
-      currentY += lineHeight
-    }
+  currentY += stepsGap
+  for (const line of stepLines) {
+    ctx.fillText(line, centerX, currentY)
+    currentY += LINE_HEIGHT
   }
 
   ctx.restore()
 }
 
+
+/** The band's height: two reserved lines (the fact, then the step) above the picture. */
+export const BAND_HEIGHT = 52
+
+/**
+ * The `band` placement (AOI library): a permanent fact about what a picture
+ * area cannot do, written on the canvas itself above the picture (the
+ * caller fits the picture below it), so it covers no pixel of the picture
+ * or its marks and survives an export. Two lines, no body behind them: the
+ * fact in body text, the step in secondary text, left-aligned with the
+ * picture's inset (24).
+ */
+export function drawCanvasBand(ctx: CanvasRenderingContext2D, width: number, fact: string, step: string): void {
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  const fit = (text: string, size: number): string => {
+    ctx.font = `${size}px ${SYSTEM_SANS_SERIF_STACK}`
+    const room = width - 48
+    if (ctx.measureText(text).width <= room) return text
+    let cut = text
+    while (cut.length > 1 && ctx.measureText(`${cut}…`).width > room) cut = cut.slice(0, -1)
+    return `${cut}…`
+  }
+  ctx.fillStyle = '#1e293b'
+  ctx.fillText(fit(fact, 13), 24, 16 + 8)
+  if (step) {
+    ctx.fillStyle = '#64748b'
+    ctx.fillText(fit(step, 12), 24, 16 + 8 + 19)
+  }
+  ctx.restore()
+}

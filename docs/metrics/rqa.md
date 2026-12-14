@@ -7,7 +7,7 @@ Recurrence Quantification Analysis (RQA) is a non-linear analysis method used to
 RQA metrics are computed from an underlying **Recurrence Plot**, which is a binary matrix `R` where:
 
 ```text
-R(i, j) = 1   if fixation i and fixation j land on the same AOI
+R(i, j) = 1   if fixation i and fixation j land on the same AOI (or the same entry, No AOI or Outside the stimulus, where the sequence keeps them)
 R(i, j) = 0   otherwise
 ```
 
@@ -55,15 +55,16 @@ The percentage of recurrence points that form horizontal or vertical lines, at l
 
 ## Parameters
 
-All RQA metrics share a common parameter:
+All RQA metrics share one parameter:
 
-- **Include off-AOI fixations (`include_no_aoi`)**: 
-  - `false` (default): Off-AOI fixations (those not falling inside any defined AOI) are skipped entirely. The sequence contains only AOI visits.
-  - `true`: Off-AOI fixations participate in the sequence, represented by the `noAoiSlot` sentinel. This allows the system to analyze recurrences that occur outside structured boundaries.
+- **Fixations in no AOI** (default *Skip*; see [Fixations in no AOI](/docs/metrics#fixations-in-no-aoi)):
+  - *Keep*: No AOI and Outside the stimulus stay in the sequence, each a state like an AOI, so two No AOI fixations recur. Long stretches on the background then count as recurrence and can raise Recurrence Rate and Determinism.
+  - *Skip Outside the stimulus*: fixations off the picture or video are taken out; No AOI stays as a state. Offered only where Outside the stimulus can occur.
+  - *Skip*: both are taken out, so the sequence holds only fixations in AOIs.
 
 Determinism and Laminarity also have **Min line** (default 2, range 2 to 20): the shortest line whose points count.
 
-A fixation that lands on several overlapping AOIs at once is left out of the sequence.
+Each fixation is one symbol in the sequence: the AOI it stayed in longest, or No AOI or Outside the stimulus where the setting keeps them. A fixation that passes from one AOI to the next takes the longer piece, and on an exact tie the one it entered first. When shown AOIs share even one fixation on the stimulus, the plot names the AOIs and the number of fixations instead of a value, and suggests an AOI selection without the overlap.
 
 With fewer than 2 fixations in the sequence, all three metrics have no value. With no recurrences, Recurrence Rate is 0, while Determinism and Laminarity have no value.
 
@@ -75,4 +76,4 @@ Unlike duration-based metrics which slide across time in milliseconds, RQA metri
 - **Step Size**: The fixation shift between consecutive bins (e.g., 1 fixation).
 - **Inner Leaf**: The inner projection must be `identity-scalar`, yielding a `scalar-timeseries` output shape.
 
-> **Ordinal Binning**: RQA bins by fixation position, not by time. The qualifying fixations form one sequence, and each window is a slice of consecutive positions in it. When the step is smaller than the window the slices overlap, so a fixation belongs to every slice covering its position. Time never enters the binning, which is why the window size is given in fixations.
+> **Ordinal Binning**: RQA bins by fixation position, not by time. The qualifying fixations (after **Fixations in no AOI** has taken some out) form one sequence, and each window is a slice of consecutive positions in it. When the step is smaller than the window the slices overlap, so a fixation belongs to every slice covering its position. Time never enters the binning, which is why the window size is given in fixations.

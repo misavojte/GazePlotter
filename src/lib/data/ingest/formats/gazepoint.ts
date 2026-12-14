@@ -5,6 +5,8 @@ import { GazePointRowParser } from './lib/rows/GazePointRowParser'
 export const gazePointFormat = defineRowFormat({
   ids: ['gazepoint'],
   displayName: 'GazePoint',
+  software: 'GazePoint',
+  brings: [],
   detect: probe =>
     probe.slice.includes('FPOGS') && probe.slice.includes('FPOGD')
       ? 'gazepoint'

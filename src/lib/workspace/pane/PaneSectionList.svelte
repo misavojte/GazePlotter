@@ -7,6 +7,7 @@
   } from '$lib/plots/definePlot'
   import type { AllGridTypes } from '..'
   import SchemaSection from '$lib/plots/shared/components/sections/SchemaSection.svelte'
+  import PaneStage from './PaneStage.svelte'
   import {
     SHARED_SECTIONS,
     paneSectionStage,
@@ -24,7 +25,7 @@
   let { sections, item }: Props = $props()
 
   // One rule for every plot: sections render under their stage (Data,
-  // Calculation, Display) in that fixed order, keeping the declared order
+  // Method, Visualization) in that fixed order, keeping the declared order
   // inside a stage. An empty stage draws nothing.
   const stages = $derived(
     PANE_STAGES.map(stage => ({
@@ -46,8 +47,7 @@
 </script>
 
 {#each stages as stage, i (stage.key)}
-  <!-- The stage is named for screen readers; on screen a hairline divides it. -->
-  <h2 class="stage" class:first={i === 0}><span>{stage.label}</span></h2>
+  <PaneStage label={stage.label} first={i === 0}>
   {#each stage.sections as section (paneSectionKey(section))}
     {#if typeof section === 'string'}
       {@const resolved = resolveShared(section)}
@@ -74,28 +74,5 @@
       {/if}
     {/if}
   {/each}
+  </PaneStage>
 {/each}
-
-<style>
-  /* The menu's labelled-heading style, so the app has one small-caps label.
-     A hairline separates stages; sections inside a stage are grouped by space. */
-  .stage {
-    margin: 8px 0;
-    height: 0;
-    border-top: 1px solid var(--c-border);
-  }
-
-  .stage.first {
-    margin: 8px 0 0;
-    border-top: 0;
-  }
-
-  .stage span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-</style>

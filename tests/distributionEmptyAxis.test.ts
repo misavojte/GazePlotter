@@ -33,19 +33,19 @@ describe('distribution plots: empty category axis', () => {
     const def = plotRegistry.eventComparison
     const settings = { ...def.getDefaultSettings(), ...base, orderBy: 'channel' as const }
     const result = def.collect(engine(), settings)
-    expect(result.noMetric).toBeFalsy()
+    expect(result.refusal).toBeFalsy()
     expect(result.noParticipants).toBeFalsy()
     expect(result.data).toEqual([])
     const view = def.view.deriveView(engine(), settings)!
     expect(view.input.data).toEqual([])
-    expect(view.input.emptyPlaceholder).toMatchObject({ message: 'No event channels to show on this stimulus.' })
+    expect(view.input.emptyPlaceholder).toMatchObject({ message: 'No events to show on this stimulus.' })
   })
 
   it('AOI comparison with no AOIs and the No-AOI slot hidden yields empty data', () => {
     const def = plotRegistry.aoiComparison
     const settings = { ...def.getDefaultSettings(), ...base, orderBy: 'aoi' as const, hideNoAoi: true, metricInstanceIds: ['absoluteTime'] }
     const result = def.collect(engine(), settings)
-    expect(result.noMetric).toBeFalsy()
+    expect(result.refusal).toBeFalsy()
     expect(result.data).toEqual([])
   })
 })

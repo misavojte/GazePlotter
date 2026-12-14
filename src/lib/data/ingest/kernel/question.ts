@@ -11,9 +11,28 @@ export interface IngestQuestion {
   /** Why it is asked. */
   text: string
   /** `params` name a choice's free-text parts. */
-  choices: readonly { word: string; label: string; params?: readonly string[] }[]
+  choices: readonly IngestChoice[]
+  /** Choices an earlier version offered: no longer offered or taken, kept so
+   *  a saved read still says what it was answered and what that means now. */
+  retired?: readonly RetiredChoice[]
+  /** The answer a read saved before answers were spelled `id=answer` held,
+   *  or null when the saved text is none of this question's. */
+  earlier?: (saved: string) => Answer | null
   /** Preselected word; none when no choice is a safe start. */
   initial?: string
+}
+
+export interface IngestChoice {
+  word: string
+  label: string
+  params?: readonly string[]
+}
+
+export interface RetiredChoice extends IngestChoice {
+  /** The versions that offered it, as a reader says it: `1.x`. */
+  offeredIn: string
+  /** What a saved read with this answer holds now; `params` are the answer's parts. */
+  note: (params: readonly string[]) => string
 }
 
 export interface Answer {
@@ -21,13 +40,47 @@ export interface Answer {
   params: readonly string[]
 }
 
-/** The answer `text` names, or null. */
-export function readAnswer(question: IngestQuestion, text: string): Answer | null {
+/** The choice among `choices` that `text` names, with its parts, or null. */
+function choiceOf<C extends IngestChoice>(choices: readonly C[], text: string): { choice: C; params: string[] } | null {
   const [word, rest] = text.trim().split(/ (.*)/s)
   const params = rest?.split(';').map(p => p.trim()) ?? []
-  const choice = question.choices.find(c => c.word === word)
+  const choice = choices.find(c => c.word === word)
   const ok = choice && params.length === (choice.params?.length ?? 0) && params.every(p => p !== '')
-  return ok ? { word, params } : null
+  return ok ? { choice, params } : null
+}
+
+/** The answer `text` names, or null. */
+export function readAnswer(question: IngestQuestion, text: string): Answer | null {
+  const read = choiceOf(question.choices, text)
+  return read && { word: read.choice.word, params: read.params }
+}
+
+/** A saved read's answer (`ParseSettings.userInputSetting`): its question and
+ *  choice, live or retired, with the answer's parts; null when no question reads it. */
+export function savedAnswer(
+  questions: readonly IngestQuestion[],
+  saved: string
+): { question: IngestQuestion; choice: IngestChoice | RetiredChoice; params: readonly string[] } | null {
+  const [id, text = ''] = saved.split(/=(.*)/s)
+  const asked = questions.find(q => q.id === id)
+  if (asked) {
+    const read = choiceOf([...asked.choices, ...(asked.retired ?? [])], text)
+    return read && { question: asked, ...read }
+  }
+  for (const question of questions) {
+    const answer = question.earlier?.(saved)
+    const read = answer && choiceOf([...question.choices, ...(question.retired ?? [])], answerText(answer))
+    if (read) return { question, ...read }
+  }
+  return null
+}
+
+/** Why `text` is no answer, after `is` or `takes`: `media or web, not both`,
+ *  `media or web; intervals was a 1.x choice`. */
+export function refusal(question: IngestQuestion, text: string): string {
+  const retired = question.retired?.find(c => c.word === text.trim().split(' ')[0])
+  if (retired) return `${answerWords(question)}; ${retired.word} was a ${retired.offeredIn} choice`
+  return `${answerWords(question)}, not ${text === '' ? 'nothing' : text}`
 }
 
 /** `right`, `markers _start;_end`. */

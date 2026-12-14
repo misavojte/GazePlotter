@@ -1,3 +1,6 @@
+import { renamePatch } from '../src/lib/data/parts/library'
+import { setGroups } from './helpers/aoiTable'
+import { planAoi } from '$lib/data/aois/plan'
 /**
  * Metric cache behavior: what must be answered from cache and what must
  * invalidate it.
@@ -11,6 +14,7 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { makeTestEngine, testInstance } from './helpers/testEngine'
+import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import {
   query,
   queryBatch,
@@ -18,6 +22,7 @@ import {
   type MetricInstance,
   type Scope,
 } from '../src/lib/metrics'
+import { sharedRanges, wholeRecording } from '../src/lib/data/engine/timeRange'
 
 const STIM = 1
 
@@ -41,7 +46,6 @@ const DEFAULT_SEGMENTS: number[][][] = [
 function createEngine(perParticipant: number[][][] = DEFAULT_SEGMENTS) {
   return makeTestEngine([[], perParticipant], {
     participants: [['P0', 'P0'], ['P1', 'P1']],
-    aoiMapping: 'group',
   })
 }
 
@@ -66,15 +70,23 @@ function windowedInst(id: string, baseId: string): MetricInstance {
   }, { id })
 }
 
+function cellsOf(engine: DataEngine) {
+  const cells = engine.cells
+  if (!cells) throw new Error('no data')
+  return cells
+}
+
 describe('metric cache', () => {
   it('answers a repeat query from cache after a participant rename (no rescan)', () => {
     const engine = createEngine()
-    const s: Scope = { engine, stimulusId: STIM, participantId: 0 }
+    const s: Scope = { engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() }
     const inst = vectorInst('fc', 'fixationCount')
 
     const first = query(inst, s)
-    engine.metadata!.participants.data[0] = ['P0', 'Renamed participant']
-    const spy = vi.spyOn(engine.getReader()!, 'getFixationRange')
+    const participants = engine.metadata?.participants
+    if (!participants) throw new Error('no participants')
+    engine.applyLibrary('participants', renamePatch(participants, 0, 'Renamed participant'))
+    const spy = vi.spyOn(cellsOf(engine), 'fixationRange')
     const second = query(inst, s)
 
     expect(spy).not.toHaveBeenCalled()
@@ -83,45 +95,62 @@ describe('metric cache', () => {
 
   it('queryBatch consults the same cache — a repeat batch never rescans', () => {
     const engine = createEngine()
-    const s: Scope = { engine, stimulusId: STIM, participantId: 0 }
+    const s: Scope = { engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() }
     const insts = [vectorInst('fc', 'fixationCount'), vectorInst('at', 'absoluteTime')]
 
     const r1 = queryBatch(insts, s)
-    const spy = vi.spyOn(engine.getReader()!, 'getFixationRange')
+    const spy = vi.spyOn(cellsOf(engine), 'fixationRange')
     const r2 = queryBatch(insts, s)
 
     expect(spy).not.toHaveBeenCalled()
     expect(r2).toEqual(r1)
   })
 
-  it('caches windowed queries; per-participant results are frozen and shared', () => {
+  it('caches windowed queries; group and per-participant results are readonly and shared', () => {
     const engine = createEngine()
-    const group = { engine, stimulusId: STIM, participantIds: [0, 1] }
+    const group = { engine, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} }
     const inst = windowedInst('w', 'absoluteTime')
 
     const g1 = queryGroup(inst, group)
-    const spy = vi.spyOn(engine.getReader()!, 'getFixationRange')
+    const spy = vi.spyOn(cellsOf(engine), 'fixationRange')
     const g2 = queryGroup(inst, group)
     expect(spy).not.toHaveBeenCalled()
-    expect(g2).toEqual(g1)
+    // The group result itself is cached: the SAME arrays, readonly by type.
+    if (g1.shape !== 'aoi-vector-timeseries' || g2.shape !== 'aoi-vector-timeseries') throw new Error('unexpected shape')
+    expect(g2.vectors).toBe(g1.vectors)
+    expect(g2.timeline).toBe(g1.timeline)
 
-    // Group folds build fresh arrays, so mutating a group result can never
-    // reach the cache.
-    if (g2.shape !== 'aoi-vector-timeseries') throw new Error('unexpected shape')
-    g2.vectors[0][0] = 12345
-    g2.timeline[0] = -1
-    const g3 = queryGroup(inst, group)
-    expect(g3).toEqual(g1)
-
-    // Per-participant windowed results are zero-copy: the SAME frozen arrays
-    // are shared across hits, and mutation throws instead of corrupting.
-    const scope = { engine, stimulusId: STIM, participantId: 0 }
+    // Per-participant windowed results are zero-copy: the SAME arrays are
+    // shared across hits, readonly by type. They are not frozen: a frozen
+    // array of numbers boxes every element in V8.
+    const scope = { engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() }
     const q1 = query(inst, scope)
     const q2 = query(inst, scope)
     if (q1.shape !== 'aoi-vector-timeseries' || q2.shape !== 'aoi-vector-timeseries')
       throw new Error('unexpected shape')
     expect(q2.vectors).toBe(q1.vectors)
-    expect(Object.isFrozen(q1.vectors)).toBe(true)
+  })
+
+  it('a group result is cached per participant set, reduction and projection', () => {
+    const engine = createEngine()
+    const both = { engine, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} }
+    const inst = vectorInst('v', 'absoluteTime')
+    const valuesOf = (r: ReturnType<typeof queryGroup>) => {
+      if (r.shape !== 'aoi-vector') throw new Error('unexpected shape')
+      return r.values
+    }
+
+    const mean = valuesOf(queryGroup(inst, both))
+    expect(valuesOf(queryGroup(inst, both))).toBe(mean)
+    // Another participant set, another reduction, another projection: each its own result.
+    const one = valuesOf(queryGroup(inst, { ...both, ranges: sharedRanges([0]), range: {} }))
+    expect(one).not.toBe(mean)
+    expect(one).toEqual(valuesOf(query(inst, { engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() })))
+    const sum = valuesOf(queryGroup({ ...inst, reduction: 'sum' }, both))
+    expect(sum[0]).toBeCloseTo(mean[0] * 2)
+    const pick = queryGroup(pickInst('p', 'absoluteTime', 'mean'), both)
+    if (pick.shape !== 'scalar') throw new Error('unexpected shape')
+    expect(pick.value).toBe(mean[0])
   })
 
   it('queryBatch equals per-instance query for every recipe (scan equivalence)', () => {
@@ -145,12 +174,12 @@ describe('metric cache', () => {
         [1000, 1100, 0], // no AOI at all
       ],
     ]
-    const selections = [{ id: 9, name: 'Focus', names: ['AOI 1'] }]
+    const selections = [{ id: 9, name: 'Focus', members: ['AOI 1'] }]
     // Fresh engines per path so neither can serve the other's cache entries.
     const e1 = createEngine(segs)
     const e2 = createEngine(segs)
-    e1.metadata!.aois.selections = selections
-    e2.metadata!.aois.selections = selections
+    setGroups(e1, selections)
+    setGroups(e2, selections)
     const instances = () => [
       vectorInst('fc', 'fixationCount'),
       vectorInst('at', 'absoluteTime'),
@@ -169,14 +198,14 @@ describe('metric cache', () => {
     const batch = queryBatch(instances(), {
       engine: e1,
       stimulusId: STIM,
-      participantId: 0,
+      participantId: 0, spans: wholeRecording(),
       aoiSelectionId: 9,
     })
     for (const inst of instances()) {
       const single = query(inst, {
         engine: e2,
         stimulusId: STIM,
-        participantId: 0,
+        participantId: 0, spans: wholeRecording(),
         aoiSelectionId: 9,
       })
       expect(batch.get(inst.id), inst.baseId).toEqual(single)
@@ -185,7 +214,7 @@ describe('metric cache', () => {
 
   it('an AOI edit invalidates: rescans and reflects new slot order (reorder bug pin)', () => {
     const engine = createEngine()
-    const s: Scope = { engine, stimulusId: STIM, participantId: 0 }
+    const s: Scope = { engine, stimulusId: STIM, participantId: 0, spans: wholeRecording() }
     const inst = vectorInst('fc', 'fixationCount')
 
     const before = query(inst, s)
@@ -193,13 +222,14 @@ describe('metric cache', () => {
     expect(before.values[0]).toBe(2) // AOI 1
     expect(before.values[1]).toBe(1) // AOI 2
 
-    // Reorder AOIs (display order flips) and rebuild the REAL group reader,
-    // exactly what the engine does on every AOI edit; slot order follows the
-    // display order, so cached vectors indexed by the OLD order are stale.
-    engine.metadata!.aois.orderVector = [[], [2, 1]]
-    engine.getAoiGroupReader()!.updateMap(engine.metadata!)
+    // Reorder AOIs (the study order flips) through the engine's AOI edit;
+    // slot order is the study order, so cached vectors indexed by the OLD
+    // order are stale.
+    const meta = engine.metadata
+    if (!meta) throw new Error('no metadata')
+    engine.applyAoiEdit(planAoi(meta, [{ type: 'aoi.order', names: meta.aois.list.map(e => e.name).reverse() }]).edit)
 
-    const spy = vi.spyOn(engine.getReader()!, 'getFixationRange')
+    const spy = vi.spyOn(cellsOf(engine), 'fixationRange')
     const after = query(inst, s)
     expect(spy).toHaveBeenCalled()
     if (after.shape !== 'aoi-vector') throw new Error('unexpected shape')

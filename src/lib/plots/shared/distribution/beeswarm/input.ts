@@ -2,7 +2,7 @@ import { getMetric, type MetricInstance } from '$lib/metrics'
 import { getDistributionAxisLabel } from '../labels'
 import type { DistributionResult, StatisticalOverlayType } from '../types'
 import type { BeeswarmInput } from './kit'
-import { noWindowPlaceholder, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import { noRangePlaceholder, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
 
 /** The settings this view reads, declared here so the shared layer depends on no consumer's settings type. */
 export interface BeeswarmViewSettings extends TimelineRangeSettings {
@@ -29,14 +29,15 @@ export function buildBeeswarmInput(
     axisLabel: getDistributionAxisLabel(
       resolvedInstance,
       settings,
-      result.proportion ? 'none' : settings.statisticalOverlay
+      result.proportion ? 'none' : settings.statisticalOverlay,
+      result.samples ?? []
     ),
     orientation: settings.orientation,
     statisticalOverlay: settings.statisticalOverlay,
-    noMetric: result.noMetric ?? false,
+    refusal: result.refusal ?? null,
     noParticipants: result.noParticipants ?? false,
     ...(result.noParticipants && result.leftOut
-      ? { noWindow: noWindowPlaceholder(result.leftOut.reason) }
+      ? { noRange: noRangePlaceholder(result.leftOut.reason) }
       : {}),
     proportion: result.proportion ?? false,
     unit: resolvedInstance ? (getMetric(resolvedInstance.baseId)?.meta.unit ?? '') : '',

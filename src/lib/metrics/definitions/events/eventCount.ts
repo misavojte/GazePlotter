@@ -8,7 +8,7 @@ import { defineMetric } from '../../core/defineMetric'
 defineMetric({
   id: 'eventCount',
   label: 'Event count',
-  description: 'Per event channel: number of occurrences active in the analyzed range or window, instant markers included. An occurrence spanning several windows counts in each of them, so windowed values read as concurrent activity, never as shares of a total. 0 for channels the participant has no occurrences on.',
+  description: 'Per event: number of occurrences active in the time range or bin, instants included. An occurrence spanning several bins counts in each of them, so binned values read as concurrent activity, never as shares of a total. 0 for events the participant has no occurrences of.',
   unit: 'count',
   category: 'events',
   rawShape: 'event-vector',

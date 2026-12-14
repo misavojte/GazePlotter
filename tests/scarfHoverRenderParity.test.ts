@@ -40,8 +40,7 @@ function buildEngine() {
     ['A2', 'A2', '#377eb8'],
     ['A3', 'A3', '#4daf4a'],
   ]
-  return {
-    ...makeTestEngine([[], [segs]], {
+  return makeTestEngine([[], [segs]], {
       aoiData: [[], aoiData],
       aoiOrderVector: [[], [1, 2, 3]],
       categories: [
@@ -49,11 +48,7 @@ function buildEngine() {
         ['Saccade', 'Saccade', '#cccccc'],
         ['Blink', 'Blink', '#999999'],
       ],
-      aoiMapping: 'group',
-    }),
-    capabilities: { segmented: true, spatial: false, event: false },
-    eventsPerStimulus: [],
-  } as never
+    })
 }
 
 describe('scarf hover vs render parity', () => {

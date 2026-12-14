@@ -3,7 +3,6 @@ import {
   deriveScarfView,
   isAutoRange,
   scarfOwnMax,
-  visibleHighlights,
   type ScarfView,
 } from './core/view'
 import { scarfRange } from './core/transformer'
@@ -11,11 +10,15 @@ import { definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 // Called at definition time: import the module, not the barrel, which the
 // registry -> shared sections -> registry cycle leaves half-initialised.
-import { reconcileStimulusScopedHighlights } from '$lib/plots/shared/highlightReconcile'
-import { prefixedHighlights } from '$lib/plots/shared/highlightLink'
+import { aoiLayerHighlights, reconcileHighlights } from '$lib/plots/shared/highlightReconcile'
+import { highlightRef } from '$lib/data/highlightRef'
 import type { ScarfPlotSettings } from './types'
-import { SCARF_IDENTIFIERS, isStimulusScopedHighlight } from './const'
-import { getAois, getEventChannels } from '$lib/data/engine'
+import { getEventChannels } from '$lib/data/engine'
+
+
+/** The plot's comparison group: one timeline mode and width, a fully auto range. */
+const timelineGroup = (settings: ScarfPlotSettings, item: { w: number }) =>
+  isAutoRange(settings) ? [settings.timeline, item.w] : null
 
 export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfView>({
   type: 'scarf',
@@ -25,6 +28,18 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
   keywords: 'sequence chart timeline AOI hits order',
   paneSections: [
     'stimulus',
+    {
+      key: 'timelineRange',
+      props: {
+        // Scarf's range is dual-mode: the ordinal timeline edits ordinal
+        // indices instead of ms.
+        ordinalMode: {
+          when: (s: ScarfPlotSettings) => s.timeline === 'ordinal',
+          startKey: 'ordinalStart',
+          endKey: 'ordinalEnd',
+        },
+      },
+    },
     'participants',
     {
       key: 'scarf:visualization',
@@ -44,25 +59,12 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
             },
             { label: 'Ordinal', value: 'ordinal', detail: 'Segment order; durations ignored' },
           ],
-          summary: true,
         },
         // Layer visibility is a per-plot SELECTION: the 'event' and
         // 'eyeMovement' sections each offer a seeded layer-off row ("No events"
         // = overlay off, "Just fixations" = the AOI layer alone) — no hide
         // toggles here.
       ],
-    },
-    {
-      key: 'timelineRange',
-      props: {
-        // Scarf's range is dual-mode: the ordinal timeline edits ordinal
-        // indices instead of ms.
-        ordinalMode: {
-          when: (s: ScarfPlotSettings) => s.timeline === 'ordinal',
-          startKey: 'ordinalStart',
-          endKey: 'ordinalEnd',
-        },
-      },
     },
     'aoi',
     'eyeMovement',
@@ -72,29 +74,34 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
     deriveView: deriveScarfView,
     viewOnly: {
       settings: ['highlights'],
-      input: (s, engine) => ({ highlights: visibleHighlights(engine, s) }),
+      input: s => ({ highlights: s.highlights ?? [] }),
     },
   },
   cursor: { time: absoluteTimeScope, stimulus: s => s.stimulusId },
-  // Same-width scarfs of one timeline mode share their timeline max: the axis's
-  // pixel scale depends on width alone, so height is not in the key. Any
-  // customized range opts the plot out.
+  // Same-width scarfs of one timeline mode compare: they share their timeline
+  // max (the axis's pixel scale depends on width alone, so height is not in the
+  // key) and list the union of the items they draw, so one legend reads the
+  // same in each. Any customized range opts the plot out of both.
   sync: [
     {
       channel: 'scarf-timeline',
-      offer: ({ settings, item, engine }) =>
-        isAutoRange(settings)
-          ? { key: [settings.timeline, item.w], own: scarfOwnMax(engine, settings) }
-          : null,
+      offer: ({ settings, item, engine }) => {
+        const key = timelineGroup(settings, item)
+        return key && { key, own: scarfOwnMax(engine, settings) }
+      },
       settings: (s, max) => ({ ...s, [scarfRange(s).endKey]: max }),
     },
+    {
+      channel: 'scarf-legend',
+      combine: 'union',
+      offer: ({ settings, item, view }) => {
+        const key = timelineGroup(settings, item)
+        return key && view && { key, own: view.input.data.listed }
+      },
+      input: (view, listed) => ({ data: { ...view.input.data, listed } }),
+    },
   ],
-  highlights: prefixedHighlights({
-    aoi: SCARF_IDENTIFIERS.AOI,
-    noAoi: `${SCARF_IDENTIFIERS.AOI}${SCARF_IDENTIFIERS.NOT_DEFINED}`,
-    category: SCARF_IDENTIFIERS.CATEGORY,
-    event: SCARF_IDENTIFIERS.EVENT,
-  }),
+  highlights: ['aoi', 'category', 'event'],
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
@@ -103,17 +110,9 @@ export const scarfPlotDefinition = definePlot<'scarf', ScarfPlotSettings, ScarfV
     hideNoAoi: false,
   }),
   size: { min: { w: 14, h: 10 }, w: 20 },
-  requireCapabilities: [['segmented']],
-  // Legend identifiers are prefix + id (see SCARF_IDENTIFIERS); the AOI and
-  // event ids are per stimulus, categories are global.
-  onCommand: reconcileStimulusScopedHighlights<ScarfPlotSettings>(
-    isStimulusScopedHighlight,
-    (engine, s) => [
-      ...getAois(engine, s.stimulusId).map(a => `${SCARF_IDENTIFIERS.AOI}${a.id}`),
-      `${SCARF_IDENTIFIERS.AOI}${SCARF_IDENTIFIERS.NOT_DEFINED}`,
-      ...getEventChannels(engine, s.stimulusId).map(
-        ch => `${SCARF_IDENTIFIERS.EVENT}${ch.id}`
-      ),
-    ]
-  ),
+  requires: ['eyeMovements'],
+  onCommand: reconcileHighlights<ScarfPlotSettings>((engine, s) => [
+    ...aoiLayerHighlights(engine, s.stimulusId),
+    ...getEventChannels(engine, s.stimulusId).map(ch => highlightRef('event', ch.id)),
+  ]),
 })

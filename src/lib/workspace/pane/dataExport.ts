@@ -1,23 +1,21 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ModalState } from '$lib/modals/modalState.svelte'
 import { exportMetricDataModal, exportSegmentedDataModal } from '$lib/modals/definitions'
+import { participantItemOf, stimulusItemOf } from '$lib/data/engine/selectors/entitySelectors'
+import { usesEvents } from '$lib/data/engine/timeRange'
+import { timeRangeOf, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
+import { eventColumns, type ColumnSettings } from '$lib/plots/shared/columns'
+import { maskOf } from '$lib/data/capabilities'
 
-type PlotScope = {
-  metricInstanceIds?: string[]
-  stimulusId?: number
-  participantSelectionId?: number
-  participantId?: number
-  timelineStart?: number
-  timelineEnd?: number
-  timelineStartEvent?: string
-  timelineEndEvent?: string
-  timelineStartOccurrence?: number
-  timelineEndOccurrence?: number
-  timelineStartPoint?: 'onset' | 'end'
-  timelineEndPoint?: 'onset' | 'end'
-  aoiSelectionId?: number
-  hideNoAoi?: boolean
-}
+type PlotScope = TimelineRangeSettings &
+  Pick<ColumnSettings, 'columns'> & {
+    metricInstanceIds?: string[]
+    stimulusId?: number
+    participantSelectionId?: number
+    participantId?: number
+    aoiSelectionId?: number
+    hideNoAoi?: boolean
+  }
 
 export type PlotDataExport = {
   label: string
@@ -29,8 +27,8 @@ export type PlotDataExport = {
 
 /**
  * The data behind one plot (still editable before downloading): a metric plot
- * opens the metric CSV preset to its metrics, stimulus, participants, time crop and
- * AOI selection; a gaze plot opens the segment CSV preset to its stimulus and
+ * opens the metric CSV preset to its metrics, stimulus, participants, time range
+ * and AOI selection (a plot whose columns are events has no range of its own); a gaze plot opens the segment CSV preset to its stimulus and
  * participants. Null when the plot has neither.
  */
 export function plotDataExport(
@@ -41,7 +39,11 @@ export function plotDataExport(
   const scope = settings as PlotScope
   // Exports preset the selection only: the empty-participant filter is per stimulus.
   const { participantSelectionId } = scope
+  // The plot holds rows; the export ticks the items they count for.
+  const stimulusId = scope.stimulusId === undefined ? undefined : stimulusItemOf(engine, scope.stimulusId)
   if (scope.metricInstanceIds?.length) {
+    const range = eventColumns(scope) ? undefined : timeRangeOf(scope)
+    const ranged = !!range && (usesEvents(range) || !!range.start || !!range.end)
     return {
       label: 'Download data',
       summary: 'Metric CSV, preset to this plot',
@@ -49,33 +51,24 @@ export function plotDataExport(
         'metrics',
         scope.stimulusId !== undefined && 'stimulus',
         'participants',
-        (scope.timelineStartEvent || scope.timelineEndEvent
-          ? 'event time range'
-          : (scope.timelineStart || scope.timelineEnd) && 'time crop'),
+        ranged && 'time range',
         scope.aoiSelectionId && 'AOI selection',
-        scope.hideNoAoi && 'hidden No AOI',
+        scope.hideNoAoi && 'AOIs only',
       ]
         .filter(Boolean)
         .join(', ')}`,
       open: () =>
         modalState.open(exportMetricDataModal, {
           metricInstanceIds: scope.metricInstanceIds,
-          stimulusId: scope.stimulusId,
+          stimulusId,
           participantSelectionId,
-          timeStart: scope.timelineStart,
-          timeEnd: scope.timelineEnd,
-          timeStartEvent: scope.timelineStartEvent || undefined,
-          timeEndEvent: scope.timelineEndEvent || undefined,
-          timeStartOccurrence: scope.timelineStartOccurrence,
-          timeEndOccurrence: scope.timelineEndOccurrence,
-          timeStartPoint: scope.timelineStartPoint,
-          timeEndPoint: scope.timelineEndPoint,
+          range,
           aoiSelectionId: scope.aoiSelectionId,
           hideNoAoi: scope.hideNoAoi,
         }),
     }
   }
-  if (scope.stimulusId !== undefined && engine.hasCapabilities(['segmented'])) {
+  if (scope.stimulusId !== undefined && engine.capable(maskOf(['eyeMovements']))) {
     return {
       label: 'Download segments',
       summary: 'Segment CSV, preset to this plot',
@@ -88,9 +81,9 @@ export function plotDataExport(
         .join(', ')} (whole recordings)`,
       open: () =>
         modalState.open(exportSegmentedDataModal, {
-          stimulusId: scope.stimulusId,
+          stimulusId,
           participantSelectionId,
-          participantId: scope.participantId,
+          participantId: scope.participantId === undefined ? undefined : participantItemOf(engine, scope.participantId),
           aoiSelectionId: scope.aoiSelectionId,
         }),
     }

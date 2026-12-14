@@ -10,8 +10,8 @@ interface MenuDisplayItem {
   icon?: LucideIconComponent
   /** Secondary line rendered below the label in muted style. */
   detail?: string
-  /** Keyboard shortcut, shown muted at the row's end ("Ctrl+D"). */
-  shortcut?: string
+  /** Muted text at the row's end: a shortcut ("Ctrl+D"), a count, a duration ("12 s"). Never searched or typed to. */
+  aside?: string
   /** Leading 48×32 picture: trusted, static SVG markup (never user data). */
   thumbnail?: string
   /** Extra words a searchable menu matches besides label and detail. */

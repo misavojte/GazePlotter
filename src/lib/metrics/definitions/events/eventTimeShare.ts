@@ -9,7 +9,7 @@ import { percentShare } from '../../core/numeric'
 defineMetric({
   id: 'eventTimeShare',
   label: 'Event time share',
-  description: 'Per event channel: share (%) of the recording (or the bounded range / window) the channel is active. Overlapping occurrences on one channel each count in full, and an occurrence can outlast the gaze recording, so the share can exceed 100.',
+  description: 'Per event: share (%) of the recording (or the time range or bin) the event lasts. Overlapping occurrences of one event each count in full, and an occurrence can outlast the gaze recording, so the share can exceed 100.',
   unit: '%',
   emptyWhen: 'The time computed over has no length.',
   category: 'events',

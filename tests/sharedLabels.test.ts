@@ -7,7 +7,7 @@ import {
   timeRangeQualifier,
   msText,
   timeSpanRows,
-  windowRow,
+  binRow,
 } from '../src/lib/plots/shared/labels'
 import type { MetricInstance } from '../src/lib/metrics'
 
@@ -131,16 +131,16 @@ describe('timeSpanRows', () => {
 
 describe('windowRow', () => {
   it('words the window compactly with the unit once, in whole ms', () => {
-    expect(windowRow(100.4, 599.5)).toEqual({ key: 'Window', value: '100 to 600 ms' })
+    expect(binRow(100.4, 599.5)).toEqual({ key: 'Bin', value: '100 to 600 ms' })
   })
   it('keeps a negative (event-locked) start legible', () => {
-    expect(windowRow(-200, 300)).toEqual({ key: 'Window', value: '−200 to 300 ms' })
+    expect(binRow(-200, 300)).toEqual({ key: 'Bin', value: '−200 to 300 ms' })
   })
   it('keeps a both-negative range legible', () => {
-    expect(windowRow(-300, -100)).toEqual({ key: 'Window', value: '−300 to −100 ms' })
+    expect(binRow(-300, -100)).toEqual({ key: 'Bin', value: '−300 to −100 ms' })
   })
   it('rounds a negative tie away from zero', () => {
-    expect(windowRow(-200.5, 300).value).toBe('−201 to 300 ms')
+    expect(binRow(-200.5, 300).value).toBe('−201 to 300 ms')
   })
 })
 

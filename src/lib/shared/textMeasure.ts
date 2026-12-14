@@ -25,11 +25,20 @@ function measureContext(fontKey: string): CanvasRenderingContext2D | null {
 }
 
 /**
- * Cache for measured text widths.
- * Memoizing measurements avoids expensive Canvas API calls altogether
- * for frequently reused strings (like participant labels).
+ * Measured widths by font family, then size, then text: a hit builds no key
+ * string. Each font's map is cleared when it reaches {@link WIDTHS_PER_FONT},
+ * so one-off strings (tooltip values) cannot freeze it with stale entries.
  */
-const widthCache = new Map<string, number>()
+const widthCache = new Map<string, Map<number, Map<string, number>>>()
+const WIDTHS_PER_FONT = 2000
+
+function fontWidths(family: string, fontSize: number): Map<string, number> {
+  let sizes = widthCache.get(family)
+  if (!sizes) widthCache.set(family, (sizes = new Map()))
+  let widths = sizes.get(fontSize)
+  if (!widths) sizes.set(fontSize, (widths = new Map()))
+  return widths
+}
 
 /**
  * The CSS font stack used by browsers to render the default system sans-serif font.
@@ -66,25 +75,15 @@ export const estimateTextWidth = (
   // Use "sans-serif" as default if generic request
   const family =
     fontFamily === 'sans-serif' ? SYSTEM_SANS_SERIF_STACK : fontFamily
-  const fontKey = `${fontSize}px ${family}`
-  // 1. Fast path: Memoization lookup
-  // Construct cache key without template literal to reduce allocation churn in hot loops
-  const cacheKey = fontKey + '|' + text
-
-  const cachedWidth = widthCache.get(cacheKey)
+  const widths = fontWidths(family, fontSize)
+  const cachedWidth = widths.get(text)
   if (cachedWidth !== undefined) return cachedWidth
 
-  // 2. Performance: Browser environment measurement
-  const ctx = measureContext(fontKey)
+  const ctx = measureContext(`${fontSize}px ${family}`)
   if (ctx) {
     const width = ctx.measureText(text).width
-
-    // Store in memoization cache
-    // Simple cap to prevent unbounded growth in very dynamic apps
-    if (widthCache.size < 5000) {
-      widthCache.set(cacheKey, width)
-    }
-
+    if (widths.size >= WIDTHS_PER_FONT) widths.clear()
+    widths.set(text, width)
     return width
   }
 
@@ -203,7 +202,8 @@ export function wrapTextToWidth(
   if (!trimmed) return []
   if (maxWidthPx <= 0) return [trimmed]
 
-  const words = trimmed.split(/\s+/)
+  // A no-break space (U+00A0) joins words that must stay on one line, as in `N = 28 of 30`.
+  const words = trimmed.split(/[^\S\u00a0]+/)
   const lines: string[] = []
   let current = ''
   for (const word of words) {

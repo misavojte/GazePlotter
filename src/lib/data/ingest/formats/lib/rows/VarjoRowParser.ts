@@ -87,9 +87,8 @@ export class VarjoRowParser extends RowParser {
    * → milliseconds, parsed straight from the column bytes. KEEP hot: this runs
    * per row — no string decode, no split(), no Date object. Only DIFFERENCES
    * of these values survive (emitSegment subtracts the file's base time), and
-   * Date.UTC keeps every delta identical to the former local-time
-   * `new Date(...)` conversion except across a DST change mid-recording, where
-   * the old code injected a spurious ±1 h jump into the gaze timeline.
+   * Date.UTC keeps them free of time zones: a DST change mid-recording puts no
+   * ±1 h jump into the gaze timeline.
    * Returns NaN unless the cell is exactly seven digit groups split by colons,
    * so a plain number is not read as a year.
    */

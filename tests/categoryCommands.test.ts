@@ -1,146 +1,50 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createWorkspaceCommandRegistry } from '$lib/workspace/commands/registry'
-import {
-  createChainedCommand,
-  createMockEngine,
-  createMockGridStore,
-} from './helpers/workspaceCommandFixtures'
-import { groupByDisplayedName } from '$lib/data/engine/utils/grouping'
+import { colourPatch, joinPatch, renamePatch } from '$lib/data/parts/library'
+import { createChainedCommand, createMockEngine, createMockGridStore, createMockMetadata } from './helpers/workspaceCommandFixtures'
+import { tableOfNames } from './helpers/libraryTables'
 
-const engineMocks = vi.hoisted(() => ({
-  updateCategories: vi.fn(),
-  getDefaultCategoryColor: (index: number) => {
-    const pal = ['#5b6375', '#7d8597', '#a3abb8', '#c8cee0']
-    return pal[index % pal.length]
-  }
-}))
+// `library.put` on the eye-movement types: the patch applies to the table
+// (the engine's applyLibrary), and its reverse is the inverse patch on the
+// table as it is before the change.
 
-// Partial mock: only the two names the pins rely on are replaced; everything
-// else (interpretRow, …) stays real so the registry's other imports work.
-vi.mock('$lib/data/engine', async importOriginal => ({
-  ...(await importOriginal<typeof import('$lib/data/engine')>()),
-  ...engineMocks,
-}))
+const categories = () => tableOfNames(['Fixation', 'Saccade', 'Blink'], ['#ffffff', '#555555', '#a6a6a6'])
 
-describe('categoryCommands', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+function setup() {
+  const grid = createMockGridStore([])
+  const engine = createMockEngine(createMockMetadata({ categories: categories() }))
+  return { grid, engine, registry: createWorkspaceCommandRegistry(grid, engine) }
+}
+
+const view = (table: ReturnType<typeof categories>) => Array.from(table.order, id => [id, table.itemName[id], table.itemColor[id], table.partsOf(id).join(',')])
+
+describe('library.put on the eye-movement types', () => {
+  it('renames and recolours through the patch and redraws', () => {
+    const { grid, engine, registry } = setup()
+    const before = categories()
+    const patch = renamePatch(before, 1, 'Saccadic movement')
+    registry.execute(createChainedCommand({ type: 'library.put', library: 'categories', patch }, { source: 'test', chainId: 1 }), { isUndoRedoOperation: false, dispatch: () => {} })
+    expect(engine.metadata?.categories.itemName[1]).toBe('Saccadic movement')
+    expect(grid.triggerRedraw).toHaveBeenCalled()
+    const colour = colourPatch(before, 2, '#ff0000')
+    registry.execute(createChainedCommand({ type: 'library.put', library: 'categories', patch: colour }, { source: 'test', chainId: 2 }), { isUndoRedoOperation: false, dispatch: () => {} })
+    expect(engine.metadata?.categories.itemColor[2]).toBe('#ff0000')
   })
 
-  it('executes updateCategories command and triggers redraw', () => {
-    const gridStore = createMockGridStore([])
-    const dispatch = vi.fn()
-    const command = createChainedCommand({
-      type: 'updateCategories',
-      categories: [
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccadic Movement', color: '#ff0000' }
-      ]
-    }, {
-      source: 'category.modal',
-      chainId: 42,
-    })
-
-    createWorkspaceCommandRegistry(gridStore, createMockEngine()).execute(command, {
-      isUndoRedoOperation: false,
-      dispatch,
-    })
-
-    expect(engineMocks.updateCategories).toHaveBeenCalledWith(
-      expect.anything(),
-      [
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccadic Movement', color: '#ff0000' }
-      ]
-    )
-    expect(gridStore.triggerRedraw).toHaveBeenCalled()
-  })
-
-  it('reverses updateCategories command correctly', () => {
-    const gridStore = createMockGridStore([])
-    const engine = createMockEngine()
-    engine.metadata = {
-      categories: {
-        data: [
-          ['Fixation', 'Fixation', '#ffffff'],
-          ['Saccade', 'Saccade', '#555555'],
-          ['Blink', 'Blink', '#a6a6a6'],
-        ],
-        orderVector: [0, 1, 2],
-      }
-    } as any
-
-    const command = createChainedCommand({
-      type: 'updateCategories',
-      categories: [
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccadic Movement', color: '#ff0000' }
-      ]
-    }, {
-      source: 'category.modal',
-      chainId: 42,
-    })
-
-    const reversed = createWorkspaceCommandRegistry(gridStore, engine).reverse(command)
-
-    expect(reversed).not.toBeNull()
-    expect(reversed?.type).toBe('updateCategories')
-    if (reversed && reversed.type === 'updateCategories') {
-      expect(reversed.categories).toEqual([
-        { id: 0, originalName: 'Fixation', displayedName: 'Fixation', color: '#ffffff' },
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccade', color: '#555555' },
-        { id: 2, originalName: 'Blink', displayedName: 'Blink', color: '#a6a6a6' },
-      ])
-    }
-  })
-
-  it('reverses updateCategories command correctly using default category colors when missing', () => {
-    const gridStore = createMockGridStore([])
-    const engine = createMockEngine()
-    engine.metadata = {
-      categories: {
-        data: [
-          ['Fixation', 'Fixation'],
-          ['Saccade', 'Saccade'],
-          ['Blink', 'Blink'],
-        ],
-        orderVector: [0, 1, 2],
-      }
-    } as any
-
-    const command = createChainedCommand({
-      type: 'updateCategories',
-      categories: [
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccadic Movement', color: '#ff0000' }
-      ]
-    }, {
-      source: 'category.modal',
-      chainId: 42,
-    })
-
-    const reversed = createWorkspaceCommandRegistry(gridStore, engine).reverse(command)
-
-    expect(reversed).not.toBeNull()
-    expect(reversed?.type).toBe('updateCategories')
-    if (reversed && reversed.type === 'updateCategories') {
-      expect(reversed.categories).toEqual([
-        { id: 0, originalName: 'Fixation', displayedName: 'Fixation', color: '#5b6375' },
-        { id: 1, originalName: 'Saccade', displayedName: 'Saccade', color: '#7d8597' },
-        { id: 2, originalName: 'Blink', displayedName: 'Blink', color: '#a3abb8' },
-      ])
-    }
-  })
-})
-
-describe('category grouping', () => {
-  it('groups categories with the same displayed name', () => {
-    const categories = [
-      { id: 1, originalName: 'Saccade', displayedName: 'Saccadic Movement', color: '#ff0000' },
-      { id: 2, originalName: 'Blink', displayedName: 'Saccadic Movement', color: '#00ff00' },
-      { id: 3, originalName: 'EyesNotFound', displayedName: 'EyesNotFound', color: '#0000ff' },
-    ]
-    const grouped = groupByDisplayedName(categories)
-    expect(grouped.length).toBe(2)
-    expect(grouped[0].displayedName).toBe('Saccadic Movement')
-    expect(grouped[0].memberIds).toEqual([1, 2])
-    expect(grouped[1].displayedName).toBe('EyesNotFound')
-    expect(grouped[1].memberIds).toEqual([3])
+  it('reverses a join with the inverse patch: the table comes back exactly', () => {
+    const { engine, registry } = setup()
+    const meta = engine.metadata
+    if (!meta) throw new Error('no metadata')
+    const before = view(meta.categories)
+    const command = createChainedCommand({ type: 'library.put', library: 'categories', patch: joinPatch(meta.categories, [2], 1, 'lead') }, { source: 'test', chainId: 3 })
+    const reverse = registry.reverse(command)
+    registry.execute(command, { isUndoRedoOperation: false, dispatch: () => {} })
+    expect(view(meta.categories)).toEqual([
+      [0, 'Fixation', '#ffffff', '0'],
+      [1, 'Saccade', '#555555', '1,2'],
+    ])
+    if (!reverse) throw new Error('no reverse')
+    registry.execute(reverse, { isUndoRedoOperation: true, dispatch: () => {} })
+    expect(view(meta.categories)).toEqual(before)
   })
 })

@@ -1,4 +1,4 @@
-import { hexToRgb, rgbToHex } from './conversions'
+import { colorToRgb, rgbToHex } from './conversions'
 
 /**
  * OKLab: a colour space built so that equal distances look equally different.
@@ -16,7 +16,7 @@ const toGamma = (v: number) => {
 
 /** Linear-light sRGB (0–1 per channel) of a hex colour. */
 export function hexToLinear(hex: string): [number, number, number] {
-  const { r, g, b } = hexToRgb(hex)
+  const { r, g, b } = colorToRgb(hex)
   return [toLinear(r / 255), toLinear(g / 255), toLinear(b / 255)]
 }
 
@@ -57,5 +57,3 @@ export function mixOklab(a: string, b: string, t: number): string {
   return oklabToHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t])
 }
 
-/** Perceived lightness (OKLab L, 0–1) of a hex colour. */
-export const lightnessOf = (hex: string): number => hexToOklab(hex)[0]

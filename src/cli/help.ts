@@ -3,14 +3,21 @@ import { allScopes } from '$lib/data/analysis/metricWords'
 import { OPERATIONS, VERBS } from '$lib/data/analysis/operations'
 import { PROJECTION_LEAVES } from '$lib/metrics/core/projection'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
+import { CAPABILITIES } from '$lib/data/capabilities'
+import { remedyOf } from '$lib/data/ingest/formats/registry'
 import { json, type Io } from './io'
 
-/** `help <topic> [words]`: the metrics, or the operations. */
+const TOPICS = ['metrics', 'operations', 'capabilities']
+
+/** `help <topic> [words]`: the metrics, the operations, or the capabilities. */
 export async function helpTopic(args: string[], io: Io): Promise<void> {
   const [topic, ...words] = args
   if (topic === 'operations') return io.stdout(operationsHelp(words))
+  if (topic === 'capabilities') return io.stdout(capabilitiesHelp())
   if (topic !== 'metrics')
-    throw new Error(`no help on ${topic}.${didYouMean(topic, ['metrics', 'operations'])} help alone lists the commands; help metrics the metrics; help operations the operations.`)
+    throw new Error(
+      `no help on ${topic}.${didYouMean(topic, TOPICS)} help alone lists the commands; help metrics the metrics; help operations the operations; help capabilities what the data must have.`
+    )
   const all = metricCatalog()
   // Match order: metric id, part of an id or label, then parameter, tag, description.
   const none: string[] = []
@@ -49,6 +56,20 @@ const METRIC_CLAUSES = [
   "A name that is also a keyword (all, stat, to, window, ...) goes in quotes: of aoi 'stat'.",
   'A metric of an id that exists is replaced.',
 ]
+
+/** `help capabilities`: each capability with its scope, meaning and the way to get it, from the registry. */
+export function capabilitiesHelp(): string {
+  return (
+    [
+      'Capabilities: what the data must have before a plot, metric or export can use it. inspect lists, per study, who has each and who lacks it.',
+      '',
+      ...CAPABILITIES.flatMap(c => {
+        const remedy = remedyOf(c)
+        return [`${c.key} (per ${c.scope}): ${c.meaning}`, ...(remedy ? [`  To get it: ${remedy.text}`] : []), '']
+      }),
+    ].join('\n')
+  )
+}
 
 /** `help operations [verb]`: the grammar of `--do`, from the table the parser reads. */
 function operationsHelp(args: string[]): string {

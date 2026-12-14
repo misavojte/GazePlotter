@@ -7,8 +7,9 @@
  * renders through it with no clock. Kits import this.
  */
 import { clamp } from '$lib/shared/math'
-import { fitView, type Rect } from '$lib/data/media/mediaAlignment'
-import type { StimulusMedia } from '$lib/data/types'
+import type { Rect } from '$lib/data/media/mediaAlignment'
+import { boundsOf, fitView } from '$lib/shared/camera/core'
+import type { ShownMedium } from '$lib/data/media/table'
 import { PLOT_BORDER_PX } from './const'
 import type { PlotPlaceholderContent } from './drawCanvasPlaceholder'
 import {
@@ -32,6 +33,19 @@ export type StimulusSettings = PlaybackSettings & {
   participantId?: number
 }
 
+/** The play rail over every occurrence of an event (`StimulusInput.covered`). */
+export interface CoveredPlay {
+  spans: Float64Array
+  event: string
+}
+
+/** The play rail of a range that takes every occurrence; null for one stretch, or no time. `end` closes an open last span. */
+export function coveredPlay(spans: Float64Array, every: boolean, event: string | null, end: number): CoveredPlay | null {
+  if (!every || !event || spans.length < 4) return null
+  const finite = Float64Array.from(spans, v => (v === Infinity ? end : Math.max(0, v)))
+  return { spans: finite, event }
+}
+
 /** What every stimulus-space input carries besides its data; the shell reads the player's part. */
 export interface StimulusInput {
   settings: StimulusSettings
@@ -52,10 +66,21 @@ export interface StimulusInput {
    * plot over an event range has no recording time all its participants share.
    */
   playbackOff: string | null
+  /**
+   * A range over every occurrence of its start event: the spans the play rail
+   * runs over (recording ms, pairs, finite), the time between them left out,
+   * and the event, which names each join ("2nd Task 3 starts"). Null for one
+   * stretch of time.
+   */
+  covered: CoveredPlay | null
   /** Why there is nothing to draw: the data placeholder. */
   unavailableMessage: PlotPlaceholderContent | null
-  /** The stimulus's reference medium, drawn under the data. */
-  media: StimulusMedia | null
+  /**
+   * The one medium the plot's cells read, drawn under the data: where it
+   * sits, its file and when its time starts. Null when they read different
+   * media or none: an empty screen in gaze coordinates.
+   */
+  medium: ShownMedium | null
   /** Trail length in ms; 0 = the whole range so far. */
   trailLength: number
   /** The player's live state, merged in by the shell. */
@@ -69,14 +94,8 @@ export interface PlayerState {
   /** Trail length in ms (0 = all): the committed one, or the bar's draft while it is dragged. */
   trail: number
   isPlaying: boolean
-  /** On a playback clock (screen); export has none. */
-  onClock: boolean
-  /** The decoded medium; null while it decodes, when it fails, or without one. */
-  mediaElement: HTMLImageElement | HTMLVideoElement | null
-  /** `mediaElement` when it is the stimulus's video. */
-  videoElement: HTMLVideoElement | null
-  /** Bumps when a seeked video frame is decoded: a new input, so the frame repaints. Never read. */
-  videoFrame: number
+  /** The stimulus as drawn: the picture, or the video's frame at `playTime`; null while it decodes, when it fails, or without one. */
+  picture: CanvasImageSource | null
 }
 
 /** The input's player state; without a shell (a kit test), the saved moment with no media. */
@@ -87,10 +106,7 @@ export function playerOf(input: StimulusInput): PlayerState {
       playTime: input.playbackOff ? null : (input.settings.playTime ?? null),
       trail: input.trailLength,
       isPlaying: false,
-      onClock: false,
-      mediaElement: null,
-      videoElement: null,
-      videoFrame: 0,
+      picture: null,
     }
   )
 }
@@ -103,7 +119,7 @@ function worldAspect(world: Rect): number {
 
 /** Equal-aspect view of `world` in a frame-relative box: the projection draw and hit-tests use. */
 function stimulusSpace(world: Rect, frameW: number, frameH: number) {
-  return { view: fitView(world, Math.max(1, frameW), Math.max(1, frameH), { top: 0, right: 0, bottom: 0, left: 0 }) }
+  return { view: fitView(boundsOf(world), { width: Math.max(1, frameW), height: Math.max(1, frameH) }) }
 }
 
 /** The equal-aspect view of a world in a frame. */
@@ -124,11 +140,11 @@ export function stimulusAxes(world: Rect, frameW: number, frameH: number): Frame
   const w = Math.max(1, frameW)
   const h = Math.max(1, frameH)
   const { view } = stimulusSpace(world, w, h)
-  const minX = -view.offsetX / view.scale
-  const minY = -view.offsetY / view.scale
+  const minX = -view.x / view.zoom
+  const minY = -view.y / view.zoom
   const axes: FrameAxes = {
-    bottom: { ticks: linearTicksFor(minX, minX + w / view.scale, w), title: 'X' },
-    left: { ticks: linearTicksFor(minY, minY + h / view.scale, h, 'vertical'), title: 'Y' },
+    bottom: { ticks: linearTicksFor(minX, minX + w / view.zoom, w), title: 'X' },
+    left: { ticks: linearTicksFor(minY, minY + h / view.zoom, h, 'vertical'), title: 'Y' },
   }
   if (axesCache.size >= AXES_CACHE_SIZE) axesCache.delete(axesCache.keys().next().value!)
   axesCache.set(key, axes)
@@ -183,7 +199,7 @@ export interface StimulusScene {
   /** The world's view in the resolved frame: the projection draw and hit-tests use. */
   space: StimulusSpace | null
   player: PlayerState
-  media: StimulusMedia | null
+  medium: ShownMedium | null
   background: StimulusBackground
 }
 
@@ -191,20 +207,20 @@ export function stimulusScene(input: StimulusInput, world: Rect | null, frame: P
   return {
     space: world ? stimulusSpace(world, frame.width, frame.height) : null,
     player: playerOf(input),
-    media: input.media,
+    medium: input.medium,
     background: input.settings.background ?? 'image',
   }
 }
 
 // Eye-tracker y already grows downward, as does canvas y: no flip.
 export const stimulusX = (space: StimulusSpace, wx: number, frame: PlotFrame) =>
-  frame.x + wx * space.view.scale + space.view.offsetX
+  frame.x + wx * space.view.zoom + space.view.x
 export const stimulusY = (space: StimulusSpace, wy: number, frame: PlotFrame) =>
-  frame.y + wy * space.view.scale + space.view.offsetY
+  frame.y + wy * space.view.zoom + space.view.y
 
 /** A gaze rect in canvas px. */
 export function stimulusRect(space: StimulusSpace, rect: Rect, frame: PlotFrame): Rect {
-  const s = space.view.scale
+  const s = space.view.zoom
   return {
     x: stimulusX(space, rect.x, frame),
     y: stimulusY(space, rect.y, frame),
@@ -215,19 +231,13 @@ export function stimulusRect(space: StimulusSpace, rect: Rect, frame: PlotFrame)
 
 /**
  * The stimulus at `rect` (gaze px) under the moment shown: the image or the
- * video's current frame in the chosen mode (see `mediaBackground`), else white
- * inside its outline. Reads the video's current frame, so call it when drawing.
+ * video's frame there in the chosen mode (see `mediaBackground`), else white
+ * inside its outline.
  */
 export function drawStimulus(ctx: CanvasRenderingContext2D, scene: StimulusScene, frame: PlotFrame, rect: Rect): void {
-  const { space, player, media } = scene
+  const { space, player, medium } = scene
   if (!space) return
-  const video = player.videoElement
-  const mode = mediaBackground(scene.background, {
-    isVideo: media?.kind === 'video',
-    playTime: player.playTime,
-    onClock: player.onClock,
-    frameAt: video ? video.currentTime * 1000 + (media?.startOffset ?? 0) : null,
-  })
+  const mode = mediaBackground(scene.background, { isVideo: medium?.kind === 'video', playTime: player.playTime })
   const r = stimulusRect(space, rect, frame)
-  drawStimulusBackground(ctx, player.mediaElement, r.x, r.y, r.width, r.height, mode)
+  drawStimulusBackground(ctx, player.picture, r.x, r.y, r.width, r.height, mode)
 }
