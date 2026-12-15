@@ -23,7 +23,6 @@
 //   kit/still.ts    plotStill: PlotStill
 //   kit/render.ts   render: Render (render.ts)
 //   kit/spans.ts    packSpans: PackSpans, packValueSpans: PackValueSpans
-//   kits/scarfRows.ts   the reference kit
 import type { Typesetter } from './font'
 import type { PlotPlacement } from './placement'
 import type { Scene, SceneBuilder, SpanField, ValueSpanField } from './scene'
