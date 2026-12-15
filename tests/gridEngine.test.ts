@@ -208,6 +208,31 @@ describe('gridEngine', () => {
     expect(anyOverlap(final)).toBe(false)
   })
 
+  it('pushes a collider past the origin (x < 0 or y < 0) when that is the shortest shift', () => {
+    // Card B sits at (0,0) 4×4; card A overlaps it from the right at (1,0).
+    // Shortest displacement is left to (-3, 0) (3 cells), not down (4) or right (5).
+    const leftPush = resolveItemPositionCollisions(
+      2,
+      [
+        { id: 1, x: 0, y: 0, w: 4, h: 4 },
+        { id: 2, x: 1, y: 0, w: 4, h: 4 },
+      ],
+      12
+    )
+    expect(leftPush).toEqual([{ itemId: 1, settings: { x: -3, y: 0 } }])
+
+    // Card A overlaps B from below at (0,1): shortest displacement is up to (0, -3).
+    const upPush = resolveItemPositionCollisions(
+      2,
+      [
+        { id: 1, x: 0, y: 0, w: 4, h: 4 },
+        { id: 2, x: 0, y: 1, w: 4, h: 4 },
+      ],
+      12
+    )
+    expect(upPush).toEqual([{ itemId: 1, settings: { x: 0, y: -3 } }])
+  })
+
   it('returns no moves for a group move into empty space', () => {
     const positions: Rect[] = [
       { id: 1, x: 0, y: 0, w: 2, h: 2 },

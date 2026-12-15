@@ -72,6 +72,26 @@ describe('translateLayout', () => {
     expect(shifts.at(-1)).toEqual({ dx: 8, dy: 2 })
   })
 
+  it('shifts the layout back when a collision pushes a neighbour past the origin', () => {
+    // Item 1 at (0,0) 6×8, item 2 at (6,0) 6×8. Moving 2 to (1,0) pushes 1 left to (-5,0),
+    // then translateLayout shifts both right by +5 so the stored grid stays non-negative.
+    const before = positions()
+    ws.apply({
+      type: 'updateLayout',
+      updates: [{ itemId: 2, layout: { x: 1, y: 0 } }],
+      source: 'test',
+    })
+
+    expect(positions()).toEqual([
+      { id: 1, x: 0, y: 0 },
+      { id: 2, x: 6, y: 0 },
+    ])
+    expect(shifts).toEqual([{ dx: 5, dy: 0 }])
+
+    ws.undo()
+    expect(positions()).toEqual(before)
+  })
+
   it('leaves a layout that stays on the grid alone', () => {
     ws.apply({
       type: 'updateLayout',

@@ -305,9 +305,18 @@ export function createWorkspaceCommandRegistry(
       }
 
       if (command.isRootCommand && !context.isUndoRedoOperation) {
-        // A plot dropped above or left of the origin: shift the whole layout
-        // back to non-negative cells first, so collision resolution (and
-        // everything stored) only ever sees the grid it expects.
+        // All moved items are priority (fixed) for collision resolution, so
+        // a group move pushes only non-members aside — members keep their
+        // relative layout. Colliders may be pushed past x/y < 0, and the
+        // translate step right below shifts the whole layout back to >= 0.
+        emitCollisionResolutionChildren(
+          command.updates.map(u => u.itemId),
+          command.chainId,
+          context
+        )
+
+        // A plot dropped or pushed above/left of the origin: shift the whole
+        // layout back to non-negative cells as part of the same undo step.
         let minX = 0
         let minY = 0
         for (const item of gridStore.items) {
@@ -319,23 +328,14 @@ export function createWorkspaceCommandRegistry(
             createChildCommand(
               {
                 type: 'translateLayout',
-                dx: -minX,
-                dy: -minY,
+                dx: minX < 0 ? -minX : 0,
+                dy: minY < 0 ? -minY : 0,
                 source: command.source,
               },
               command.chainId
             )
           )
         }
-
-        // All moved items are priority (fixed) for collision resolution, so
-        // a group move pushes only non-members aside — members keep their
-        // relative layout.
-        emitCollisionResolutionChildren(
-          command.updates.map(u => u.itemId),
-          command.chainId,
-          context
-        )
       }
     },
 
