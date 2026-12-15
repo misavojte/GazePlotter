@@ -28,9 +28,7 @@
     selectionWords,
     noNewAoiWords,
     notCountedWords,
-    type FactValue,
   } from '$lib/data/library/words'
-  import type { FlowSide } from './libraryData'
 
   /**
    * A running AOI task in place of the panel's content, on the kit's task
@@ -61,14 +59,9 @@
 
   let { task }: Props = $props()
   const ui = getLibraryUi()
-  const here = $derived(ui.stimulus)
   /** The one AOI the task is about (New AOI has none until drawing creates it). */
   const aoi = $derived(task.aoi === null ? null : ui.aoiNamed(task.aoi))
-  const software = $derived(ui.software)
   const stimulusName = ui.stimulusName
-
-  /** The open step's id: where the task's steps stand, kept on the task. */
-  const open = $derived(task.place.open)
 
   // ── Inputs held by the task (its answers survive a close) ─────────────────
 
@@ -79,16 +72,14 @@
     if (task.kind === 'separate' || task.kind === 'move') ui.task = { ...task, name: value }
   }
   let find = $state('')
-  const typed = $derived(ui.taskNames.typed)
+  /** Typed name, Move's new AOI name (free or numbered, 3.25), and any AOI already holding it. */
+  const { typed, own: ownName, taken: takenName } = $derived(ui.taskNames)
 
   // ── The command the commit runs, and its preview ──────────────────────────
 
   /** What Move moves: a name in the file, or one outline (moved whole, keyframes and hidden spans too). */
   const movingName = $derived(task.kind === 'move' && task.moving.kind === 'name' ? task.moving.name : null)
   const movingOutline = $derived(task.kind === 'move' && task.moving.kind === 'outline' ? task.moving : null)
-  /** Move's new AOI: an outline's is named in the task; a name's is the name itself when free, else with a number (3.25). */
-  const ownName = $derived(ui.taskNames.own)
-  const takenName = $derived(ui.taskNames.taken)
   /** What Move moves, as its title and radio say it ("logo", "Outline 2"). */
   const movingWords = $derived(movingName ?? (movingOutline ? outlineName(movingOutline.index) : ''))
   const ownLabel = $derived(movingOutline ? 'A new AOI' : `Its own AOI, ${ownName}`)
@@ -159,24 +150,22 @@
   })
   /** Copying between participants' own videos: the ticks are participants. */
   const toPeople = $derived(task.kind === 'copy' && task.participant !== null)
-  /** Every other participant with a video here; one that has this outline already is listed, greyed, as a stimulus is. */
-  const peopleItems = $derived.by(() => {
+  /** Copy destinations (participants or stimuli); one that has this outline already is listed, greyed: a tick always means a change. */
+  const copyItems = $derived.by(() => {
     void ui.version
-    if (task.kind !== 'copy' || task.participant === null || !aoi) return []
-    const from = task.participant
-    const others = ui.screens.filter(s => s.participant !== from)
-    const gains = new Set(ui.data.peopleGains(task.from, aoi.name, from, task.part, others.map(s => s.participant)))
-    return others.map(s => ({ key: s.participant, name: s.name, reason: gains.has(s.participant) ? null : 'Already there' }))
+    if (task.kind !== 'copy' || !aoi) return []
+    if (task.participant !== null) {
+      const from = task.participant
+      const others = ui.screens.filter(s => s.participant !== from)
+      const gains = new Set(ui.data.peopleGains(task.from, aoi.name, from, task.part, others.map(s => s.participant)))
+      return others.map(s => ({ key: s.participant, name: s.name, reason: gains.has(s.participant) ? null : 'Already there' }))
+    }
+    return targets ? targets.fits.map(id => ({ key: id, name: stimulusName(id), reason: targets.there.has(id) ? 'Already there' : null })) : []
   })
-  /** A stimulus that has this outline already is listed, greyed: a tick always means a change. */
-  const copyItems = $derived(
-    toPeople ? peopleItems : targets ? targets.fits.map(id => ({ key: id, name: stimulusName(id), reason: targets.there.has(id) ? 'Already there' : null })) : []
-  )
-  const personName = (p: number) => ui.screens.find(s => s.participant === p)?.name ?? ''
 
   /** "Shelf 1, Shelf 2 and 9 more". */
   const tickedWords = $derived.by(() => {
-    const names = toPeople ? ui.screens.filter(s => ticked.includes(s.participant)).map(s => s.name) : ui.stimuli.filter(s => ticked.includes(s.id)).map(s => s.name)
+    const names = copyItems.filter(item => ticked.includes(item.key)).map(item => item.name)
     if (names.length <= 2) return names.join(' and ')
     return `${names.slice(0, 2).join(', ')} and ${count(names.length - 2)} more`
   })
@@ -195,21 +184,20 @@
 
   // ── Now: fixed when the task opens (3.25; no Now row restates the Title) ──
 
-  type Row = { label: string; value: FactValue; swatch?: string | null }
-  const plain = (text: string): Row['value'] => ({ lines: [text], tone: 'neutral' })
+  type Row = { label: string; text: string; swatch?: string | null }
   const nowRows: Row[] = untrack((): Row[] => {
     const a = aoi
     switch (task.kind) {
       case 'new-aoi':
         return []
       case 'outline':
-        return a ? [{ label: 'AOI', value: plain(a.name), swatch: a.color }, { label: 'Stimulus', value: plain(stimulusName(task.stimulus)) }] : []
+        return a ? [{ label: 'AOI', text: a.name, swatch: a.color }, { label: 'Stimulus', text: stimulusName(task.stimulus) }] : []
       case 'separate':
         return a
           ? [
-              { label: 'AOI', value: plain(a.name), swatch: a.color },
-              { label: 'Stimulus', value: plain(stimulusName(task.stimulus)) },
-              { label: 'Fixations', value: plain(count(ui.data.numbers(task.stimulus).aois.get(a.name)?.fixations ?? 0)) },
+              { label: 'AOI', text: a.name, swatch: a.color },
+              { label: 'Stimulus', text: stimulusName(task.stimulus) },
+              { label: 'Fixations', text: count(ui.data.numbers(task.stimulus).aois.get(a.name)?.fixations ?? 0) },
             ]
           : []
       // The title names the name and the Check shows From, To and the fixations: a Now block would say it all twice.
@@ -218,9 +206,9 @@
       case 'copy':
         return a
           ? [
-              { label: 'AOI', value: plain(a.name), swatch: a.color },
-              { label: 'Stimulus', value: plain(stimulusName(task.from)) },
-              ...(task.participant === null ? [] : [{ label: 'Video of', value: plain(personName(task.participant)) }]),
+              { label: 'AOI', text: a.name, swatch: a.color },
+              { label: 'Stimulus', text: stimulusName(task.from) },
+              ...(task.participant === null ? [] : [{ label: 'Video of', text: ui.screens.find(s => s.participant === task.participant)?.name ?? '' }]),
             ]
           : []
     }
@@ -239,28 +227,39 @@
 
   const steps = $derived.by((): Step[] => {
     const check: Step = { id: 'check', title: `Check and ${verb.toLowerCase()}`, answer: null, missing: null, check: true }
-    const redraws = task.kind === 'outline' && task.redraw !== null
+    const done: Step = { id: 'check', title: 'Check', answer: null, missing: null, check: true }
+    const nameStep = (answer: string | null = typed || null, missing: string | null = nameMissing): Step => ({
+      id: 'name',
+      title: 'Name the AOI',
+      answer,
+      missing,
+    })
     const draw = (t: SketchTask): Step => ({
       id: 'draw',
-      title: redraws ? 'Draw the new outline' : 'Draw the outline',
+      title: task.kind === 'outline' && task.redraw !== null ? 'Draw the new outline' : 'Draw the outline',
       answer: drawnPart ? drawnWords(drawnPart) : null,
       missing: t.drawn !== null ? null : t.tool === null ? MISSING.shape : MISSING.draw,
       auto: true,
     })
-    const done: Step = { id: 'check', title: 'Check', answer: null, missing: null, check: true }
     switch (task.kind) {
       case 'new-aoi': {
         const named = task.drawn?.aoi ?? null
-        return [{ id: 'name', title: 'Name the AOI', answer: named ?? (typed || null), missing: named !== null ? null : nameMissing }, draw(task), done]
+        return [nameStep(named ?? (typed || null), named !== null ? null : nameMissing), draw(task), done]
       }
       case 'outline':
         return [draw(task), done]
       case 'separate':
-        return [{ id: 'name', title: 'Name the AOI', answer: typed || null, missing: nameMissing }, check]
+        return [nameStep(), check]
       case 'copy':
-        return task.participant === null
-          ? [{ id: 'stimuli', title: 'Pick the stimuli', answer: tickedWords || null, missing: ticked.length > 0 ? null : MISSING.stimuli }, check]
-          : [{ id: 'participants', title: 'Pick the participants', answer: tickedWords || null, missing: ticked.length > 0 ? null : MISSING.participants }, check]
+        return [
+          {
+            id: toPeople ? 'participants' : 'stimuli',
+            title: toPeople ? 'Pick the participants' : 'Pick the stimuli',
+            answer: tickedWords || null,
+            missing: ticked.length > 0 ? null : toPeople ? MISSING.participants : MISSING.stimuli,
+          },
+          check,
+        ]
       case 'move': {
         const own = task.choice?.kind === 'own'
         const where: Step = {
@@ -271,7 +270,7 @@
           auto: true,
         }
         // An outline's new AOI is named here, like New AOI's.
-        return own && movingOutline ? [where, { id: 'name', title: 'Name the AOI', answer: typed || null, missing: nameMissing }, check] : [where, check]
+        return own && movingOutline ? [where, nameStep(), check] : [where, check]
       }
     }
   })
@@ -306,15 +305,11 @@
   }
 
   /** The shapes of the Draw step, each with what the picture then takes. */
-  const TOOLS: Record<Tool, { label: string; description: string }> = {
-    box: { label: 'Box', description: 'Drag across the stimulus.' },
-    ellipse: { label: 'Oval', description: 'Drag across the stimulus.' },
-    polygon: { label: 'Polygon', description: 'Click each corner.' },
-  }
-
-  function choose(nextTask: Task) {
-    ui.task = nextTask
-  }
+  const TOOL_OPTIONS: { value: Tool; label: string; description: string }[] = [
+    { value: 'box', label: 'Box', description: 'Drag across the stimulus.' },
+    { value: 'ellipse', label: 'Oval', description: 'Drag across the stimulus.' },
+    { value: 'polygon', label: 'Polygon', description: 'Click each corner.' },
+  ]
 
   // ── The Check, from the preview ───────────────────────────────────────────
 
@@ -340,30 +335,30 @@
         if (drawn === null || !owner || !drawnPart) return []
         const fixations = ui.numbers.aois.get(owner.name)?.fixations ?? 0
         return [
-          { label: 'AOI', value: plain(owner.name), swatch: owner.color },
-          { label: 'Outline', value: plain(outlineName(drawn.part)) },
-          ...(timedKeys(drawnPart) > 1 ? [{ label: 'Keyframes', value: plain(count(timedKeys(drawnPart))) }] : []),
-          { label: 'Fixations', value: plain(count(fixations)) },
+          { label: 'AOI', text: owner.name, swatch: owner.color },
+          { label: 'Outline', text: outlineName(drawn.part) },
+          ...(timedKeys(drawnPart) > 1 ? [{ label: 'Keyframes', text: count(timedKeys(drawnPart)) }] : []),
+          { label: 'Fixations', text: count(fixations) },
         ]
       }
       case 'separate':
         return a
           ? [
-              { label: 'Moves', value: plain(separateFrom) },
-              { label: 'From', value: plain(a.name), swatch: a.color },
-              { label: 'To', value: plain(typed), swatch: newColor },
-              { label: 'Stimulus', value: plain(stimulusName(task.stimulus)) },
-              { label: 'Colour', value: plain(colorName(newColor)), swatch: newColor },
+              { label: 'Moves', text: separateFrom },
+              { label: 'From', text: a.name, swatch: a.color },
+              { label: 'To', text: typed, swatch: newColor },
+              { label: 'Stimulus', text: stimulusName(task.stimulus) },
+              { label: 'Colour', text: colorName(newColor), swatch: newColor },
             ]
           : []
       case 'move': {
         if (!task.choice) return []
         const to = task.choice.kind === 'into' ? task.choice.aoi : ownName
         const moved = measured?.flow?.goes.total ?? importedRow?.fixations ?? 0
-        const from = a ? { label: 'From', value: plain(a.name), swatch: a.color } : { label: 'From', value: plain(ui.noAoi.name), swatch: ui.noAoi.color }
-        const into = { label: 'To', value: plain(task.choice.kind === 'own' ? `${to}, a new AOI` : to), swatch: colorOfName(to) ?? newColor }
-        if (movingOutline) return [from, into, { label: 'Stimulus', value: plain(stimulusName(movingOutline.stimulus)) }, { label: 'Fixations', value: plain(count(moved)) }]
-        return [from, into, { label: 'Fixations', value: plain(`${count(moved)} on ${plural(importedRow?.stimuli ?? 0, 'stimulus', 'stimuli')}`) }]
+        const from = a ? { label: 'From', text: a.name, swatch: a.color } : { label: 'From', text: ui.noAoi.name, swatch: ui.noAoi.color }
+        const into = { label: 'To', text: task.choice.kind === 'own' ? `${to}, a new AOI` : to, swatch: colorOfName(to) ?? newColor }
+        if (movingOutline) return [from, into, { label: 'Stimulus', text: stimulusName(movingOutline.stimulus) }, { label: 'Fixations', text: count(moved) }]
+        return [from, into, { label: 'Fixations', text: `${count(moved)} on ${plural(importedRow?.stimuli ?? 0, 'stimulus', 'stimuli')}` }]
       }
       default:
         return []
@@ -378,57 +373,47 @@
     const holder =
       isSketch(task) && task.drawn !== null && drawnPart ? task.drawn.aoi : movingOutline && task.kind === 'move' && task.choice?.kind === 'into' ? task.choice.aoi : null
     const owner = holder === null ? null : ui.aoiNamed(holder)
-    return owner && owner.countBy === 'given' ? notCountedWords(owner.name, software) : null
+    return owner && owner.countBy === 'given' ? notCountedWords(owner.name, ui.software) : null
   })
 
   /** The file sentence (when imported names are touched), before numbers. */
   const fileSentence = $derived.by((): string | null => {
     void ui.version
-    const a = aoi
-    switch (task.kind) {
-      case 'separate': {
-        const names = a ? (ui.data.fileNames(a.name).get(task.stimulus) ?? []) : []
-        return names.length > 0 && typed ? fileWords(software, names, typed) : null
-      }
-      default:
-        return null
-    }
+    if (task.kind !== 'separate' || !aoi || !typed) return null
+    const names = ui.data.fileNames(aoi.name).get(task.stimulus) ?? []
+    return names.length > 0 ? fileWords(ui.software, names, typed) : null
   })
 
-  /** The flow table's side: where the focus object's fixations go, or come from. */
-  const flowSide = $derived.by((): { side: FlowSide; head: string } | null => {
+  /** The flow table: where fixations go or come from, only when they split (otherwise the change rows already say it). */
+  const flowTable = $derived.by((): { head: string; groups: PaneTableGroup[]; total: PaneTableRow | null; note: string | null } | null => {
     const flow = measured?.flow
     if (!flow) return null
-    switch (task.kind) {
-      case 'copy':
-        return flow.comes.total > 0 ? { side: flow.comes, head: 'Comes from' } : null
-      case 'separate':
-      case 'move':
-        return flow.goes.total > 0 ? { side: flow.goes, head: 'Goes to' } : null
-      default:
-        return null
+    const picked =
+      task.kind === 'copy'
+        ? flow.comes.total > 0 ? { side: flow.comes, head: 'Comes from' } : null
+        : task.kind === 'separate' || task.kind === 'move'
+          ? flow.goes.total > 0 ? { side: flow.goes, head: 'Goes to' } : null
+          : null
+    if (!picked) return null
+    const { side, head } = picked
+    if (head === 'Goes to' && side.rows.length === 1 && side.rows[0].kind === 'aoi') return null
+    const rows: PaneTableRow[] = side.rows.map(r => ({
+      cells: [r.kind === 'also' ? alsoIn(r.name) : r.name, count(r.fixations)],
+      swatch: r.kind === 'aoi' || r.kind === 'also' ? (colorOfName(r.name) ?? newColor) : r.kind === 'no-aoi' ? ui.noAoi.color : null,
+    }))
+    return {
+      head,
+      groups: [{ rows }],
+      total: side.rows.length > 1 ? { cells: ['Together', count(side.total)] } : null,
+      note: side.overlap ? OVERLAP_WORDS : null,
     }
-  })
-
-  /** The table says something only when the fixations split: all of them going to the one AOI the change rows name says it twice. */
-  const flowSplits = $derived(flowSide !== null && !(flowSide.head === 'Goes to' && flowSide.side.rows.length === 1 && flowSide.side.rows[0].kind === 'aoi'))
-
-  const flowGroups = $derived.by((): PaneTableGroup[] => {
-    const f = flowSide
-    if (!f) return []
-    const rows: PaneTableRow[] = f.side.rows.map(r => {
-      const label = r.kind === 'also' ? alsoIn(r.name) : r.name
-      const swatch = r.kind === 'aoi' || r.kind === 'also' ? (colorOfName(r.name) ?? newColor) : r.kind === 'no-aoi' ? ui.noAoi.color : null
-      return { cells: [label, count(r.fixations)], swatch }
-    })
-    return [{ rows }]
   })
 
   /** Rings on the picture here: how many, and the sentence that explains them. */
   const ringsSentence = $derived.by((): string | null => {
     const r = ui.rings
     const s = ui.scope
-    if (!r || s === null || !here?.hasGazePositions) return null
+    if (!r || s === null || !ui.stimulus?.hasGazePositions) return null
     void ui.version
     const { count: n, row } = ui.data.fixations(s)
     let gained = 0
@@ -452,17 +437,19 @@
   /** At most one edge sentence (3.12). */
   const edgeSentence = $derived.by((): string | null => {
     const a = aoi
-    if (movingOutline && a && task.kind === 'move' && task.choice !== null) {
-      void ui.version
-      if (leavesWith(a, ui.data.outlines(movingOutline.stimulus, a.name).length)) return EDGE.leaves(a.name, stimulusName(movingOutline.stimulus))
-    }
-    if (movingName !== null && task.kind === 'move' && task.choice?.kind === 'into') {
-      const into = ui.aoiNamed(task.choice.aoi)
-      if (into && into.countBy === 'outline') return EDGE.targetCountsOutlines(into.name)
-    }
-    if (movingName !== null && task.kind === 'move' && task.choice?.kind === 'own' && nameKey(ownName) !== nameKey(movingName)) {
-      const owner = ui.ownerOf(movingName, task.aoi)?.aoi.name ?? ui.aoiNamed(movingName)?.name ?? task.aoi ?? ui.noAoi.name
-      return EDGE.nameTaken(movingName, owner, ownName)
+    if (task.kind === 'move' && task.choice !== null) {
+      if (movingOutline && a) {
+        void ui.version
+        if (leavesWith(a, ui.data.outlines(movingOutline.stimulus, a.name).length)) return EDGE.leaves(a.name, stimulusName(movingOutline.stimulus))
+      }
+      if (movingName !== null && task.choice.kind === 'into') {
+        const into = ui.aoiNamed(task.choice.aoi)
+        if (into && into.countBy === 'outline') return EDGE.targetCountsOutlines(into.name)
+      }
+      if (movingName !== null && task.choice.kind === 'own' && nameKey(ownName) !== nameKey(movingName)) {
+        const owner = ui.ownerOf(movingName, task.aoi)?.aoi.name ?? ui.aoiNamed(movingName)?.name ?? task.aoi ?? ui.noAoi.name
+        return EDGE.nameTaken(movingName, owner, ownName)
+      }
     }
     if (task.kind === 'copy' && targets && targets.leftOut.length > 0) return EDGE.leftOut(targets.leftOut.map(s => s.name))
     const nc = measured?.flow?.notCounted ?? []
@@ -472,18 +459,19 @@
 
   const selectionSentences = $derived(measured ? measured.selections.map(g => selectionWords(g.name, g.added, g.removed)) : [])
 
-  /** Copy targets (3.6): every ticked stimulus by name, with how many outlines of the AOI it then has (each gains one). */
+  /** Copy targets (3.6): every ticked stimulus or participant by name, with how many outlines of the AOI it then has (each gains one). */
   const copyGroups = $derived.by((): PaneTableGroup[] => {
     void ui.version
     const a = aoi
     if (task.kind !== 'copy' || !a) return []
-    const from = task.from
-    const rows =
-      task.participant === null
-        ? ui.stimuli.filter(s => ticked.includes(s.id)).map(s => ({ cells: [s.name, count(ui.data.outlines(s.id, a.name).length + 1)] }))
-        : ui.screens
-            .filter(s => ticked.includes(s.participant))
-            .map(s => ({ cells: [s.name, count(ui.data.screenOutlines(from, s.participant, a.name).length + 1)] }))
+    const rows = copyItems
+      .filter(item => ticked.includes(item.key))
+      .map(item => ({
+        cells: [
+          item.name,
+          count((task.participant === null ? ui.data.outlines(item.key, a.name) : ui.data.screenOutlines(task.from, item.key, a.name)).length + 1),
+        ],
+      }))
     return rows.length > 0 ? [{ rows }] : []
   })
 
@@ -492,7 +480,7 @@
 </script>
 
 {#snippet rows(list: readonly Row[])}
-  {#each list as r (r.label)}<PaneFactRow label={r.label} lines={r.value.lines} tone={r.value.tone} swatch={r.swatch ?? null} />{/each}
+  {#each list as r (r.label)}<PaneFactRow label={r.label} lines={[r.text]} swatch={r.swatch ?? null} />{/each}
 {/snippet}
 
 {#snippet sentence(text: string | null)}
@@ -516,15 +504,9 @@
       <PaneTable label="Copy targets" columns={[toPeople ? 'Participant' : 'Stimulus', 'Outlines after']} groups={copyGroups} />
     {/if}
     {@render sentence(fileSentence)}
-    {#if flowSide && flowSplits && flowGroups.length > 0}
+    {#if flowTable}
       <div class="part">
-        <PaneTable
-          label="Where the fixations go"
-          columns={[flowSide.head, 'Fixations']}
-          groups={flowGroups}
-          total={flowSide.side.rows.length > 1 ? { cells: ['Together', count(flowSide.side.total)] } : null}
-          note={flowSide.side.overlap ? OVERLAP_WORDS : null}
-        />
+        <PaneTable label="Where the fixations go" columns={[flowTable.head, 'Fixations']} groups={flowTable.groups} total={flowTable.total} note={flowTable.note} />
       </div>
     {/if}
     {@render sentence(ringsSentence)}
@@ -532,12 +514,8 @@
     {#each selectionSentences as line, i (i)}{@render sentence(line)}{/each}
 {/snippet}
 
-{#snippet findRow(label: string)}
-  <div class="find" data-no-enter><InputText bind:value={find} {label} showLabel={false} placeholder="Find" compact /></div>
-{/snippet}
-
-{#snippet sketchBody(id: string)}
-  {#if isSketch(task)}
+{#snippet body(id: string)}
+  {#if isSketch(task) && id === 'draw'}
     {#if !(drawnPart && task.drawn)}
       {@const block = newAoiBlock(task.stimulus === null ? null : (ui.stimuli.find(s => s.id === task.stimulus) ?? null))}
       {#if block !== null}
@@ -548,37 +526,31 @@
           layout="list"
           ariaLabel="Shape"
           value={task.tool ?? ''}
-          options={(['box', 'ellipse', 'polygon'] as const).map(tool => ({ value: tool, label: TOOLS[tool].label, description: TOOLS[tool].description }))}
-          onchange={event => isSketch(task) && ui.pickTool(task, event.detail === 'ellipse' ? 'ellipse' : event.detail === 'polygon' ? 'polygon' : 'box')}
+          options={TOOL_OPTIONS}
+          onchange={event => ui.pickTool(task, event.detail === 'ellipse' ? 'ellipse' : event.detail === 'polygon' ? 'polygon' : 'box')}
         />
         {#if task.tool === 'polygon' && task.corners.length >= 6}
           <PaneEditLink flush onclick={() => ui.closePolygon()}>Close the outline</PaneEditLink>
         {/if}
       {/if}
     {/if}
-  {/if}
-{/snippet}
-
-{#snippet body(id: string)}
-  {#if isSketch(task) && id === 'draw'}
-    {@render sketchBody(id)}
   {:else if task.kind === 'new-aoi'}
     <!-- Once drawn, the AOI exists under this name: it is renamed on its page. -->
     <NameField value={task.drawn?.aoi ?? task.name} label="Name" mode="task" disabled={task.drawn !== null} oninput={v => ui.nameNew(v)} />
-  {:else if task.kind === 'separate'}
+  {:else if task.kind === 'separate' || (task.kind === 'move' && id === 'name')}
     <NameField value={name} label="Name" mode="task" oninput={setName} />
   {:else if task.kind === 'copy' && aoi && (targets || toPeople)}
-    <PickSeveral items={copyItems} picked={ticked} many={toPeople ? 'participants' : 'stimuli'} onchange={next => task.kind === 'copy' && choose({ ...task, ticked: next })} />
-  {:else if task.kind === 'move' && id === 'name'}
-    <NameField value={name} label="Name" mode="task" oninput={setName} />
+    <PickSeveral items={copyItems} picked={ticked} many={toPeople ? 'participants' : 'stimuli'} onchange={next => (ui.task = { ...task, ticked: next })} />
   {:else if task.kind === 'move'}
-    {#if ui.items.length > 12}{@render findRow('Find AOIs')}{/if}
+    {#if ui.items.length > 12}
+      <div class="find" data-no-enter><InputText bind:value={find} label="Find AOIs" showLabel={false} placeholder="Find" compact /></div>
+    {/if}
     <InputRadio
       layout="list"
       ariaLabel="Where {movingWords} goes"
       value={task.choice?.kind === 'own' ? '\u0000own' : task.choice?.kind === 'into' ? task.choice.aoi : ''}
       options={[{ value: '\u0000own', label: ownLabel, swatch: newColor }, ...pickList.map(a => ({ value: a.name, label: a.name, swatch: a.color }))]}
-      onchange={event => task.kind === 'move' && choose({ ...task, choice: event.detail === '\u0000own' ? { kind: 'own' } : { kind: 'into', aoi: event.detail } })}
+      onchange={event => (ui.task = { ...task, choice: event.detail === '\u0000own' ? { kind: 'own' } : { kind: 'into', aoi: event.detail } })}
     />
   {/if}
 {/snippet}
@@ -587,28 +559,23 @@
   {@render rows(nowRows)}
 {/snippet}
 
-<div class="task">
-  <TaskScreen
-    {title}
-    {steps}
-    {note}
-    {commitLabel}
-    canCommit={isSketch(task) ? task.drawn !== null : command !== null && (preview?.ok ?? false)}
-    {body}
-    {check}
-    now={nowRows.length > 0 ? now : undefined}
-    oncancel={() => ui.cancelTask()}
-    oncommit={commit}
-    holds={answer}
-    place={task.place}
-    guard={ui.guard}
-  />
-</div>
+<TaskScreen
+  {title}
+  {steps}
+  {note}
+  {commitLabel}
+  canCommit={isSketch(task) ? task.drawn !== null : command !== null && (preview?.ok ?? false)}
+  {body}
+  {check}
+  now={nowRows.length > 0 ? now : undefined}
+  oncancel={() => ui.cancelTask()}
+  oncommit={commit}
+  holds={answer}
+  place={task.place}
+  guard={ui.guard}
+/>
 
 <style>
-  .task {
-    display: contents;
-  }
   .part {
     padding-block: 4px;
   }

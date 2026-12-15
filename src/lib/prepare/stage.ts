@@ -1,5 +1,5 @@
 import { densityAlpha, densityGrid } from '$lib/data/media/mediaAlignment'
-import { toScreen, type Insets, type View } from '$lib/shared/camera/core'
+import { toScreen, toWorld, type Insets, type View } from '$lib/shared/camera/core'
 import { linearTicksFor, type PlotAreaTicks } from '$lib/plots/shared/ticks'
 import { FONT_PRIMARY } from '$lib/plots/shared/const'
 
@@ -16,21 +16,71 @@ const DENSITY_CELL_PX = 3
 /** Slate: reads on light and busy media alike. */
 export const DOT_RGB = [0x64, 0x74, 0x8b] as const
 
-/** Paints the media into its region, or white while it loads. */
+/** Resizes a canvas backing store to CSS size × DPR when needed, sets the DPR transform, and clears it. */
+export function prepareCanvas(
+  canvas: HTMLCanvasElement | null,
+  width: number,
+  height: number
+): { ctx: CanvasRenderingContext2D; dpr: number } | null {
+  if (!canvas || width <= 0 || height <= 0) return null
+  const dpr = window.devicePixelRatio || 1
+  const pw = Math.round(width * dpr)
+  const ph = Math.round(height * dpr)
+  if (canvas.width !== pw) canvas.width = pw
+  if (canvas.height !== ph) canvas.height = ph
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+  return { ctx, dpr }
+}
+
+/** Projects a world rectangle into screen px. */
+export function screenRect(view: View, region: { x: number; y: number; width: number; height: number }) {
+  const a = toScreen(view, region.x, region.y)
+  return { x: a.x, y: a.y, w: region.width * view.zoom, h: region.height * view.zoom }
+}
+
+/** Paints the media into its region, or a placeholder while it loads, with optional hairline border and task wash. */
 export function drawMedia(
   ctx: CanvasRenderingContext2D,
   view: View,
   region: { x: number; y: number; width: number; height: number },
-  element: CanvasImageSource | null
+  element: CanvasImageSource | null,
+  opts?: { placeholder?: string; border?: string; wash?: string }
 ) {
-  const a = toScreen(view, region.x, region.y)
-  const w = region.width * view.zoom
-  const h = region.height * view.zoom
-  if (element) ctx.drawImage(element, a.x, a.y, w, h)
+  const { x, y, w, h } = screenRect(view, region)
+  if (element) ctx.drawImage(element, x, y, w, h)
   else {
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(a.x, a.y, w, h)
+    ctx.fillStyle = opts?.placeholder ?? '#ffffff'
+    ctx.fillRect(x, y, w, h)
   }
+  if (opts?.border) {
+    ctx.strokeStyle = opts.border
+    ctx.lineWidth = 1
+    ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1)
+  }
+  if (opts?.wash) {
+    ctx.fillStyle = opts.wash
+    ctx.fillRect(x, y, w, h)
+  }
+}
+
+/** Pointer position relative to `el`'s top-left corner, in CSS px. */
+export function pointerLocal(el: Element | null, e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const r = el?.getBoundingClientRect()
+  return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 }
+}
+
+/** Pointer position projected into world coordinates. */
+export function pointerWorld(el: Element | null, view: View, e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const p = pointerLocal(el, e)
+  return toWorld(view, p.x, p.y)
+}
+
+/** Unit direction vectors for arrow-key nudging. */
+export const ARROW_NUDGE: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
 
 /** A canvas the density raster reuses between frames. */
@@ -38,71 +88,41 @@ export interface DotScratch {
   canvas: HTMLCanvasElement | null
 }
 
-/**
- * What colour each dot is painted: per point a slot, and per slot an RGBA
- * colour whose alpha (0 to 255) scales the dot's own opacity, so a slot can
- * recede.
- */
-export interface DotColours {
-  slots: Uint16Array
-  palette: Uint8ClampedArray
-}
-
 /** Opacity of a single dot at full strength. */
 const DOT_ALPHA = 0.5
-const PLAIN_PALETTE = Uint8ClampedArray.from([...DOT_RGB, 255])
 
 /**
- * Paints fixation points: one translucent dot each, or above a few thousand
- * a density raster (count per screen cell, painted as one image, its colour
- * the mix of the dots in it), so a large study draws as fast as a small one.
- * Without colours every dot is slate.
+ * Paints fixation points in slate: one translucent dot each, or above a few
+ * thousand a density raster (count per screen cell, painted as one image),
+ * so a large study draws as fast as a small one.
  */
 export function drawFixationDots(
   ctx: CanvasRenderingContext2D,
   points: Float64Array,
   view: View,
   dpr: number,
-  scratch: DotScratch,
-  colours: DotColours | null = null
+  scratch: DotScratch
 ) {
   const n = points.length / 2
   if (n === 0) return
-  const palette = colours?.palette ?? PLAIN_PALETTE
-  const slotOf = (i: number) => (colours ? colours.slots[i] : 0)
   if (n > DENSE_THRESHOLD) {
-    const pw = ctx.canvas.width
-    const ph = ctx.canvas.height
     const cell = Math.max(1, Math.round(DENSITY_CELL_PX * dpr))
-    const grid = densityGrid(points, view, pw, ph, dpr, cell)
-    // Per cell: strength-weighted red, green and blue, and the strength.
-    const mix = new Float32Array(grid.counts.length * 4)
-    for (let i = 0; i < n; i++) {
-      const k = grid.cellOf[i]
-      if (k < 0) continue
-      const o = slotOf(i) * 4
-      const a = palette[o + 3]
-      mix[k * 4] += palette[o] * a
-      mix[k * 4 + 1] += palette[o + 1] * a
-      mix[k * 4 + 2] += palette[o + 2] * a
-      mix[k * 4 + 3] += a
-    }
-    const small = scratch.canvas ?? document.createElement('canvas')
-    scratch.canvas = small
+    const grid = densityGrid(points, view, ctx.canvas.width, ctx.canvas.height, dpr, cell)
+    const small = (scratch.canvas ??= document.createElement('canvas'))
     small.width = grid.cols
     small.height = grid.rows
     const sctx = small.getContext('2d')
     if (!sctx) return
     const image = sctx.createImageData(grid.cols, grid.rows)
+    const [r, g, b] = DOT_RGB
     for (let k = 0; k < grid.counts.length; k++) {
       const count = grid.counts[k]
-      const strength = mix[k * 4 + 3]
-      if (count === 0 || strength === 0) continue
+      if (count === 0) continue
       const o = k * 4
-      image.data[o] = mix[o] / strength
-      image.data[o + 1] = mix[o + 1] / strength
-      image.data[o + 2] = mix[o + 2] / strength
-      image.data[o + 3] = Math.round(densityAlpha(count, grid.max) * (strength / count))
+      image.data[o] = r
+      image.data[o + 1] = g
+      image.data[o + 2] = b
+      image.data[o + 3] = Math.round(densityAlpha(count, grid.max) * 255)
     }
     sctx.putImageData(image, 0, 0)
     ctx.save()
@@ -113,28 +133,14 @@ export function drawFixationDots(
     return
   }
   const radius = n > 2000 ? 2 : 3
-  // Points grouped by slot, painted faintest slot first so strong dots stay on top.
-  const slotCount = palette.length / 4
-  const starts = new Uint32Array(slotCount + 1)
-  for (let i = 0; i < n; i++) starts[slotOf(i) + 1]++
-  for (let s = 0; s < slotCount; s++) starts[s + 1] += starts[s]
-  const filled = starts.slice(0, slotCount)
-  const order = new Uint32Array(n)
-  for (let i = 0; i < n; i++) order[filled[slotOf(i)]++] = i
-  const bySlot = Array.from({ length: slotCount }, (_, s) => s).sort((a, b) => palette[a * 4 + 3] - palette[b * 4 + 3])
-  for (const s of bySlot) {
-    const alpha = palette[s * 4 + 3]
-    if (alpha === 0 || starts[s] === starts[s + 1]) continue
-    ctx.beginPath()
-    for (let j = starts[s]; j < starts[s + 1]; j++) {
-      const i = order[j]
-      const p = toScreen(view, points[i * 2], points[i * 2 + 1])
-      ctx.moveTo(p.x + radius, p.y)
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
-    }
-    ctx.fillStyle = `rgba(${palette[s * 4]}, ${palette[s * 4 + 1]}, ${palette[s * 4 + 2]}, ${(DOT_ALPHA * alpha) / 255})`
-    ctx.fill()
+  ctx.beginPath()
+  for (let i = 0; i < n; i++) {
+    const p = toScreen(view, points[i * 2], points[i * 2 + 1])
+    ctx.moveTo(p.x + radius, p.y)
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
   }
+  ctx.fillStyle = `rgba(${DOT_RGB.join(', ')}, ${DOT_ALPHA})`
+  ctx.fill()
 }
 
 /** Share of the points inside a rectangle, 0 to 1; null without points. */

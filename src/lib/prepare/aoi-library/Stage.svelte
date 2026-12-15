@@ -2,48 +2,15 @@
   import { onDestroy, untrack } from 'svelte'
   import type { OutlineShape } from '$lib/data/types'
   import type { Track } from '$lib/data/hits/types'
-  import { holds, isShownAt, isStill, keyIndexAt, shapeAt, type TrackEdit } from '$lib/data/aois/outlines'
+  import { isShownAt, isStill, keyIndexAt, shapeAt, type TrackEdit } from '$lib/data/aois/outlines'
   import { CONFIRM_MS, reducedMotion } from '$lib/shared/motion'
   import { getLibraryUi } from './ui.svelte'
   import { FixationTable } from '$lib/data/library/fixationTable'
   import { canOutline, droppedCorner, isSketch } from './steps'
   import { BAND_HEIGHT, drawCanvasBand } from '$lib/plots/shared/placeholderContent'
   import { noGazeFileWords, noGazeStimulusWords, noPictureWords, REFUSE } from '$lib/data/library/words'
+  import * as P from './paint'
   import {
-    dotAlpha,
-    DOT_RADIUS,
-    FOCUS_FILL_ALPHA,
-    FOCUS_STROKE,
-    HANDLE,
-    HANDLE_BORDER,
-    HANDLE_FIRST,
-    haloStroke,
-    INK,
-    MUTED,
-    NOT_COUNTED_DASH,
-    OTHER_ALPHA_FOCUS,
-    OTHER_ALPHA_LIST,
-    OTHER_STROKE,
-    PATH_DOT,
-    PATH_STROKE,
-    PULSE_ALPHA,
-    PULSE_FROM,
-    PULSE_TO,
-    RING_RADIUS,
-    RING_STARTS,
-    RING_STOPS,
-    RING_STROKE,
-    STAGE,
-    PICTURE_EDGE,
-    TASK_WASH,
-    VIDEO_BLANK,
-    WHITE,
-    CROSSED,
-    HIDDEN_DOTS,
-    withAlpha,
-  } from './paint'
-  import {
-    frameCorners,
     fromCorners,
     handleCursor,
     handlesOf,
@@ -51,18 +18,25 @@
     moveCorner,
     resizeTo,
     rotateAngle,
-    rotateStem,
     snapAngle,
     turnTo,
     type Handle,
     type HandleMode,
     type HandlePlace,
   } from './geometry'
-  import { centreOf, containsPoint, cornerPoints, crossingEdges, translateShape, type Point } from '$lib/data/aois/shape'
-  import { turnCos, turnSin } from '$lib/data/hits/track'
-  import { PIXEL_ZOOM } from '../stage'
+  import {
+    drawCrossed,
+    drawHandles,
+    drawMotionPath,
+    drawSquareHandle,
+    keyCentres,
+    shapePath,
+    traceScreenPoints,
+  } from './stageDraw'
+  import { containsPoint, cornerPoints, translateShape, type Point } from '$lib/data/aois/shape'
+  import { drawMedia, PIXEL_ZOOM, pointerWorld, prepareCanvas } from '../stage'
   import { Camera } from '$lib/shared/camera/camera.svelte'
-  import { toScreen as screenOf, toWorld, type Insets } from '$lib/shared/camera/core'
+  import { toScreen as screenOf, type Insets } from '$lib/shared/camera/core'
 
   /**
    * The picture with its outlines and fixations, and the outline editor
@@ -196,7 +170,7 @@
   /** The colour a drawn outline will have: its AOI's, or the new AOI's. */
   const drawColor = $derived.by(() => {
     void ui.version
-    if (sketch?.kind === 'outline') return ui.aoiNamed(sketch.aoi)?.color ?? INK
+    if (sketch?.kind === 'outline') return ui.aoiNamed(sketch.aoi)?.color ?? P.INK
     return ui.data.newColor()
   })
 
@@ -219,11 +193,6 @@
 
   const toScreen = (p: Point): Point => screenOf(view, p.x, p.y)
 
-  function toMedium(event: PointerEvent): Point {
-    const rect = canvas?.getBoundingClientRect()
-    return toWorld(view, event.clientX - (rect?.left ?? 0), event.clientY - (rect?.top ?? 0))
-  }
-
   // ── Editing ───────────────────────────────────────────────────────────────
 
   /** The outline a gesture took at its press (AOI, stimulus, index): it commits there, whatever the screen shows by then. */
@@ -239,11 +208,15 @@
   let endGesture: (() => void) | null = null
   /** A press on empty picture, in screen px: released without moving, it is a click. */
   let emptyPress: { x: number; y: number } | null = null
-  onDestroy(() => endGesture?.())
+  function releaseGesture() {
+    endGesture?.()
+    endGesture = null
+  }
+  onDestroy(releaseGesture)
 
   /** A drag starts: a gesture until its release, which Esc cancels (the outline stays as it was). */
   function startDrag(d: Drag) {
-    endGesture?.()
+    releaseGesture()
     drag = d
     endGesture = ui.grab(() => (drag = null))
   }
@@ -252,8 +225,7 @@
   function stopDrag(): Drag | null {
     const d = drag
     drag = null
-    endGesture?.()
-    endGesture = null
+    releaseGesture()
     return d
   }
 
@@ -346,10 +318,6 @@
     return out
   }
 
-  function partAt(p: Point, aoi: string): number {
-    return partsAt(p, aoi)[0] ?? -1
-  }
-
   /** Where the last click (a press without a drag) on an outline landed: a second one there goes to the next outline down. */
   let lastClick: Point | null = null
 
@@ -371,7 +339,10 @@
 
   /** The AOI whose outline is under the point, topmost first. */
   function aoiAt(p: Point): string | null {
-    for (const aoi of [...ui.items].reverse()) if (partAt(p, aoi.name) >= 0) return aoi.name
+    for (let i = ui.items.length - 1; i >= 0; i--) {
+      const name = ui.items[i].name
+      if (partsAt(p, name).length > 0) return name
+    }
     return null
   }
 
@@ -391,7 +362,7 @@
     emptyPress = null
     endNudge()
     if (camera.pinching || event.button !== 0 || scope === null || media === null) return
-    const p = toMedium(event)
+    const p = pointerWorld(canvas, view, event)
     const tool = drawing
     if (tool === 'polygon') {
       if (!sketch) return
@@ -412,8 +383,7 @@
     // A keyframe dot on the motion path: a click takes the playhead there (selecting that keyframe). On the outline itself a drag still moves it.
     const dot = keyDotAt(p)
     const under = editable ? pressedPart(p) : -1
-    const onOutline = under >= 0
-    if (dot !== null && !onOutline) {
+    if (dot !== null && under < 0) {
       ui.player.seek(dot)
       return
     }
@@ -437,13 +407,12 @@
       startDrag({ mode: 'handle', aoi: focus, stimulus: scope, part: selected, handle: handle.handle, grip: handle.at, start: p, moved: false, from: selectedShape, shape: selectedShape, angle: selectedShape.angle, below })
       return
     }
-    const index = onOutline ? under : -1
-    if (index >= 0 && focus) {
-      const shape = shown(focusParts[index], index, focus)
+    if (under >= 0 && focus) {
+      const shape = shown(focusParts[under], under, focus)
       if (!shape) return
       ui.player.pause()
       canvas?.setPointerCapture(event.pointerId)
-      startDrag({ mode: 'move', aoi: focus, stimulus: scope, part: index, start: p, from: shape, shape, moved: false, seekTo: dot })
+      startDrag({ mode: 'move', aoi: focus, stimulus: scope, part: under, start: p, from: shape, shape, moved: false, seekTo: dot })
       return
     }
     // A press on empty picture pans; released without moving it is a click, which leaves the outline page and drops the handles (in up).
@@ -453,26 +422,28 @@
 
   function move(event: PointerEvent) {
     if (camera.pinching || camera.panning) return
-    const p = toMedium(event)
+    const p = pointerWorld(canvas, view, event)
     pointer = p
     const d = drag
     if (!d) return
-    if (d.mode === 'draw') drag = { ...d, now: p }
-    else if (d.mode === 'move') {
-      const moved = d.moved || Math.hypot(p.x - d.start.x, p.y - d.start.y) * view.zoom >= CLICK_SLOP
-      drag = { ...d, moved, shape: translateShape(d.from, p.x - d.start.x, p.y - d.start.y) }
-    } else {
-      const moved = d.moved || Math.hypot(p.x - d.start.x, p.y - d.start.y) * view.zoom >= CLICK_SLOP
-      if (!moved) return
-      const to = target(d, p)
-      const h = d.handle
-      if (h.kind === 'rotate') {
-        // The turn adds up across the drag (past half a turn too); it lands on 15 degree steps unless Shift is held.
-        const angle = rotateAngle(d.from, to, d.angle, d.below)
-        drag = { ...d, moved, angle, shape: turnTo(d.from, snapAngle(angle, event.shiftKey)) }
-      } else if (h.kind === 'edge') drag = { ...d, moved, shape: resizeTo(d.from, h.sx, h.sy, to, event.shiftKey) }
-      else drag = { ...d, moved, shape: moveCorner(d.from, h, to) }
+    if (d.mode === 'draw') {
+      drag = { ...d, now: p }
+      return
     }
+    const moved = d.moved || Math.hypot(p.x - d.start.x, p.y - d.start.y) * view.zoom >= CLICK_SLOP
+    if (d.mode === 'move') {
+      drag = { ...d, moved, shape: translateShape(d.from, p.x - d.start.x, p.y - d.start.y) }
+      return
+    }
+    if (!moved) return
+    const to = target(d, p)
+    const h = d.handle
+    if (h.kind === 'rotate') {
+      // The turn adds up across the drag (past half a turn too); it lands on 15 degree steps unless Shift is held.
+      const angle = rotateAngle(d.from, to, d.angle, d.below)
+      drag = { ...d, moved, angle, shape: turnTo(d.from, snapAngle(angle, event.shiftKey)) }
+    } else if (h.kind === 'edge') drag = { ...d, moved, shape: resizeTo(d.from, h.sx, h.sy, to, event.shiftKey) }
+    else drag = { ...d, moved, shape: moveCorner(d.from, h, to) }
   }
 
   function up(event: PointerEvent) {
@@ -511,13 +482,20 @@
     stopDrag()
   }
 
-  /** The selected corner of the selected outline, when its corners show. */
-  function selectedCorner(): { index: number; corner: number; shape: OutlineShape } | null {
-    const i = ui.selected
+  /** The selected polygon and its index when its corners show. */
+  function cornersContext(): { aoi: string; index: number; shape: Extract<OutlineShape, { kind: 'polygon' }> } | null {
+    const index = ui.selected
     const shape = selectedShape
-    if (i === null || !shape || !focus || shape.kind !== 'polygon' || !ui.cornersOn(focus, i)) return null
-    const corner = ui.cornerOf(focus, i)
-    return corner === null ? null : { index: i, corner, shape }
+    if (index === null || !shape || !focus || shape.kind !== 'polygon' || !ui.cornersOn(focus, index)) return null
+    return { aoi: focus, index, shape }
+  }
+
+  /** The selected corner of the selected outline, when its corners show. */
+  function selectedCorner(): { index: number; corner: number; shape: Extract<OutlineShape, { kind: 'polygon' }> } | null {
+    const ctx = cornersContext()
+    if (!ctx) return null
+    const corner = ui.cornerOf(ctx.aoi, ctx.index)
+    return corner === null ? null : { index: ctx.index, corner, shape: ctx.shape }
   }
 
   /** What the live region says about the selected corner. */
@@ -531,18 +509,17 @@
 
   /** Tab in corners mode: the next (or previous) corner is selected. False past the last one, so Tab leaves the picture. */
   export function stepCorner(by: 1 | -1): boolean {
-    const i = ui.selected
-    const shape = selectedShape
-    if (i === null || !shape || !focus || shape.kind !== 'polygon' || !ui.cornersOn(focus, i)) return false
-    const n = shape.points.length / 2
-    const now = ui.cornerOf(focus, i)
+    const ctx = cornersContext()
+    if (!ctx) return false
+    const n = ctx.shape.points.length / 2
+    const now = ui.cornerOf(ctx.aoi, ctx.index)
     const next = now === null ? (by > 0 ? 0 : n - 1) : now + by
     if (next < 0 || next >= n) {
-      ui.selectCorner(focus, i, null)
+      ui.selectCorner(ctx.aoi, ctx.index, null)
       return false
     }
-    ui.selectCorner(focus, i, next)
-    sayCorner(shape, next)
+    ui.selectCorner(ctx.aoi, ctx.index, next)
+    sayCorner(ctx.shape, next)
     return true
   }
 
@@ -592,9 +569,7 @@
   }
 
   /** Whether arrows move a corner: a corner is selected in corners mode. */
-  export function cornerSelected(): boolean {
-    return selectedCorner() !== null
-  }
+  export function cornerSelected(): boolean { return selectedCorner() !== null }
 
   /** Arrow keys: the selected corner, or else the selected outline, moves by (dx, dy) medium pixels in the preview. True when it moved. */
   export function nudge(dx: number, dy: number): boolean {
@@ -618,8 +593,7 @@
     const n = nudging
     if (n === null) return
     nudging = null
-    endGesture?.()
-    endGesture = null
+    releaseGesture()
     if (n.stimulus === scope && (n.dx !== 0 || n.dy !== 0)) ui.reshape(n.aoi, n.part, nudged(n.from, n.corner, n.dx, n.dy))
   }
 
@@ -658,186 +632,10 @@
 
   // ── Drawing ───────────────────────────────────────────────────────────────
 
-  /**
-   * The one handle look: an 8 px square with an ink border, over its halo;
-   * ink-filled on a keyframe, white between keyframes. On the frame: its
-   * thin outline, eight squares and a round rotate handle on a stem above.
-   * On a polygon's corners: a square per corner and a small white dot in
-   * the middle of each edge, where a corner can be added.
-   */
-  function handles(ctx: CanvasRenderingContext2D, index: number, shape: OutlineShape, keyed: boolean) {
-    const mode = modeFor(index, shape)
-    const place = placeFor(shape)
-    const list = handlesOf(shape, mode, place)
-    const selectedAt = focus !== null && mode === 'corners' ? ui.cornerOf(focus, index) : null
-    // The frame's thin line shows where it is not the outline itself (a box is its own frame; corners mode shows the corners).
-    if (mode === 'frame' && shape.kind !== 'box') {
-      ctx.beginPath()
-      frameCorners(shape).forEach((p, i) => {
-        const q = toScreen(p)
-        if (i === 0) ctx.moveTo(q.x, q.y)
-        else ctx.lineTo(q.x, q.y)
-      })
-      ctx.closePath()
-      haloStroke(ctx, INK, 1)
-    }
-    for (const h of list) {
-      const q = toScreen(h.at)
-      ctx.beginPath()
-      if (h.handle.kind === 'insert') {
-        ctx.arc(q.x, q.y, HANDLE / 2 - 1, 0, Math.PI * 2)
-        ctx.fillStyle = WHITE
-      } else if (h.handle.kind === 'rotate') {
-        const stem = toScreen(rotateStem(shape, place.below))
-        ctx.moveTo(stem.x, stem.y)
-        ctx.lineTo(q.x, q.y)
-        haloStroke(ctx, INK, 1)
-        ctx.beginPath()
-        ctx.arc(q.x, q.y, HANDLE / 2 + 1, 0, Math.PI * 2)
-        ctx.fillStyle = keyed ? INK : WHITE
-      } else {
-        ctx.rect(q.x - HANDLE / 2, q.y - HANDLE / 2, HANDLE, HANDLE)
-        ctx.fillStyle = keyed ? INK : WHITE
-      }
-      ctx.fill()
-      haloStroke(ctx, INK, HANDLE_BORDER)
-      // The selected corner: a ring round its square.
-      if (h.handle.kind === 'corner' && h.handle.index === selectedAt) {
-        ctx.beginPath()
-        ctx.rect(q.x - HANDLE / 2 - 3, q.y - HANDLE / 2 - 3, HANDLE + 6, HANDLE + 6)
-        haloStroke(ctx, INK, HANDLE_BORDER)
-      }
-    }
-  }
-
-  /** The edges of a polygon that cross another, red over the outline: it counts the overlap of its loops as outside. */
-  function crossed(ctx: CanvasRenderingContext2D, shape: OutlineShape) {
-    if (shape.kind !== 'polygon') return
-    const edges = crossingEdges(shape.points)
-    if (edges.length === 0) return
-    const p = cornerPoints(shape)
-    const n = p.length / 2
-    ctx.beginPath()
-    for (const i of edges) {
-      const a = toScreen({ x: p[2 * i], y: p[2 * i + 1] })
-      const j = (i + 1) % n
-      const b = toScreen({ x: p[2 * j], y: p[2 * j + 1] })
-      ctx.moveTo(a.x, a.y)
-      ctx.lineTo(b.x, b.y)
-    }
-    haloStroke(ctx, CROSSED, FOCUS_STROKE)
-  }
-
-  /** Each key's centre (the middle of its frame) as x, y pairs, read from the outline's geometry. */
-  function keyCentres(part: Track): Float32Array {
-    const n = part.keyTimeUs.length
-    const out = new Float32Array(n * 2)
-    const g = part.geometry
-    for (let k = 0; k < n; k++) {
-      const a = part.keyOffsets[k]
-      let u0 = Infinity
-      let u1 = -Infinity
-      let v0 = Infinity
-      let v1 = -Infinity
-      for (let i = a + 1; i + 1 < part.keyOffsets[k + 1]; i += 2) {
-        u0 = Math.min(u0, g[i])
-        u1 = Math.max(u1, g[i])
-        v0 = Math.min(v0, g[i + 1])
-        v1 = Math.max(v1, g[i + 1])
-      }
-      const c = turnCos(g[a])
-      const s = turnSin(g[a])
-      const mu = (u0 + u1) / 2
-      const mv = (v0 + v1) / 2
-      out[k * 2] = mu * c - mv * s
-      out[k * 2 + 1] = mu * s + mv * c
-    }
-    return out
-  }
-
-  /**
-   * The motion path: the keys' centres joined in time order, a dot per key
-   * (squares hold), the one at the playhead filled. However dense the keys,
-   * one line and two batched dot paths: a dot closer than its own size to
-   * the last one drawn is left out, the playhead's never.
-   */
-  function drawPath(ctx: CanvasRenderingContext2D, part: Track, at: Float32Array) {
-    const times = part.keyTimeUs
-    const n = times.length
-    if (n === 0 || (n === 1 && Math.abs(times[0] - timeUs) <= 1)) return
-    const p0 = toScreen({ x: at[0], y: at[1] })
-    ctx.beginPath()
-    ctx.moveTo(p0.x, p0.y)
-    for (let k = 1; k < n; k++) {
-      const q = toScreen({ x: at[k * 2], y: at[k * 2 + 1] })
-      ctx.lineTo(q.x, q.y)
-    }
-    haloStroke(ctx, INK, PATH_STROKE)
-    const here = keyIndexAt(part, timeUs)
-    // Round dots, then square ones: each kind one path, filled and stroked once.
-    for (const square of [false, true]) {
-      ctx.beginPath()
-      let lastX = -Infinity
-      let lastY = -Infinity
-      for (let k = 0; k < n; k++) {
-        if (k === here || holds(part, k) !== square) continue
-        const q = toScreen({ x: at[k * 2], y: at[k * 2 + 1] })
-        if (Math.hypot(q.x - lastX, q.y - lastY) < PATH_DOT * 2) continue
-        lastX = q.x
-        lastY = q.y
-        if (square) ctx.rect(q.x - PATH_DOT, q.y - PATH_DOT, PATH_DOT * 2, PATH_DOT * 2)
-        else {
-          ctx.moveTo(q.x + PATH_DOT, q.y)
-          ctx.arc(q.x, q.y, PATH_DOT, 0, Math.PI * 2)
-        }
-      }
-      ctx.fillStyle = WHITE
-      ctx.fill()
-      haloStroke(ctx, INK, HANDLE_BORDER)
-    }
-    if (here >= 0) {
-      const q = toScreen({ x: at[here * 2], y: at[here * 2 + 1] })
-      ctx.beginPath()
-      if (holds(part, here)) ctx.rect(q.x - PATH_DOT, q.y - PATH_DOT, PATH_DOT * 2, PATH_DOT * 2)
-      else ctx.arc(q.x, q.y, PATH_DOT, 0, Math.PI * 2)
-      ctx.fillStyle = INK
-      ctx.fill()
-      haloStroke(ctx, INK, HANDLE_BORDER)
-    }
-  }
-
-  function path(ctx: CanvasRenderingContext2D, shape: OutlineShape) {
-    ctx.beginPath()
-    if (shape.kind !== 'ellipse') {
-      const pts = cornerPoints(shape)
-      for (let i = 0; i < pts.length; i += 2) {
-        const q = toScreen({ x: pts[i], y: pts[i + 1] })
-        if (i === 0) ctx.moveTo(q.x, q.y)
-        else ctx.lineTo(q.x, q.y)
-      }
-      ctx.closePath()
-      return
-    }
-    const c = toScreen(centreOf(shape))
-    const w = (shape.u1 - shape.u0) * view.zoom
-    const h = (shape.v1 - shape.v0) * view.zoom
-    ctx.save()
-    ctx.translate(c.x, c.y)
-    ctx.rotate(shape.angle)
-    ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
-    ctx.restore()
-  }
-
   $effect(() => {
-    const el = canvas
-    if (!el || width <= 0 || height <= 0) return
-    const dpr = window.devicePixelRatio || 1
-    el.width = Math.round(width * dpr)
-    el.height = Math.round(height * dpr)
-    const ctx = el.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.clearRect(0, 0, width, height)
+    const surface = prepareCanvas(canvas, width, height)
+    if (!surface) return
+    const { ctx } = surface
     const { x: ox, y: oy, zoom: scale } = view
     const inTask = ui.task !== null
     const bucket = ui.screen?.kind === 'bucket' ? ui.screen.bucket : null
@@ -847,18 +645,11 @@
     if (media) {
       // Reading the player's picture subscribes: each presented frame repaints.
       const picture = ui.isVideo ? ui.player.picture : image
-      if (picture) ctx.drawImage(picture, ox, oy, mw * scale, mh * scale)
-      else {
-        ctx.fillStyle = media.kind === 'video' ? VIDEO_BLANK : STAGE
-        ctx.fillRect(ox, oy, mw * scale, mh * scale)
-      }
-      ctx.strokeStyle = PICTURE_EDGE
-      ctx.lineWidth = 1
-      ctx.strokeRect(ox - 0.5, oy - 0.5, mw * scale + 1, mh * scale + 1)
-      if (inTask) {
-        ctx.fillStyle = TASK_WASH
-        ctx.fillRect(ox, oy, mw * scale, mh * scale)
-      }
+      drawMedia(ctx, view, { x: 0, y: 0, width: mw, height: mh }, picture, {
+        placeholder: media.kind === 'video' ? P.VIDEO_BLANK : P.STAGE,
+        border: P.PICTURE_EDGE,
+        wash: inTask ? P.TASK_WASH : undefined,
+      })
     }
 
     // Fixations, coloured by the AOI they count in.
@@ -875,18 +666,18 @@
       if (inTask) belongs = focusIndex >= 0 && counts === focusIndex
       else if (bucket !== null) belongs = bucket === 'no-aoi' ? counts === -1 : bucket === 'outside' ? counts === -2 : false
       else if (aoiPage) belongs = counts === focusIndex
-      ctx.globalAlpha = dotAlpha(belongs)
+      ctx.globalAlpha = P.dotAlpha(belongs)
       if (counts === -2) {
         ctx.beginPath()
-        ctx.arc(qx, qy, DOT_RADIUS, 0, Math.PI * 2)
-        haloStroke(ctx, MUTED, 1.5)
+        ctx.arc(qx, qy, P.DOT_RADIUS, 0, Math.PI * 2)
+        P.haloStroke(ctx, P.MUTED, 1.5)
         continue
       }
-      ctx.fillStyle = counts >= 0 ? (fills[counts] ?? noAoiFill) : MUTED
+      ctx.fillStyle = counts >= 0 ? (fills[counts] ?? noAoiFill) : P.MUTED
       ctx.beginPath()
-      ctx.arc(qx, qy, DOT_RADIUS, 0, Math.PI * 2)
+      ctx.arc(qx, qy, P.DOT_RADIUS, 0, Math.PI * 2)
       ctx.fill()
-      ctx.strokeStyle = WHITE
+      ctx.strokeStyle = P.WHITE
       ctx.lineWidth = 1
       ctx.stroke()
     }
@@ -905,26 +696,26 @@
         // The focus AOI's outline hidden at the playhead: dotted, no fill, taking no edits (other AOIs' hidden ones are not drawn).
         if (!shape) {
           if (!isFocus || !ui.isVideo) return
-          path(ctx, shapeAt(part, timeUs))
+          shapePath(ctx, view, shapeAt(part, timeUs))
           ctx.globalAlpha = 1
-          haloStroke(ctx, colorFor(aoi.name, aoi.color), OTHER_STROKE, HIDDEN_DOTS)
+          P.haloStroke(ctx, colorFor(aoi.name, aoi.color), P.OTHER_STROKE, P.HIDDEN_DOTS)
           return
         }
         const c = colorFor(aoi.name, aoi.color)
-        path(ctx, shape)
+        shapePath(ctx, view, shape)
         // The outline a redraw replaces: faint, no fill, so the new one drawn over it reads apart.
         if (isFocus && index === replaced) {
-          ctx.globalAlpha = OTHER_ALPHA_FOCUS
-          haloStroke(ctx, c, OTHER_STROKE)
+          ctx.globalAlpha = P.OTHER_ALPHA_FOCUS
+          P.haloStroke(ctx, c, P.OTHER_STROKE)
         } else if (isFocus) {
           ctx.globalAlpha = 1
-          ctx.fillStyle = withAlpha(c, FOCUS_FILL_ALPHA)
+          ctx.fillStyle = P.withAlpha(c, P.FOCUS_FILL_ALPHA)
           ctx.fill()
-          haloStroke(ctx, c, FOCUS_STROKE, aoi.countBy === 'outline' ? [] : NOT_COUNTED_DASH)
-          crossed(ctx, shape)
+          P.haloStroke(ctx, c, P.FOCUS_STROKE, aoi.countBy === 'outline' ? [] : P.NOT_COUNTED_DASH)
+          drawCrossed(ctx, view, shape)
         } else {
-          ctx.globalAlpha = anyFocus ? OTHER_ALPHA_FOCUS : OTHER_ALPHA_LIST
-          haloStroke(ctx, c, OTHER_STROKE)
+          ctx.globalAlpha = anyFocus ? P.OTHER_ALPHA_FOCUS : P.OTHER_ALPHA_LIST
+          P.haloStroke(ctx, c, P.OTHER_STROKE)
         }
       })
     }
@@ -933,24 +724,28 @@
     // The pulse on what was just committed.
     if (pulse > 0) {
       const c = ui.confirm
-      const color = ui.items.find(a => a.name === c?.aoi)?.color ?? INK
+      const color = ui.items.find(a => a.name === c?.aoi)?.color ?? P.INK
       for (const { shape } of confirmed) {
-        ctx.globalAlpha = PULSE_ALPHA * pulse
-        path(ctx, shape)
+        ctx.globalAlpha = P.PULSE_ALPHA * pulse
+        shapePath(ctx, view, shape)
         ctx.strokeStyle = color
-        ctx.lineWidth = PULSE_FROM + (PULSE_TO - PULSE_FROM) * (1 - pulse)
+        ctx.lineWidth = P.PULSE_FROM + (P.PULSE_TO - P.PULSE_FROM) * (1 - pulse)
         ctx.stroke()
       }
       ctx.globalAlpha = 1
     }
 
     // The motion path of the moving outline: its keyframes' centres joined in time order, dots for keys (squares hold), the one at the playhead filled.
-    if (movingPart && pathCentres) drawPath(ctx, movingPart, pathCentres)
+    if (movingPart && pathCentres) drawMotionPath(ctx, view, movingPart, pathCentres, timeUs)
 
     // Handles on the selected outline: the one handle look.
     const sel = selectedShape
     const selPart = ui.selected === null ? null : (focusParts[ui.selected] ?? null)
-    if (sel && (!drag || drag.mode === 'handle') && ui.selected !== null) handles(ctx, ui.selected, sel, !ui.isVideo || onKey(selPart))
+    if (sel && (!drag || drag.mode === 'handle') && ui.selected !== null) {
+      const mode = modeFor(ui.selected, sel)
+      const selectedAt = focus !== null && mode === 'corners' ? ui.cornerOf(focus, ui.selected) : null
+      drawHandles(ctx, view, sel, mode, placeFor(sel), !ui.isVideo || onKey(selPart), selectedAt)
+    }
 
     // Rings on the fixations a change moves: ink starts counting for the focus AOI, darkgrey stops. The Check's rings sentence explains them.
     const rings = ui.rings
@@ -961,38 +756,24 @@
         const isGained = gained.has(row)
         if (!isGained && !lost.has(row)) continue
         ctx.beginPath()
-        ctx.arc(dotX[i] * scale + ox, dotY[i] * scale + oy, RING_RADIUS, 0, Math.PI * 2)
-        haloStroke(ctx, isGained ? RING_STARTS : RING_STOPS, RING_STROKE)
+        ctx.arc(dotX[i] * scale + ox, dotY[i] * scale + oy, P.RING_RADIUS, 0, Math.PI * 2)
+        P.haloStroke(ctx, isGained ? P.RING_STARTS : P.RING_STOPS, P.RING_STROKE)
       }
     }
 
     // The outline being drawn, before its release commits it.
     if (drag?.mode === 'draw') {
-      path(ctx, fromCorners(drag.kind, drag.start, drag.now))
-      ctx.fillStyle = withAlpha(drawColor, FOCUS_FILL_ALPHA)
+      shapePath(ctx, view, fromCorners(drag.kind, drag.start, drag.now))
+      ctx.fillStyle = P.withAlpha(drawColor, P.FOCUS_FILL_ALPHA)
       ctx.fill()
-      haloStroke(ctx, drawColor, FOCUS_STROKE)
+      P.haloStroke(ctx, drawColor, P.FOCUS_STROKE)
     }
     if (polygon.length > 0) {
-      ctx.beginPath()
-      polygon.forEach((p, i) => {
-        const q = toScreen(p)
-        if (i === 0) ctx.moveTo(q.x, q.y)
-        else ctx.lineTo(q.x, q.y)
-      })
-      if (pointer) {
-        const q = toScreen(pointer)
-        ctx.lineTo(q.x, q.y)
-      }
-      haloStroke(ctx, drawColor, FOCUS_STROKE)
+      traceScreenPoints(ctx, view, pointer ? [...polygon, pointer] : polygon)
+      P.haloStroke(ctx, drawColor, P.FOCUS_STROKE)
       for (const [i, p] of polygon.entries()) {
         const q = toScreen(p)
-        const size = i === 0 ? HANDLE_FIRST : HANDLE
-        ctx.beginPath()
-        ctx.rect(q.x - size / 2, q.y - size / 2, size, size)
-        ctx.fillStyle = WHITE
-        ctx.fill()
-        haloStroke(ctx, INK, HANDLE_BORDER)
+        drawSquareHandle(ctx, q.x, q.y, i === 0 ? P.HANDLE_FIRST : P.HANDLE, P.WHITE)
       }
     }
 

@@ -215,8 +215,13 @@
    */
   let zoom = $state.raw<{ startUs: number; spanUs: number; moves: number; durationUs: number } | null>(null)
   /** The closest zoom: a second, or twenty frames when they are longer. */
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+  const pxToUs = (px: number, spanUs = view.spanUs) => (px / trackWidth) * spanUs
+  const relX = (event: { clientX: number }, el: HTMLElement) => event.clientX - el.getBoundingClientRect().left
+  const arrowDir = (e: KeyboardEvent): -1 | 0 | 1 => (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0)
+
   const minSpanUs = $derived(Math.min(durationUs, Math.max(1_000_000, 20 * frameUs)))
-  const clampStart = (startUs: number, spanUs: number) => Math.max(0, Math.min(durationUs - spanUs, startUs))
+  const clampStart = (startUs: number, spanUs: number) => clamp(startUs, 0, durationUs - spanUs)
   const view = $derived.by(() => {
     const z = zoom
     if (z === null || z.durationUs !== durationUs) return { startUs: 0, spanUs: durationUs }
@@ -228,15 +233,15 @@
   const zoomed = $derived(view.spanUs < durationUs)
 
   function setView(startUs: number, spanUs: number) {
-    const span = Math.max(minSpanUs, Math.min(durationUs, spanUs))
+    const span = clamp(spanUs, minSpanUs, durationUs)
     zoom = span >= durationUs ? null : { startUs: clampStart(startUs, span), spanUs: span, moves: player.moves, durationUs }
   }
 
   /** Zooms by `factor` (over 1: out) keeping the time under `x` where it is. */
   function zoomAt(x: number, factor: number) {
     const at = usOf(x)
-    const span = Math.max(minSpanUs, Math.min(durationUs, view.spanUs * factor))
-    setView(at - (x / trackWidth) * span, span)
+    const span = clamp(view.spanUs * factor, minSpanUs, durationUs)
+    setView(at - pxToUs(x, span), span)
   }
 
   /** The next stretch in, or out (null: the whole video), centred on the playhead. */
@@ -258,9 +263,9 @@
   }
 
   const xOf = (us: number) => ((Math.min(us, durationUs) - view.startUs) / view.spanUs) * trackWidth
-  const usOf = (x: number) => view.startUs + (x / trackWidth) * view.spanUs
+  const usOf = (x: number) => view.startUs + pxToUs(x)
   /** A time's place on the track, held to its ends: bars and spans reaching past the view stop at its edge. */
-  const xIn = (us: number) => Math.max(0, Math.min(trackWidth, xOf(us)))
+  const xIn = (us: number) => clamp(xOf(us), 0, trackWidth)
   /** Whether a mark at `us` lands on the track (a diamond or handle on an edge, half shown, counts). */
   /** A lane's margin each side of the track, in px: a diamond on the edge stays inside the lane, and a span running past the view continues into it. */
   const LANE_MARGIN = 8
@@ -297,19 +302,18 @@
   /** Over the lanes: Ctrl or Cmd with the wheel (a trackpad pinch) zooms at the pointer; a sideways scroll pans. An up-and-down scroll stays the page's. */
   const wheelZoom: Attachment<HTMLElement> = el => {
     const onWheel = (event: WheelEvent) => {
+      if (!rulerEl) return
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? trackWidth : 1
-      const rect = rulerEl?.getBoundingClientRect()
-      if (!rect) return
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault()
-        const dy = Math.max(-100, Math.min(100, event.deltaY * unit))
-        zoomAt(Math.max(0, Math.min(trackWidth, event.clientX - rect.left)), Math.exp(dy * 0.005))
+        const dy = clamp(event.deltaY * unit, -100, 100)
+        zoomAt(clamp(relX(event, rulerEl), 0, trackWidth), Math.exp(dy * 0.005))
         return
       }
       const dx = (event.deltaX || (event.shiftKey ? event.deltaY : 0)) * unit
       if (dx === 0 || !zoomed) return
       event.preventDefault()
-      setView(view.startUs + (dx / trackWidth) * view.spanUs, view.spanUs)
+      setView(view.startUs + pxToUs(dx), view.spanUs)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -320,38 +324,35 @@
   let rulerEl = $state<HTMLElement | null>(null)
   /** A time's place on the overview: the whole video across the track's width. */
   const ox = (us: number) => (Math.min(us, durationUs) / durationUs) * trackWidth
-  let pan = $state.raw<{ mode: 'move' | 'start' | 'end'; x: number; startUs: number; endUs: number } | null>(null)
 
   /** On the window: drag it. On an end: resize it. Elsewhere: the window centres there, then drags. */
   function overviewDown(event: PointerEvent) {
-    if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const target = event.target instanceof HTMLElement ? event.target.dataset.edge : undefined
-    const mode = target === 'start' || target === 'end' || target === 'move' ? target : null
-    if (mode === null) {
-      const rect = event.currentTarget.getBoundingClientRect()
-      setView(((event.clientX - rect.left - LANE_MARGIN) / trackWidth) * durationUs - view.spanUs / 2, view.spanUs)
-    }
-    pan = { mode: mode ?? 'move', x: event.clientX, startUs: view.startUs, endUs: viewEndUs }
-  }
-
-  function overviewMove(event: PointerEvent) {
-    const d = pan
-    if (!d) return
-    const by = ((event.clientX - d.x) / trackWidth) * durationUs
-    if (d.mode === 'move') setView(d.startUs + by, d.endUs - d.startUs)
-    else if (d.mode === 'start') {
-      const start = Math.max(0, Math.min(d.endUs - minSpanUs, d.startUs + by))
-      setView(start, d.endUs - start)
-    } else {
-      const end = Math.min(durationUs, Math.max(d.startUs + minSpanUs, d.endUs + by))
-      setView(d.startUs, end - d.startUs)
-    }
+    const edge = event.target instanceof HTMLElement ? event.target.dataset.edge : undefined
+    const mode = edge === 'start' || edge === 'end' || edge === 'move' ? edge : null
+    const startX = event.clientX
+    let startUs = 0
+    let endUs = 0
+    const el = startDrag(event, e => {
+      const by = pxToUs(e.clientX - startX, durationUs)
+      if ((mode ?? 'move') === 'move') setView(startUs + by, endUs - startUs)
+      else if (mode === 'start') {
+        const start = clamp(startUs + by, 0, endUs - minSpanUs)
+        setView(start, endUs - start)
+      } else {
+        const end = clamp(endUs + by, startUs + minSpanUs, durationUs)
+        setView(startUs, end - startUs)
+      }
+    })
+    if (!el) return
+    if (mode === null) setView(pxToUs(relX(event, el) - LANE_MARGIN, durationUs) - view.spanUs / 2, view.spanUs)
+    startUs = view.startUs
+    endUs = viewEndUs
   }
 
   /** On the window: arrows pan by a tenth of it, plus and minus are Zoom in and Zoom out. */
   function overviewKey(event: KeyboardEvent) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') setView(view.startUs + (event.key === 'ArrowLeft' ? -0.1 : 0.1) * view.spanUs, view.spanUs)
+    const dir = arrowDir(event)
+    if (dir) setView(view.startUs + dir * 0.1 * view.spanUs, view.spanUs)
     else if (event.key === '+' || event.key === '=') zoomIn()
     else if (event.key === '-') zoomOut()
     else return
@@ -387,52 +388,64 @@
 
   /** The frame under the pointer; within {@link SNAP_PX} of a keyframe or a span end, that one (not with Shift). */
   function trackTime(event: PointerEvent, el: HTMLElement): number {
-    const us = usOf(event.clientX - el.getBoundingClientRect().left)
-    const near = event.shiftKey ? null : snapNear(us, (SNAP_PX / trackWidth) * view.spanUs)
+    const us = usOf(relX(event, el))
+    const near = event.shiftKey ? null : snapNear(us, pxToUs(SNAP_PX))
     return snap(near ?? us)
   }
 
   // ── Gestures: a scrub, a keyframe drag and a trim hold Undo and Redo off until released; Esc cancels one ──
 
-  let endGesture: (() => void) | null = null
-  onDestroy(() => endGesture?.())
+  let endDrag: (() => void) | null = null
+  onDestroy(() => endDrag?.())
 
-  /** A gesture starts; `cancel` is what Esc does to it (reverts its preview). */
-  function grab(cancel: () => void) {
-    endGesture?.()
-    endGesture = ui.grab(cancel)
-  }
-
-  function letGo() {
-    endGesture?.()
-    endGesture = null
+  function startDrag(
+    event: PointerEvent,
+    onMove: (e: PointerEvent) => void,
+    opts: { stop?: boolean; anyButton?: boolean; grab?: boolean; onEnd?: () => void; onCancel?: () => void } = {},
+  ): HTMLElement | null {
+    if ((!opts.anyButton && event.button !== 0) || !(event.currentTarget instanceof HTMLElement)) return null
+    if (opts.stop) event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    endDrag?.()
+    const id = event.pointerId
+    let release: (() => void) | null = null
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      endDrag = null
+      const r = release
+      release = null
+      r?.()
+    }
+    const move = (e: PointerEvent) => { if (e.pointerId === id) onMove(e) }
+    const up = (e: PointerEvent) => { if (e.pointerId === id) { cleanup(); opts.onEnd?.() } }
+    const cancel = (e?: PointerEvent) => { if (!e || e.pointerId === id) { cleanup(); opts.onCancel?.() } }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    if (opts.grab) release = ui.grab(() => cancel())
+    endDrag = cleanup
+    return event.currentTarget
   }
 
   let scrubbing = $state(false)
   function scrubDown(event: PointerEvent) {
-    if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return
-    event.currentTarget.setPointerCapture(event.pointerId)
     const from = player.us
-    grab(() => {
-      scrubbing = false
-      player.seek(from)
+    const el = startDrag(event, e => player.seek(trackTime(e, el!)), {
+      grab: true,
+      onEnd: () => (scrubbing = false),
+      onCancel: () => { scrubbing = false; player.seek(from) },
     })
+    if (!el) return
     scrubbing = true
-    player.seek(trackTime(event, event.currentTarget))
-  }
-  function scrubUp() {
-    scrubbing = false
-    letGo()
-  }
-  function scrubMove(event: PointerEvent) {
-    if (!scrubbing || !(event.currentTarget instanceof HTMLElement)) return
-    player.seek(trackTime(event, event.currentTarget))
+    player.seek(trackTime(event, el))
   }
   function scrubKey(event: KeyboardEvent) {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const by = event.key === 'ArrowLeft' ? -1 : 1
-      if (event.shiftKey) jumpKey(by)
-      else stepFrames(by)
+    const dir = arrowDir(event)
+    if (dir) {
+      if (event.shiftKey) jumpKey(dir)
+      else stepFrames(dir)
     } else if (event.key === 'Home') seekEdge('start')
     else if (event.key === 'End') seekEdge('end')
     else return
@@ -474,11 +487,11 @@
   export function addKey(): void {
     const got = target()
     if (!got) return
-    if (!isShownAt(got.part.hidden, t)) {
+    if (!shownHere) {
       ui.refuse(REFUSE.hiddenHere(clock(t)))
       return
     }
-    if (!isStill(got.part) && keyIndexAt(got.part, t) >= 0) {
+    if (keyHere !== null) {
       ui.refuse(REFUSE.keyframeHere(clock(t)))
       return
     }
@@ -489,7 +502,7 @@
   export function removeSelectedKey(): boolean {
     const got = target()
     if (!got) return false
-    if (isStill(got.part) || keyIndexAt(got.part, t) < 0) {
+    if (keyHere === null) {
       ui.refuse(REFUSE.noKeyframe(clock(t)))
       return true
     }
@@ -509,29 +522,18 @@
 
   /** H, or Hide or Show from here: hidden from here to the next hidden span (or the end), or shown from here inside this hidden span only. */
   export function toggleShown() {
-    setShown(shownHere ? 'hidden' : 'shown')
-  }
-
-  function setShown(next: string) {
     const got = target()
     if (!got) return
-    const shown = isShownAt(got.part.hidden, t)
-    if ((next === 'shown') === shown) return
     // The words name the span the edit makes: hidden (or shown) from here to its end.
-    if (shown) {
-      const hide = hideFrom(got.part, t)
-      const span = hiddenSpanAt(hide ? applyChange(got.part, hide).hidden : got.part.hidden, t)
-      put(got.index, { kind: 'hide', timeUs: t, toUs: Math.min(span?.[1] ?? UNTIL_END_US, durationUs) })
-      return
-    }
-    const show = showFrom(got.part, t)
-    const end = shownSpanAt(show ? applyChange(got.part, show).hidden : got.part.hidden, t)?.[1] ?? UNTIL_END_US
-    put(got.index, { kind: 'show', timeUs: t, toUs: Math.min(end, durationUs) })
+    const change = (shownHere ? hideFrom : showFrom)(got.part, t)
+    const hidden = change ? applyChange(got.part, change).hidden : got.part.hidden
+    const end = (shownHere ? hiddenSpanAt : shownSpanAt)(hidden, t)?.[1] ?? UNTIL_END_US
+    put(got.index, { kind: shownHere ? 'hide' : 'show', timeUs: t, toUs: Math.min(end, durationUs) })
   }
 
   // ── Diamonds ──────────────────────────────────────────────────────────────
 
-  let keyDrag = $state.raw<{ part: number; fromUs: number; toUs: number; startX: number; moved: boolean } | null>(null)
+  let keyDrag = $state.raw<{ part: number; fromUs: number; toUs: number; moved: boolean } | null>(null)
 
   /** Where a diamond may go: between its neighbours, a frame from each. */
   function clampKey(part: Track, fromUs: number, toUs: number): number {
@@ -544,26 +546,6 @@
     return snap(us)
   }
 
-  /** A diamond press selects it: the playhead goes there (one keyframe target). A drag moves it in time. */
-  function keyDown(event: PointerEvent, part: number, timeUs: number) {
-    if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    select(part)
-    player.seek(timeUs)
-    keyDrag = { part, fromUs: timeUs, toUs: timeUs, startX: event.clientX, moved: false }
-    grab(() => (keyDrag = null))
-  }
-
-  function keyMove(event: PointerEvent) {
-    const d = keyDrag
-    const part = d ? parts[d.part] : undefined
-    if (!d || !part) return
-    const dx = event.clientX - d.startX
-    if (!d.moved && Math.abs(dx) < 4) return
-    keyDrag = { ...d, moved: true, toUs: clampKey(part, d.fromUs, d.fromUs + (dx / trackWidth) * view.spanUs) }
-  }
-
   /** The keyframe at `fromUs` of outline `index` moved to `toUs`, when it can go there. */
   function shiftKey(index: number, fromUs: number, toUs: number) {
     const part = parts[index]
@@ -572,17 +554,30 @@
     put(index, { kind: 'move-keyframe', fromUs, timeUs: toUs })
   }
 
-  function keyUp() {
-    const d = keyDrag
-    keyDrag = null
-    letGo()
-    if (d && d.moved) shiftKey(d.part, d.fromUs, d.toUs)
-  }
-
-  /** The browser took the pointer: the keyframe stays where it was. */
-  function keyCancel() {
-    keyDrag = null
-    letGo()
+  /** A diamond press selects it: the playhead goes there (one keyframe target). A drag moves it in time. */
+  function keyDown(event: PointerEvent, part: number, timeUs: number) {
+    const startX = event.clientX
+    const el = startDrag(
+      event,
+      e => {
+        const d = keyDrag
+        const p = d ? parts[d.part] : undefined
+        if (!d || !p) return
+        const dx = e.clientX - startX
+        if (!d.moved && Math.abs(dx) < 4) return
+        keyDrag = { ...d, moved: true, toUs: clampKey(p, d.fromUs, d.fromUs + pxToUs(dx)) }
+      },
+      {
+        stop: true,
+        grab: true,
+        onEnd: () => { const d = keyDrag; keyDrag = null; if (d?.moved) shiftKey(d.part, d.fromUs, d.toUs) },
+        onCancel: () => (keyDrag = null),
+      },
+    )
+    if (!el) return
+    select(part)
+    player.seek(timeUs)
+    keyDrag = { part, fromUs: timeUs, toUs: timeUs, moved: false }
   }
 
   /** On a focused diamond: Left and Right move focus between diamonds, Alt with them moves the keyframe a frame. */
@@ -593,20 +588,19 @@
       player.seek(timeUs)
       return
     }
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    const dir = arrowDir(event)
+    if (!dir) return
     event.preventDefault()
     event.stopPropagation()
-    const by = event.key === 'ArrowLeft' ? -1 : 1
     const p = parts[part]
     if (!p) return
     if (event.altKey) {
-      shiftKey(part, timeUs, clampKey(p, timeUs, timeUs + by * frameUs))
+      shiftKey(part, timeUs, clampKey(p, timeUs, timeUs + dir * frameUs))
       return
     }
     const lane = lanes[part]
     const diamonds = lane ? [...lane.querySelectorAll<HTMLElement>('.key')] : []
-    const at = diamonds.findIndex(d => d === event.currentTarget)
-    diamonds[at + by]?.focus()
+    diamonds[diamonds.findIndex(d => d === event.currentTarget) + dir]?.focus()
   }
 
   /** When a keyframe shows: mid-drag, where it is going. */
@@ -618,40 +612,45 @@
   let trim = $state.raw<{ part: number; span: number; edge: 'start' | 'end'; hidden: ArrayLike<number>; atUs: number } | null>(null)
 
   function trimDown(event: PointerEvent, part: number, span: number, edge: 'start' | 'end', atUs: number) {
-    if (!(event.currentTarget instanceof HTMLElement)) return
-    event.stopPropagation()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    select(part)
     const p = parts[part]
     if (!p) return
+    const el = startDrag(
+      event,
+      e => {
+        const d = trim
+        const cur = parts[part]
+        const lane = lanes[part]
+        if (!d || !cur || !lane) return
+        const at = snap(usOf(relX(e, lane)))
+        trim = { ...d, atUs: at, hidden: trimmedSpans(cur.hidden, d.span, d.edge, at) ?? cur.hidden }
+      },
+      {
+        stop: true,
+        anyButton: true,
+        grab: true,
+        onEnd: () => {
+          const d = trim
+          trim = null
+          const cur = parts[part]
+          if (d && cur && !sameSpans(d.hidden, cur.hidden)) put(d.part, { kind: 'trim', span: d.span, edge: d.edge, timeUs: d.atUs })
+        },
+        onCancel: () => (trim = null),
+      },
+    )
+    if (!el) return
+    select(part)
     trim = { part, span, edge, hidden: p.hidden, atUs }
-    grab(() => (trim = null))
-  }
-
-  function trimMove(event: PointerEvent, lane: HTMLElement | null) {
-    const d = trim
-    const p = parts[d?.part ?? -1]
-    if (!d || !p || !lane) return
-    const atUs = snap(usOf(event.clientX - lane.getBoundingClientRect().left))
-    trim = { ...d, atUs, hidden: trimmedSpans(p.hidden, d.span, d.edge, atUs) ?? p.hidden }
-  }
-
-  function trimUp() {
-    const d = trim
-    trim = null
-    letGo()
-    const p = parts[d?.part ?? -1]
-    if (d && p && !sameSpans(d.hidden, p.hidden)) put(d.part, { kind: 'trim', span: d.span, edge: d.edge, timeUs: d.atUs })
   }
 
   /** Arrows on a trim handle move that end by a frame (Shift: ten). */
   function trimKey(event: KeyboardEvent, part: number, span: number, edge: 'start' | 'end', atUs: number) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    const dir = arrowDir(event)
+    if (!dir) return
     event.preventDefault()
     event.stopPropagation()
     const p = parts[part]
     if (!p) return
-    const to = snap(atUs + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 10 : 1) * frameUs)
+    const to = snap(atUs + dir * (event.shiftKey ? 10 : 1) * frameUs)
     const next = trimmedSpans(p.hidden, span, edge, to)
     if (next && !sameSpans(next, p.hidden)) put(part, { kind: 'trim', span, edge, timeUs: to })
   }
@@ -669,11 +668,18 @@
   /** Px runs on a track: [left, left + width). */
   type Run = { left: number; width: number }
 
-  /** Adds [left, right) to `runs`, joined to the last run when they come within `join` px. */
-  function addRun(runs: Run[], left: number, right: number, join: number): void {
+  /** Projects [a, b] onto px with minimum width and optional LANE_MARGIN overhang at each edge. */
+  function spanBounds(a: number, b: number, xFn: (us: number) => number, minW: number, padStart: boolean, padEnd: boolean): Run {
+    const xa = xFn(a)
+    const ps = padStart ? LANE_MARGIN : 0
+    return { left: xa - ps, width: Math.max(minW, xFn(b) - xa) + ps + (padEnd ? LANE_MARGIN : 0) }
+  }
+
+  /** Adds `run` to `runs`, joined to the last run when they come within `join` px. */
+  function addRun(runs: Run[], run: Run, join: number): void {
     const last = runs[runs.length - 1]
-    if (last && left <= last.left + last.width + join) last.width = Math.max(last.width, right - last.left)
-    else runs.push({ left, width: right - left })
+    if (last && run.left <= last.left + last.width + join) last.width = Math.max(last.width, run.left + run.width - last.left)
+    else runs.push(run)
   }
 
   /**
@@ -693,8 +699,7 @@
     for (let i = searchAt(hidden, start) & ~1; i < hidden.length && hidden[i] <= end; i += 2) {
       const g0 = hidden[i]
       const g1 = Math.min(hidden[i + 1], durationUs)
-      const left = xIn(g0) - past(g0, 'start')
-      addRun(gaps, left, left + Math.max(2, xIn(g1) - xIn(g0)) + past(g0, 'start') + (g1 >= durationUs ? LANE_MARGIN : past(g1, 'end')), 1)
+      addRun(gaps, spanBounds(g0, g1, xIn, 2, (g0 < start), (g1 >= durationUs || g1 > end)), 1)
     }
     const spans = shownSpans(hidden)
     const bars: Run[] = []
@@ -704,8 +709,7 @@
       const a = spans[i]
       const b = Math.min(spans[i + 1], durationUs)
       if (b < start) continue
-      const left = xIn(a) - past(a, 'start')
-      addRun(bars, left, left + Math.max(2, xIn(b) - xIn(a)) + past(a, 'start') + past(b, 'end'), 0.5)
+      addRun(bars, spanBounds(a, b, xIn, 2, (a < start), (b > end)), 0.5)
       if (index !== active || readOnly) continue
       for (const [edge, us] of [['start', a], ['end', b]] as const) {
         if (!inView(us) || xOf(us) - lastTrim < TRIM_GAP_PX) continue
@@ -755,8 +759,7 @@
     for (let i = 0; i < h.length; i += 2) {
       const g0 = h[i]
       const g1 = Math.min(h[i + 1], durationUs)
-      const left = ox(g0) - (g0 <= 0 ? LANE_MARGIN : 0)
-      addRun(gaps, left, left + Math.max(1, ox(g1) - ox(g0)) + (g0 <= 0 ? LANE_MARGIN : 0) + (g1 >= durationUs ? LANE_MARGIN : 0), 1)
+      addRun(gaps, spanBounds(g0, g1, ox, 1, g0 <= 0, g1 >= durationUs), 1)
     }
     if (!isStill(p)) {
       let last = -Infinity
@@ -768,6 +771,7 @@
     }
     return { gaps, marks }
   })
+  const overviewWindow = $derived(spanBounds(view.startUs, viewEndUs, ox, 8, view.startUs <= 0, viewEndUs >= durationUs))
 
   const keyed = $derived(aoi !== null && parts.length > 0 && !readOnly)
 
@@ -850,9 +854,6 @@
       aria-valuenow={Math.round(t / 1000)}
       aria-valuetext={clock(t)}
       onpointerdown={scrubDown}
-      onpointermove={scrubMove}
-      onpointerup={scrubUp}
-      onpointercancel={scrubUp}
       onkeydown={scrubKey}
     >
       {#each ruler.frames as us (us)}
@@ -879,12 +880,6 @@
         class:on={selected}
         role="presentation"
         onpointerdown={event => laneDown(event, index)}
-        onpointermove={event => trimMove(event, lanes[index])}
-        onpointerup={trimUp}
-        onpointercancel={() => {
-          trim = null
-          letGo()
-        }}
       >
         <div class="track" bind:this={lanes[index]}>
         {#each lane.gaps as g (g.left)}
@@ -920,9 +915,6 @@
             aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight"
             use:tooltipAction={{ content: `Keyframe at ${clock(key.us)}` }}
             onpointerdown={event => keyDown(event, index, key.us)}
-            onpointermove={keyMove}
-            onpointerup={keyUp}
-            onpointercancel={keyCancel}
             onkeydown={event => keyKey(event, index, key.us)}
           ></button>
         {/each}
@@ -947,7 +939,7 @@
       <button type="button" class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" disabled={!zoomed} use:tooltipAction={{ content: 'Zoom out' }} onclick={zoomOut}><Minus size={16} strokeWidth={1.75} /></button>
       <button type="button" class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" disabled={zoomInTo === null} use:tooltipAction={{ content: 'Zoom in' }} onclick={zoomIn}><Plus size={16} strokeWidth={1.75} /></button>
     </span>
-    <div class="overview" role="presentation" onpointerdown={overviewDown} onpointermove={overviewMove} onpointerup={() => (pan = null)}>
+    <div class="overview" role="presentation" onpointerdown={overviewDown}>
       <div class="track">
       {#each overview.gaps as g (g.left)}
         <span class="gap" style:left="{g.left}px" style:width="{g.width}px"></span>
@@ -958,8 +950,8 @@
       <span
         class="window"
         data-edge="move"
-        style:left="{ox(view.startUs) - (view.startUs <= 0 ? LANE_MARGIN : 0)}px"
-        style:width="{Math.max(8, ox(viewEndUs) - ox(view.startUs)) + (view.startUs <= 0 ? LANE_MARGIN : 0) + (viewEndUs >= durationUs ? LANE_MARGIN : 0)}px"
+        style:left="{overviewWindow.left}px"
+        style:width="{overviewWindow.width}px"
         role="slider"
         tabindex="0"
         aria-label="Shown in the lanes"
@@ -1058,20 +1050,21 @@
     pointer-events: none;
     transition: opacity var(--transition-fast) var(--ease-standard);
   }
-  .zoom-btn:hover::after {
+  .zoom-btn:not(:disabled):hover::after {
     opacity: var(--state-hover);
   }
-  .zoom-btn:active::after {
+  .zoom-btn:not(:disabled):active::after {
     opacity: var(--state-pressed);
   }
   .zoom-btn:disabled {
     color: var(--c-darkgrey);
     cursor: default;
   }
-  .zoom-btn:disabled::after {
-    display: none;
-  }
-  .zoom-btn:focus-visible {
+  .zoom-btn:focus-visible,
+  .ruler:focus-visible,
+  .trim:focus-visible,
+  .key:focus-visible,
+  .window:focus-visible {
     outline: 2px solid var(--c-info);
     outline-offset: 1px;
   }
@@ -1101,28 +1094,32 @@
     touch-action: none;
   }
   .ruler:focus-visible {
-    outline: 2px solid var(--c-info);
-    outline-offset: 1px;
     border-radius: var(--rounded);
+  }
+  .ruler > *,
+  .track > * {
+    position: absolute;
   }
   /* A tick is a line at its exact time; its label is centred above it (one at the left edge starts at it). */
   .tick {
-    position: absolute;
     bottom: 0;
     height: 6px;
     border-left: 1px solid var(--c-darkgrey);
     pointer-events: none;
   }
-  .tick-label {
+  .tick-label,
+  .pin-time {
     position: absolute;
-    bottom: 12px;
-    left: 0;
     transform: translateX(-50%);
     font-size: var(--text-xs);
     line-height: 16px;
-    color: var(--c-darkgrey);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .tick-label {
+    bottom: 12px;
+    left: 0;
+    color: var(--c-darkgrey);
   }
   .tick.first .tick-label {
     transform: none;
@@ -1133,18 +1130,20 @@
   }
   .tick.frame {
     height: 4px;
-    border-color: var(--c-darkgrey);
     opacity: 0.5;
   }
   /* The playhead's head: a downward point on the ruler; its line runs on through the lanes. */
-  .pin {
-    position: absolute;
-    top: 20px;
-    bottom: 0;
+  .pin,
+  .playhead,
+  .now {
     width: 2px;
     margin-left: -1px;
     background: var(--c-black);
     pointer-events: none;
+  }
+  .pin {
+    top: 20px;
+    bottom: 0;
   }
   .pin::before {
     content: '';
@@ -1158,18 +1157,12 @@
   }
   /* While dragging, the time rides on the head, over the labels. */
   .pin-time {
-    position: absolute;
     bottom: 14px;
     left: 1px;
-    transform: translateX(-50%);
     padding: 0 4px;
     border-radius: var(--rounded);
     background: var(--c-black);
     color: var(--c-white);
-    font-size: var(--text-xs);
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
   .pin-time.first {
     transform: translateX(-8px);
@@ -1184,7 +1177,8 @@
     overflow: hidden;
   }
   /* The lane reaches 8 px past the track each side (LANE_MARGIN); its marks sit on the track, on the ruler's time axis. */
-  .lane {
+  .lane,
+  .overview {
     position: relative;
     margin-inline: -8px;
     height: 32px;
@@ -1202,14 +1196,11 @@
     outline-offset: 2px;
   }
   .gap {
-    position: absolute;
-    top: 0;
-    bottom: 0;
+    inset-block: 0;
     background: repeating-linear-gradient(45deg, var(--c-faint) 0 1px, transparent 1px 6px);
   }
   /* A lane has two tracks: keyframes and how the shape moves on top (centre 11 px), when the outline counts below (the bar). */
   .bar {
-    position: absolute;
     top: 21px;
     height: 6px;
     border-radius: 2px;
@@ -1220,7 +1211,6 @@
   }
   /* Between two keyframes: a line where the shape moves smoothly, dashed where it holds until the next. */
   .motion {
-    position: absolute;
     top: 10px;
     height: 2px;
     background: var(--c-black);
@@ -1230,7 +1220,6 @@
     background: repeating-linear-gradient(90deg, var(--c-black) 0 4px, transparent 4px 8px);
   }
   .trim {
-    position: absolute;
     top: 18px;
     width: 4px;
     height: 12px;
@@ -1239,17 +1228,15 @@
     background: var(--c-darkgrey);
     cursor: ew-resize;
   }
-  .trim:hover {
+  .trim:hover,
+  .trim:focus-visible {
     background: var(--c-black);
   }
   .trim:focus-visible {
-    background: var(--c-black);
-    outline: 2px solid var(--c-info);
     outline-offset: 2px;
   }
   /* A keyframe: a 12 px diamond in ink (hold: a square), its hit area 24 px. */
   .key {
-    position: absolute;
     top: -1px;
     width: 24px;
     height: 24px;
@@ -1277,11 +1264,9 @@
     outline-offset: 2px;
   }
   .key:focus-visible {
-    outline: 2px solid var(--c-info);
     outline-offset: 4px;
   }
   .click {
-    position: absolute;
     top: 25%;
     width: 2px;
     height: 50%;
@@ -1289,60 +1274,32 @@
     border-radius: 1px;
     background: var(--c-darkgrey);
   }
-
   .playhead {
-    position: absolute;
-    top: -2px;
-    bottom: -2px;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--c-black);
-    pointer-events: none;
+    inset-block: -2px;
   }
   /* The whole video, 8 px under the lanes: keyframes as hairlines, the playhead, and the stretch shown. */
   .overview {
-    position: relative;
-    margin-inline: -8px;
     height: 16px;
-    border-radius: var(--rounded);
-    background: var(--c-lightgrey);
-    cursor: pointer;
-    touch-action: none;
   }
   .mark {
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
+    inset-block: 4px;
     width: 1px;
     background: var(--c-darkgrey);
     pointer-events: none;
   }
   .now {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--c-black);
-    pointer-events: none;
+    inset-block: 0;
   }
   /* The window: a scrollbar thumb over the whole video, its ends the zoom grips. */
   .window {
-    position: absolute;
-    top: 0;
-    bottom: 0;
+    inset-block: 0;
     border-radius: var(--rounded);
     background: color-mix(in srgb, var(--c-black) 14%, transparent);
     cursor: grab;
   }
-  .window:focus-visible {
-    outline: 2px solid var(--c-info);
-    outline-offset: 1px;
-  }
   .grip {
     position: absolute;
-    top: 0;
-    bottom: 0;
+    inset-block: 0;
     left: -5px;
     width: 10px;
     cursor: ew-resize;
@@ -1354,8 +1311,7 @@
   .grip::before {
     content: '';
     position: absolute;
-    top: 3px;
-    bottom: 3px;
+    inset-block: 3px;
     left: 4px;
     width: 2px;
     border-radius: 1px;
@@ -1396,22 +1352,25 @@
       overscroll-behavior-y: contain;
     }
     .rows > .gutter:first-child,
-    .ruler {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      align-self: stretch;
-      background: var(--c-white);
-    }
+    .ruler,
     .zoom,
     .overview {
       position: sticky;
-      bottom: 0;
       z-index: 1;
     }
+    .rows > .gutter:first-child,
+    .ruler,
     .zoom {
       align-self: stretch;
       background: var(--c-white);
+    }
+    .rows > .gutter:first-child,
+    .ruler {
+      top: 0;
+    }
+    .zoom,
+    .overview {
+      bottom: 0;
     }
     /* The overview is thinner than its row: white above and below it hides the lanes scrolling past. */
     .overview {

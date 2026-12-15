@@ -47,6 +47,13 @@ export interface Confirm {
   parts: readonly number[]
 }
 
+/** Confirm-tint target on an open AOI page by undo step label. */
+const LANDING_FIELD: Record<string, string> = {
+  Rename: 'field:name',
+  'Colour change': 'field:colour',
+  'Counting switch': 'rule',
+}
+
 export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Outcome, Focus, LibraryData, Screen> {
   scope = $state<StimulusId | null>(null)
   /** The shape picked last in a drawing task: the next one starts with it. */
@@ -68,10 +75,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   hovered = $state<string | null>(null)
   /** The open video's playhead and picture. */
   readonly player = new VideoPlayer({
-    blob: () => {
-      void this.version
-      return this.isVideo && this.scope !== null ? this.data.media(this.scope) : null
-    },
+    blob: () => this.#read(() => (this.isVideo && this.scope !== null ? this.data.media(this.scope) : null)),
     frameUs: () => this.stimulus?.media?.frameDurationUs ?? 40_000,
     durationUs: () => this.stimulus?.media?.durationUs ?? null,
     startUs: () => this.stimulus?.media?.startUs ?? 0,
@@ -103,10 +107,12 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
 
   // ── Reads, each following the data's version ──────────────────────────────
 
-  readonly stimuli = $derived.by((): readonly LibraryStimulus[] => {
+  #read<T>(fn: () => T): T {
     void this.version
-    return this.data.stimuli()
-  })
+    return fn()
+  }
+
+  readonly stimuli = $derived(this.#read(() => this.data.stimuli()))
 
   /** An AOI's own link after Join into another, on its page and its row's right-click: Delete it (at once, with Undo). */
   deleteLink(aoi: LibraryAoi): PageLink {
@@ -123,25 +129,10 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
     return this.aoiNamed(name)?.id ?? null
   }
 
-  readonly numbers = $derived.by(() => {
-    void this.version
-    return this.data.numbers(this.scope)
-  })
-
-  readonly numbersAll = $derived.by(() => {
-    void this.version
-    return this.data.numbers(null)
-  })
-
-  readonly noAoi = $derived.by(() => {
-    void this.version
-    return this.data.noAoi()
-  })
-
-  readonly software = $derived.by(() => {
-    void this.version
-    return this.data.importedFrom()
-  })
+  readonly numbers = $derived(this.#read(() => this.data.numbers(this.scope)))
+  readonly numbersAll = $derived(this.#read(() => this.data.numbers(null)))
+  readonly noAoi = $derived(this.#read(() => this.data.noAoi()))
+  readonly software = $derived(this.#read(() => this.data.importedFrom()))
 
   readonly stimulus = $derived<LibraryStimulus | null>(
     this.scope === null ? null : (this.stimuli.find(s => s.id === this.scope) ?? null)
@@ -150,10 +141,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   readonly isVideo = $derived(this.stimulus?.media?.kind === 'video')
 
   /** The participants with their own screen on the open stimulus, in study order; empty where it shows one screen for everyone. */
-  readonly screens = $derived.by((): readonly { participant: number; name: string; video: boolean }[] => {
-    void this.version
-    return this.scope === null ? [] : this.data.screens(this.scope)
-  })
+  readonly screens = $derived(this.#read(() => (this.scope === null ? [] : this.data.screens(this.scope))))
 
   /**
    * The participant whose own screen the stage shows; null on a stimulus
@@ -168,22 +156,13 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   })
 
   /** On All participants: every participant's lane, with the open AOI's shown time and checks. */
-  readonly lanes = $derived.by(() => {
-    void this.version
-    return this.scope === null || this.screens.length === 0 ? [] : this.data.lanes(this.scope, this.openAoi?.name ?? null)
-  })
+  readonly lanes = $derived(this.#read(() => (this.scope === null || this.screens.length === 0 ? [] : this.data.lanes(this.scope, this.openAoi?.name ?? null))))
 
   /** The AOIs with copies not looked at on the screen open. */
-  readonly toCheck = $derived.by((): readonly string[] => {
-    void this.version
-    return this.scope === null || this.onScreen === null ? [] : this.data.unchecked(this.scope, this.onScreen)
-  })
+  readonly toCheck = $derived(this.#read(() => (this.scope === null || this.onScreen === null ? [] : this.data.unchecked(this.scope, this.onScreen))))
 
   /** The clicks of the participant whose screen is open, µs: the video bar marks them, and C goes to the frame after the next. */
-  readonly clicks = $derived.by((): readonly number[] => {
-    void this.version
-    return this.scope === null || this.onScreen === null ? [] : this.data.clicks(this.scope, this.onScreen)
-  })
+  readonly clicks = $derived(this.#read(() => (this.scope === null || this.onScreen === null ? [] : this.data.clicks(this.scope, this.onScreen))))
 
   /** Opens a participant's own screen, or All participants (null). */
   view(participant: number | null) {
@@ -223,11 +202,11 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
    */
   readonly taskNames = $derived.by(() => {
     const t = this.stepTask
-    const typed = writtenName(t?.kind === 'new-aoi' || t?.kind === 'separate' || t?.kind === 'move' ? t.name : '')
-    const movingName = t?.kind === 'move' && t.moving.kind === 'name' ? t.moving.name : null
-    const movingOutline = t?.kind === 'move' && t.moving.kind === 'outline'
-    const own = movingName !== null && t?.kind === 'move' ? this.freeName(movingName, t.aoi) : movingOutline ? typed : ''
-    const asksNew = t?.kind === 'new-aoi' || t?.kind === 'separate' || movingOutline
+    if (!t || t.kind === 'outline' || t.kind === 'copy') return { typed: '', own: '', taken: null }
+    const typed = writtenName(t.name)
+    const movingOutline = t.kind === 'move' && t.moving.kind === 'outline'
+    const own = t.kind === 'move' && t.moving.kind === 'name' ? this.freeName(t.moving.name, t.aoi) : movingOutline ? typed : ''
+    const asksNew = t.kind !== 'move' || movingOutline
     return { typed, own, taken: typed !== '' && asksNew ? this.ownerOf(typed, null) : null }
   })
 
@@ -259,11 +238,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   })
 
   /** The data's preview of {@link taskCommand}: every number of the Check. */
-  readonly taskPreview = $derived.by((): Outcome | null => {
-    void this.version
-    const c = this.taskCommand
-    return c ? this.data.preview(c) : null
-  })
+  readonly taskPreview = $derived(this.#read(() => (this.taskCommand ? this.data.preview(this.taskCommand) : null)))
 
   /** Gained and lost fixations (dataset rows) ringed on the picture while the running task's Check is open. */
   readonly rings = $derived.by((): { gained: ReadonlySet<number>; lost: ReadonlySet<number> } | null => {
@@ -276,11 +251,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   readonly openAoi = $derived<LibraryAoi | null>(this.pageOpen && this.screen === null ? this.shown : null)
 
   /** The open AOI's hits per stimulus (file marks, outlines), for the stimuli grid. */
-  readonly openHits = $derived.by(() => {
-    void this.version
-    const open = this.openAoi
-    return open ? this.data.hitsOn(open.name) : null
-  })
+  readonly openHits = $derived(this.#read(() => (this.openAoi ? this.data.hitsOn(this.openAoi.name) : null)))
   /** Whether any stimulus carries gaze X and Y (the band's file or stimulus words). */
   readonly anyGaze = $derived(this.stimuli.some(s => s.hasGazePositions))
 
@@ -290,15 +261,16 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   ownerOf(name: string, self: string | null) {
     void this.version
     const names = new Map<string, string[]>()
-    const partNames = (aoi: string) => {
-      let got = names.get(aoi)
-      if (!got) {
-        got = this.data.parts(aoi).map(part => part.name)
-        names.set(aoi, got)
-      }
-      return got
-    }
-    return nameOwner(this.items, partNames, name, self)
+    return nameOwner(
+      this.items,
+      aoi => {
+        let got = names.get(aoi)
+        if (!got) names.set(aoi, (got = this.data.parts(aoi).map(part => part.name)))
+        return got
+      },
+      name,
+      self
+    )
   }
 
   /** A rename to a name another AOI holds, as its own or as an imported name, is a join. */
@@ -351,8 +323,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
     this.selections.close()
     this.leaveTask()
     this.ruleOpen = null
-    this.selected = null
-    this.outlinePage = false
+    this.keep(null)
   }
 
   /** Opens another stimulus: the host's picker follows (one scope). Nothing starts there: the user sees where they are first. */
@@ -372,8 +343,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   follow(scope: StimulusId | null, timeUs = 0) {
     if (scope === this.scope) return
     this.scope = scope
-    this.selected = null
-    this.outlinePage = false
+    this.keep(null)
     this.player.seek(timeUs)
   }
 
@@ -419,6 +389,23 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
     if (task && task.drawn === null) this.task = withCorner(task, x, y)
   }
 
+  #drawCommand(task: SketchTask, s: StimulusId, shape: OutlineShape): { aoi: string; part: number; command: LibraryCommand } | null {
+    if (task.kind === 'new-aoi') {
+      const aoi = writtenName(task.name)
+      return { aoi, part: 0, command: { kind: 'create', name: aoi, stimulus: s, part: stillTrack(shape), color: null } }
+    }
+    const aoi = task.aoi
+    if (task.redraw === null) {
+      return { aoi, part: this.data.outlines(s, aoi).length, command: { kind: 'addOutline', aoi, stimulus: s, part: stillTrack(shape) } }
+    }
+    const part = task.redraw
+    const old = this.data.outlines(s, aoi)[part]
+    // The playhead may have moved into a hidden span since Redraw: drawn there, the outline would vanish.
+    if (!old || !this.canRedraw(old)) return null
+    // The still outline is the drawn one everywhere, its hidden spans kept.
+    return { aoi, part, command: { kind: 'editOutline', aoi, stimulus: s, part, edit: { kind: 'redraw', outline: { ...stillTrack(shape), hidden: Float64Array.from(old.hidden) } } } }
+  }
+
   /**
    * The drawing task's outline is drawn: it is committed at once as one
    * undo step (New AOI creates its AOI with it), selected and pulsed. Every
@@ -428,33 +415,15 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
     const task = this.sketchTask
     const s = task?.stimulus ?? null
     if (!task || task.drawn !== null || s === null) return false
-    let command: LibraryCommand
-    let aoi: string
-    let part: number
-    if (task.kind === 'new-aoi') {
-      aoi = writtenName(task.name)
-      part = 0
-      command = { kind: 'create', name: aoi, stimulus: s, part: stillTrack(shape), color: null }
-    } else if (task.redraw === null) {
-      aoi = task.aoi
-      part = this.data.outlines(s, aoi).length
-      command = { kind: 'addOutline', aoi, stimulus: s, part: stillTrack(shape) }
-    } else {
-      aoi = task.aoi
-      part = task.redraw
-      const old = this.data.outlines(s, aoi)[part]
-      // The playhead may have moved into a hidden span since Redraw: drawn there, the outline would vanish.
-      if (!old || !this.canRedraw(old)) return false
-      // The still outline is the drawn one everywhere, its hidden spans kept.
-      command = { kind: 'editOutline', aoi, stimulus: s, part, edit: { kind: 'redraw', outline: { ...stillTrack(shape), hidden: Float64Array.from(old.hidden) } } }
-    }
-    const outcome = this.run(command, { stay: true })
+    const built = this.#drawCommand(task, s, shape)
+    if (!built) return false
+    const outcome = this.run(built.command, { stay: true })
     const step = this.data.history.undoHead()
     if (!outcome.ok || step === null) return false
-    if (task.kind === 'new-aoi' && outcome.focus.selected !== null) part = outcome.focus.selected
-    this.task = afterDraw(task, { step, aoi, part })
+    const part = task.kind === 'new-aoi' && outcome.focus.selected !== null ? outcome.focus.selected : built.part
+    this.task = afterDraw(task, { step, aoi: built.aoi, part })
     this.keep(part)
-    this.confirmOutline(aoi, s, [part])
+    this.confirmOutline(built.aoi, s, [part])
     return true
   }
 
@@ -495,6 +464,13 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
 
   // ── The drawing task's own undo: polygon corners before the outline exists ──
 
+  #cornerStep(update: (task: SketchTask) => SketchTask, spoken: string) {
+    const task = this.sketchTask
+    if (!task) return
+    this.task = update(task)
+    this.say(spoken)
+  }
+
   /**
    * A drawing task's steps for the history scope: its placed polygon corners
    * first (Undo takes the last one, Backspace too), then the history steps
@@ -509,24 +485,13 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
       const task = this.sketchTask
       return task && task.drawn === null && task.undone.length >= 2 ? 'Place corner' : null
     },
-    undo: () => {
-      const task = this.sketchTask
-      if (!task) return
-      this.task = withoutCorner(task)
-      this.say('Place corner undone.')
-    },
-    redo: () => {
-      const task = this.sketchTask
-      if (!task) return
-      this.task = withCornerAgain(task)
-      this.say('Place corner redone.')
-    },
+    undo: () => this.#cornerStep(withoutCorner, 'Place corner undone.'),
+    redo: () => this.#cornerStep(withCornerAgain, 'Place corner redone.'),
     undone: id => {
       const task = this.sketchTask
       if (!task || task.drawn?.step !== id) return
       this.task = afterUndraw(task)
-      this.selected = null
-      this.outlinePage = false
+      this.keep(null)
     },
     redone: id => {
       const task = this.sketchTask
@@ -548,8 +513,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   /** The outline page goes back to its AOI page, then the kit's levels. */
   protected override escapePage(): boolean {
     if (this.outlinePage) {
-      this.outlinePage = false
-      this.selected = null
+      this.keep(null)
       return true
     }
     return super.escapePage()
@@ -572,13 +536,15 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   /** Undo and Redo stay when the changed object is on screen, else land on it (its stimulus, at its time), and tint what changed. */
   protected override landHistory(step: KitHistoryStep<Focus>) {
     const focus = step.focus
-    if (focus !== null && focus.participant !== null) this.viewer = focus.participant
-    if (focus !== null && focus.stimulus !== null && focus.stimulus !== this.scope) {
-      this.follow(focus.stimulus, focus.time ?? 0)
-      this.onstimulus?.(focus.stimulus)
-    } else if (focus !== null && focus.time !== null && this.isVideo) this.player.seek(focus.time)
+    if (focus) {
+      if (focus.participant !== null) this.viewer = focus.participant
+      if (focus.stimulus !== null && focus.stimulus !== this.scope) {
+        this.follow(focus.stimulus, focus.time ?? 0)
+        this.onstimulus?.(focus.stimulus)
+      } else if (focus.time !== null && this.isVideo) this.player.seek(focus.time)
+    }
     this.#openFocus(focus, true)
-    this.#confirmLanding(step.focus, step.label)
+    this.#confirmLanding(focus, step.label)
   }
 
   /** A redone result is out of view when it lands on the list with no row to tint. */
@@ -594,11 +560,8 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   /** The confirm tint where an undo or redo landed: the row, field or rule its step changed. */
   #confirmLanding(focus: Focus | null, label: string) {
     if (!focus) return
-    if (this.openAoi) {
-      if (label === 'Rename') return this.confirmOn('field:name')
-      if (label === 'Colour change') return this.confirmOn('field:colour')
-      if (label === 'Counting switch') return this.confirmOn('rule')
-    }
+    const target = this.openAoi ? LANDING_FIELD[label] : undefined
+    if (target) return this.confirmOn(target)
     if (focus.flash) this.#flash(focus.flash)
   }
 
@@ -646,8 +609,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
 
   /** The selected corner of outline `part` of `aoi` in corners mode, or null. */
   cornerOf(aoi: string, part: number): number | null {
-    const mode = this.cornerMode
-    return mode && mode.key === this.editKey(aoi, part) ? mode.corner : null
+    return this.cornersOn(aoi, part) ? this.cornerMode!.corner : null
   }
 
   /** Frame or Corners, for outline `part` of `aoi`. */

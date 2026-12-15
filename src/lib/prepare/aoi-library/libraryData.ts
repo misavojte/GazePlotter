@@ -1,17 +1,9 @@
-import type { ScreenLane } from '$lib/data/library/ownScreens'
 /**
- * What the AOI library reads and does beyond the kit's list contract
- * (ListLibraryData: the rows, selections, commands and history): stimuli,
- * numbers, outlines, fixations and the AOI's own commands. The screens
- * depend on this interface only; the engine (AoiLibraryData) and the tests'
- * fixture implement it.
- *
- * Times are microseconds on the cell clock (a video's first frame shows at
- * its `startUs`). Coordinates are medium pixels (the picture's own pixel
- * grid). Numbers are fixation counts. A fixation counts in every AOI
- * that covers it, so the study order never moves a fixation; No AOI, Outside
- * and No gaze position count each fixation that is in no AOI once.
+ * AOI library data contract beyond `ListLibraryData`: stimuli, numbers, outlines, fixations, and AOI commands.
+ * Units: times in µs on the cell clock (video first frame at `startUs`), coordinates in medium pixels, counts in fixations.
+ * A fixation counts in every AOI covering it; No AOI, Outside, and No gaze position count each uncovered fixation once.
  */
+import type { ScreenLane } from '$lib/data/library/ownScreens'
 import type { Track } from '$lib/data/hits/types'
 import type { FixationTable } from '$lib/data/library/fixationTable'
 import type { TrackEdit } from '$lib/data/aois/outlines'
@@ -19,6 +11,7 @@ import type { KitCommand, ListLibraryData } from '$lib/prepare/kit/libraryData'
 import type { EditedSelections } from '$lib/data/library/selectionEdit'
 
 export type StimulusId = number
+export type ScreenParticipant = { participant: number; name: string; video: boolean }
 
 export interface LibraryStimulus {
   id: StimulusId
@@ -33,11 +26,7 @@ export interface LibraryStimulus {
     durationUs?: number
     frameDurationUs?: number
   }
-  /**
-   * False when the recordings carry no gaze X and Y here (the dataset's
-   * capabilities): no outline can be checked or counted, so the library
-   * offers none. Imported marks still count.
-   */
+  /** False when recordings carry no gaze X/Y here: outlines cannot be checked or counted (imported marks still count). */
   hasGazePositions: boolean
 }
 
@@ -85,11 +74,7 @@ export interface AoiRowNumbers extends AoiNumbers {
 /** Which stimuli a numbers table counts: one, all (null), or all but one. */
 export type NumbersScope = StimulusId | null | { except: StimulusId }
 
-/**
- * One name an AOI is made from (its parts merged by name): a name in your
- * file (the vendor's AOI string), the name its outlines were drawn under, or
- * both. Move moves every part of that name, marks and outlines alike.
- */
+/** One name an AOI is made from (file string, drawn name, or both); Move moves every part of that name. */
 export interface LibraryPart {
   name: string
   /** A name in your file: the file's marks count from it. */
@@ -118,37 +103,17 @@ export type PlanCommand =
   | { kind: 'addOutline'; aoi: string; stimulus: StimulusId; part: Track }
   /** One edit of the AOI's outline `part` on one stimulus (by its position in `outlines`): a shape, a keyframe, a span, a removal. */
   | { kind: 'editOutline'; aoi: string; stimulus: StimulusId; part: number; edit: OutlineEdit }
-  /**
-   * Adds outline `part` of the AOI on `from` to each of `to`, as it is (its
-   * keyframes and hidden spans too), after the outlines there. Every one of
-   * `to` gains it: a stimulus that has the same outline already is refused.
-   */
+  /** Copies outline `part` on `from` (with keyframes and hidden spans) to each of `to`; refused if a target already has it. */
   | { kind: 'copyOutline'; aoi: string; from: StimulusId; part: number; to: readonly StimulusId[] }
-  /**
-   * On a stimulus that shows each participant's own video: outline `part`
-   * of the AOI on participant `from`'s video goes to each participant of
-   * `to` on theirs, its times through each video's start. Where the AOI has
-   * no outline there yet it goes as it is (its keys and hidden spans);
-   * where it has one, that outline takes its shapes on its own key times.
-   * Every key copied is Accepted unseen ("Copied, not checked").
-   */
+  /** Copies outline `part` from participant `from`'s video to each of `to` (times aligned by video start; existing outlines take its shapes on their own key times; copied keys are marked unseen). */
   | { kind: 'copyToPeople'; aoi: string; stimulus: StimulusId; from: number; part: number; to: readonly number[] }
   /** Every key accepted unseen on the participant's own video of the stimulus is accepted after viewing ("Looks right"). */
   | { kind: 'looksRight'; stimulus: StimulusId; participant: number }
-  /**
-   * Outline `part` of the AOI on `stimulus` leaves it for the AOI `to` there,
-   * as it is (its keyframes and hidden spans too), after the outlines `to`
-   * has there. `to` is made, counting its outlines, in `color` (null: the
-   * default colour) when no AOI has that name.
-   */
+  /** Moves outline `part` on `stimulus` (with keyframes and hidden spans) into `to`, creating `to` in `color` (null: default) if new. */
   | { kind: 'moveOutline'; aoi: string; stimulus: StimulusId; part: number; to: string; color: string | null }
   /** A free name, on every stimulus. A taken name is refused: that is `join`. */
   | { kind: 'rename'; aoi: string; to: string }
-  /**
-   * Every AOI of `aois` becomes part of `into` on every stimulus. One step
-   * however many join. With `keep` they stay AOIs too and `into` counts
-   * them all; `into` may then be a new name.
-   */
+  /** Joins all `aois` into `into` on every stimulus in one step; with `keep`, originals stay AOIs and `into` (which may be new) also counts them. */
   | { kind: 'join'; aois: readonly string[]; into: string; keep?: boolean }
   /** The AOI `part` leaves the AOIs `aoi` counts ("Make it its own"). */
   | { kind: 'unkeep'; aoi: string; part: string }
@@ -161,18 +126,9 @@ export type PlanCommand =
   /** Every part named `part` leaves `from` (null: no AOI) on all its stimuli, into the AOI `to` (made in `color` when no AOI has that name; null: the default colour). */
   | { kind: 'movePart'; part: string; from: string | null; to: string; color: string | null }
   | { kind: 'deleteAoi'; aoi: string }
-  /**
-   * Rename or join by name: every AOI whose whole name `find` matches (case
-   * ignored, `*` for any text) takes the name `to` (a `*` there repeats the
-   * text it matched). Names that become equal, or equal to another AOI's
-   * name, join.
-   */
+  /** Renames/joins every AOI matching `find` (case-insensitive, `*` wildcard repeated in `to`); colliding names join. */
   | { kind: 'rename-names'; find: string; to: string }
-  /**
-   * The saved selections (each picks which AOIs a plot shows, by name) after
-   * one selection's change, or why it cannot be made, named for Undo ("New
-   * selection"). The other selections keep their stored names.
-   */
+  /** Updates saved selections (picking AOIs by name) under `undoLabel`, keeping untouched selections' stored names. */
   | { kind: 'selection'; after: EditedSelections<string>; undoLabel: string }
   | { kind: 'renameNoAoi'; name: string; color: string }
 
@@ -200,11 +156,7 @@ export interface EffectSelection {
 
 /** Where the focus object's fixations go (or come from): one row per destination or source. */
 export interface FlowRow {
-  /**
-   * aoi: the AOI they go to (or come from); also: an AOI that keeps them
-   * through overlap ("Also in Shelf label"); no-aoi, outside; not-counted:
-   * the new rule cannot judge them.
-   */
+  /** `aoi`: destination/source AOI; `also`: kept via overlap; `no-aoi`/`outside`; `not-counted`: new rule cannot judge. */
   kind: 'aoi' | 'also' | 'no-aoi' | 'outside' | 'not-counted'
   name: string
   fixations: number
@@ -301,17 +253,9 @@ export interface LibraryData extends ListLibraryData<LibraryAoi, LibraryCommand,
   outlines(stimulus: StimulusId, aoi: string): readonly Track[]
   /** Fixations to draw: on pictures all of them (one table per version), on video those overlapping [fromUs, toUs) (two tables taking turns, refilled by later windowed reads). */
   fixations(stimulus: StimulusId, fromUs?: number, toUs?: number): FixationTable
-  /**
-   * Fixations inside each outline of the AOI on the stimulus, by outline
-   * index, measured by the outline's geometry under the counting interval
-   * rule, whatever the AOI's counting rule.
-   */
+  /** Fixations inside each outline of `aoi` on `stimulus` by geometry (regardless of the AOI's counting rule). */
   insideCounts(stimulus: StimulusId, aoi: string): readonly number[]
-  /**
-   * The colour a new AOI gets: the first palette colour no AOI in the study
-   * uses, else the least used one (`defaultColor`). The preview and the
-   * commit of a command with colour null both use it.
-   */
+  /** Next default palette colour (first unused, else least used), shared by preview and commit when `color` is null. */
   newColor(): string
   noAoi(): { name: string; color: string }
   /** The picture's or video's bytes, to show under the outlines; null when none are stored. The same Blob comes back until the media changes. */
@@ -321,7 +265,7 @@ export interface LibraryData extends ListLibraryData<LibraryAoi, LibraryCommand,
   /** Whose own screen is in view (the UI's choice); null, or one without a screen there: the first participant who has one. */
   viewing: () => number | null
   /** The participants with a screen of their own on a stimulus, in study order; empty where it shows one screen for everyone. */
-  screens(stimulus: StimulusId): { participant: number; name: string; video: boolean }[]
+  screens(stimulus: StimulusId): ScreenParticipant[]
   /** The participant whose own screen is in view on a stimulus; null where it shows one screen for everyone. */
   viewedOn(stimulus: StimulusId): number | null
   /** Every participant's own video of the stimulus, one lane each, problems first; with `aoi`, when it is shown on each and whether its copies wait for a look. */

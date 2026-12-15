@@ -15,7 +15,7 @@
   import ScreenSwitch from '../ScreenSwitch.svelte'
   import ScreenLanes from '../ScreenLanes.svelte'
   import Button from '$lib/shared/components/Button.svelte'
-  import { canOutline, isOn, isSketch, type Task } from './steps'
+  import { canOutline, isOn, type Task } from './steps'
   import { takesKey, type KeyPlace } from './keys'
   import { REFUSE, peopleWords } from '$lib/data/library/words'
   import { count } from '$lib/data/library/format'
@@ -69,7 +69,7 @@
   let videoBar = $state<ReturnType<typeof VideoBar> | null>(null)
   let stage = $state<ReturnType<typeof Stage> | null>(null)
 
-  const outlineOpen = $derived(ui.openAoi !== null && ui.outlinePage && ui.selected !== null && canOutline(ui.stimulus))
+  const selectedOutline = $derived(ui.openAoi !== null && ui.outlinePage && canOutline(ui.stimulus) ? ui.selected : null)
 
   /** Where a key was pressed: shortcuts act on the picture and the body background, never on a control (2.10), save the video keys in the video bar. */
   function place(target: EventTarget | null): KeyPlace {
@@ -83,25 +83,18 @@
 
   /** The picture's own keys: placing a box, dropping or stepping corners, nudging the selected outline. True when the key was the picture's. */
   function pictureKey(event: KeyboardEvent): boolean {
-    if (event.key === 'Enter' && stage?.placeBox()) {
-      event.preventDefault()
-      return true
-    }
-    if (event.code === 'Backspace' && stage?.dropPoint()) {
-      event.preventDefault()
-      return true
-    }
-    // Corners mode: Tab steps through the corners (past the last, Tab leaves the picture), Delete takes the selected one away.
-    if (event.key === 'Tab' && !event.altKey && stage?.stepCorner(event.shiftKey ? -1 : 1)) {
-      event.preventDefault()
-      return true
-    }
-    if ((event.key === 'Delete' || event.key === 'Backspace') && stage?.deleteCorner()) {
+    const handled =
+      (event.key === 'Enter' && stage?.placeBox()) ||
+      (event.code === 'Backspace' && stage?.dropPoint()) ||
+      // Corners mode: Tab steps through the corners (past the last, Tab leaves the picture), Delete takes the selected one away.
+      (event.key === 'Tab' && !event.altKey && stage?.stepCorner(event.shiftKey ? -1 : 1)) ||
+      ((event.key === 'Delete' || event.key === 'Backspace') && stage?.deleteCorner())
+    if (handled) {
       event.preventDefault()
       return true
     }
     // Arrows nudge the selected outline: the open AOI's, or the one a drawing task drew. A selected corner moves alone, on a video too.
-    const nudges = ui.selected !== null && ((ui.openAoi !== null && !ui.task) || (ui.sketchTask?.drawn ?? null) !== null)
+    const nudges = ui.selected !== null && ((ui.openAoi !== null && !ui.task) || Boolean(ui.sketchTask?.drawn))
     if (event.key.startsWith('Arrow') && !event.altKey && nudges && (!ui.isVideo || stage?.cornerSelected())) {
       const step = event.shiftKey ? 10 : 1
       const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
@@ -135,52 +128,31 @@
     if (at === 'picture' && pictureKey(event)) return
     if (!ui.isVideo || event.altKey) return
     // K and H act on an outline (an open AOI's, or the one a drawing task drew): the list has none to act on.
-    if ((event.code === 'KeyK' || event.code === 'KeyH') && ui.openAoi === null && (ui.sketchTask?.drawn ?? null) === null) {
+    if ((event.code === 'KeyK' || event.code === 'KeyH') && ui.openAoi === null && !ui.sketchTask?.drawn) {
       event.preventDefault()
       ui.refuse(REFUSE.pickOutline)
       return
     }
-    switch (event.key) {
-      case ' ':
-        event.preventDefault()
-        if (videoBar) videoBar.togglePlay()
-        else ui.player.toggle()
-        return
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        event.preventDefault()
-        const by = event.key === 'ArrowLeft' ? -1 : 1
-        if (event.shiftKey) videoBar?.jumpKey(by)
-        else videoBar?.stepFrames(by)
-        return
-      }
-      case 'Home':
-        event.preventDefault()
-        videoBar?.seekEdge('start')
-        return
-      case 'End':
-        event.preventDefault()
-        videoBar?.seekEdge('end')
-        return
-      case 'k':
-      case 'K':
-        event.preventDefault()
-        videoBar?.addKey()
-        return
-      case 'h':
-      case 'H':
-        event.preventDefault()
-        videoBar?.toggleShown()
-        return
-      case 'Delete':
-      case 'Backspace':
-        if (videoBar?.removeSelectedKey()) event.preventDefault()
-        return
-      case 'c':
-      case 'C':
-        if (videoBar?.jumpClick()) event.preventDefault()
-        return
+    const k = event.key.toLowerCase()
+    if (k === 'delete' || k === 'backspace') {
+      if (videoBar?.removeSelectedKey()) event.preventDefault()
+      return
     }
+    if (k === 'c') {
+      if (videoBar?.jumpClick()) event.preventDefault()
+      return
+    }
+    if (k === ' ') videoBar ? videoBar.togglePlay() : ui.player.toggle()
+    else if (k === 'arrowleft' || k === 'arrowright') {
+      const by = k === 'arrowleft' ? -1 : 1
+      if (event.shiftKey) videoBar?.jumpKey(by)
+      else videoBar?.stepFrames(by)
+    } else if (k === 'home') videoBar?.seekEdge('start')
+    else if (k === 'end') videoBar?.seekEdge('end')
+    else if (k === 'k') videoBar?.addKey()
+    else if (k === 'h') videoBar?.toggleShown()
+    else return
+    event.preventDefault()
   }
 </script>
 
@@ -198,8 +170,8 @@
 {#snippet stepTask(task: Task)}<TaskPanel {task} />{/snippet}
 
 {#snippet page(aoi: LibraryAoi)}
-  {#if outlineOpen && ui.selected !== null}
-    <OutlinePage {aoi} index={ui.selected} />
+  {#if selectedOutline !== null}
+    <OutlinePage {aoi} index={selectedOutline} />
   {:else}
     <AoiPage {aoi} />
   {/if}
@@ -218,13 +190,13 @@
 
 {#snippet checkTool()}
   {#if ui.toCheck.length > 0 && ui.task === null}
-    {#if ui.toCheck.length === 1}
+    {@const single = ui.toCheck.length === 1}
+    {#if single}
       <span class="unchecked">{ui.toCheck[0]} copied, not checked</span>
-      <Button variant="secondary" onclick={() => ui.looksRight()}>Looks right</Button>
     {:else}
       <span class="unchecked" use:tooltipAction={{ content: ui.toCheck.join(', ') }}>{count(ui.toCheck.length)} AOIs copied, not checked</span>
-      <Button variant="secondary" onclick={() => ui.looksRight()}>All look right</Button>
     {/if}
+    <Button variant="secondary" onclick={() => ui.looksRight()}>{single ? 'Looks right' : 'All look right'}</Button>
   {/if}
 {/snippet}
 
@@ -254,7 +226,7 @@
   {row}
   links={aoi => [ui.deleteLink(aoi)]}
   {page}
-  subpage={outlineOpen ? `outline:${ui.selected}` : null}
+  subpage={selectedOutline !== null ? `outline:${selectedOutline}` : null}
   {screenView}
   {foot}
   onhover={id => (ui.hovered = id === null ? null : (ui.item(id)?.name ?? null))}

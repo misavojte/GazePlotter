@@ -17,19 +17,23 @@
     snapValue,
     type Rect,
   } from '$lib/data/media/mediaAlignment'
-  import { boundsOf, toScreen, toWorld, type View } from '$lib/shared/camera/core'
+  import { boundsOf, toWorld, type View } from '$lib/shared/camera/core'
   import { Camera } from '$lib/shared/camera/camera.svelte'
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
   import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
   import { mediaWord } from '$lib/data/library/format'
   import { stimulusFixations, viewWorld } from './aoiOutlines'
   import {
+    ARROW_NUDGE,
     drawFixationDots,
     drawGazeAxes,
     drawMedia,
     gazeMax,
     isNarrowStage,
     PIXEL_ZOOM,
+    pointerLocal,
+    prepareCanvas,
+    screenRect,
     shareInside,
     stageInsets,
     type DotScratch,
@@ -195,10 +199,6 @@
   let cursor = $state('grab')
   let svg = $state<SVGSVGElement | null>(null)
 
-  const local = (e: MouseEvent) => {
-    const r = svg?.getBoundingClientRect()
-    return r ? { x: e.clientX - r.left, y: e.clientY - r.top } : { x: 0, y: 0 }
-  }
   const CURSORS: Record<Corner, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' }
 
   function hoverCursor(e: MouseEvent, p: { x: number; y: number }): string {
@@ -212,7 +212,7 @@
 
   function onPointerDown(e: PointerEvent) {
     if (!view || e.button !== 0) return
-    const p = local(e)
+    const p = pointerLocal(svg, e)
     if (camera.pinching) return
     svg?.setPointerCapture(e.pointerId)
     // Focus from a click, without the keyboard focus frame: that is for arriving by Tab.
@@ -229,7 +229,7 @@
   }
 
   function onPointerMove(e: PointerEvent) {
-    const p = local(e)
+    const p = pointerLocal(svg, e)
     if (camera.pinching || camera.panning) return
     const d = drag
     if (!d || !view) {
@@ -245,13 +245,17 @@
         : resizeRect(d.start, d.corner, w.x, w.y, !e.shiftKey, d.step, d.step)
   }
 
-  function onPointerUp(e: PointerEvent) {
-    cursor = hoverCursor(e, local(e))
-    if (!drag) return
-    drag = null
+  function commitLive() {
     const moved = live
     live = null
     if (moved) place(moved)
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    cursor = hoverCursor(e, pointerLocal(svg, e))
+    if (!drag) return
+    drag = null
+    commitLive()
   }
 
   /** Ends the drag without effect. */
@@ -261,26 +265,16 @@
     cursor = 'grab'
   }
 
-  const onPointerCancel = dropDrag
-
   // Arrow keys nudge by the drag step (Shift: ten); a burst is one undo step.
-  const NUDGE: Record<string, [number, number]> = {
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-  }
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null
   function flushNudge() {
     if (nudgeTimer === null) return
     clearTimeout(nudgeTimer)
     nudgeTimer = null
-    const moved = live
-    live = null
-    if (moved) place(moved)
+    commitLive()
   }
   function onKeyDown(e: KeyboardEvent) {
-    const dir = NUDGE[e.key]
+    const dir = ARROW_NUDGE[e.key]
     if (!dir || !region || !placeable || e.altKey) return
     e.preventDefault()
     const by = step * (e.shiftKey ? 10 : 1)
@@ -302,24 +296,24 @@
   /** Esc is leaving a field: what was typed is dropped, not committed. */
   let dropping = false
 
-  function typed(key: (typeof FIELDS)[number]['key'], input: HTMLInputElement) {
-    const r = saved
+  function parseField(input: HTMLInputElement, fallback: string, positive = false): number | null {
     const value = Number(input.value)
-    if (!r) return
-    if (dropping || input.value.trim() === '' || !Number.isFinite(value) || ((key === 'width' || key === 'height') && value <= 0)) {
-      input.value = shown(r[key])
-      return
+    if (dropping || input.value.trim() === '' || !Number.isFinite(value) || (positive && value <= 0)) {
+      input.value = fallback
+      return null
     }
-    place({ ...r, [key]: value })
+    return value
+  }
+
+  function typed(key: (typeof FIELDS)[number]['key'], input: HTMLInputElement) {
+    if (!saved) return
+    const value = parseField(input, shown(saved[key]), key === 'width' || key === 'height')
+    if (value !== null) place({ ...saved, [key]: value })
   }
 
   function typedStart(input: HTMLInputElement) {
-    const value = Number(input.value)
-    if (dropping || input.value.trim() === '' || !Number.isFinite(value)) {
-      input.value = String(startMs ?? 0)
-      return
-    }
-    setStart(value)
+    const value = parseField(input, String(startMs ?? 0))
+    if (value !== null) setStart(value)
   }
 
   /** Enter commits the typed number and leaves the field; Esc drops it and leaves. Out of the field, Cmd+Z reaches the history again. */
@@ -336,27 +330,16 @@
   let canvas = $state<HTMLCanvasElement | null>(null)
   const dots: DotScratch = { canvas: null }
   $effect(() => {
-    if (!canvas || !view || width === 0 || height === 0) return
-    const dpr = window.devicePixelRatio || 1
-    const pw = Math.round(width * dpr)
-    const ph = Math.round(height * dpr)
-    if (canvas.width !== pw) canvas.width = pw
-    if (canvas.height !== ph) canvas.height = ph
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.clearRect(0, 0, width, height)
+    const s = prepareCanvas(canvas, width, height)
+    if (!s || !view) return
+    const { ctx, dpr } = s
     if (region) drawMedia(ctx, view, region, mediaElement)
     if (!gazeShown) return
     drawFixationDots(ctx, points, view, dpr, dots)
     if (axes) drawGazeAxes(ctx, view, axes)
   })
 
-  const frame = $derived.by(() => {
-    if (!view || !region) return null
-    const a = toScreen(view, region.x, region.y)
-    return { x: a.x, y: a.y, w: region.width * view.zoom, h: region.height * view.zoom }
-  })
+  const frame = $derived(view && region ? screenRect(view, region) : null)
   const kindLabel = $derived(media?.kind ? mediaWord([media.kind]) : '')
 
   /** The participant picker, on a screen for everyone; without fixations the hint takes the top row instead. */
@@ -381,7 +364,7 @@
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
       onpointerup={onPointerUp}
-      onpointercancel={onPointerCancel}
+      onpointercancel={dropDrag}
       onblur={() => (quietFocus = false)}
       onkeydown={onKeyDown}
     >
@@ -409,36 +392,28 @@
       </div>
     {/if}
 
+    {#snippet emptyCard(Icon: typeof ImagePlus, title: string, text: string, cta: string, withAddFiles = false)}
+      <div class="empty" data-overlay>
+        <Icon size={22} />
+        <p class="empty-title">{title}</p>
+        <p class="empty-text">{text}</p>
+        <Button variant="primary" isDisabled={reading} onclick={onattach}>
+          {reading ? 'Reading file…' : cta}
+        </Button>
+        {#if withAddFiles}
+          <Button isDisabled={reading} onclick={onaddfiles}>Each participant's own video…</Button>
+          <p class="empty-note">Name each video after its participant, such as P14.mp4. Files named after a stimulus attach on import.</p>
+        {/if}
+      </div>
+    {/snippet}
+
     {#if !media && participant !== null}
-      <div class="empty" data-overlay>
-        <ImagePlus size={22} />
-        <p class="empty-title">No video for {whose}</p>
-        <p class="empty-text">Attach {whose}'s screen recording, and plots draw it behind their gaze.</p>
-        <Button variant="primary" isDisabled={reading} onclick={onattach}>
-          {reading ? 'Reading file…' : 'Attach video…'}
-        </Button>
-      </div>
+      {@render emptyCard(ImagePlus, `No video for ${whose}`, `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`, 'Attach video…')}
     {:else if !media}
-      <div class="empty" data-overlay>
-        <ImagePlus size={22} />
-        <p class="empty-title">No picture or video</p>
-        <p class="empty-text">Attach what participants saw, and plots draw it behind the gaze.</p>
-        <Button variant="primary" isDisabled={reading} onclick={onattach}>
-          {reading ? 'Reading file…' : 'Attach picture or video…'}
-        </Button>
-        <Button isDisabled={reading} onclick={onaddfiles}>Each participant's own video…</Button>
-        <p class="empty-note">Name each video after its participant, such as P14.mp4. Files named after a stimulus attach on import.</p>
-      </div>
+      {@render emptyCard(ImagePlus, 'No picture or video', 'Attach what participants saw, and plots draw it behind the gaze.', 'Attach picture or video…', true)}
     {:else if saved}
       {#if missing}
-        <div class="empty" data-overlay>
-          <ImageOff size={22} />
-          <p class="empty-title">{media.name} not found</p>
-          <p class="empty-text">This study keeps where the {kindLabel} sits, but not the file. Attach it again to see it.</p>
-          <Button variant="primary" isDisabled={reading} onclick={onattach}>
-            {reading ? 'Reading file…' : `Attach ${kindLabel} again…`}
-          </Button>
-        </div>
+        {@render emptyCard(ImageOff, `${media.name} not found`, `This study keeps where the ${kindLabel} sits, but not the file. Attach it again to see it.`, `Attach ${kindLabel} again…`)}
       {/if}
       <!-- A participant's own screen places nothing: there is no placement to check. -->
       {#if !showFrom && participant === null}
@@ -546,7 +521,6 @@
     border: 1px solid var(--c-border-overlay);
     box-shadow: var(--shadow-panel);
   }
-
 
   .from {
     right: 12px;
