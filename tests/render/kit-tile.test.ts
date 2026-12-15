@@ -25,7 +25,7 @@ const MARGIN = 40
 /** A point on the name's line at rest, tile px: in the band, 12 px over the sheet. */
 const NAME_LINE = TILE_REACH + GRID_ITEM_HEADER_HEIGHT - 12
 
-const REST: TileState = { selected: false, mate: false, hovered: false, menu: false, grips: false, dragging: false }
+const REST: TileState = { selected: false, hovered: false, menu: false, grips: false, dragging: false }
 
 function input(over: Partial<TileInput> = {}): TileInput {
   return {
@@ -148,6 +148,17 @@ describe('tile kit', () => {
     expect(shown({ ...REST, selected: true })).toBeGreaterThan(0)
     expect(alphas({ ...REST, selected: true })).not.toEqual(alphas(REST))
     expect(alphas({ ...REST, dragging: true })).not.toEqual(alphas(REST))
+  })
+
+  it('draws the selection ring for any selected tile and adds corner grips only when grips is set', () => {
+    const i = input()
+    const rest = plotStill(tileKit, i, text, 600, 400, 1, REST)
+    const multi = plotStill(tileKit, i, text, 600, 400, 1, { ...REST, selected: true, grips: false })
+    const sole = plotStill(tileKit, i, text, 600, 400, 1, { ...REST, selected: true, grips: true })
+
+    expect(rest.overlay?.markCount ?? 0).toBe(0)
+    expect(multi.overlay?.markCount).toBe(1)
+    expect(sole.overlay?.markCount).toBeGreaterThan(1)
   })
 
   it.skipIf(!STILLS)('draws stills of every state', async () => {

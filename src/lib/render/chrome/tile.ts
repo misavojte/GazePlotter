@@ -35,8 +35,6 @@ export interface TileInput {
 
 export interface TileState {
   readonly selected: boolean
-  /** Selected with others: the group's contour is its one line. */
-  readonly mate: boolean
   /** The pointer is over the tile, or a list row points at it. */
   readonly hovered: boolean
   /** Its right-click menu is open. */
@@ -349,8 +347,8 @@ export const tileKit: PlotKit<TileInput, TileDecision, PlotHit<TileTarget>, Tile
   overlay(_input: TileInput, _d: TileDecision, state: TileState, b: SceneBuilder): void {
     emitChromeColors(b)
     declareBoxes(b)
-    // The ring lies outside the sheet, RING wide; a member of a group has the group's contour instead.
-    const ring = state.selected ? (state.mate ? null : INK.ACCENT) : state.hovered || state.menu ? b.colors(HOVER_RING) : null
+    // The ring lies outside the sheet, RING wide.
+    const ring = state.selected ? INK.ACCENT : state.hovered || state.menu ? b.colors(HOVER_RING) : null
     if (ring !== null) b.rect(BOX_SHEET, 0, 0, 1, 1, -RING, -RING, RING, RING, ring, SHEET_RADIUS + RING, RING)
     if (state.grips && !state.dragging) {
       emitGrip(b, 0, 0, INK.ACCENT)

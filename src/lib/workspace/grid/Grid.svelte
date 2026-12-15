@@ -23,7 +23,6 @@
     type GridInteractionController,
   } from './interaction'
   import { responsive } from '../responsive.svelte'
-  import { generateSelectionPath } from './selectionPath'
   import { GRID_ITEM_HEADER_HEIGHT } from './const'
   import { useContextMenu, useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { exportFiguresModal } from '$lib/modals/definitions'
@@ -179,21 +178,6 @@
   // How much the desk's lines (the selection's ring, the marquee) grow against
   // the zoom: as the tiles' drawn chrome does, by the board's content scale.
   const unzoom = $derived(contentScaleAt(camera.zoom) / camera.zoom)
-
-  // The contour drawn around a multi-selection: how far outside the plots it
-  // runs, and how round its corners are (the sheet's 14 px plus the margin,
-  // so the line runs parallel to the sheets it holds).
-  const SELECTION_CONTOUR_MARGIN = 6
-  const SELECTION_CONTOUR_RADIUS = 20
-
-  const selectionPath = $derived(
-    generateSelectionPath(
-      grid.selectedItems,
-      gridConfig,
-      SELECTION_CONTOUR_MARGIN,
-      SELECTION_CONTOUR_RADIUS
-    )
-  )
 
 
   // Each selected plot moves to its own next stimulus in the picker's order,
@@ -434,13 +418,6 @@
     {/each}
   {/if}
 
-  {#if grid.selectedItemIds.length > 1 && !interaction.isTransforming && selectionPath}
-    <svg class="group-selection-svg" aria-hidden="true" data-overlay>
-      <path d={selectionPath} class="group-selection-path" />
-    </svg>
-  {/if}
-
-
   {#if interaction.marqueeBounds}
     {@const bounds = interaction.marqueeBounds}
     <div
@@ -467,8 +444,7 @@
      the board's canvas under it, so every hit target stands on what is drawn.
      `--unzoom` (set inline) is how much the desk's lines grow against the
      board's zoom, as the drawn chrome does (the board's content scale).
-     `--ring` is the selection's one line width: the group contour and the
-     drop preview. */
+     `--ring` is the selection's line width, used to outset the corner grips. */
   .grid-container {
     position: relative;
     transform: scale(var(--board-zoom, 1));
@@ -489,29 +465,6 @@
     box-sizing: border-box;
     border: calc(1px * var(--unzoom)) solid var(--c-info);
     background: color-mix(in srgb, var(--c-info) 8%, transparent);
-  }
-
-  /* Contour outline and fill around a multi-selection. Sits above unselected
-     items (z-index 1) and below the interaction overlay (z-index 50);
-     purely decorative, so it never intercepts pointer events (dragging
-     any member frame moves the group). */
-  .group-selection-svg {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 6;
-    pointer-events: none;
-    overflow: visible;
-  }
-
-  .group-selection-path {
-    fill: color-mix(in srgb, var(--c-info) 5%, transparent);
-    stroke: var(--c-info);
-    stroke-width: var(--ring);
-    stroke-linejoin: round;
-    stroke-linecap: round;
   }
 
   .plot-error-state {

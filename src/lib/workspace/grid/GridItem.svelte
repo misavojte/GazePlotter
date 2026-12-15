@@ -6,7 +6,7 @@
   the right-click menu) and holds the name for assistive technology.
 -->
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte'
+  import { type Snippet } from 'svelte'
   import {
     gridGestureAction,
     type GridGestureParams,
@@ -18,12 +18,15 @@
   import { responsive } from '../responsive.svelte'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { useTooltip } from '$lib/tooltip'
-  import { estimateTooltipWidth } from '$lib/tooltip/tooltipState.svelte'
-  import { getBoard, setTileStack, type TileStack } from '$lib/plots/shared/host/board.svelte'
+  import {
+    getBoard,
+    setTileStack,
+    showBoardTooltip,
+    useSurfaceHandle,
+    type TileStack,
+  } from '$lib/plots/shared/host/board.svelte'
   import { GRID_ITEM_FOOT_HEIGHT } from './const'
-  import { TILE_REACH, tileKit, type TileState, type TileTarget } from '$lib/render/chrome/tile'
-  import type { PlotHit } from '$lib/render/chrome/hover'
-  import type { PlotHandle, Surface } from '$lib/render/surface'
+  import { TILE_REACH, tileKit, type TileState } from '$lib/render/chrome/tile'
   import type { TileRects } from './pixels'
   import { Tween } from 'svelte/motion'
   import { ease, ms, reducedMotion } from '$lib/shared/motion'
@@ -89,8 +92,8 @@
   // A selection rectangle is still being dragged: the handles would churn as it grows over one plot after another.
   const isSettled = $derived(interaction.mode !== 'selecting')
 
-  // Group member: selected as part of a multi-selection. Members carry no ring
-  // of their own (the group's contour bounds them) and drag the whole group.
+  // Group member: selected as part of a multi-selection; dragging any member
+  // moves the whole group.
   const isGroupMember = $derived(isSelected && grid.selectedCount > 1)
 
   // What a drag of this item moves: the whole selection when it belongs to a
@@ -138,11 +141,8 @@
   }
 
   // ── The drawn tile.
-  let handle = $state.raw<PlotHandle<unknown, PlotHit<TileTarget>, TileState> | null>(null)
-
   const tileState = $derived<TileState>({
     selected: isSelected,
-    mate: isGroupMember,
     hovered: isHovered || grid.pointedItemId === id,
     menu: isMenuTarget,
     grips: isSoleSelection && isSettled && !isPreviewed,
@@ -160,7 +160,7 @@
       failure = next
     },
     raise() {
-      handle?.raise()
+      tileHandle.current?.raise()
       stack.plot?.raise()
     },
   }
@@ -185,47 +185,15 @@
     height: drawn.height,
   })
 
-  /** The input the handle holds. */
-  let sent: unknown = null
-
-  $effect(() => {
-    const surface = board?.surface
-    if (!surface) return
-    return untrack(() => register(surface))
-  })
-
-  function register(surface: Surface) {
-    const h = surface.add(tileKit, tileInput, drawn.x, drawn.y, drawn.width, drawn.height)
-    sent = tileInput
-    h.setState(tileState)
-    // Enters by opacity alone, at the next frame with the plot on it.
-    h.setOpacity(0)
-    const frame = requestAnimationFrame(() => h.setOpacity(1))
-    h.raise()
-    stack.plot?.raise()
-    handle = h
-    return () => {
-      cancelAnimationFrame(frame)
-      h.remove()
-      handle = null
-    }
-  }
-
-  $effect(() => {
-    const next = tileInput
-    if (!handle || next === sent) return
-    sent = next
-    handle.setInput(next)
-  })
-
-  $effect(() => {
-    const { x, y, width, height } = drawn
-    handle?.setRect(x, y, width, height)
-  })
-
-  $effect(() => {
-    const next = tileState
-    handle?.setState(next)
+  const tileHandle = useSurfaceHandle({
+    surface: () => board?.surface ?? null,
+    kit: () => tileKit,
+    input: () => tileInput,
+    rect: () => drawn,
+    state: () => tileState,
+    onAdd: () => {
+      stack.plot?.raise()
+    },
   })
 
   // Raised over its neighbours wherever its mirror is: selected, or in hand.
@@ -236,7 +204,7 @@
   // The name's tooltips: a cut name in full, what each part of the subtitle is.
   let tooltipShown = false
   function onHeaderMove(e: PointerEvent) {
-    const h = handle
+    const h = tileHandle.current
     const canvas = board?.canvas
     if (!h || !canvas || !board) return
     const rect = canvas.getBoundingClientRect()
@@ -246,9 +214,7 @@
       tooltipShown = false
       return
     }
-    const at = board.clientOf(h, hit.x, hit.y)
-    const rows = [...hit.rows]
-    tooltip.update({ content: rows, x: at.x + 5, y: at.y + 5, width: estimateTooltipWidth(rows) })
+    showBoardTooltip(board, tooltip, h, hit.x, hit.y, hit.rows)
     tooltipShown = true
   }
   function onHeaderLeave() {
