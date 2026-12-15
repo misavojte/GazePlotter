@@ -88,6 +88,8 @@ export interface MethodDef<P> {
   requires: Requirement
   /** Custom values in short, under their row on the Classification page: "30 ms window, 40 degrees per second." */
   summary(params: P): string
+  /** The method with the value that decides most, after "classified by" in a figure's lead: "I-VT at 30°/s". */
+  inShort(params: P): string
   /** The parameters of an untyped value (a saved workspace), or what is wrong with them. */
   read(value: unknown): P | { problem: string }
   /** What is wrong with the parameters themselves, or null. */
@@ -122,6 +124,7 @@ const IVT: MethodDef<IvtParams> = {
   suggestionAt: () => null,
   requires: NEEDS,
   summary: p => `${msText(p.windowUs)} window, ${p.thresholdDegPerS} degrees per second.`,
+  inShort: p => `I-VT at ${p.thresholdDegPerS}°/s`,
   read: ivtParamsOf,
   paramsProblem: ivtParamsProblem,
   windowSamples: (p, hz) => windowSamples(p.windowUs, hz),
@@ -168,6 +171,7 @@ const I2MC: MethodDef<I2mcParams> = {
   suggestionAt: hz => (hz <= I2MC_AUTHORS_SPLIT_HZ ? { name: `Authors' values for ${hz} Hz`, params: i2mcAuthorsAt(hz) } : null),
   requires: NEEDS,
   summary: p => `${msText(p.windowUs)} windows, cutoff mean plus ${p.cutoffSd} SD.`,
+  inShort: p => `I2MC with a cutoff of mean plus ${p.cutoffSd} SD`,
   read: i2mcParamsOf,
   paramsProblem: i2mcParamsProblem,
   windowSamples: (p, hz) => samplesIn(i2mcValuesAt(p, hz).windowUs, hz),
@@ -340,6 +344,11 @@ export function fixOf<M extends ClassifierMethod>(setting: { method: M; params: 
 /** The setting's values in short: "30 ms window, 40 degrees per second." */
 export function summaryOf<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }): string {
   return methodOf(setting).summary(setting.params)
+}
+
+/** The setting in short: "I-VT at 30°/s". */
+export function inShortOf<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }): string {
+  return methodOf(setting).inShort(setting.params)
 }
 
 /** The setting's normal form after `classification = `. */

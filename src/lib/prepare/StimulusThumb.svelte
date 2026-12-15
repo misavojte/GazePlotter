@@ -40,7 +40,7 @@
   {#if !media}
     <ImageOff size={Math.min(16, height - 8)} strokeWidth={1.5} aria-hidden="true" />
   {:else}
-    <OutlineThumb {blob} {media} shapes={[]} color="transparent" dashed={false} {width} {height} wash={false} fill />
+    <OutlineThumb {blob} {media} outlines={[]} dashed={false} {width} {height} wash={false} fill badge />
   {/if}
 </span>
 

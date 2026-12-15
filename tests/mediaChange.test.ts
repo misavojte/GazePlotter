@@ -29,7 +29,7 @@ import { FakeHitPort } from './helpers/fakeHitPort'
 import { AxisLibraryData, type AxisMediaCommand } from '$lib/data/library/partLibraryData'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
 import { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
-import { matchedGroups } from '$lib/session/screenFileCheck'
+import { sharedGoes } from '$lib/session/screenFileCheck'
 import { ownVideos } from '$lib/data/library/ownScreens'
 import { stimulusFixations } from '$lib/prepare/aoiOutlines'
 import { AoiLibraryUi } from '$lib/prepare/aoi-library/ui.svelte'
@@ -433,19 +433,12 @@ describe('each participant own video', () => {
     expect(everyone).toBe(2 * one)
   })
 
-  it("Undo names one participant's video, and the dialog says what the shared screen loses", () => {
+  it("Undo names one participant's video, and the Attach task says what the shared screen loses", () => {
     const { engine, bus } = two([{ stimulus: 0, width: 400, height: 200 }], { 0: { Box: [stillTrack(box(60, 50, 80, 60))] } })
     const library = new AxisLibraryData(engine, bus, 'stimulus')
     const meta = engine.metadata
     if (!meta) throw new Error('no data')
-    const match = (name: string, participant: number) => ({ file: { name, kind: 'video' as const, own: null }, target: { stimulus: 0, participant }, look: null, options: [] })
-    expect(matchedGroups(meta, [match('S0 P0.mp4', 0), match('S0 P1.mp4', 1)])).toEqual([
-      {
-        line: 'S0: 2 videos, one per participant.',
-        note: 'The picture for everyone is removed. Its outlines are copied to each participant, not checked.',
-        pairs: ['S0 P0.mp4 to P0', 'S0 P1.mp4 to P1'],
-      },
-    ])
+    expect(sharedGoes(meta, 0)).toBe('The picture for everyone is removed. Its outlines are copied to each participant, not checked.')
     const attach = { kind: 'media', changes: [{ stimulus: 0, participant: 1, file: video('P1.mp4', 5e6) }] } as const
     expect(library.preview(attach)).toEqual({ ok: true, undoLabel: 'Attach video to P1 on S0' })
     expect(library.apply(attach).ok).toBe(true)
@@ -453,7 +446,7 @@ describe('each participant own video', () => {
     const remove = { kind: 'media', changes: [{ stimulus: 0, participant: 1, file: null }] } as const
     expect(library.preview(remove)).toEqual({ ok: true, undoLabel: 'Remove video from P1 on S0' })
     expect(library.notice(remove)).toBe('Video removed.')
-    expect(matchedGroups(meta, [match('S0 P0.mp4', 0)])[0].note).toBeNull()
+    expect(sharedGoes(meta, 0)).toBeNull()
   })
 
   it('removing an own video keeps the screen while it has outlines, and takes it with the file when it has none', () => {

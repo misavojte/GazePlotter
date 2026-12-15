@@ -19,6 +19,7 @@ import { ToastState } from '$lib/toaster/toastState.svelte'
 import { importModal } from '$lib/modals/import/import/definition'
 import { LibraryPanelState } from '$lib/prepare/panelState.svelte'
 import { LibraryUis } from '$lib/prepare/libraryUis.svelte'
+import { AttachTask } from '$lib/prepare/attachTask.svelte'
 import { GridState } from '$lib/workspace/grid/gridState.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import type { GridItemSnapshot } from '$lib/workspace/grid/types'
@@ -115,6 +116,10 @@ export function createGazePlotterSession(
     },
     applyCommand: (command, surface) => workspace.apply(command, surface),
     surface: () => workspace.router.surface,
+    attachFiles: plan => {
+      prepare.open('stimuli', null)
+      prepare.uis.stimuli.start(new AttachTask(plan, 'added'))
+    },
     defaultLayout: options.defaultLayout,
     openFiles: options.openFiles ?? openFilesViaBrowser,
     confirmReplace: (): boolean =>

@@ -8,6 +8,7 @@
   import Frame from './Frame.svelte'
   import { ListView } from './listView.svelte'
   import NamedTask from './NamedTask.svelte'
+  import RenameFigure from './RenameFigure.svelte'
   import Swap from './Swap.svelte'
   import SelectionPage from './SelectionPage.svelte'
   import SelectionTask from './SelectionTask.svelte'
@@ -103,6 +104,7 @@
     const on = `${scope ?? 'all'}:`
     if (pane) return `${on}pane`
     if (joinView && ui.join) return `${on}join`
+    if (ui.renaming) return `${on}rename`
     const task = ui.task
     if (taskView && task && !isKitTask(task)) return `${on}task:${task.kind}`
     if (overview && overviewShown) return `${on}overview`
@@ -194,6 +196,8 @@
     {:else if joinView && ui.join}
       {@const join = ui.join}
       {@render joinView({ ids: join.joining, into: typeof join.into === 'number' ? join.into : null })}
+    {:else if ui.renaming}
+      <RenameFigure rename={ui.renaming} {words} />
     {:else if taskView && ui.task && !isKitTask(ui.task)}
       {@render taskView(ui.task)}
     {:else if overview && overviewShown}

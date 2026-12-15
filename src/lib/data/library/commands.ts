@@ -560,7 +560,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
     case 'rename-names': {
       const result = renameByPattern(study.aois, command.find, command.to)
       if (result.moves.length === 0) {
-        return refuse(namePattern(command.find) ? REFUSE.noMatch : REFUSE.noPattern)
+        return refuse(result.problem ?? (namePattern(command.find) ? REFUSE.noMatch : REFUSE.noPattern))
       }
       const map = new Map(result.moves.map(r => [nameKey(r.row.name), r.to] as const))
       return ok({

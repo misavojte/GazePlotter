@@ -5,7 +5,8 @@ import ArrowDownAZ from 'lucide-svelte/icons/arrow-down-a-z'
 import ArrowUpZA from 'lucide-svelte/icons/arrow-up-z-a'
 import type { MenuItem } from '$lib/context-menu'
 import { takenWords } from '$lib/data/library/words'
-import { matches } from '$lib/data/library/format'
+import { matches, namePattern, newNamePattern, readName, type NamePattern, type PatternPiece, type PatternRead } from '$lib/data/library/format'
+import { renameByPattern } from '$lib/data/library/namedItems'
 import { nameKey, writtenName } from '$lib/data/parts/table'
 import type { KitCommand, KitHistoryStep, KitItem, KitOutcome, KitSelection, ListLibraryData } from './libraryData'
 import type { PickItem } from '$lib/shared/components/steps/pick'
@@ -55,6 +56,33 @@ export interface RunningJoin {
   joining: readonly number[]
   keep: boolean | null
   note: string | null
+}
+
+/** One name Rename several catches: what each gap caught, and what it becomes (null until Change to is typed), with the name it joins when it lands on a name another row has or gets. */
+export interface RenameRow<I> {
+  item: I
+  read: PatternRead
+  becomes: string | null
+  joins: string | null
+}
+
+/**
+ * A running Rename several as its two fields stand: the pattern and the new
+ * name read into pieces, why nothing can change (`problem`), the names the
+ * pattern catches in list order, those it leaves, the gaps the new name
+ * does not use (what they caught is dropped), the counts the commit names,
+ * and what the joins change beyond the rows.
+ */
+export interface RunningRename<I> {
+  pattern: NamePattern | null
+  to: readonly PatternPiece[] | null
+  problem: string | null
+  rows: readonly RenameRow<I>[]
+  uncaught: readonly I[]
+  unused: readonly number[]
+  renamed: number
+  joins: number
+  notes: readonly string[]
 }
 
 /** What a change says, read before it is made: a notice when its result leaves the view, and the live region's sentence when it raises none (the notice is said when it does; with neither, "<Undo label> done."). */
@@ -175,6 +203,52 @@ export class LibraryUi<
     const joining = picked.filter(id => id !== into)
     const note = keep || typeof into !== 'number' || joining.length === 0 ? null : (this.data.joinNote?.(joining, into) ?? null)
     return { picked, into, joining, keep, note }
+  })
+
+  /** The running Rename several as its fields stand (NamedTask asks them; the right side shows what each name becomes); null while none runs. A locked item (Fixation) is never renamed. */
+  readonly renaming = $derived.by((): RunningRename<I> | null => {
+    const task = this.task
+    if (!(task instanceof RenameNamesTask)) return null
+    const open = this.items.filter(i => this.data.lockedReason(i) === null)
+    const pattern = namePattern(task.pattern)
+    const typedTo = task.patternTo.trim() !== ''
+    const built = pattern && typedTo ? newNamePattern(task.patternTo, pattern.gaps.length) : null
+    const result = renameByPattern(open, task.pattern, task.patternTo)
+    const moved = new Map(result.moves.map(m => [m.row, m.to] as const))
+    // The row that keeps a name the rename joins rows into: the one holding it now, else the first renamed to it.
+    const keeper = (name: string): I | null =>
+      open.find(i => i.name === name && !moved.has(i)) ?? result.moves.find(m => m.to === name && result.renamed.some(r => r.from === m.row.name))?.row ?? null
+    const rows: RenameRow<I>[] = []
+    const uncaught: I[] = []
+    for (const item of open) {
+      const read = pattern ? readName(pattern, item.name) : null
+      if (!read) {
+        uncaught.push(item)
+        continue
+      }
+      const to = moved.get(item)
+      const group = to === undefined ? undefined : result.joined.find(j => j.from.includes(item.name))
+      rows.push({ item, read, becomes: built && built.problem === null ? (to ?? item.name) : null, joins: group ? group.into : null })
+    }
+    const used = new Set((built?.pieces ?? []).flatMap(p => ('gap' in p ? [p.gap] : [])))
+    const unused = built && built.problem === null ? (pattern?.gaps ?? []).map((_, i) => i + 1).filter(g => !used.has(g)) : []
+    const notes = result.joined.flatMap(j => {
+      const kept = keeper(j.into)
+      const from = result.moves.filter(m => j.from.includes(m.row.name) && m.row !== kept).map(m => m.row.id)
+      const note = kept && from.length > 0 ? (this.data.joinNote?.(from, kept.id) ?? null) : null
+      return note ? [note] : []
+    })
+    return {
+      pattern,
+      to: built?.pieces ?? null,
+      problem: built?.problem ?? null,
+      rows,
+      uncaught,
+      unused,
+      renamed: result.renamed.length,
+      joins: result.moves.length - result.renamed.length,
+      notes: [...new Set(notes)],
+    }
   })
 
   /**

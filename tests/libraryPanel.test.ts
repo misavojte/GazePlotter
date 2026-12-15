@@ -8,6 +8,7 @@ import { madeInsideEffect } from './helpers/insideEffect.svelte'
 import { exportFiguresModal } from '$lib/modals/definitions'
 import { LIBRARY_LABELS } from '$lib/prepare/panelState.svelte'
 import { JoinTask } from '$lib/prepare/kit/tasks.svelte'
+import { NONE } from '$lib/data/parts/table'
 import { StepFlow, StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 import type { Step } from '$lib/shared/components/steps/step'
 
@@ -129,16 +130,21 @@ describe('library page', () => {
     place()
   })
 
-  it('Check files sits over the library, and Cancel attaches nothing', async () => {
+  it('several files dropped open the Attach task in Stimuli, where Cancel attaches nothing', async () => {
     const { session } = loaded()
-    session.prepare.open('stimuli', 0)
-    // S0.png matches a stimulus by name; other.png is asked about.
-    const updates = session.ingest.screenChangesFor([new File(['x'], 'S0.png', { type: 'image/png' }), new File(['x'], 'other.png', { type: 'image/png' })])
-    await vi.waitFor(() => expect(titles(session)).toEqual(['Check files']))
-    session.modalState.close()
-    expect(await updates).toEqual([])
+    session.prepare.open('aois', 0)
+    // S0.png goes to a stimulus by its name; other.png names none.
+    expect(await session.ingest.loadFiles([new File(['x'], 'S0.png', { type: 'image/png' }), new File(['x'], 'other.png', { type: 'image/png' })])).toBe(true)
     expect(titles(session)).toEqual([])
     expect(libraries(session)).toEqual(['Stimuli'])
+    const ui = session.prepare.uis.stimuli
+    const task = ui.task
+    if (task?.kind !== 'attach') throw new Error('no Attach task')
+    expect(task.plan.read.map(r => r.name)).toEqual(['S0.png', 'other.png'])
+    expect(task.targets).toEqual([{ stimulus: 0, participant: null }, null])
+    ui.cancelTask()
+    expect(ui.task).toBe(null)
+    expect(session.engine.cells?.mediumOf(0, 0)).toBe(NONE)
   })
 
   it('cannot open without data', () => {

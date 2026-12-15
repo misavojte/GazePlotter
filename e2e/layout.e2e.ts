@@ -45,8 +45,7 @@ async function loadStudy(files: { name: string; type: string; text: string }[], 
   await dismissAll()
 }
 
-/** The library page open over the workspace (the front one): a panel on the left, the grey surface on the right. */
-/** The open library: its panel side and, beside it, its data on the grey surface. */
+/** Prepare, a full page over the workspace: its list side and its data side (on the grey surface, outside the list's element). */
 const libraryPage = () => page.locator('[data-library-page]:visible')
 
 /** The study's identity (the panel's top; a phone's menu button): busy while a load runs. */
@@ -246,8 +245,23 @@ async function closeAll() {
     await close.last().click()
     await popped
   }
-  // A library is a page over the workspace: its Back leaves it (a library opened from another, one at a time).
+  // A library is a page over the workspace: up to its list first (a page or a task has no way out), then its Back leaves it (a library opened from another, one at a time).
   const back = page.locator('[data-library-page]:visible [data-back="leave"]')
+  for (let i = 0; i < 5 && (await libraryPage().count()) > 0 && (await back.count()) === 0; i++) {
+    // On a phone the data side may be in front: its switch goes back to the list first.
+    const toList = libraryPage().locator('button.switch.back').first()
+    if (await toList.isVisible()) {
+      await toList.click()
+      await page.waitForTimeout(400)
+      continue
+    }
+    // A task holding typed work keeps Escape for its Cancel: press that.
+    // On a phone the list side holding it may be hidden behind the data, and the panel may still be sliding: the click goes to the button wherever it is.
+    const cancel = page.locator('[data-library-page]').getByRole('button', { name: 'Cancel', exact: true }).first()
+    if ((await cancel.count()) > 0) await cancel.dispatchEvent('click')
+    else await page.keyboard.press('Escape')
+    await page.waitForTimeout(400)
+  }
   for (let i = 0; i < 3 && (await back.count()) > 0; i++) {
     const popped = page.evaluate(() => new Promise(resolve => {
       addEventListener('popstate', () => resolve(true), { once: true })
@@ -463,10 +477,12 @@ async function attach(stimulus: string, video = false) {
     : { name: 'picture.png', mimeType: 'image/png', buffer: plainPng(1920, 1080) }
   await openLibrary('Stimuli')
   const dialog = libraryPage()
-  await dialog.getByText(stimulus, { exact: true }).first().click()
+  const side = page.locator('section.side')
+  await side.getByText(stimulus, { exact: true }).first().click()
+  await expect(side.getByRole('heading', { name: stimulus, exact: true })).toBeVisible()
   // The stimulus page's own Attach link opens the library's one picker.
   const chooser = page.waitForEvent('filechooser')
-  await dialog.getByText('Attach picture or video…', { exact: true }).filter({ visible: true }).first().click()
+  await side.getByRole('button', { name: 'Attach picture or video…', exact: true }).click()
   await (await chooser).setFiles(file)
   // The placement bar comes with the attached file (on a phone it sits on the hidden picture side).
   await expect(dialog.locator('[aria-label="Placement"]')).toBeAttached({ timeout: 30_000 })
@@ -519,7 +535,8 @@ async function drawOnStage() {
   await page.mouse.up()
   const back = dialog.getByRole('button', { name: /^Back to / }).and(page.locator(':not([data-back="leave"])'))
   if (await back.isVisible()) await back.click()
-  await expect(dialog.getByLabel('Angle / °', { exact: true })).toBeVisible()
+  // The outline page's angle field, in the list side.
+  await expect(page.locator('section.side').getByLabel('Angle / °', { exact: true }).first()).toBeVisible()
 }
 
 /** From an AOI's page, its first outline's page. */
@@ -527,7 +544,8 @@ async function toOutline() {
   const dialog = libraryPage()
   await expect(dialog.getByText('Outlines on', { exact: false })).toBeVisible()
   await dialog.getByText('Outline 1', { exact: true }).first().click()
-  await expect(dialog.getByLabel('Angle / °', { exact: true })).toBeVisible()
+  // The outline page's angle field, in the list side.
+  await expect(page.locator('section.side').getByLabel('Angle / °', { exact: true }).first()).toBeVisible()
 }
 
 /** An AOI's page on {@link DRAWN_ON}, found by name. */
@@ -773,8 +791,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movements classification no samples',
     go: async () => {
       await openLibrary('Eye movements')
-      await page.getByRole('dialog').getByText('Classification', { exact: true }).first().click()
-      await expect(page.getByRole('dialog').getByText('What GazePlotter can do').first()).toBeVisible()
+      await libraryPage().getByText('Classification', { exact: true }).first().click()
+      await expect(libraryPage().getByText('What GazePlotter can do').first()).toBeVisible()
       await settled()
     },
   },
@@ -793,7 +811,21 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movement type',
     go: async () => {
       await openLibrary('Eye movements')
-      await page.getByText('Fixation', { exact: true }).first().click()
+      // The row in the list: the figure's table names the type too.
+      await page.locator('section.side').getByText('Fixation', { exact: true }).first().click()
+    },
+  },
+  {
+    // Rename several on the stimuli: the pattern's gaps, each name split into what they caught, and what it becomes.
+    name: 'stimuli rename',
+    go: async () => {
+      await openLibrary('Stimuli')
+      await page.getByRole('button', { name: 'Actions' }).click()
+      await page.getByRole('menuitem', { name: 'Rename several…' }).click()
+      await page.getByRole('textbox', { name: 'Names like' }).fill('*.*')
+      await page.getByRole('textbox', { name: 'Change to' }).fill('$1')
+      await showData()
+      await expect(page.getByText('How the pattern reads each name')).toBeVisible()
     },
   },
   { name: 'events all stimuli', go: () => openLibrary('Events', 'All stimuli') },
@@ -819,7 +851,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
     go: async () => {
       await openLibrary('Events')
       await page.getByPlaceholder('Find by name').fill('walk IntervalEnd')
-      await page.getByText('01-walk IntervalEnd', { exact: true }).first().click()
+      // The row in the list: the right side's lanes name the same event.
+      await page.locator('section.side').getByText('01-walk IntervalEnd', { exact: true }).first().click()
     },
   },
   { name: 'events pair task', go: openPairing },
@@ -846,9 +879,9 @@ const views: { name: string; go: () => Promise<void> }[] = [
       // A stimulus with nothing attached yet: S3 gets its picture only later, in 'aoi copy pick'.
       if (attached.has(COPIED_TO[0])) throw new Error(`${COPIED_TO[0]} has a picture already`)
       await openLibrary('Stimuli')
-      await page.getByRole('dialog').getByText(COPIED_TO[0], { exact: true }).first().click()
+      await libraryPage().getByText(COPIED_TO[0], { exact: true }).first().click()
       await showData()
-      await expect(page.getByRole('dialog').getByRole('button', { name: "Each participant's own video" })).toBeVisible()
+      await expect(libraryPage().getByRole('button', { name: "Each participant's own video" })).toBeVisible()
     },
   },
   {
@@ -864,9 +897,27 @@ const views: { name: string; go: () => Promise<void> }[] = [
     go: async () => {
       await attach(DRAWN_ON)
       await openLibrary('Stimuli')
-      await page.getByRole('dialog').getByText(DRAWN_ON, { exact: true }).first().click()
+      await libraryPage().getByText(DRAWN_ON, { exact: true }).first().click()
       await showData()
       await expect(page.locator('.stage canvas').first()).toBeVisible()
+    },
+  },
+  {
+    // Join several on the stimuli: the picked ones as tiles joined into the one they become, and who saw more than one.
+    name: 'stimuli join',
+    go: async () => {
+      await attach(DRAWN_ON)
+      await openLibrary('Stimuli')
+      await page.getByRole('button', { name: 'Actions' }).click()
+      await page.getByRole('menuitem', { name: 'Join several…' }).click()
+      const dialog = libraryPage()
+      for (const name of [DRAWN_ON, SCREENS_ON]) await dialog.getByRole('checkbox', { name, exact: true }).check()
+      await dialog.getByRole('button', { name: 'Next', exact: true }).click()
+      // The radio is visually hidden: its label takes the click.
+      const radio = dialog.getByRole('radio', { name: SCREENS_ON, exact: true })
+      await page.locator(`label[for="${await radio.getAttribute('id')}"]`).click()
+      await showData()
+      await expect(page.getByText('Two stimuli become one', { exact: true })).toBeVisible()
     },
   },
   {
@@ -945,7 +996,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       // The rule is a choice only for an AOI with marks in the file and an outline: AOI 1 gets one on its page.
       await attach(DRAWN_ON)
       await openAoi(RULED)
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByRole('button', { name: new RegExp(`^(Add outline|Draw ${RULED} on )`) }).click()
       await drawOnStage()
       await dialog.getByRole('button', { name: 'Done', exact: true }).click()
@@ -960,7 +1011,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       // A first copy to S3, so the second shows it greyed as Already there.
       for (const stimulus of COPIED_TO) await attach(stimulus)
       const name = await drawnOutline()
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByRole('button', { name: /^Copy to other stimuli/ }).click()
       await dialog.locator('.step-work').getByText(COPIED_TO[0], { exact: true }).click()
       await dialog.getByRole('button', { name: 'Next', exact: true }).click()
@@ -975,7 +1026,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'aoi move check',
     go: async () => {
       await drawnOutline()
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByRole('button', { name: /^Move…/ }).click()
       // The first choice is a new AOI of its own; the second, the first other AOI. Picking moves on to the Check.
       await dialog.locator('.step-work label.list-label').nth(1).click()
@@ -988,7 +1039,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       // On a video: a keyframe at 1 s and 2 s (the outline moves between them), hidden from 2.5 s (a trimmed bar).
       await drawnOutline(VIDEO_ON)
       await showData()
-      const bar = page.getByRole('dialog').locator('.video').first()
+      const bar = libraryPage().locator('.video').first()
       const seek = async (time: string) => {
         const field = bar.getByRole('textbox', { name: 'Time' })
         await field.fill(time)
@@ -1008,15 +1059,15 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'events delete check',
     go: async () => {
       await openChannel('19-b-0')
-      await page.getByRole('dialog').getByRole('button', { name: /^Delete 19-b-0/ }).click()
-      await expect(page.getByRole('dialog').getByText('Check and delete', { exact: true })).toBeVisible()
+      await libraryPage().getByRole('button', { name: /^Delete 19-b-0/ }).click()
+      await expect(libraryPage().getByText('Check and delete', { exact: true })).toBeVisible()
     },
   },
   {
     name: 'selection change members',
     go: async () => {
       // A saved selection of one channel, then the channel deleted: the selection keeps its name, greyed.
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await openLibrary('Events', 'All stimuli')
       await fromHead('events', 'New selection…')
       await dialog.locator('.step-work').getByText(DELETED_CHANNEL, { exact: true }).click()
@@ -1116,8 +1167,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
     },
   },
   {
-    // Two screen recordings named after S3's participants: each becomes that participant's own, which Check files shows first.
-    name: 'stimulus own videos check files',
+    // Two screen recordings named after S3's participants: each becomes that participant's own, which the Attach task shows first.
+    name: 'stimulus attach files',
     go: async () => {
       await attach(SCREENS_ON)
       const video = await recordedVideo(3)
@@ -1127,14 +1178,15 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await page.getByRole('button', { name: 'Actions' }).click()
       await page.getByRole('menuitem', { name: 'Add files…' }).click()
       await (await chooser).setFiles(SCREEN_OWNERS.map(owner => ({ name: `${SCREENS_ON} ${owner}.webm`, mimeType: 'video/webm', buffer: video })))
-      await expect(page.getByText('Matched by name. Check each pair before adding.', { exact: true })).toBeVisible({ timeout: 30_000 })
+      // The task on the left on every window size; beside it, where each file goes.
+      await expect(page.getByRole('button', { name: 'Attach 2', exact: true })).toBeVisible({ timeout: 30_000 })
     },
   },
   {
     name: 'stimulus own videos',
     go: async () => {
-      await page.getByRole('button', { name: 'Add files', exact: true }).click()
-      const dialog = page.getByRole('dialog')
+      await page.getByRole('button', { name: 'Attach 2', exact: true }).click()
+      const dialog = libraryPage()
       // The list row says it on every window size (a phone shows the list alone).
       const row = dialog.getByRole('button', { name: new RegExp(`^${SCREENS_ON} Each participant's own video`) }).first()
       await expect(row).toBeVisible({ timeout: 30_000 })
@@ -1149,7 +1201,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'stimulus one participant',
     go: async () => {
       await openLibrary('Stimuli')
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByText(SCREENS_ON, { exact: true }).first().click()
       // The page slides in first; opening it shows All participants.
       await settled()
@@ -1177,13 +1229,13 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'aoi own video',
     go: async () => {
       await drawnOutline(SCREENS_ON)
-      await expect(page.getByRole('dialog').getByRole('button', { name: /^Copy to other participants/ })).toBeVisible()
+      await expect(libraryPage().getByRole('button', { name: /^Copy to other participants/ })).toBeVisible()
     },
   },
   {
     name: 'aoi copy to participants',
     go: async () => {
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByRole('button', { name: /^Copy to other participants/ }).click()
       await expect(dialog.getByText('Pick the participants').first()).toBeVisible()
     },
@@ -1338,20 +1390,6 @@ const views: { name: string; go: () => Promise<void> }[] = [
     },
   },
   {
-    // A stimulus's page with its events under the stage: 12 lasting events and Response, each row naming itself.
-    name: 'stimuli page event rows',
-    go: async () => {
-      await intervalsStudy()
-      await openLibrary('Stimuli')
-      await page.getByRole('dialog').getByText('Screen Recording 1', { exact: true }).first().click()
-      await showData()
-      const row = page.getByRole('button', { name: 'Open Task 3 in Events', exact: true })
-      await row.scrollIntoViewIfNeeded()
-      await expect(row).toBeVisible()
-      await settled()
-    },
-  },
-  {
     // Import on a Tobii glasses export whose snapshot frames did not all pair: the frames sit under their scene.
     name: 'import frames under scene',
     go: async () => {
@@ -1389,7 +1427,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movements classification ivt',
     go: async () => {
       await openClassification()
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await dialog.getByText('GazePlotter I-VT, Fixation preset', { exact: true }).first().click()
       await expect(dialog.getByText(/^Eye movements come from \d sources/).first()).toBeVisible({ timeout: 60_000 })
       await expect(dialog.getByText(/^Classifying/)).toHaveCount(0, { timeout: 60_000 })
@@ -1409,7 +1447,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movements trace comparing',
     go: async () => {
       await compareWithI2mc()
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       await expect(async () => {
         await dialog.getByRole('button', { name: 'P03', exact: true }).click()
         await expect(dialog.getByRole('button', { name: 'All recordings', exact: true })).toBeVisible({ timeout: 1000 })
@@ -1423,7 +1461,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
     go: async () => {
       await openClassification()
       await showData()
-      const dialog = page.getByRole('dialog')
+      const dialog = libraryPage()
       // A press while the right side still fades in lands on the leaving copy: press until the trace shows.
       await expect(async () => {
         await dialog.getByRole('button', { name: 'P03', exact: true }).click()
@@ -1437,8 +1475,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movements ivt values',
     go: async () => {
       await openClassification()
-      await page.getByRole('dialog').getByText('GazePlotter I-VT, custom values', { exact: true }).first().click()
-      await expect(page.getByRole('dialog').getByText('I-VT values').first()).toBeVisible()
+      await libraryPage().getByText('GazePlotter I-VT, custom values', { exact: true }).first().click()
+      await expect(libraryPage().getByText('I-VT values').first()).toBeVisible()
       await settled()
     },
   },
@@ -1446,10 +1484,10 @@ const views: { name: string; go: () => Promise<void> }[] = [
     name: 'eye movements i2mc values',
     go: async () => {
       await openClassification()
-      await page.getByRole('dialog').getByText('GazePlotter I2MC, custom values', { exact: true }).first().click()
-      await expect(page.getByRole('dialog').getByText('I2MC values').first()).toBeVisible()
+      await libraryPage().getByText('GazePlotter I2MC, custom values', { exact: true }).first().click()
+      await expect(libraryPage().getByText('I2MC values').first()).toBeVisible()
       // The right side compares the task's values (on a phone, behind Show recordings).
-      await expect(page.getByRole('dialog').getByText('Compared with the fixations the plots use.').first()).toBeAttached()
+      await expect(libraryPage().getByText('Compared with the fixations the plots use.').first()).toBeAttached()
       await settled()
     },
   },

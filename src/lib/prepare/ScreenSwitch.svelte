@@ -9,6 +9,8 @@
    * what it switches: All participants (every participant's lane) or one
    * participant, stepped through with the arrows or Alt+Left and Alt+Right.
    * `tools` sit at the header's end, beside whose screen they act on.
+   * Without `children` it is the header alone, for a figure that lays out
+   * what it switches itself.
    */
   interface Props {
     /** The participants with a screen of their own, in study order. */
@@ -17,7 +19,7 @@
     screen: number | null
     onscreen: (participant: number | null) => void
     tools?: Snippet
-    children: Snippet
+    children?: Snippet
   }
 
   let { participants, screen, onscreen, tools, children }: Props = $props()
@@ -51,9 +53,11 @@
     </span>
     {#if tools}<span class="tools">{@render tools()}</span>{/if}
   </div>
-  <div class="body">
-    {@render children()}
-  </div>
+  {#if children}
+    <div class="body">
+      {@render children()}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -68,7 +72,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 16px 0;
+    padding: var(--screens-pad, 8px 16px 0);
   }
 
   .who {

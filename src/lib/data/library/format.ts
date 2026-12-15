@@ -59,30 +59,116 @@ export function matches(name: string, find: string): boolean {
   return find.length > 0 && name.toLowerCase().includes(find.toLowerCase())
 }
 
+/** A gap of a name pattern: `*` any text (the shortest that fits), `#` a whole number. */
+export type PatternGap = 'text' | 'number'
+
+/** One piece of a pattern, read left to right: fixed text, or a gap by its number from 1. */
+export type PatternPiece = { text: string } | { gap: number }
+
 /**
- * The one matching rule of Rename or join by name: a whole name, case
- * ignored, where `*` stands for any text. No regular expressions are typed;
- * null for an empty pattern.
+ * A pattern of Rename several, read: glob-style wildcards, not regular
+ * expressions. `*` is any text or none, the shortest that fits, so a name
+ * splits at the first occurrence of what follows; `#` is a number, all its
+ * digits; `\*` and `\#` (any character after `\`) are the character itself.
+ * The whole name is matched, case ignored.
  */
-export function namePattern(find: string): RegExp | null {
-  const text = find.trim()
-  if (text === '') return null
-  return new RegExp(`^${text.split('*').map(escape).join('(.*)')}$`, 'i')
+export interface NamePattern {
+  pieces: readonly PatternPiece[]
+  gaps: readonly PatternGap[]
+  regex: RegExp
+}
+
+/** What one name gives a pattern: what each gap caught, and where in the name (start, end). */
+export interface PatternRead {
+  caught: readonly string[]
+  at: readonly (readonly [number, number])[]
+}
+
+/** Splits typed text into fixed text and signs; `sign` gives the length of the sign starting at `c` (0: not a sign). */
+function pieces(typed: string, sign: (c: string, next: string) => number): ({ text: string } | { sign: string })[] {
+  const out: ({ text: string } | { sign: string })[] = []
+  let text = ''
+  for (let i = 0; i < typed.length; i++) {
+    const c = typed[i]
+    if (c === '\\' && i + 1 < typed.length) {
+      text += typed[++i]
+      continue
+    }
+    const length = sign(c, typed.slice(i + 1))
+    if (length === 0) {
+      text += c
+      continue
+    }
+    if (text) out.push({ text })
+    text = ''
+    out.push({ sign: typed.slice(i, i + length) })
+    i += length - 1
+  }
+  if (text) out.push({ text })
+  return out
+}
+
+/** The pattern of Names like, read; null for an empty one. */
+export function namePattern(find: string): NamePattern | null {
+  const typed = find.trim()
+  if (typed === '') return null
+  const gaps: PatternGap[] = []
+  const read: PatternPiece[] = pieces(typed, c => (c === '*' || c === '#' ? 1 : 0)).map(p => {
+    if ('text' in p) return p
+    gaps.push(p.sign === '#' ? 'number' : 'text')
+    return { gap: gaps.length }
+  })
+  const source = read.map(p => ('text' in p ? escape(p.text) : gaps[p.gap - 1] === 'number' ? '(\\d+)' : '(.*?)')).join('')
+  return { pieces: read, gaps, regex: new RegExp(`^${source}$`, 'di') }
+}
+
+/** What `name` gives the pattern, or null when it does not match. */
+export function readName(pattern: NamePattern, name: string): PatternRead | null {
+  const found = pattern.regex.exec(name)
+  if (!found) return null
+  return {
+    caught: pattern.gaps.map((_, i) => found[i + 1] ?? ''),
+    at: pattern.gaps.map((_, i) => found.indices?.[i + 1] ?? [0, 0]),
+  }
+}
+
+/**
+ * The new name of Change to, read against a pattern with `gaps` gaps:
+ * `$1`, `$2` are what those gaps caught (to reorder or repeat); a plain `*`
+ * or `#` takes the gaps in order, so "Price *" to "Cost *" turns "Price A"
+ * into "Cost A". `problem` names a reference to a gap the pattern lacks.
+ */
+export function newNamePattern(to: string, gaps: number): { pieces: PatternPiece[]; problem: string | null } {
+  let next = 0
+  let problem: string | null = null
+  const read = pieces(to, (c, rest) => (c === '*' || c === '#' ? 1 : c === '$' ? 1 + (/^\d+/.exec(rest)?.[0].length ?? -1) : 0)).map(
+    (p): PatternPiece => {
+      if ('text' in p) return p
+      const gap = p.sign.startsWith('$') ? Number(p.sign.slice(1)) : ++next
+      if ((gap < 1 || gap > gaps) && problem === null) {
+        problem = p.sign.startsWith('$')
+          ? `Change to uses ${p.sign}, but Names like has ${plural(gaps, 'gap', 'gaps')}.`
+          : `Change to has more gaps than Names like.`
+      }
+      return { gap }
+    }
+  )
+  return { pieces: read, problem }
 }
 
 /**
  * `name` as it reads after the change, or null when the pattern does not
- * match it. A `*` in `to` repeats the text the n-th `*` of the pattern
- * matched ("Price *" to "Cost *": "Price A" becomes "Cost A"); spaces are
- * collapsed and trimmed.
+ * match it or Change to refers to a gap it lacks. Spaces are collapsed and
+ * trimmed.
  */
 export function applyPattern(name: string, find: string, to: string): string | null {
   const pattern = namePattern(find)
   if (!pattern) return null
-  const found = pattern.exec(name)
-  if (!found) return null
-  let star = 0
-  const out = to.replace(/\*/g, () => found[++star] ?? found[found.length - 1] ?? '')
+  const read = readName(pattern, name)
+  if (!read) return null
+  const built = newNamePattern(to, pattern.gaps.length)
+  if (built.problem !== null) return null
+  const out = built.pieces.map(p => ('text' in p ? p.text : (read.caught[p.gap - 1] ?? ''))).join('')
   return out.replace(/\s+/g, ' ').trim()
 }
 

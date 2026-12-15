@@ -14,6 +14,7 @@ import {
   CLASSIFIERS,
   derivedSetName,
   fixOf,
+  inShortOf,
   presetOf,
   refusalKey,
   refusalOf,
@@ -47,6 +48,22 @@ export function classificationStudy(evidence: Evidence, sources: ClassificationS
 }
 
 const METHODS = Object.keys(CLASSIFIERS) as ClassifierMethod[]
+
+/**
+ * Who classified the eye movements, as a figure's lead says it after
+ * "classified by": the setting's method in short over the recordings it
+ * classified ("I-VT at 30°/s"), then the files' software for the rest
+ * ("I-VT at 30°/s, 3 recordings by Tobii Pro Lab"); "the eye tracker's
+ * software" for files that do not name it; null without any.
+ */
+export function classifiedWords(sources: ClassificationSources): string | null {
+  const counts = sourceCounts(sources.recordings)
+  const software = (name: string) => (name === UNNAMED_SOFTWARE ? "the eye tracker's software" : name)
+  const own = sources.setting && counts.derived > 0 ? inShortOf(sources.setting) : null
+  if (!own) return counts.file.length === 0 ? null : counts.file.map(f => software(f.software)).join(' and ')
+  const files = counts.file.map(f => `${count(f.recordings)} ${plural(f.recordings, 'recording', 'recordings')} by ${software(f.software)}`)
+  return [own, ...files].join(', ')
+}
 
 /** A preset of a method as a setting at this build's version. */
 export function presetSetting(method: ClassifierMethod, key: string): Classifier {

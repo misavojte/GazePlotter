@@ -12,39 +12,6 @@ import { toScreen, type View } from '$lib/shared/camera/core'
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Corner = 'nw' | 'ne' | 'sw' | 'se'
 
-/** The cell view surface fixation collection needs (structural, so tests can stub it). */
-export interface FixationPointSource {
-  readonly hasSpatialData: boolean
-  readonly fixationIndex: Uint32Array
-  fixationRange(
-    stimulusId: number,
-    participantId: number
-  ): { startIndex: number; endIndex: number }
-  point(row: number): { x: number; y: number } | null
-}
-
-/**
- * Fixation points of the given participants on one stimulus, flat
- * `[x0, y0, x1, y1, ...]`. Fixations without finite coordinates are skipped.
- */
-export function collectFixationPoints(
-  reader: FixationPointSource,
-  stimulusId: number,
-  participantIds: readonly number[]
-): Float64Array {
-  if (!reader.hasSpatialData) return new Float64Array(0)
-  const out: number[] = []
-  for (const participantId of participantIds) {
-    const { startIndex, endIndex } = reader.fixationRange(stimulusId, participantId)
-    for (let k = startIndex; k < endIndex; k++) {
-      const p = reader.point(reader.fixationIndex[k])
-      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue
-      out.push(p.x, p.y)
-    }
-  }
-  return Float64Array.from(out)
-}
-
 /**
  * Strips binary-fraction noise from sums of exact decimal inputs
  * (360.1 + 0.001 → 360.101, not 360.10100000000003). Twelve significant

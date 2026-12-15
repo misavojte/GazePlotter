@@ -3,7 +3,6 @@ import IngestWorker from '$lib/data/ingest/worker?worker'
 import { fromWire } from '$lib/data/ingest/kernel/wire'
 import {
   addEventsModal,
-  checkFilesModal,
   ingestQuestionModal,
 } from '$lib/modals/import/definitions'
 import { describeEventFiles } from '$lib/modals/import/add-events/summary'
@@ -25,8 +24,8 @@ import { blankDataset } from '$lib/data/ingest/kernel/sink'
 import { v6OverlapNote } from '$lib/data/ingest/overlapReport'
 import { mediaKindOf } from '$lib/data/media/stimulusMedia'
 import { planMediaChanges, type ScreenChange } from '$lib/data/media/mediaChange'
-import { matchScreenFiles, type ScreenTarget } from '$lib/data/ingest/screenFiles'
-import { matchedGroups, readScreenFiles, screensWithOutlines, studyNames, targetLabel, whyText } from './screenFileCheck'
+import type { ScreenTarget } from '$lib/data/ingest/screenFiles'
+import { planScreenFiles, plainPlan, readScreenFiles, type ScreenFilePlan } from './screenFileCheck'
 import { readMediaFile, readVideoTiming } from './mediaUpload'
 import { QUESTIONS } from '$lib/data/ingest/formats/questions'
 import type { IngestResult, ReadFile, ScreenRead } from '$lib/data/ingest/kernel/result'
@@ -102,6 +101,8 @@ type IngestDependencies = {
   applyCommand: (command: WorkspaceCommand, surface: Surface) => boolean
   /** Where a step made now is made: an upload started in Prepare is a Prepare step. */
   surface: () => Surface
+  /** Shows screen files that need a look before they attach: the Stimuli library's Attach task. */
+  attachFiles: (plan: ScreenFilePlan) => void
   /** Session-resolved embedding options (see PLANDESKTOP.md). */
   defaultLayout?: GridItemSnapshot[]
   openFiles: OpenFiles
@@ -633,13 +634,15 @@ export class IngestService {
       // 'loading', which would take the grid down and replay its entrance.
       if (eyeFiles.length === 0 && eventFiles.length === 0) {
         // Ready BEFORE the attach (a cancelled host download left 'loading'):
-        // it may open Check files, which must not sit under the overlay.
+        // it opens the Attach task, which must not sit under the overlay.
         this.explicitStatus = 'ready'
         if (!this.deps.engine.hasValidData) {
           this.deps.toastState.addWarning('Load gaze data first.')
           return false
         }
-        await this.attachScreenFiles(screenFiles, [], { stepOn: surface })
+        // Files alone edit the study the user already has: the Attach task shows where each goes first.
+        const plan = await this.planScreenFiles(screenFiles)
+        if (plan) this.deps.attachFiles(plan)
         return true
       }
 
@@ -685,7 +688,7 @@ export class IngestService {
             }
 
             // Pass 3: what the format read for the screens, then pictures, videos and AOI files matched against them.
-            await this.attachScreenFiles(screenFiles, data.screens ?? [], { uploaded: eyeFiles })
+            await this.attachScreenFiles(screenFiles, data.screens ?? [], eyeFiles)
 
             resolve(true)
           },
@@ -864,54 +867,36 @@ export class IngestService {
   }
 
   /**
-   * Screen files as changes for the loaded study: pictures, videos and AOI
-   * files matched to screens by name (`matchScreenFiles`); with `only`,
-   * every file is for that stimulus. Check files opens when a row needs a
-   * choice, a name is near a participant's, a file goes to a participant's
-   * own screen, or AOI files bring outlines a screen already has; its Cancel
-   * adds nothing, the name matches included. Files that cannot be read are
-   * left out and named in one warning, and so are AOIs a file switched off.
-   * Applies nothing.
+   * Screen files read and matched by name for the loaded study
+   * (`matchScreenFiles`); with `only`, every file is for that stimulus.
+   * Null without a study or files. Asks and applies nothing: the Stimuli
+   * library's Attach task shows the plan and its commit reads the changes
+   * (`screenChanges`).
    */
-  async screenChangesFor(files: readonly File[], only: number | null = null): Promise<ScreenChange[]> {
+  async planScreenFiles(files: readonly File[], only: number | null = null): Promise<ScreenFilePlan | null> {
     const meta = this.deps.engine.metadata
     const cells = this.deps.engine.cells
-    if (!meta || !cells || files.length === 0) return []
+    if (!meta || !cells || files.length === 0) return null
     const { read, unreadable } = await readScreenFiles(files)
-    const matches = matchScreenFiles(read, studyNames(meta, cells), only)
-    const targets: (ScreenTarget | null)[] = matches.map(m => m.target)
-    // Close names (P5 for P05) are one choice for all; every other file that needs a look is a row.
-    const near = matches.flatMap((m, i) => (m.look?.why === 'near' ? [{ i, target: m.look.near }] : []))
-    const asked = matches.flatMap((m, i) => (m.look && m.look.why !== 'near' ? [{ i, look: m.look }] : []))
-    const outlined = screensWithOutlines(meta, cells, matches.flatMap((m, i) => (m.target && read[i].aois ? [{ target: m.target, aois: read[i].aois }] : [])))
-    // A participant's own screen is never paired unseen: a wrong pairing is the one error no later check catches.
-    const own = matches.some(m => m.target !== null && m.target.participant !== null)
-    let keep = true
-    if (asked.length > 0 || near.length > 0 || outlined > 0 || own) {
-      const checked = await this.deps.modalState.push(checkFilesModal, {
-        matched: matchedGroups(meta, matches),
-        rows: asked.map(({ i, look }) => ({ name: read[i].name, why: whyText(meta, look), options: matches[i].options.map(t => targetLabel(meta, t)) })),
-        near: near.map(({ i, target }) => `${read[i].name} as ${targetLabel(meta, target)}`),
-        outlined,
-      })
-      if (!checked) return []
-      asked.forEach(({ i }, k) => {
-        const pick = checked.picks[k]
-        targets[i] = pick === null ? null : (matches[i].options[pick] ?? null)
-      })
-      if (checked.near) for (const { i, target } of near) targets[i] = target
-      keep = checked.keep
-    }
+    return planScreenFiles(meta, cells, read, unreadable, only)
+  }
 
-    if (unreadable.length === 1) this.deps.toastState.addWarning(`Cannot read AOIs in ${unreadable[0]}.`)
-    else if (unreadable.length > 1) this.deps.toastState.addWarning(`Cannot read AOIs in ${countText(unreadable.length, 'file')}.`, this.deps.toastState.details(() => unreadable.join('\n')))
+  /**
+   * What a plan changes, each file read at its screen (`targets`, by file;
+   * null leaves it out): pictures and videos opened for their size and
+   * timing, AOI files with their outlines, kept beside those already there
+   * or replacing them (`keep`). Files the browser cannot open, and AOIs a
+   * file switched off, are left out and named in one warning each.
+   * Applies nothing.
+   */
+  async screenChanges(plan: ScreenFilePlan, targets: readonly (ScreenTarget | null)[], keep: boolean): Promise<ScreenChange[]> {
     const failed: string[] = []
     const left: string[] = []
     const changes: ScreenChange[] = []
-    for (let i = 0; i < read.length; i++) {
+    for (let i = 0; i < plan.read.length; i++) {
       const target = targets[i]
       if (!target) continue
-      const { aois, blob, name } = read[i]
+      const { aois, blob, name } = plan.read[i]
       if (aois) {
         changes.push({ ...target, aois, keep })
         left.push(...aois.left.map(l => `${name}: ${l.name}, ${l.why}`))
@@ -931,39 +916,35 @@ export class IngestService {
 
   /**
    * What a format read for the screens (`read`, by names, its files by
-   * their paths among the `uploaded` gaze files) and screen files
-   * (`screenChangesFor`) onto the loaded study, planned as one step
-   * (`planMediaChanges`).
-   *
-   * `stepOn`: files alone edit the workspace the user already has, so they
-   * go through the command bus as one undoable step of the surface they
-   * started on. Files riding along with a data load are part of that load,
-   * whose history starts fresh, so they are set directly (null).
+   * their paths among the `uploaded` gaze files) and the screen files that
+   * came with the data, set as part of the load (whose history starts
+   * fresh), planned as one step (`planMediaChanges`). Screen files that
+   * need a look (`plainPlan`) are not part of the load: once it is in, the
+   * Attach task shows them, and its commit is the first step of the new
+   * history.
    */
-  private async attachScreenFiles(files: File[], read: readonly ScreenRead[], { stepOn = null, uploaded = [] }: { stepOn?: Surface | null; uploaded?: readonly UploadFile[] } = {}): Promise<void> {
+  private async attachScreenFiles(files: File[], read: readonly ScreenRead[], uploaded: readonly UploadFile[] = []): Promise<void> {
     const meta = this.deps.engine.metadata
     const cells = this.deps.engine.cells
     if (!meta || !cells) return
     const fromRead = screenChangesOf(meta, read, uploaded)
     if (fromRead.notes.length > 0) this.deps.toastState.addWarning(`${countText(fromRead.notes.length, 'note')} on the screens`, this.deps.toastState.details(() => fromRead.notes.join('\n')))
-    const changes = [...fromRead.changes, ...(await this.screenChangesFor(files))]
-    if (changes.length === 0) return
-    const source = 'ingest.screenFiles'
-    const steps = planMediaChanges(meta, cells, changes, source)
-    if (steps.length === 0) return
-    if (stepOn !== null) {
-      if (!this.deps.applyCommand(steps.length === 1 ? steps[0] : { type: 'applyAxisEdits', axis: 'stimulus', steps, source }, stepOn)) return
-    } else {
+    const plan = await this.planScreenFiles(files)
+    const plain = plan !== null && plainPlan(meta, cells, plan)
+    const changes = [...fromRead.changes, ...(plan && plain ? await this.screenChanges(plan, plan.matches.map(m => m.target), true) : [])]
+    const steps = changes.length > 0 ? planMediaChanges(meta, cells, changes, 'ingest.screenFiles') : []
+    if (steps.length > 0) {
       applyLoadSteps(this.deps.engine, steps)
       // Outside the command bus, so plots need the epoch bump (same reason as the event import).
       this.deps.grid.triggerRedraw()
+      // "24 videos and 24 AOI files added.": part of the load.
+      const pictures = changes.filter(c => 'file' in c && c.file?.kind === 'image').length
+      const videos = changes.filter(c => 'file' in c && c.file?.kind === 'video').length
+      const aoiFiles = changes.filter(c => 'aois' in c).length
+      const said = [pictures > 0 ? countText(pictures, 'picture') : '', videos > 0 ? countText(videos, 'video') : '', aoiFiles > 0 ? countText(aoiFiles, 'AOI file') : ''].filter(w => w !== '')
+      if (said.length > 0) this.deps.toastState.addSuccess(`${said.join(' and ')} added.`)
     }
-    // "24 videos and 24 AOI files added.": Undo in the header takes it back.
-    const pictures = changes.filter(c => 'file' in c && c.file?.kind === 'image').length
-    const videos = changes.filter(c => 'file' in c && c.file?.kind === 'video').length
-    const aoiFiles = changes.filter(c => 'aois' in c).length
-    const said = [pictures > 0 ? countText(pictures, 'picture') : '', videos > 0 ? countText(videos, 'video') : '', aoiFiles > 0 ? countText(aoiFiles, 'AOI file') : ''].filter(w => w !== '')
-    this.deps.toastState.addSuccess(`${said.join(' and ')} added.`)
+    if (plan && !plain) this.deps.attachFiles(plan)
   }
 
   /** Event-only upload: a dataset from CSV event contributions alone. */

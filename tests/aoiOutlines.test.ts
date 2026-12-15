@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cellsOf } from './helpers/evidenceFixtures'
-import { stimulusFixations, viewWorld } from '$lib/prepare/aoiOutlines'
+import { fixationsInside, stimulusFixations, viewWorld } from '$lib/prepare/aoiOutlines'
 
 // The stimulus viewer: its fixations and the rectangle it shows.
 
@@ -37,5 +37,11 @@ describe('fixations on the stimulus', () => {
     expect(world.x).toBeLessThan(0)
     expect(world.x + world.width).toBeGreaterThan(110)
     expect(world.y + world.height).toBeGreaterThan(60)
+  })
+
+  it('counts every fixation with a gaze point on a rectangle, out of all of them', () => {
+    const rect = { x: 0, y: 0, width: 10, height: 10 }
+    expect(fixationsInside(buffers(), 0, rect)).toEqual({ inside: 2, total: 3 })
+    expect(fixationsInside(buffers(), 0, rect, 1)).toEqual({ inside: 1, total: 1 })
   })
 })

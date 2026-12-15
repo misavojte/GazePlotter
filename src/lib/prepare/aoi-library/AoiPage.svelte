@@ -11,6 +11,7 @@
   import PaneEmptyLine from '$lib/workspace/pane/PaneEmptyLine.svelte'
   import { confirm } from '$lib/shared/motion'
   import StimulusTile from '../StimulusTile.svelte'
+  import OutlineThumb from './OutlineThumb.svelte'
   import { getLibraryUi } from './ui.svelte'
   import { canSeparate, countsState, isOn } from './steps'
   import { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
@@ -224,19 +225,14 @@
         <div class="tiles" role="group" aria-label="Outlines on {here.name}">
           {#each parts as part, index (index)}
             {@const word = tileWord(media.kind === 'video', isStill(part))}
-            <StimulusTile
-              size="small"
-              name={outlineName(index)}
-              picture={{ blob: pictureBlob, media }}
-              shapes={[shapeAt(part, ui.player.us)]}
-              color={aoi.color}
-              dashed={!counting}
-              onclick={() => ui.pick(index)}
-            >
+            <StimulusTile size="small" name={outlineName(index)} onclick={() => ui.pick(index)}>
+              {#snippet thumb(width, height)}
+                <OutlineThumb blob={pictureBlob} {media} outlines={[{ shape: shapeAt(part, ui.player.us), color: aoi.color }]} dashed={!counting} {width} {height} crop badge />
+              {/snippet}
               {#snippet line()}{word}{/snippet}
             </StimulusTile>
           {/each}
-          <StimulusTile size="small" add name={absent ? 'Draw it here…' : 'Add outline…'} label={absent ? `Draw ${aoi.name} on ${here.name}` : undefined} picture={null} onclick={() => addOutline(new MouseEvent('click'))} />
+          <StimulusTile size="small" add name={absent ? 'Draw it here…' : 'Add outline…'} label={absent ? `Draw ${aoi.name} on ${here.name}` : undefined} onclick={() => addOutline(new MouseEvent('click'))} />
         </div>
         {#if separable}
           <div class="act"><PaneEditLink flush onclick={() => ui.start({ kind: 'separate', aoi: aoi.name, stimulus: separable.id, ...suggest(ui.freeName(`${aoi.name} 2`)), place: new StepPlace() })}>Make it its own on {separable.name}…</PaneEditLink></div>

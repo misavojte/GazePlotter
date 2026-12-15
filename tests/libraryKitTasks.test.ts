@@ -8,7 +8,7 @@ import { makeTestEngine } from './helpers/testEngine'
 import { UNDO_LINE } from '$lib/data/library/words'
 import { LibraryUi, type Notices } from '$lib/prepare/kit/libraryUi.svelte'
 import { SavedSelections } from '$lib/prepare/kit/savedSelections.svelte'
-import { JoinTask } from '$lib/prepare/kit/tasks.svelte'
+import { JoinTask, RenameNamesTask } from '$lib/prepare/kit/tasks.svelte'
 import { editSelections } from '$lib/data/library/selectionEdit'
 import { TaskGuard } from '$lib/prepare/kit/taskGuard'
 import type { KitSelection } from '$lib/prepare/kit/libraryData'
@@ -481,5 +481,34 @@ describe('every Check ends with the undo line', () => {
     for (const path of ['kit/NamedTask.svelte', 'kit/SelectionTask.svelte', 'EventIntervalsTask.svelte', 'aoi-library/TaskPanel.svelte']) {
       expect(read(path), path).toContain('<TaskScreen')
     }
+  })
+})
+
+describe('Rename several reads every name on the right', () => {
+  it('splits each caught name into its gaps, names joins, dropped gaps and the names not caught', () => {
+    const { ui } = participants()
+    const names = ['Map_2020 final.png', 'Map_2020 final (2).png', 'Map_2021 final.png', 'Other']
+    ui.items.forEach((item, i) => ui.rename(item.id, names[i], 'enter'))
+    const task = new RenameNamesTask()
+    ui.start(task)
+    task.pattern = 'Map_# final*'
+    expect(ui.renaming?.rows.map(r => r.read.caught)).toEqual([
+      ['2020', '.png'],
+      ['2020', ' (2).png'],
+      ['2021', '.png'],
+    ])
+    expect(ui.renaming?.rows.every(r => r.becomes === null)).toBe(true)
+    expect(ui.renaming?.uncaught.map(i => i.name)).toEqual(['Other'])
+    task.patternTo = 'Map $1'
+    expect(ui.renaming?.rows.map(r => [r.becomes, r.joins])).toEqual([
+      ['Map 2020', null],
+      ['Map 2020', 'Map 2020'],
+      ['Map 2021', null],
+    ])
+    expect(ui.renaming?.unused).toEqual([2])
+    expect([ui.renaming?.renamed, ui.renaming?.joins]).toEqual([2, 1])
+    task.patternTo = 'Map $3'
+    expect(ui.renaming?.problem).toBe('Change to uses $3, but Names like has 2 gaps.')
+    expect(ui.renaming?.rows.every(r => r.becomes === null)).toBe(true)
   })
 })

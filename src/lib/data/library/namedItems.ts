@@ -1,4 +1,4 @@
-import { applyPattern, namePattern } from '$lib/data/library/format'
+import { applyPattern, namePattern, newNamePattern } from '$lib/data/library/format'
 import { REFUSE, takenWords } from '$lib/data/library/words'
 import { NONE, joinPatches, nameKey, writtenName, type PartPatch, type PartTable } from '$lib/data/parts/table'
 import { joinPatch, orderPatch, ownPatch, renamePatch, type ItemIds } from '$lib/data/parts/library'
@@ -93,8 +93,11 @@ export function freeName(base: string, taken: (name: string) => boolean): string
  * order renamed to it). `unchanged` are the names the pattern matches that
  * keep their name, with why. New names are written as `writtenName` writes
  * them; names are one name by `nameKey`, so a case-only change is a rename.
+ * `problem` says why nothing changes when Change to refers to a gap that
+ * Names like lacks.
  */
 export interface PatternRenames<R> {
+  problem: string | null
   moves: { row: R; to: string }[]
   renamed: { from: string; to: string }[]
   joined: { into: string; from: string[] }[]
@@ -102,8 +105,11 @@ export interface PatternRenames<R> {
 }
 
 export function renameByPattern<R extends { name: string }>(rows: readonly R[], find: string, to: string): PatternRenames<R> {
-  const out: PatternRenames<R> = { moves: [], renamed: [], joined: [], unchanged: [] }
-  if (!namePattern(find)) return out
+  const out: PatternRenames<R> = { problem: null, moves: [], renamed: [], joined: [], unchanged: [] }
+  const pattern = namePattern(find)
+  if (!pattern) return out
+  out.problem = newNamePattern(to, pattern.gaps.length).problem
+  if (out.problem !== null) return out
   const newName = new Map<R, string>()
   for (const row of rows) {
     const applied = applyPattern(row.name, find, to)
@@ -221,7 +227,7 @@ export function planNamed(
         command.find,
         command.to
       )
-      if (result.moves.length === 0) return refuse(`No ${one} matches.`)
+      if (result.moves.length === 0) return refuse(result.problem ?? `No ${one} matches.`)
       const target = new Map(result.moves.map(m => [m.row.id, m.to] as const))
       for (const { to } of result.moves) {
         const owner = table.itemNamed(to)

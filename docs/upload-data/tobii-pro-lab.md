@@ -143,7 +143,7 @@ A gaze sample takes 56 bytes in the workspace file with both eyes: about 4 MB fo
 
 ## AOI files
 
-AOIs exported from Pro Lab's **AOI** tab (**Export**, an `.aois` or `.json` file) come in as outlines, with their keyframes and when each AOI is shown. Name each file after its stimulus (and participant, for one participant's own recording) and select it with the `.tsv`, or add it later with **Import**; **Check files** shows how each was matched. Keyframe times are read as recording time; this has not yet been checked against a Pro Lab export, so open the outlines in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) and look before you report visible times.
+AOIs exported from Pro Lab's **AOI** tab (**Export**, an `.aois` or `.json` file) come in as outlines, with their keyframes and when each AOI is shown. Name each file after its stimulus (and participant, for one participant's own recording) and select it with the `.tsv`, or add it later with **Import**; **Attach pictures and videos** in the Stimuli Library shows how each was matched. Keyframe times are read as recording time; this has not yet been checked against a Pro Lab export, so open the outlines in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) and look before you report visible times.
 
 Workspaces from earlier versions keep the AOI visibility events they were saved with.
 

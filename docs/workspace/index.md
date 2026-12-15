@@ -107,7 +107,7 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 - **Left: what it is. Right: how it looks in the data.** The list, an item's page and a task take turns on the left. The right shows the item last opened in the data: its picture, its recordings or its occurrences.
 - **To change one thing, open it.** Click a row; its page opens where the list was. Rename it in place (the pencil; `Enter` or leaving the field keeps the name, `Esc` puts the old one back; names match whatever their case and the spaces around them, so `p01` to `P01` renames it, while a name another row has offers **Join**), change its colour, and find what else it can do as links at the end of the page. The small back link at the top returns to the list.
 - **For the whole list, use Actions.** The **Actions** button above the list holds:
-  - **Join several…**: tap rows, or type part of a name in **Pick by name** to tick every match; choose which one they join into; **Join 3 into P07**. In Participants, Events and Eye movements the right shows what the join makes before you commit; in AOIs the picked AOIs light on the picture. When a join cannot be made, the reason shows beside the button. A joined row ends in how many names from your file it holds (**2 names**); its page lists them, each with **Make it its own**.
+  - **Join several…**: tap rows, or type part of a name in **Pick by name** to tick every match; choose which one they join into; **Join 3 into P07**. In Participants, Stimuli, Events and Eye movements the right shows what the join makes before you commit; in AOIs the picked AOIs light on the picture. When a join cannot be made, the reason shows beside the button. A joined row ends in how many names from your file it holds (**2 names**); its page lists them, each with **Make it its own**.
   - **Rename several…**: **Names like** matches whole names, any case, with `*` for any text (`Recording*` matches `Recording34 P20`); **Change to** may repeat what each `*` matched (`Price *` to `Cost *` turns `Price A` into `Cost A`). Every name's result shows before you commit. A name that lands on one another row has says it joins, and the button names both (**Rename 12 and join 2**).
   - **Sort A to Z**, **Sort Z to A**: numbers sort by value, so `P2` comes before `P10`.
 - **To move a row, drag it.** A grip shows at a row's left edge when you point at it (always on touch). `Alt` + `Up` / `Down` moves the focused row. The order is the order of every plot.
@@ -134,7 +134,7 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 - In a text or number field, `Enter` keeps what you typed and leaves the field; `Esc` puts back what was there and leaves the field. **Find** keeps the focus, since it changes nothing.
 - Closing a library ends a running task as **Done** would: what the task already changed stays, and anything unfinished, such as a polygon not yet closed, is dropped.
 - The browser's Back button, or the back gesture on a phone, closes the open library or dialog instead of leaving the app.
-- A dialog that a library opens, such as **Check files** or the question asked about added event files, opens over the library page. When it closes, the library is there as you left it.
+- A dialog that a library opens, such as the question asked about added event files, opens over the library page. When it closes, the library is there as you left it.
 
 ### Undo in Prepare
 

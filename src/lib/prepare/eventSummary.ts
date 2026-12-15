@@ -188,36 +188,118 @@ export function summarizeIntervalDraft(
   return { summary: { rows, occurrences: intervals, participantsWithOccurrences: withIntervals, extent }, errors, intervals, streams }
 }
 
-/** One channel's row on a stimulus's timeline: every participant's occurrences, `[start, end, ...]` in ms; null where it never occurs. */
-export interface StimulusTimelineRow {
+/** One event's lane on a stimulus: how many of its occurrences begin in each time bin, over everyone. */
+export interface EventLane {
   id: number
   name: string
-  colour: string
-  spans: Float64Array | null
+  /** Occurrences beginning in each bin of `StimulusEvents.bin` ms from the stimulus's onset. */
+  bins: Uint32Array
+  /** People with at least one occurrence. */
+  people: number
+  /** People counted: everyone who recorded the stimulus, and anyone with an occurrence there without a recording. */
+  of: number
+  /** Occurrences over everyone. */
+  times: number
+  /** The median of each person's first onset in ms: the lanes run in this order. */
+  first: number
 }
 
+/** When the events of one stimulus happen, for its lanes. */
+export interface StimulusEvents {
+  /** The events occurring there, in the order they usually first happen. */
+  lanes: EventLane[]
+  /** People with a recording on the stimulus. */
+  recorded: number
+  /** How many still record from each time on, in ms, from 0: a step at every change. */
+  stillRecording: { at: number; people: number }[]
+  /** The longest recording's end in ms; 0 without a recording. */
+  longest: number
+  /** End of the time axis: the longest recording or the latest occurrence end, in ms. */
+  extent: number
+  /** One bin of the lanes, in ms: half a second, or more on a long stimulus so a lane holds at most `MAX_BINS`. */
+  bin: number
+  /** The most occurrences in one bin of any lane: the one scale of every lane. */
+  tallest: number
+}
+
+const MAX_BINS = 80
+const BIN_STEPS = [500, 1000, 2000, 5000, 10000, 15000, 30000, 60000, 120000, 300000, 600000]
+
+/** The bin of a lane over `extentMs`: the shortest round step that gives at most `MAX_BINS` bins. */
+export const laneBin = (extentMs: number): number => BIN_STEPS.find(step => extentMs / step <= MAX_BINS) ?? BIN_STEPS[BIN_STEPS.length - 1]
+
 /**
- * Every given channel on one stimulus, for the timeline: each channel's
- * occurrences of everyone in `participants` gathered in one array, every
- * recording's start and end, and the axis's end (the longest recording or
- * the latest occurrence).
+ * Every given event that occurs on one stimulus, as lanes of occurrences
+ * per time bin (a lane may gather several channels, `ids`, as a join would), read straight from the stores: per lane the people who
+ * have it and how often, ordered by when people usually first meet it
+ * (the median of their first onsets); and how many people still record at
+ * each moment, from every recording's start and end.
  */
-export function stimulusTimeline(
-  events: EventView,
-  segments: CellView | null,
-  stimulus: number,
-  channels: readonly { id: number; name: string; colour: string }[],
-  participants: readonly number[]
-): { rows: StimulusTimelineRow[]; recordings: { start: number; end: number }[]; extent: number } {
-  const recordings: { start: number; end: number }[] = []
-  if (segments) for (const p of participants) if (segments.count(stimulus, p) > 0) recordings.push({ start: segments.startTime(stimulus, p), end: segments.endTime(stimulus, p) })
-  let extent = Math.max(0, ...recordings.map(r => r.end))
-  const rows = channels.map(channel => {
-    const summary = summarizeEventChannel(events, segments, stimulus, channel.id, participants)
-    extent = Math.max(extent, summary.extent)
-    const parts = summary.rows.filter(r => r.spans.length > 0).map(r => r.spans)
-    const spans = parts.length === 0 ? null : Float64Array.from(parts.flatMap(p => Array.from(p)))
-    return { id: channel.id, name: channel.name, colour: channel.colour, spans }
-  })
-  return { rows, recordings, extent }
+export function stimulusEvents(events: EventView, segments: CellView | null, stimulus: number, channels: readonly { id: number; name: string; ids: readonly number[] }[], participants: readonly number[]): StimulusEvents {
+  const starts: number[] = []
+  const ends: number[] = []
+  const recordedSet = new Set<number>()
+  if (segments) {
+    for (const p of participants) {
+      if (segments.count(stimulus, p) === 0) continue
+      recordedSet.add(p)
+      starts.push(segments.startTime(stimulus, p))
+      ends.push(segments.endTime(stimulus, p))
+    }
+  }
+  const longest = Math.max(0, ...ends)
+  let extent = longest
+  const on = new Set(events.channelsOn(stimulus))
+  const found = channels.filter(c => c.ids.some(id => on.has(id)))
+  // First pass: the axis's end, so the bin is known before counting.
+  for (const c of found) {
+    for (const p of participants) {
+      for (const id of c.ids) {
+        const stored = events.occurrences(stimulus, id, p)
+        for (let i = 0; i < stored.length; i += EVENT_STRIDE) extent = Math.max(extent, stored[i] + Math.max(0, stored[i + 1]))
+      }
+    }
+  }
+  const bin = laneBin(extent)
+  const binCount = Math.max(1, Math.ceil(extent / bin))
+  let tallest = 0
+  const lanes: EventLane[] = []
+  for (const c of found) {
+    const bins = new Uint32Array(binCount)
+    const firsts: number[] = []
+    let times = 0
+    let outside = 0
+    for (const p of participants) {
+      let earliest = Infinity
+      for (const id of c.ids) {
+        const stored = events.occurrences(stimulus, id, p)
+        for (let i = 0; i < stored.length; i += EVENT_STRIDE) {
+          earliest = Math.min(earliest, stored[i])
+          const k = Math.min(binCount - 1, Math.max(0, Math.floor(stored[i] / bin)))
+          bins[k]++
+          if (bins[k] > tallest) tallest = bins[k]
+          times++
+        }
+      }
+      if (earliest === Infinity) continue
+      if (!recordedSet.has(p)) outside++
+      firsts.push(earliest)
+    }
+    if (times === 0) continue
+    firsts.sort((a, b) => a - b)
+    const mid = firsts.length >> 1
+    const first = firsts.length % 2 === 1 ? firsts[mid] : (firsts[mid - 1] + firsts[mid]) / 2
+    lanes.push({ id: c.id, name: c.name, bins, people: firsts.length, of: recordedSet.size + outside, times, first })
+  }
+  // Stable: lanes first met at the same moment keep the given order.
+  lanes.sort((a, b) => a.first - b.first)
+  // Up to the axis's end, not at it: there the line ends, rather than drop to the nobody left once the longest recording ends.
+  const cuts = [...new Set([0, ...starts, ...ends])].filter(t => t === 0 || t < extent).sort((a, b) => a - b)
+  const stillRecording: { at: number; people: number }[] = []
+  for (const at of cuts) {
+    let people = 0
+    for (let i = 0; i < starts.length; i++) if (starts[i] <= at && ends[i] > at) people++
+    if (stillRecording.length === 0 || stillRecording[stillRecording.length - 1].people !== people) stillRecording.push({ at, people })
+  }
+  return { lanes, recorded: recordedSet.size, stillRecording, longest, extent, bin, tallest }
 }

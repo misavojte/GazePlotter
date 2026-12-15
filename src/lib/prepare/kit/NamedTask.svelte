@@ -2,13 +2,11 @@
   import { untrack } from 'svelte'
   import InputText from '$lib/shared/components/InputText.svelte'
   import InputRadio from '$lib/shared/components/InputRadio.svelte'
-  import { andList, applyPattern, count, matches, namePattern, plural } from '$lib/data/library/format'
-  import { renameByPattern } from '$lib/data/library/namedItems'
+  import { andList, count, matches, plural } from '$lib/data/library/format'
   import { MISSING } from '$lib/data/library/words'
   import TaskScreen from './TaskScreen.svelte'
   import NameField from './NameField.svelte'
   import PickSeveral from '$lib/shared/components/steps/PickSeveral.svelte'
-  import RowText from './RowText.svelte'
   import type { Step } from '$lib/shared/components/steps/step'
   import type { KitTask, LibraryUi } from './libraryUi.svelte'
   import type { KitCommand, KitItem, KitOutcome, ListLibraryData } from './libraryData'
@@ -28,10 +26,11 @@
    * - Join into another (an item's page): one decision, so direct: tap the
    *   one it joins into. "Join P07 retake into P07".
    * - Rename several: one decision with its result live, so direct: a
-   *   pattern and what it becomes. Rows that match show at once; a row
-   *   landing on a taken name says which row it joins (the one that keeps
-   *   its colour and place), the join's note shows under the rows, and the
-   *   commit names both ("Rename 12 and join 2"). Never a silent join.
+   *   pattern and what it becomes, with the signs of the pattern language
+   *   always in view. The right side reads every name by the pattern
+   *   (`ui.renaming`, RenameFigure): what each gap caught, what it becomes,
+   *   which row it joins. The commit names both ("Rename 12 and join 2").
+   *   Never a silent join.
    *
    * A refused commit says why and stays off.
    */
@@ -111,33 +110,9 @@
   const rename = $derived(task.kind === 'rename-names' ? task : null)
   const pattern = $derived(rename?.pattern ?? '')
   const patternTo = $derived(rename?.patternTo ?? '')
-  const byPattern = $derived(renameByPattern(open, pattern, patternTo))
-  /** Names that land on a name another row has (or gets): they join it. */
-  const joinCount = $derived(byPattern.moves.length - byPattern.renamed.length)
-  const moved = $derived(new Set(byPattern.moves.map(m => m.row)))
-  /** The row that keeps a name the rename joins rows into: the one holding it now, else the first renamed to it. */
-  function keeperOf(name: string): I | null {
-    return open.find(i => i.name === name && !moved.has(i)) ?? byPattern.moves.find(m => m.to === name && byPattern.renamed.some(r => r.from === m.row.name))?.row ?? null
-  }
-  /** Every name to match against, then the names the pattern catches, then what each becomes. */
-  const renameRows = $derived.by((): { row: I; becomes: string | null }[] => {
-    if (!patternTo.trim() || !namePattern(pattern)) return open.filter(i => !namePattern(pattern) || applyPattern(i.name, pattern, '') !== null).map(row => ({ row, becomes: null }))
-    return byPattern.moves.map(({ row, to }) => {
-      const joins = byPattern.joined.find(j => j.from.includes(row.name))
-      return { row, becomes: joins ? `Becomes ${to}, joins ${keeperOf(joins.into)?.name ?? joins.into}` : `Becomes ${to}` }
-    })
-  })
-  /** What each join of the rename changes beyond the rows, once per sentence. */
-  const renameNotes = $derived.by(() => {
-    if (!patternTo.trim()) return []
-    const notes = byPattern.joined.flatMap(j => {
-      const keeper = keeperOf(j.into)
-      const from = byPattern.moves.filter(m => j.from.includes(m.row.name) && m.row !== keeper).map(m => m.row.id)
-      const note = keeper && from.length > 0 ? (ui.data.joinNote?.(from, keeper.id) ?? null) : null
-      return note ? [note] : []
-    })
-    return [...new Set(notes)]
-  })
+  /** What the fields come to: the ui works it out, so the right side shows the same names. */
+  const renaming = $derived(ui.renaming)
+  const changing = $derived((renaming?.renamed ?? 0) + (renaming?.joins ?? 0))
 
   // ── The command the commit runs, and its preview ──────────────────────────
 
@@ -148,7 +123,7 @@
         if (keep) return { kind: 'join', ids: joining, into, keep: true }
         return typeof into === 'number' ? { kind: 'join', ids: joining, into } : null
       case 'rename-names':
-        return pattern.trim() && patternTo.trim() && byPattern.moves.length > 0 ? { kind: 'rename-names', find: pattern, to: patternTo } : null
+        return pattern.trim() && patternTo.trim() && changing > 0 ? { kind: 'rename-names', find: pattern, to: patternTo } : null
     }
   })
   const preview = $derived.by(() => {
@@ -178,14 +153,16 @@
   const title = $derived(task.kind === 'join' ? (picking ? `Join ${words.many}` : `Join ${item?.name ?? ''}`) : `Rename ${words.many}`)
   const status = $derived.by((): string | null => {
     if (task.kind === 'join' || !pattern.trim() || !patternTo.trim()) return null
-    return byPattern.moves.length === 0 ? `No ${words.one} matches` : `${count(byPattern.moves.length)} change`
+    if (renaming?.problem) return null
+    return changing === 0 ? `No ${words.one} changes` : `${plural(changing, words.one, words.many)} ${changing === 1 ? 'changes' : 'change'}`
   })
   const commitLabel = $derived.by(() => {
     if (task.kind === 'join') {
       if (intoLabel === null || joining.length === 0) return 'Join'
       return picking ? `Join ${count(joining.length)} into ${intoLabel}` : `Join ${item?.name ?? ''} into ${intoLabel}`
     }
-    const renamed = byPattern.renamed.length
+    const renamed = renaming?.renamed ?? 0
+    const joinCount = renaming?.joins ?? 0
     if (renamed === 0 && joinCount === 0) return 'Rename'
     if (joinCount === 0) return `Rename ${count(renamed)}`
     return renamed === 0 ? `Join ${count(joinCount)}` : `Rename ${count(renamed)} and join ${count(joinCount)}`
@@ -227,23 +204,17 @@
     {#if joinNote}<p class="edge">{joinNote}</p>{/if}
   {:else}
     <div class="fields">
-      <!-- The examples teach the one rule: a whole name, * for any text, repeated in the new name. -->
-      <InputText bind:value={() => pattern, v => rename && (rename.pattern = v)} label="Names like" placeholder="Price *" compact />
-      <InputText bind:value={() => patternTo, v => rename && (rename.patternTo = v)} label="Change to" placeholder="Cost *" compact />
+      <InputText bind:value={() => pattern, v => rename && (rename.pattern = v)} label="Names like" placeholder="Map_#*" compact />
+      <InputText bind:value={() => patternTo, v => rename && (rename.patternTo = v)} label="Change to" placeholder="Map $1" compact />
     </div>
-    {#if renameRows.length > 0}
-      <ul class="names" aria-label="What each name becomes">
-        {#each renameRows as { row, becomes } (row.id)}
-          <li class="name-row">
-            <span class="line"><RowText name={row.name} swatch={row.color} /></span>
-            {#if becomes}<span class="becomes">{becomes}</span>{/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="none">No {words.one} matches.</p>
-    {/if}
-    {#each renameNotes as line (line)}<p class="edge">{line}</p>{/each}
+    {#if renaming?.problem}<p class="problem">{renaming.problem}</p>{/if}
+    <!-- The signs, always in view: the pattern language is glob-style wildcards, never regular expressions. -->
+    <dl class="signs" aria-label="Signs in a pattern">
+      <dt>*</dt><dd>any text, or none; the shortest that fits</dd>
+      <dt>#</dt><dd>a number, all its digits</dd>
+      <dt>$2</dt><dd>in Change to: what gap 2 caught, to reorder or repeat</dd>
+    </dl>
+    <p class="hint">In Change to, a plain * or # takes the gaps in order. Capitals do not matter. To match a real * or #, write \* or \#.</p>
   {/if}
 {/snippet}
 
@@ -286,33 +257,33 @@
     gap: 2px;
     padding: 10px var(--edge) 0;
   }
-  /* The library's rows, read-only: swatch and name on the row line, what it becomes under the name. */
-  .names {
-    margin: 0;
-    padding: 8px 0 4px;
-    list-style: none;
-  }
-  .name-row {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: 32px;
-    padding: 4px var(--edge);
-    box-sizing: border-box;
+  .problem {
+    margin: 6px var(--edge) 0;
     font-size: var(--text-md);
+    line-height: 20px;
+    color: var(--c-warning);
   }
-  .line {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-  .becomes {
-    padding-left: 26px;
-    font-size: var(--text-sm);
-    line-height: 16px;
+  .signs {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    row-gap: 6px;
+    margin: 14px var(--edge) 0;
+    font-size: var(--text-md);
+    line-height: 18px;
     color: var(--c-darkgrey);
-    overflow-wrap: anywhere;
+  }
+  .signs dt {
+    font-weight: 600;
+    color: var(--c-black);
+  }
+  .signs dd {
+    margin: 0;
+  }
+  .hint {
+    margin: 10px var(--edge) 0;
+    font-size: var(--text-sm);
+    line-height: 17px;
+    color: var(--c-darkgrey);
   }
   .edge {
     margin: 4px var(--edge) 0;

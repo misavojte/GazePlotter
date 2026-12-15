@@ -8,6 +8,7 @@ import type { Classifier } from '$lib/data/eyeMovements/setting'
 import {
   canDo,
   choices,
+  classifiedWords,
   compareTable,
   fromWords,
   notClassifiedWords,
@@ -299,6 +300,21 @@ describe('the Classification page, state by state', () => {
     ])
     expect([0, 1, 2].map(id => notClassifiedWords(study, IVT, id))).toEqual(['Too slow at 60 Hz', 'No gaze samples', 'No visual angle'])
     expect(notClassifiedWords(study, null, 3)).toBe('No fixations in the file')
+  })
+})
+
+describe('who classified, in a figure\'s lead', () => {
+  it('names the method in short, then the files that kept their own', () => {
+    expect(classifiedWords(studyOf(IVT, many(3, { software: 'Tobii Pro Lab', hz: 120, classified: true })).sources)).toBe('I-VT at 30°/s')
+    const mixed = studyOf(IVT, [...many(2, { software: 'Tobii Pro Lab', hz: 120, classified: true }), { software: 'Tobii Pro Lab' }])
+    expect(classifiedWords(mixed.sources)).toBe('I-VT at 30°/s, 1 recording by Tobii Pro Lab')
+    expect(classifiedWords(studyOf(I2MC, many(2, { software: null, hz: 300, classified: true })).sources)).toBe('I2MC with a cutoff of mean plus 2 SD')
+  })
+
+  it('names the files\' software without a method, and nothing without eye movements', () => {
+    expect(classifiedWords(studyOf(null, many(2, { software: 'Tobii Pro Lab' })).sources)).toBe('Tobii Pro Lab')
+    expect(classifiedWords(studyOf(null, many(2, { software: 'The file' })).sources)).toBe("the eye tracker's software")
+    expect(classifiedWords(studyOf(null, many(2, { software: null })).sources)).toBe(null)
   })
 })
 

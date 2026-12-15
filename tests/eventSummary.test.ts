@@ -9,7 +9,7 @@ import { EventBufferReader } from '$lib/data/binary'
 import { EventView } from '$lib/data/engine/eventView'
 import { cellsOf } from './helpers/evidenceFixtures'
 import { channelsOfRows, tableOfNames, tableOfRows } from './helpers/libraryTables'
-import { presenceCount, summarizeEventChannel, summarizeIntervalDraft, type DraftSource } from '$lib/prepare/eventSummary'
+import { laneBin, presenceCount, stimulusEvents, summarizeEventChannel, summarizeIntervalDraft, type DraftSource } from '$lib/prepare/eventSummary'
 import { coincidences } from '$lib/data/library/partLibraryData'
 
 /** What an interval draft pairs from: channel rows per stimulus and nested occurrences, over two stimuli and four participants. */
@@ -134,6 +134,51 @@ describe('where a channel happens', () => {
     expect(presenceCount(events, segments, 1, [0], [0, 1, 2, 3])).toEqual({ with: 3, of: 4 })
     // Several channels: anyone with either counts once.
     expect(presenceCount(events, segments, 1, [0, 1], [0, 1, 2, 3])).toEqual({ with: 4, of: 4 })
+  })
+})
+
+describe('stimulusEvents', () => {
+  const lanes = stimulusEvents(events, segments, 1, [{ id: 0, name: 'A', ids: [0] }, { id: 1, name: 'B', ids: [1] }, { id: 2, name: 'C', ids: [2] }], [0, 1, 2, 3])
+
+  test('a lane per event occurring there, in the order people usually first meet it', () => {
+    // A: first onsets 100, 8000, 300 (median 300); B: 50, 60 (median 55). C never occurs.
+    expect(lanes.lanes.map(l => [l.name, l.first])).toEqual([
+      ['B', 55],
+      ['A', 300],
+    ])
+  })
+
+  test('each lane counts its people, out of everyone recorded and anyone with it unrecorded', () => {
+    const a = lanes.lanes.find(l => l.name === 'A')
+    expect(a).toMatchObject({ people: 3, of: 4, times: 4 })
+    expect(lanes.lanes.find(l => l.name === 'B')).toMatchObject({ people: 2, of: 3, times: 2 })
+  })
+
+  test('onsets fall in half-second bins on one scale', () => {
+    expect(lanes.bin).toBe(500)
+    const a = lanes.lanes.find(l => l.name === 'A')
+    expect(a?.bins.length).toBe(21)
+    expect([a?.bins[0], a?.bins[4], a?.bins[16]]).toEqual([2, 1, 1])
+    expect(lanes.tallest).toBe(2)
+  })
+
+  test('still recording steps at every start and end', () => {
+    expect(lanes.recorded).toBe(3)
+    expect(lanes.longest).toBe(9000)
+    expect(lanes.extent).toBe(10500)
+    expect(lanes.stillRecording).toEqual([
+      { at: 0, people: 2 },
+      { at: 500, people: 3 },
+      { at: 2000, people: 2 },
+      { at: 4000, people: 1 },
+      { at: 9000, people: 0 },
+    ])
+  })
+
+  test('a long stimulus takes a longer bin, at most 80 to a lane', () => {
+    expect(laneBin(40000)).toBe(500)
+    expect(laneBin(40001)).toBe(1000)
+    expect(laneBin(600000)).toBe(10000)
   })
 })
 

@@ -1,26 +1,23 @@
 <script lang="ts">
-  import { ownVideos } from '$lib/data/library/ownScreens'
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { mediumOfCell, stimulusMedium } from '$lib/data/engine'
-  import { mediaWord, plural } from '$lib/data/library/format'
-  import { fixationCount, stimulusFixations } from './aoiOutlines'
-  import { shareInside } from './stage'
+  import { count } from '$lib/data/library/format'
+  import { screenTile, seenLine } from './screenTile'
+  import Figure from './kit/Figure.svelte'
+  import ScreenThumb from './ScreenThumb.svelte'
   import StimulusTile from './StimulusTile.svelte'
   import StimulusTiles from './StimulusTiles.svelte'
   import { allowFileDrag, carriesFiles } from '$lib/workspace/fileDrop.svelte'
 
   /**
-   * The Stimuli library's right side while its list shows: every stimulus
-   * as a tile, in list order, the same tiles as the AOIs' All stimuli. The
-   * thumbnail carries the stimulus's fixations, so a picture missing or
-   * placed off its fixations shows without opening each; the second line
-   * says how many fixations it has and how many of them land on the
-   * picture (the same share its stage shows). A stimulus of each
-   * participant's own video is a stack: the first participant with a video
-   * in front, with their fixations, and a pill with how many people, or
-   * how many videos are missing. Pointing at a row lights its
-   * tile and the other way round (`lit`, `onhover`). A tile opens its
+   * The Stimuli library's right side while its list shows: what people saw,
+   * every stimulus as a tile in list order. A tile is the screen in the eye
+   * tracker's coordinates with the picture or video at its true place and
+   * size; on a still picture its fixations, dark on the picture and orange
+   * off it (Outside the stimulus). Under the name, one line says what the
+   * stimulus is, and a ring fills with the people recorded on it, out of
+   * everyone, beside how long each of them saw it. Pointing at a row lights
+   * its tile and the other way round (`lit`, `onhover`). A tile opens its
    * stimulus. Pictures, videos and AOI files dropped here are added
    * (`ondropfiles`): on a tile, all for its stimulus; elsewhere, each where
    * its name says.
@@ -37,57 +34,18 @@
   let { stimuli, lit, onhover, onopen, ondropfiles }: Props = $props()
   const { engine } = getGazePlotterSession()
 
-  /** The fixations drawn on a thumbnail: enough to show where they fall. */
-  const THUMB_DOTS = 1500
+  /** The people ring: its radius and stroke, in px. */
+  const RING_R = 11
+  const RING_C = 2 * Math.PI * RING_R
 
-  interface Tile {
-    id: number
-    name: string
-    picture: { file: number; width: number; height: number; kind: 'image' | 'video' } | null
-    dots: Float64Array | null
-    line: string
-    /** What the box says without a picture. */
-    empty?: string
-    /** Each participant's own video: the tile is a stack, the first participant's video in front. */
-    own: { people: number; missing: number } | null
-  }
-
-  /** Fixations into a medium's own pixels, which its picture fills in the thumbnail. */
-  function inPixels(sample: Float64Array, medium: { width: number; height: number }, region: { x: number; y: number; width: number; height: number }) {
-    const sx = medium.width / region.width
-    const sy = medium.height / region.height
-    const dots = new Float64Array(sample.length)
-    for (let i = 0; i < sample.length; i += 2) {
-      dots[i] = (sample[i] - region.x) * sx
-      dots[i + 1] = (sample[i + 1] - region.y) * sy
-    }
-    return dots
-  }
+  const roster = $derived(engine.metadata?.participants.order.length ?? 0)
 
   /** What each tile shows, read once per data change. */
-  const tiles = $derived.by((): Tile[] => {
+  const tiles = $derived.by(() => {
     void engine.metadata
+    void engine.files.version
     const cells = untrack(() => engine.cells)
-    return stimuli.map(({ id, name }): Tile => {
-      const m = stimulusMedium(engine, id)
-      const fixations = cells ? fixationCount(cells, id) : 0
-      const words = fixations === 0 ? 'No fixations' : plural(fixations, 'fixation', 'fixations')
-      const own = ownVideos(engine, id)
-      if (own) {
-        // The first participant with a video, with their own fixations.
-        const first = own.first === null ? null : mediumOfCell(engine, id, own.first)
-        if (!first || first.kind === null || !cells) return { id, name, picture: null, dots: null, line: words, empty: 'No videos yet', own }
-        const dots = first.region ? inPixels(stimulusFixations(cells, id, THUMB_DOTS, own.first).points, first, first.region) : null
-        return { id, name, picture: { file: first.file, width: first.width, height: first.height, kind: first.kind }, dots, line: words, own }
-      }
-      const region = m?.region ?? null
-      if (!m || m.kind === null || !region || !cells) return { id, name, picture: null, dots: null, line: words, own: null }
-      // The share as its stage reads it: the same evenly thinned fixations.
-      const share = shareInside(stimulusFixations(cells, id).points, region)
-      const dots = inPixels(stimulusFixations(cells, id, THUMB_DOTS).points, m, region)
-      const on = share === null ? '' : `, ${Math.round(share * 100)}% on the ${mediaWord([m.kind])}`
-      return { id, name, picture: { file: m.file, width: m.width, height: m.height, kind: m.kind }, dots, line: `${words}${on}`, own: null }
-    })
+    return stimuli.map(({ id, name }) => screenTile(engine, cells, id, name))
   })
 </script>
 
@@ -103,29 +61,59 @@
     if (files.length > 0) ondropfiles(files, tile ? Number(tile.dataset.stimulus) : null)
   }}
 >
-  <StimulusTiles>
-    {#each tiles as tile (tile.id)}
-      <div class="drop" data-stimulus={tile.id}>
-      <StimulusTile
-        name={tile.name}
-        label={tile.own ? `${tile.name}, ${tile.own.missing > 0 ? `${tile.own.missing} of ${tile.own.people} videos missing` : `${tile.own.people} people, each their own video`}` : undefined}
-        own={tile.own}
-        picture={tile.picture ? { blob: engine.files.getBlob(tile.picture.file), media: tile.picture } : null}
-        empty={tile.empty}
-        dots={tile.dots}
-        lit={lit === tile.id}
-        line={tileLine}
-        onclick={() => onopen(tile.id)}
-        onhover={on => onhover(on ? tile.id : null)}
-      />
-      </div>
-      {#snippet tileLine()}{tile.line}{/snippet}
-    {/each}
-  </StimulusTiles>
+  <Figure
+    title="What people saw"
+    lead="Each picture sits where people saw it, in a frame for the screen when the recordings give its size. A dot is a fixation; orange ones fell off the picture and count as Outside the stimulus."
+    key="Each ring fills with the people who saw that stimulus, out of all {count(roster)}. People saw some stimuli longer than others, and longer viewing means more fixations."
+  >
+    <StimulusTiles>
+      {#each tiles as tile (tile.id)}
+        {@const screen = tile.screen}
+        <div class="drop" data-stimulus={tile.id}>
+          <StimulusTile
+            name={tile.name}
+            label={tile.label}
+            note={tile.note}
+            dark={screen === null}
+            chip={tile.chip}
+            lit={lit === tile.id}
+            onclick={() => onopen(tile.id)}
+            onhover={on => onhover(on ? tile.id : null)}
+            thumb={screen ? tileScreen : undefined}
+            line={tilePeople}
+          />
+        </div>
+        {#snippet tileScreen(width: number, height: number)}
+          {#if screen}
+            <ScreenThumb
+              {width}
+              {height}
+              screen={screen.size}
+              region={screen.region}
+              picture={screen.picture ? { blob: engine.files.getBlob(screen.picture.file), kind: screen.picture.kind } : null}
+              dots={screen.dots}
+            />
+          {/if}
+        {/snippet}
+        {#snippet tilePeople()}
+          {@const words = `${count(tile.people.length)} of ${count(roster)} people`}
+          <span class="people">
+            <svg class="ring" width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="{words} saw it">
+              <circle class="track" cx="15" cy="15" r={RING_R} />
+              <circle class="fill" cx="15" cy="15" r={RING_R} stroke-dasharray="{roster > 0 ? (tile.people.length / roster) * RING_C : 0} {RING_C}" transform="rotate(-90 15 15)" />
+            </svg>
+            <span class="words"><span class="who">{words}</span><span>{seenLine(tile.seen)}</span></span>
+          </span>
+        {/snippet}
+      {/each}
+    </StimulusTiles>
+  </Figure>
 </div>
 
 <style>
   .overview {
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
   }
@@ -133,5 +121,40 @@
   /* A tile's stimulus for a drop, out of the grid's way. */
   .drop {
     display: contents;
+  }
+
+  .people {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ring {
+    flex: none;
+  }
+  .ring circle {
+    fill: none;
+    stroke-width: 4;
+  }
+  .track {
+    stroke: var(--c-grey);
+  }
+  .fill {
+    stroke: var(--c-stimuli);
+  }
+  .words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 16px;
+  }
+  .words > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who {
+    font-weight: 500;
+    color: var(--c-black);
   }
 </style>

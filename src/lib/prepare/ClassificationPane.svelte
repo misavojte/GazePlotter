@@ -308,12 +308,16 @@
 {/if}
 
 <style>
+  /* Centred in the canvas at the figures' top offset, as every right side of Prepare. */
   .pane {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 760px;
     height: 100%;
     min-height: 0;
-    padding: 12px 20px 0;
+    margin: 0 auto;
+    padding: 56px 20px 0;
     box-sizing: border-box;
     color: var(--c-black);
   }
@@ -366,5 +370,10 @@
     border-top: 1px solid var(--c-border);
     font-size: var(--text-sm);
     color: var(--c-darkgrey);
+  }
+  @container library (max-width: 640px) {
+    .pane {
+      padding-top: 24px;
+    }
   }
 </style>

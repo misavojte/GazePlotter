@@ -5,8 +5,11 @@ import {
   eyeMovementTotalsFor,
   percentText,
   shareOf,
-  medianLength,
+  gapSpans,
+  gapSpansOver,
+  lengthsOf,
   segmentSpans,
+  segmentSpansOver,
   typeShare,
 } from '$lib/data/library/eyeMovementSummary'
 
@@ -39,20 +42,28 @@ describe('eyeMovementTotals', () => {
     expect(t.participants).toBe(3)
     expect([...t.count]).toEqual([2, 1, 1, 0, 1, 0, 0, 0, 0])
     expect([...t.durationMs]).toEqual([400, 50, 50, 0, 200, 0, 0, 0, 0])
-    expect([...t.totalMs]).toEqual([500, 200, 0])
+    expect([...t.recordedMs]).toEqual([500, 200, 0])
   })
 
-  it('keeps types outside the table in the total time only', () => {
+  it('keeps types outside the table in the recorded time only', () => {
     const t = eyeMovementTotals(cellsOf([[[[0, 100, 0], [100, 400, 5]]]]), 2)
     expect([...t.count]).toEqual([1, 0])
-    expect([...t.totalMs]).toEqual([400])
+    expect([...t.recordedMs]).toEqual([400])
   })
 
   it('counts a reversed or empty segment but adds no time for it', () => {
     const t = eyeMovementTotals(cellsOf([[[[100, 50, 0], [200, 200, 0], [200, 260, 0]]]]), 1)
     expect([...t.count]).toEqual([3])
     expect([...t.durationMs]).toEqual([60])
-    expect([...t.totalMs]).toEqual([60])
+    // The section runs from 0 to the last end: the time before 200 is recorded, in no segment.
+    expect([...t.recordedMs]).toEqual([260])
+  })
+
+  it('adds only the time inside the section of a segment reaching over its start', () => {
+    const t = eyeMovementTotals(cellsOf([[[[-50, 100, 0], [100, 300, 1]]]]), 2)
+    expect([...t.count]).toEqual([1, 1])
+    expect([...t.durationMs]).toEqual([100, 200])
+    expect([...t.recordedMs]).toEqual([300])
   })
 
   it('handles a dataset with no stimuli', () => {
@@ -73,18 +84,18 @@ describe('typeShare', () => {
   const t = eyeMovementTotals(buffers(), 3)
 
   it('reads one participant against all their recorded time', () => {
-    expect(typeShare(t, [0], 0)).toEqual({ count: 2, durationMs: 400, totalMs: 500 })
-    expect(typeShare(t, [0], 1)).toEqual({ count: 0, durationMs: 0, totalMs: 200 })
+    expect(typeShare(t, [0], 0)).toEqual({ count: 2, durationMs: 400, recordedMs: 500 })
+    expect(typeShare(t, [0], 1)).toEqual({ count: 0, durationMs: 0, recordedMs: 200 })
   })
 
   it('adds up the types of one displayed-name group', () => {
-    expect(typeShare(t, [1, 2], 0)).toEqual({ count: 2, durationMs: 100, totalMs: 500 })
+    expect(typeShare(t, [1, 2], 0)).toEqual({ count: 2, durationMs: 100, recordedMs: 500 })
   })
 
   it('gives nothing for a participant without recordings or out of range', () => {
-    expect(typeShare(t, [0], 2)).toEqual({ count: 0, durationMs: 0, totalMs: 0 })
-    expect(typeShare(t, [0], 7)).toEqual({ count: 0, durationMs: 0, totalMs: 0 })
-    expect(typeShare(t, [9], 0)).toEqual({ count: 0, durationMs: 0, totalMs: 500 })
+    expect(typeShare(t, [0], 2)).toEqual({ count: 0, durationMs: 0, recordedMs: 0 })
+    expect(typeShare(t, [0], 7)).toEqual({ count: 0, durationMs: 0, recordedMs: 0 })
+    expect(typeShare(t, [9], 0)).toEqual({ count: 0, durationMs: 0, recordedMs: 500 })
   })
 
 })
@@ -92,9 +103,9 @@ describe('typeShare', () => {
 describe('one stimulus', () => {
   it('counts only that stimulus, every stimulus with null', () => {
     const first = eyeMovementTotals(buffers(), 3, 0)
-    expect(typeShare(first, [2], 0)).toEqual({ count: 0, durationMs: 0, totalMs: 450 })
-    expect(typeShare(eyeMovementTotals(buffers(), 3, 1), [2], 0)).toEqual({ count: 1, durationMs: 50, totalMs: 50 })
-    expect(typeShare(eyeMovementTotals(buffers(), 3, null), [2], 0).totalMs).toBe(500)
+    expect(typeShare(first, [2], 0)).toEqual({ count: 0, durationMs: 0, recordedMs: 450 })
+    expect(typeShare(eyeMovementTotals(buffers(), 3, 1), [2], 0)).toEqual({ count: 1, durationMs: 50, recordedMs: 50 })
+    expect(typeShare(eyeMovementTotals(buffers(), 3, null), [2], 0).recordedMs).toBe(500)
   })
 
   it('caches each stimulus apart', () => {
@@ -112,16 +123,44 @@ describe('segmentSpans', () => {
   })
 })
 
-describe('medianLength', () => {
-  it('takes each person\'s median first, then the median over people', () => {
+describe('gapSpans', () => {
+  it('lists the recorded time no segment covers, from the section start to its end', () => {
+    const b = cellsOf([[[[20, 100, 0], [100, 150, 1], [180, 300, 0]]]])
+    expect([...gapSpans(b, 0, 0)]).toEqual([0, 20, 150, 180])
+  })
+
+  it('gives nothing without a recording', () => {
+    expect(gapSpans(buffers(), 1, 1).length).toBe(0)
+  })
+
+  it('treats overlapping segments as one covered stretch', () => {
+    const b = cellsOf([[[[0, 200, 0], [50, 100, 1], [250, 300, 0]]]])
+    expect([...gapSpans(b, 0, 0)]).toEqual([200, 250])
+  })
+})
+
+describe('lengthsOf', () => {
+  const fixations = (b: ReturnType<typeof buffers>) => (p: number) => segmentSpansOver(b, [0, 1], p, [0])
+
+  it("takes each person's median first, then the median over people", () => {
     // P0 fixations 100 and 300 (median 200); P1 none.
-    expect(medianLength(buffers(), [0], [0, 1], [0, 1, 2])).toBe(200)
+    const l = lengthsOf([0, 1, 2], fixations(buffers()))
+    expect(l.median).toBe(200)
+    expect([...l.all]).toEqual([100, 300])
+    expect(l.people).toEqual([{ participant: 0, median: 200 }])
     // Saccades: P0 50, P1 200, the median of the two people.
-    expect(medianLength(buffers(), [1], [0, 1], [0, 1, 2])).toBe(125)
+    expect(lengthsOf([0, 1, 2], p => segmentSpansOver(buffers(), [0, 1], p, [1])).median).toBe(125)
     // Many short segments of one person do not outweigh another's.
     const b = cellsOf([[[[0, 10, 0], [10, 20, 0], [20, 30, 0], [30, 40, 0]], [[0, 500, 0]], [[0, 300, 0]]]])
-    expect(medianLength(b, [0], [0], [0, 1, 2])).toBe(300)
-    expect(medianLength(buffers(), [5], [0, 1], [0, 1, 2])).toBe(0)
+    expect(lengthsOf([0, 1, 2], p => segmentSpansOver(b, [0], p, [0])).median).toBe(300)
+    expect(lengthsOf([0, 1, 2], p => segmentSpansOver(buffers(), [0, 1], p, [5])).median).toBe(0)
+  })
+
+  it('measures the gaps the same way', () => {
+    const b = cellsOf([[[[20, 100, 0], [180, 300, 0]], [[0, 50, 0]]]])
+    const l = lengthsOf([0, 1], p => gapSpansOver(b, [0], p))
+    expect([...l.all]).toEqual([20, 80])
+    expect(l.people).toEqual([{ participant: 0, median: 50 }])
   })
 })
 

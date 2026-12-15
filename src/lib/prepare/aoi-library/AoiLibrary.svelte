@@ -11,6 +11,7 @@
   import TaskPanel from './TaskPanel.svelte'
   import Stage from './Stage.svelte'
   import StimuliGrid from './StimuliGrid.svelte'
+  import RenameFigure from '../kit/RenameFigure.svelte'
   import VideoBar from './VideoBar.svelte'
   import ScreenSwitch from '../ScreenSwitch.svelte'
   import ScreenLanes from '../ScreenLanes.svelte'
@@ -202,8 +203,11 @@
 
 {#snippet picture()}
   <div class="picture">
-    {#if ui.scope === null}
-      <div class="stage-wrap"><StimuliGrid /></div>
+    {#if ui.scope === null && ui.renaming}
+      <!-- Rename several reads names, the same in every library; on one stimulus the stage stays, to see what is renamed. -->
+      <RenameFigure rename={ui.renaming} words={ui.data.words} />
+    {:else if ui.scope === null}
+      <StimuliGrid />
     {:else if ui.screens.length > 0}
       <!-- Each participant's own video: All participants shows every lane for the open AOI; one participant, their video. -->
       <ScreenSwitch participants={ui.screens} screen={ui.onScreen} onscreen={p => ui.view(p)} tools={checkTool}>

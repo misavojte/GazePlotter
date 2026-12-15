@@ -7,8 +7,8 @@ import { placeTooltip, useTooltip, type TooltipRow } from '$lib/tooltip'
  * cell, a person's mark) that is no element of its own.
  */
 
-/** The grey band a recording is drawn as, as long as it ran. */
-export const BAND = '#e3e8ef'
+/** The grey band a recording is drawn as, as long as it ran: dark enough to stand off Prepare's grey surface. */
+export const BAND = '#d2d5de'
 
 /** The lane's 2D context, `w` by `h` CSS px at the screen's density, cleared and drawing in CSS px; null without one. */
 export function laneContext(canvas: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {

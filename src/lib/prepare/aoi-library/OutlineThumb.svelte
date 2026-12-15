@@ -1,27 +1,32 @@
+<script lang="ts" module>
+  import type { OutlineShape } from '$lib/data/types'
+
+  /** One outline on the miniature: its shape, its AOI's colour, and the AOI's name written at its top left (none: unnamed). */
+  export interface ThumbOutline {
+    shape: OutlineShape
+    color: string
+    name?: string
+  }
+</script>
+
 <script lang="ts">
   import Play from 'lucide-svelte/icons/play'
-  import type { OutlineShape } from '$lib/data/types'
-  import { NOT_COUNTED_DASH, STAGE, THUMB_FILL_ALPHA, THUMB_WASH, VIDEO_BLANK, FOCUS_STROKE, haloStroke } from './paint'
-  import { DOT_RGB } from '../stage'
+  import { INK, NOT_COUNTED_DASH, STAGE, THUMB_FILL_ALPHA, THUMB_WASH, VIDEO_BLANK, WHITE, FOCUS_STROKE, haloStroke } from './paint'
   import { stillOf } from '../stills.svelte'
   import { boundsOf, centreOf, cornerPoints } from '$lib/data/aois/shape'
 
-  const DOT_R = 1.25
-  const DOT_FILL = `rgba(${DOT_RGB.join(', ')}, 0.45)`
-
   /**
-   * A miniature of the stimulus picture with outlines drawn on it, in the
-   * AOI colour: solid when they count, dashed when not. With `crop` it
-   * shows the outlines' box and 40 % around it, so a small outline reads.
-   * A video shows its middle frame under a play badge. `dots`, fixations
-   * in the picture's own pixels, draw as faint slate points over it.
+   * A miniature of the stimulus picture with outlines drawn on it, each in
+   * its AOI's colour: solid when they count, dashed when not, with the
+   * AOI's name where one is given. With `crop` it shows the outlines' box
+   * and 40 % around it, so a small outline reads. A video shows its middle
+   * frame under a play badge.
    */
   interface Props {
     /** The stored picture or video; null when none is. */
     blob: Blob | null
     media: { width: number; height: number; kind: 'image' | 'video' }
-    shapes: readonly OutlineShape[]
-    color: string
+    outlines: readonly ThumbOutline[]
     dashed: boolean
     /** Width in CSS pixels; the height follows the picture, at most three quarters of it. */
     width: number
@@ -29,25 +34,28 @@
     height?: number | null
     /** Show the outlines' box with 40 % around it instead of the whole picture. */
     crop?: boolean
-    /** Fixations as x, y pairs in the picture's pixels. */
-    dots?: Float64Array | null
     /** The white wash that lets outlines read; off for a bare picture. */
     wash?: boolean
     /** Fill the box, cropping the picture (a column head), instead of fitting it whole. */
     fill?: boolean
+    /** A video's play badge; off where the tile's corner chip says it (StimulusTile). */
+    badge: boolean
   }
 
-  let { blob, media, shapes, color, dashed, width, height = null, crop = false, dots = null, wash = true, fill = false }: Props = $props()
+  /** The app's type face, for the names. */
+  const NAME_FONT = 'Figtree, system-ui, sans-serif'
+
+  let { blob, media, outlines, dashed, width, height = null, crop = false, wash = true, fill = false, badge }: Props = $props()
 
   /** The part of the picture shown, in medium pixels. */
   const view = $derived.by(() => {
-    if (!crop || shapes.length === 0) return { x: 0, y: 0, w: media.width, h: media.height }
+    if (!crop || outlines.length === 0) return { x: 0, y: 0, w: media.width, h: media.height }
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
     let y1 = -Infinity
-    for (const s of shapes) {
-      const b = boundsOf(s)
+    for (const o of outlines) {
+      const b = boundsOf(o.shape)
       x0 = Math.min(x0, b.left)
       x1 = Math.max(x1, b.right)
       y0 = Math.min(y0, b.top)
@@ -87,23 +95,7 @@
         ctx.fillRect(0, 0, W, H)
       }
     }
-    if (dots && dots.length > 0) {
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(ox, oy, media.width * scale, media.height * scale)
-      ctx.clip()
-      ctx.beginPath()
-      for (let i = 0; i < dots.length; i += 2) {
-        const x = ox + dots[i] * scale
-        const y = oy + dots[i + 1] * scale
-        ctx.moveTo(x + DOT_R, y)
-        ctx.arc(x, y, DOT_R, 0, Math.PI * 2)
-      }
-      ctx.fillStyle = DOT_FILL
-      ctx.fill()
-      ctx.restore()
-    }
-    for (const shape of shapes) {
+    for (const { shape, color } of outlines) {
       ctx.beginPath()
       if (shape.kind !== 'ellipse') {
         const pts = cornerPoints(shape)
@@ -130,12 +122,27 @@
       ctx.globalAlpha = 1
       haloStroke(ctx, color, FOCUS_STROKE, dashed ? NOT_COUNTED_DASH : [])
     }
+    // Names last, over every outline, each at its outline's top left on a white halo.
+    ctx.font = `500 10px ${NAME_FONT}`
+    ctx.textBaseline = 'top'
+    ctx.lineJoin = 'round'
+    for (const { shape, name } of outlines) {
+      if (!name) continue
+      const b = boundsOf(shape)
+      const x = ox + b.left * scale + 3
+      const y = oy + b.top * scale + 3
+      ctx.lineWidth = 3
+      ctx.strokeStyle = WHITE
+      ctx.strokeText(name, x, y)
+      ctx.fillStyle = INK
+      ctx.fillText(name, x, y)
+    }
   })
 </script>
 
 <span class="thumb" style:width="{W}px" aria-hidden="true">
   <canvas bind:this={canvas} style:width="{W}px" style:height="{H}px"></canvas>
-  {#if video}
+  {#if video && badge}
     <span class="badge"><Play size={W < 120 ? 9 : 11} fill="currentColor" strokeWidth={0} /></span>
   {/if}
 </span>

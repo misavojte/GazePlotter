@@ -99,3 +99,32 @@ export function fixationCount(cells: CellView, stimulusId: number): number {
   }
   return total
 }
+
+/**
+ * Of the stimulus's fixations with a gaze point (all participants, or only
+ * `participant`), how many lie on a rectangle, edges included, and how many
+ * there are: every fixation, never a thinned sample.
+ */
+export function fixationsInside(cells: CellView, stimulusId: number, rect: Rect, participant: number | null = null): { inside: number; total: number } {
+  const xs = cells.x
+  const ys = cells.y
+  if (!xs || !ys || !cells.hasSpatialData || stimulusId < 0 || stimulusId >= cells.stimuliCount) return { inside: 0, total: 0 }
+  const x1 = rect.x + rect.width
+  const y1 = rect.y + rect.height
+  const from = participant ?? 0
+  const to = participant === null ? cells.participantCount : participant + 1
+  let inside = 0
+  let total = 0
+  for (let p = from; p < to; p++) {
+    const { startIndex, endIndex } = cells.fixationRange(stimulusId, p)
+    for (let k = startIndex; k < endIndex; k++) {
+      const i = cells.fixationIndex[k]
+      const x = xs[i]
+      const y = ys[i]
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      total++
+      if (x >= rect.x && x <= x1 && y >= rect.y && y <= y1) inside++
+    }
+  }
+  return { inside, total }
+}

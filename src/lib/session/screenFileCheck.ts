@@ -7,15 +7,14 @@ import { SHARED } from '$lib/data/media/table'
 import { mediumRange } from '$lib/data/aois/tracks'
 import { NONE } from '$lib/data/parts/table'
 import type { PartTable } from '$lib/data/parts/table'
-import { countText } from '$lib/shared/format'
 import { mediaWord } from '$lib/data/library/format'
-import type { NeedsLook, ScreenFile, ScreenFileMatch, ScreenTarget, StudyNames } from '$lib/data/ingest/screenFiles'
+import { matchScreenFiles, type NeedsLook, type ScreenFile, type ScreenFileMatch, type ScreenTarget, type StudyNames } from '$lib/data/ingest/screenFiles'
 
 /**
  * The words and facts around matching screen files on a loaded study: the
- * files read by kind, the study's names, and what Check files says of each
- * row. Pure over the engine's metadata and cells; the service asks and
- * applies.
+ * files read by kind, the study's names, the plan the Stimuli library's
+ * Attach task shows, and what it says of each file. Pure over the
+ * engine's metadata and cells; the service reads the files and applies.
  */
 
 /** A screen file read: a picture or video by kind, or an AOI file read whole. */
@@ -60,6 +59,61 @@ export function studyNames(meta: EngineMetadata, cells: CellView): StudyNames {
   }
 }
 
+/**
+ * Screen files read and matched by name for the loaded study: each file
+ * read (a picture, a video or an AOI file) with its match, in the same
+ * order, and the names of the files that are none of those.
+ */
+export interface ScreenFilePlan {
+  read: readonly ReadScreenFile[]
+  matches: readonly ScreenFileMatch[]
+  unreadable: readonly string[]
+  /** The stimulus every file is for (dropped on its tile, added on its page); null: each where its name says. */
+  only: number | null
+}
+
+/** Matches the files read to the study's screens; with `only`, every file is for that stimulus. */
+export function planScreenFiles(meta: EngineMetadata, cells: CellView, read: readonly ReadScreenFile[], unreadable: readonly string[], only: number | null): ScreenFilePlan {
+  return { read, matches: matchScreenFiles(read, studyNames(meta, cells), only), unreadable, only }
+}
+
+/**
+ * Where each file read goes as the answers stand (null: left out): its
+ * match, a close name's participant when `near` is ticked, or the screen
+ * picked for a file that needs a look (`picks`, by file, an index into its
+ * options).
+ */
+export function answeredTargets(plan: ScreenFilePlan, picks: ReadonlyMap<number, number>, near: boolean): (ScreenTarget | null)[] {
+  return plan.matches.map((m, i) => {
+    if (m.target) return m.target
+    if (m.look?.why === 'near') return near ? m.look.near : null
+    const pick = picks.get(i)
+    return pick === undefined ? null : (m.options[pick] ?? null)
+  })
+}
+
+/**
+ * Whether a plan goes on without a look: every file read and matched, none
+ * to a participant's own screen (a wrong pairing there is the one error no
+ * later check catches), and no AOI file landing where outlines of its AOIs
+ * already are.
+ */
+export function plainPlan(meta: EngineMetadata, cells: CellView, plan: ScreenFilePlan): boolean {
+  return plan.unreadable.length === 0 && plan.matches.every(m => m.target !== null && m.target.participant === null) && outlinedBy(meta, cells, plan, plan.matches.map(m => m.target)) === 0
+}
+
+/** How many screens the plan's AOI files land on (at `targets`) that already have outlines of an AOI the file names. */
+export function outlinedBy(meta: EngineMetadata, cells: CellView, plan: ScreenFilePlan, targets: readonly (ScreenTarget | null)[]): number {
+  return screensWithOutlines(
+    meta,
+    cells,
+    plan.read.flatMap((r, i) => {
+      const target = targets[i]
+      return target && r.aois ? [{ target, aois: r.aois }] : []
+    })
+  )
+}
+
 const stimulusName = (meta: EngineMetadata, id: number) => meta.stimuli.itemName[id] ?? ''
 const participantName = (meta: EngineMetadata, id: number) => meta.participants.itemName[id] ?? ''
 
@@ -68,54 +122,28 @@ export function targetLabel(meta: EngineMetadata, t: ScreenTarget): string {
   return t.participant === null ? `${stimulusName(meta, t.stimulus)}, for everyone` : `${participantName(meta, t.participant)} on ${stimulusName(meta, t.stimulus)}`
 }
 
-/** Why a row needs a look, in one sentence. */
+/** Why a file goes nowhere yet, in the words of its row in the Attach table. */
 export function whyText(meta: EngineMetadata, look: NeedsLook): string {
   switch (look.why) {
     case 'no-participant':
-      return `No participant ${look.name.toUpperCase()} in this study.`
+      return `No participant ${look.name.toUpperCase()} in this study`
     case 'near':
-      return `Not found. Did you mean ${participantName(meta, look.near.participant ?? NONE)}?`
+      return `Close to ${participantName(meta, look.near.participant ?? NONE)}`
     case 'not-recorded':
-      return `${participantName(meta, look.target.participant ?? NONE)} has no recording on ${stimulusName(meta, look.target.stimulus)}.`
+      return `${participantName(meta, look.target.participant ?? NONE)} has no recording on ${stimulusName(meta, look.target.stimulus)}`
     case 'two-claims':
-      return `${look.others.join(', ')} ${look.others.length === 1 ? 'claims' : 'claim'} the same screen.`
+      return `Goes to the same screen as ${look.others.join(', ')}`
     case 'no-name':
-      return 'Its name matches no participant.'
+      return 'Its name matches no participant'
     case 'no-stimulus':
-      return 'Its name matches no stimulus.'
+      return 'No stimulus has this name'
     case 'not-played':
-      return 'GazePlotter does not read this kind of video. Convert it to MP4 first.'
+      return 'A video GazePlotter does not read; convert it to MP4'
   }
-}
-
-/**
- * The files matched by name, one group per stimulus: its line ("App: 24
- * videos and 24 AOI files, one per participant."), what own files take
- * from the screen for everyone, and each file with where it goes
- * ("App_P14.mp4 to P14"), so a confident pairing is seen before it is
- * applied.
- */
-export function matchedGroups(meta: EngineMetadata, matches: readonly ScreenFileMatch[]): { line: string; note: string | null; pairs: string[] }[] {
-  const by = new Map<number, { own: Map<string, number>; shared: string[]; pairs: string[] }>()
-  for (const m of matches) {
-    if (!m.target) continue
-    const entry = by.get(m.target.stimulus) ?? { own: new Map<string, number>(), shared: [], pairs: [] }
-    const word = m.file.kind === 'aoi' ? 'AOI file' : m.file.kind
-    if (m.target.participant === null) entry.shared.push(word === 'AOI file' ? 'an AOI file' : `a ${word}`)
-    else entry.own.set(word, (entry.own.get(word) ?? 0) + 1)
-    entry.pairs.push(`${m.file.name} to ${m.target.participant === null ? 'everyone' : participantName(meta, m.target.participant)}`)
-    by.set(m.target.stimulus, entry)
-  }
-  return [...by].map(([stimulus, { own, shared, pairs }]) => {
-    const parts: string[] = []
-    if (shared.length > 0) parts.push(`${shared.join(' and ')} for everyone`)
-    if (own.size > 0) parts.push(`${[...own].map(([word, n]) => countText(n, word)).join(' and ')}, one per participant`)
-    return { line: `${stimulusName(meta, stimulus)}: ${parts.join(', ')}.`, note: own.size > 0 ? sharedGoes(meta, stimulus) : null, pairs }
-  })
 }
 
 /** What a participant's own file takes from the screen for everyone: its file goes, its outlines are copied to each participant. Null without one. */
-function sharedGoes(meta: EngineMetadata, stimulus: number): string | null {
+export function sharedGoes(meta: EngineMetadata, stimulus: number): string | null {
   const shared = meta.media.mediumAt(stimulus, SHARED)
   if (shared === NONE) return null
   const kind = meta.media.shown(shared, NONE)?.kind ?? null

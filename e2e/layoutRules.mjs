@@ -85,6 +85,21 @@ export function lintPage() {
     }
   }
 
+  const opaque = el => {
+    const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor)
+    const parts = m ? m[1].split(',').map(Number) : []
+    return parts.length === 3 || (parts.length === 4 && parts[3] === 1)
+  }
+  /** Whether the text sits on an opaque surface that covers where it meets the drawing and does not hold the drawing. */
+  const onSurfaceOver = (a, d) => {
+    const meet = { l: Math.max(a.v.l, d.v.l), r: Math.min(a.v.r, d.v.r), t: Math.max(a.v.t, d.v.t), b: Math.min(a.v.b, d.v.b) }
+    for (let up = a.el.parentElement; up && up !== document.body; up = up.parentElement) {
+      if (up.contains(d.el)) return false
+      const r = up.getBoundingClientRect()
+      if (opaque(up) && r.left <= meet.l && r.right >= meet.r && r.top <= meet.t && r.bottom >= meet.b) return true
+    }
+    return false
+  }
   const hit = (a, b, min) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)) > min
   for (let i = 0; i < texts.length; i++) {
     const a = texts[i]
@@ -95,7 +110,8 @@ export function lintPage() {
       if (hit(a.v, b.v, 12)) add('overlap', a.el, `with text "${textOf(b.el)}"`)
     }
     // A label drawn in its own row's drawing (a sibling in one small box) is that row's content.
-    for (const d of drawings) if (!d.el.contains(a.el) && !a.el.contains(d.el) && !a.el.parentElement?.contains(d.el) && hit(a.v, d.v, 12)) add('overlap', a.el, `with a drawing at ${pathOf(d.el)}`)
+    // A drawing under an opaque surface the text sits on (Prepare's page over the board) is not seen.
+    for (const d of drawings) if (!d.el.contains(a.el) && !a.el.contains(d.el) && !a.el.parentElement?.contains(d.el) && hit(a.v, d.v, 12) && !onSurfaceOver(a, d)) add('overlap', a.el, `with a drawing at ${pathOf(d.el)}`)
   }
 
   for (const sc of root.querySelectorAll('*')) {

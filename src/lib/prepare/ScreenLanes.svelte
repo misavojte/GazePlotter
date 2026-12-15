@@ -87,7 +87,7 @@
     gap: 8px;
     height: 100%;
     min-height: 0;
-    padding: 12px 16px;
+    padding: var(--lanes-pad, 12px 16px);
     overflow: auto;
   }
 

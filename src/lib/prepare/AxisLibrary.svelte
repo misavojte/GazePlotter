@@ -26,12 +26,14 @@
   import StimulusScreens from './StimulusScreens.svelte'
   import { screenLanes } from '$lib/data/library/ownScreens'
   import StimuliOverview from './StimuliOverview.svelte'
+  import StimuliJoin from './StimuliJoin.svelte'
+  import AttachFilesTask from './AttachFilesTask.svelte'
+  import AttachFigure from './AttachFigure.svelte'
+  import { AttachTask } from './attachTask.svelte'
+  import { plainPlan } from '$lib/session/screenFileCheck'
   import { participantRecordings, recordedBy } from '$lib/data/library/participantSummary'
   import ParticipantsOverview from './ParticipantsOverview.svelte'
   import type { ListView } from './kit/listView.svelte'
-  import EventTimeline from './events/EventTimeline.svelte'
-  import { stimulusTimeline } from './eventSummary'
-  import { getParticipantOrderVector } from '$lib/data/engine'
 
   /**
    * The Participants or Stimuli library (slice 3b) in the kit's library
@@ -52,7 +54,7 @@
   }
 
   let { ui, axis, onaois }: Props = $props()
-  const { engine, ingest, toastState, prepare } = getGazePlotterSession()
+  const { engine, ingest, toastState } = getGazePlotterSession()
   const stimuli = $derived(axis === 'stimulus')
   const label = $derived(stimuli ? 'Stimuli' : 'Participants')
 
@@ -102,17 +104,25 @@
   }
 
   /**
-   * Add files…: pictures, videos and AOI files matched to the screens by
-   * name (with `to`, all for that stimulus), the rest asked about in Check
-   * files, all added as one undo step. Files dropped on the stimuli take the
-   * same way in.
+   * Several files, dropped on the stimuli or picked with Add files…: the
+   * Attach task shows where each goes (with `to`, all for that stimulus)
+   * before anything is attached. One file dropped on a tile that goes to
+   * the screen for everyone without a look is attached at once, as Attach
+   * on its page is.
    */
   let filePicker = $state<HTMLInputElement | null>(null)
   let addingTo: number | null = null
-  async function attach(files: readonly File[], to: number | null = null) {
-    const updates = await ingest.screenChangesFor(files, to)
-    if (updates.length === 0) return
-    ui.run({ kind: 'media', changes: updates })
+  async function attach(files: readonly File[], to: number | null, came: 'dropped' | 'picked') {
+    const plan = await ingest.planScreenFiles(files, to)
+    const meta = engine.metadata
+    const cells = engine.cells
+    if (!plan || !meta || !cells) return
+    if (to !== null && files.length === 1 && plainPlan(meta, cells, plan)) {
+      const changes = await ingest.screenChanges(plan, plan.matches.map(m => m.target), true)
+      if (changes.length > 0) ui.run({ kind: 'media', changes })
+      return
+    }
+    ui.start(new AttachTask(plan, came))
   }
   function addFiles(to: number | null) {
     addingTo = to
@@ -194,28 +204,6 @@
   const aoiCount = $derived(shown && stimuli && engine.metadata ? getAois(engine, shown.id).length : 0)
   const media = $derived(shown && stimuli ? (mediaOf.get(shown.id) ?? null) : null)
 
-  /**
-   * The open stimulus's events under its stage: each event on it with every
-   * person's occurrences, over the recordings' length. A row opens the event
-   * in Events. Read only when the stimulus has an event.
-   */
-  const eventRows = $derived.by(() => {
-    void ui.version
-    void engine.eventVersion
-    const events = prepare.uis.events
-    void events.version
-    if (!stimuli || !shown || !engine.metadata || !engine.events) return null
-    const channels = events.items.map(i => ({ id: i.id, name: i.name, colour: i.color ?? '#888888' }))
-    const line = stimulusTimeline(engine.events, engine.cells, shown.id, channels, [...getParticipantOrderVector(engine)])
-    const rows = line.rows.filter(r => r.spans !== null)
-    return rows.length === 0 ? null : { ...line, rows }
-  })
-  function openEvent(id: number) {
-    if (!shown) return
-    prepare.uis.events.open(id)
-    prepare.open('events', shown.id)
-  }
-
   /** The open participant's page facts: on how many stimuli they were recorded, and for how long in all. */
   const recorded = $derived.by(() => {
     void ui.version
@@ -270,26 +258,16 @@
 
 {#snippet data(item: NamedItem)}
   {#if stimuli}
-    <div class="stage">
-      <div class="screens">
-      <StimulusScreens
-        bind:this={stage}
-        stimulus={item.id}
-        {screen}
-        onscreen={participant => (screenFor = { stimulus: item.id, participant })}
-        onmedia={command => ui.run(command)}
-        onattach={participant => pickFor(item.id, participant)}
-        onaddfiles={() => addFiles(item.id)}
-        reading={reading === item.id}
-      />
-      </div>
-      {#if eventRows}
-        <!-- As tall as its rows, up to two fifths of the side; past that it scrolls. -->
-        <div class="events" style:height="{Math.min(52 + 56 + 32 * eventRows.rows.length, 400)}px">
-          <EventTimeline listView={null} stimulus={{ id: item.id, name: item.name }} recordings={eventRows.recordings} extent={eventRows.extent} rows={eventRows.rows} onrow={openEvent} />
-        </div>
-      {/if}
-    </div>
+    <StimulusScreens
+      bind:this={stage}
+      stimulus={item.id}
+      {screen}
+      onscreen={participant => (screenFor = { stimulus: item.id, participant })}
+      onmedia={command => ui.run(command)}
+      onattach={participant => pickFor(item.id, participant)}
+      onaddfiles={() => addFiles(item.id)}
+      reading={reading === item.id}
+    />
   {:else}
     <ParticipantRecordings participants={[item.id]} />
   {/if}
@@ -308,8 +286,21 @@
   {/if}
 {/snippet}
 
+{#snippet stimuliJoinView(join: JoinPreview)}
+  {@const ids = [...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)]}
+  <StimuliJoin {ids} into={join.into} nameOf={id => ui.item(id)?.name ?? ''} note={ui.join?.note ?? null} />
+{/snippet}
+
+{#snippet ownTask(task: AttachTask)}
+  {#key task}<AttachFilesTask {ui} {task} />{/key}
+{/snippet}
+
+{#snippet taskView(task: AttachTask)}
+  {#key task}<AttachFigure {task} stimuli={ui.items} version={ui.version} />{/key}
+{/snippet}
+
 {#snippet overview()}
-  <StimuliOverview stimuli={ui.items} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to)} />
+  <StimuliOverview stimuli={ui.items} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
 {/snippet}
 
 {#if stimuli}
@@ -322,7 +313,7 @@
     onchange={e => {
       const files = [...(e.currentTarget.files ?? [])]
       e.currentTarget.value = ''
-      void attach(files, addingTo)
+      void attach(files, addingTo, 'picked')
     }}
   />
   <input
@@ -348,7 +339,9 @@
   links={linksOf}
   {data}
   overview={stimuli ? overview : participantsOverview}
-  joinView={stimuli ? undefined : joinView}
+  joinView={stimuli ? stimuliJoinView : joinView}
+  ownTask={stimuli ? ownTask : undefined}
+  taskView={stimuli ? taskView : undefined}
   lit={hovered}
   onhover={id => (hovered = id)}
   dataName={stimuli ? 'stimuli' : 'recordings'}
@@ -357,28 +350,6 @@
 <style>
   .files {
     display: none;
-  }
-  /* The picture fills the right side's height, on the canvas itself. */
-  .stage {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
-  }
-  /* The screens take what the events leave, never drawing under them. */
-  .screens {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .events {
-    flex: none;
-    max-height: 40%;
-    min-height: 0;
   }
   .lines {
     display: flex;

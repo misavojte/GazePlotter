@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanFloat,
-  collectFixationPoints,
   densityAlpha,
   densityGrid,
   moveRect,
@@ -10,60 +9,8 @@ import {
   snapStep,
   snapValue,
   stepDecimals,
-  type FixationPointSource,
 } from '../src/lib/data/media/mediaAlignment'
 import { boundsOf, fitView, toScreen, toWorld, zoomAround } from '../src/lib/shared/camera/core'
-import { FIXATION_CATEGORY_ID } from '../src/lib/data/binary/schema'
-import { cellsOf } from './helpers/evidenceFixtures'
-
-/** Segments per (stimulus, participant) "s:p": [category, x, y], as a cell view. */
-function stubReader(
-  table: Record<string, [number, number, number][]>,
-  hasSpatialData = true
-): FixationPointSource {
-  const nested: number[][][][] = []
-  const points: (number[] | null)[][][] = []
-  for (const [key, rows] of Object.entries(table)) {
-    const [s, p] = key.split(':').map(Number)
-    while (nested.length <= s) {
-      nested.push([])
-      points.push([])
-    }
-    while (nested[s].length <= p) {
-      nested[s].push([])
-      points[s].push([])
-    }
-    rows.forEach(([category, x, y], i) => {
-      nested[s][p].push([i * 100, i * 100 + 50, category])
-      points[s][p].push(Number.isNaN(x) ? null : [x, y])
-    })
-  }
-  return cellsOf(nested, hasSpatialData ? points : null)
-}
-
-const FIX = FIXATION_CATEGORY_ID
-const SACCADE = FIX + 1
-
-describe('collectFixationPoints', () => {
-  it('keeps fixations of the listed participants on the stimulus only', () => {
-    const reader = stubReader({
-      '0:0': [
-        [FIX, 10, 20],
-        [SACCADE, 99, 99],
-        [FIX, NaN, NaN],
-      ],
-      '0:1': [[FIX, 30, 40]],
-      '0:2': [[FIX, 50, 60]],
-      '1:0': [[FIX, 70, 80]],
-    })
-    expect([...collectFixationPoints(reader, 0, [0, 1])]).toEqual([10, 20, 30, 40])
-  })
-
-  it('returns nothing without spatial data', () => {
-    const reader = stubReader({ '0:0': [[FIX, 1, 2]] }, false)
-    expect(collectFixationPoints(reader, 0, [0]).length).toBe(0)
-  })
-})
 
 describe('views', () => {
   it('fits with a uniform scale, centred, and round-trips', () => {

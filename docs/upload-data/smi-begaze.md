@@ -117,9 +117,9 @@ The AOIs drawn in BeGaze's **AOI Editor** come in as outlines, with their keyfra
 
 1. In SMI BeGaze, open **AOI Editor** and click **Save** to write the AOIs as an `.xml` file, one per stimulus or per participant's screen recording.
 2. Name each file after its stimulus, and after the participant when the AOIs belong to one participant's recording (`Checkout P05.xml`).
-3. Select the `.xml` files with the eye-tracking `.csv` files, or add them later with **Import**. **Check files** shows how each file was matched.
+3. Select the `.xml` files with the eye-tracking `.csv` files, or add them later with **Import**. **Attach pictures and videos** in the Stimuli Library shows how each file was matched.
 
-The outlines are not checked against the video: open them in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) to see them over it. When a screen already has outlines of an AOI a file brings, **Check files** asks whether to keep them (the default) or replace them with the file's. A new AOI takes the study's colors, not the file's.
+The outlines are not checked against the video: open them in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) to see them over it. When a screen already has outlines of an AOI a file brings, **Attach pictures and videos** asks whether to keep them (the default) or replace them with the file's. A new AOI takes the study's colors, not the file's.
 
 With the AOI files, [Visible Time](/docs/metrics/durations#7-visible-time) and the Scarf Plot's [Shown rows](/docs/visualizations/scarf-plot#when-aois-are-shown) know when each AOI was on screen. Before its first keyframe, an AOI keyed at the file's earliest time holds that key's state; any other AOI is hidden. A participant's screen begins where the file says its screen recording began (BeGaze saves it as the editor's position at the first frame, about 83 ms into the trial), and nothing is shown before it; a screen whose **starts at** you already set keeps it. On the BeGaze dynamic sample, shown time equals BeGaze's own Visible Time for all 120 AOIs and participants.
 

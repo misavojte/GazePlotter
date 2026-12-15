@@ -1,12 +1,14 @@
 /**
  * AOI files dropped on a loaded study: matched to each participant's own
- * screen by name and shown in Check files before anything is applied, the
- * AOIs and screens made, all one undo step. A file that names no
- * participant is asked about there, and Cancel adds nothing.
+ * screen by name and shown in the Stimuli library's Attach task before
+ * anything is applied, the AOIs and screens made, all one undo step. A
+ * file that names no participant goes nowhere until a screen is picked
+ * for it, and Cancel adds nothing.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createGazePlotterSession } from '$lib/session'
-import type { CheckedFiles } from '$lib/modals/import/definitions'
+import { attachFiles } from '$lib/prepare/attachTask.svelte'
+import { targetLabel } from '$lib/session/screenFileCheck'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { SOURCE_FILE } from '$lib/data/aois/outlines'
 import { NONE } from '$lib/data/parts/table'
@@ -32,24 +34,30 @@ function loaded() {
   return session
 }
 
-describe('AOI files onto a loaded study', () => {
-  afterEach(() => vi.restoreAllMocks())
+/** The Attach task the files opened in the Stimuli library. */
+function attachTask(session: ReturnType<typeof loaded>) {
+  const task = session.prepare.uis.stimuli.task
+  if (task?.kind !== 'attach') throw new Error('no Attach task')
+  expect(session.prepare.current).toBe('stimuli')
+  return task
+}
 
+describe('AOI files onto a loaded study', () => {
   it('shows each pairing, lands each file on the screen its name says, makes the AOIs, and Undo takes it all back', async () => {
     const session = loaded()
-    const push = vi.spyOn(session.modalState, 'push').mockResolvedValue({ picks: [], near: false, keep: true } satisfies CheckedFiles as never)
-    const success = vi.spyOn(session.toastState, 'addSuccess')
     const { engine } = session
     const before = engine.metadata?.aois.list.map(a => a.name)
 
     expect(await session.ingest.loadFiles([begaze('S1_P0 (AOIs).xml', 'Menu', 'Map'), begaze('S1_P1 (AOIs).xml', 'Menu')])).toBe(true)
-    expect(push).toHaveBeenCalledTimes(1)
-    expect(push.mock.calls[0][1]).toMatchObject({
-      matched: [{ line: 'S1: 2 AOI files, one per participant.', note: null, pairs: ['S1_P0 (AOIs).xml to P0', 'S1_P1 (AOIs).xml to P1'] }],
-      rows: [],
-      near: [],
-    })
-    expect(success).toHaveBeenLastCalledWith('2 AOI files added.')
+    // A participant's own screen is never paired unseen: nothing is applied before the commit.
+    const task = attachTask(session)
+    expect(task.targets).toEqual([
+      { stimulus: 1, participant: 0 },
+      { stimulus: 1, participant: 1 },
+    ])
+    expect(engine.cells?.mediumOf(1, 0)).toBe(NONE)
+    await attachFiles(session.prepare.uis.stimuli, task, session.ingest)
+    expect(session.prepare.uis.stimuli.task).toBe(null)
     const screens = [0, 1].map(p => engine.cells?.mediumOf(1, p) ?? NONE)
     expect(screens.every(m => m !== NONE)).toBe(true)
     expect(screens.map(m => engine.metadata?.media.mediumRecord(m)?.frameSource)).toEqual(['file', 'file'])
@@ -63,19 +71,25 @@ describe('AOI files onto a loaded study', () => {
     expect(engine.metadata?.aois.list.map(a => a.name)).toEqual(before)
   })
 
-  it('asks about a file that names no participant; its Cancel adds nothing', async () => {
+  it('offers the screens for a file that names no participant; Cancel adds nothing', async () => {
     const session = loaded()
-    const push = vi.spyOn(session.modalState, 'push').mockResolvedValue(null as never)
     await session.ingest.loadFiles([begaze('S1 (AOIs).xml', 'Menu')])
-    expect(push).toHaveBeenCalledTimes(1)
-    expect(push.mock.calls[0][1]).toMatchObject({ rows: [{ name: 'S1 (AOIs).xml', why: 'Its name matches no participant.', options: ['P0 on S1', 'P1 on S1'] }], outlined: 0 })
+    const task = attachTask(session)
+    const meta = session.engine.metadata
+    if (!meta) throw new Error('no data')
+    expect(task.plan.matches[0].look).toEqual({ why: 'no-name' })
+    expect(task.plan.matches[0].options.map(t => targetLabel(meta, t))).toEqual(['P0 on S1', 'P1 on S1'])
+    expect(task.targets).toEqual([null])
+    session.prepare.uis.stimuli.cancelTask()
     expect(session.engine.cells?.mediumOf(1, 0)).toBe(NONE)
   })
 
-  it('applies what is picked in Check files', async () => {
+  it('attaches a file to the screen picked for it', async () => {
     const session = loaded()
-    vi.spyOn(session.modalState, 'push').mockResolvedValue({ picks: [1], near: false, keep: true } satisfies CheckedFiles as never)
     await session.ingest.loadFiles([begaze('S1 (AOIs).xml', 'Menu')])
+    const task = attachTask(session)
+    task.picks = new Map([[0, 1]])
+    await attachFiles(session.prepare.uis.stimuli, task, session.ingest)
     expect(session.engine.cells?.mediumOf(1, 0)).toBe(NONE)
     expect(session.engine.cells?.mediumOf(1, 1)).not.toBe(NONE)
   })
@@ -83,9 +97,12 @@ describe('AOI files onto a loaded study', () => {
   it('reads close names as their participants only when that one choice is ticked', async () => {
     for (const near of [false, true]) {
       const session = loaded()
-      const push = vi.spyOn(session.modalState, 'push').mockResolvedValue({ picks: [], near, keep: true } satisfies CheckedFiles as never)
       await session.ingest.loadFiles([begaze('S1_P01 (AOIs).xml', 'Menu')])
-      expect(push.mock.calls[0][1]).toMatchObject({ rows: [], near: ['S1_P01 (AOIs).xml as P1 on S1'] })
+      const task = attachTask(session)
+      expect(task.plan.matches[0].look).toMatchObject({ why: 'near', near: { stimulus: 1, participant: 1 } })
+      task.near = near
+      expect(task.targets).toEqual([near ? { stimulus: 1, participant: 1 } : null])
+      if (near) await attachFiles(session.prepare.uis.stimuli, task, session.ingest)
       expect(session.engine.cells?.mediumOf(1, 1) !== NONE).toBe(near)
     }
   })

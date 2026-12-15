@@ -1,16 +1,18 @@
 <script lang="ts">
   import { getGazePlotterSession } from '$lib/session'
   import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
+  import Figure from './kit/Figure.svelte'
   import StimulusStage from './StimulusStage.svelte'
   import ScreenLanes from './ScreenLanes.svelte'
   import ScreenSwitch from './ScreenSwitch.svelte'
   import { screenLanes } from '$lib/data/library/ownScreens'
 
   /**
-   * A stimulus's screens on its page. A stimulus with one picture or video
-   * for everyone shows it on the stage. One that shows each participant's
-   * own video switches between All participants (every participant's lane)
-   * and one participant's screen: their video with their fixations.
+   * A stimulus's screens on its page, each as one figure. A stimulus with
+   * one picture or video for everyone shows it on the stage. One that shows
+   * each participant's own video switches between All participants (every
+   * participant's lane) and one participant's screen: their video with
+   * their fixations. The switch heads both figures at the same place.
    */
   interface Props {
     stimulus: number
@@ -43,18 +45,26 @@
   }
 </script>
 
-{#snippet one(participant: number | null)}
-  <StimulusStage bind:this={stage} {stimulus} {participant} {onmedia} onattach={() => onattach(participant)} {onaddfiles} {reading} />
+{#snippet switcher()}
+  <ScreenSwitch --screens-pad="0" participants={order} {screen} {onscreen} />
 {/snippet}
 
-{#if lanes.length > 0}
-  <ScreenSwitch participants={order} {screen} {onscreen}>
-    {#if screen === null}
-      <ScreenLanes {lanes} onopen={onscreen} />
-    {:else}
-      {@render one(screen)}
-    {/if}
-  </ScreenSwitch>
+{#if lanes.length === 0}
+  <StimulusStage bind:this={stage} {stimulus} participant={null} {onmedia} onattach={() => onattach(null)} {onaddfiles} {reading} />
+{:else if screen === null}
+  <Figure
+    title="Each person's own video"
+    lead="Everyone saw their own screen recording here. A lane is one person: the thin line is their recording, the thick one their video, so a video that starts late or ends early shows. Open a person to check their video against their fixations."
+  >
+    {@render switcher()}
+    <div class="lanes"><ScreenLanes --lanes-pad="12px 0" {lanes} onopen={onscreen} /></div>
+  </Figure>
 {:else}
-  {@render one(null)}
+  <StimulusStage bind:this={stage} {stimulus} participant={screen} {onmedia} onattach={() => onattach(screen)} {onaddfiles} {reading} {switcher} />
 {/if}
+
+<style>
+  .lanes {
+    margin-top: 8px;
+  }
+</style>

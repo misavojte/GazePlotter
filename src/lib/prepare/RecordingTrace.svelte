@@ -300,12 +300,16 @@
 </div>
 
 <style>
+  /* Centred in the canvas at the figures' top offset, as every right side of Prepare. */
   .trace {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 760px;
     height: 100%;
     min-height: 0;
-    padding: 12px 20px 16px;
+    margin: 0 auto;
+    padding: 56px 20px 16px;
     box-sizing: border-box;
     overflow-y: auto;
     color: var(--c-black);
@@ -384,5 +388,10 @@
   }
   .axis-row {
     margin-top: 6px;
+  }
+  @container library (max-width: 640px) {
+    .trace {
+      padding-top: 24px;
+    }
   }
 </style>

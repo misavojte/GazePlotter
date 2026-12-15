@@ -109,7 +109,7 @@
   <thead>
     <tr>
       {#each columns as column, i (i)}
-        <th scope="col" class:name={i === 0} class:num={i > 0 && !isText[i]}>{typeof column === 'string' ? column : column.label}</th>
+        <th scope="col" class:name={i === 0} class:num={i > 0 && !isText[i]} class:text={i > 0 && isText[i]}>{typeof column === 'string' ? column : column.label}</th>
       {/each}
       {#if acts}<th scope="col" class="act"><span class="sr-only">Action</span></th>{/if}
     </tr>
@@ -178,7 +178,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  td.text {
+  td.text,
+  th.text {
     max-width: 220px;
     padding-left: 12px;
   }
