@@ -16,14 +16,14 @@ import { PARKED } from '$lib/render/placement'
 import type { PlotHandle } from '$lib/render/surface'
 import { boxValue } from '$lib/render/chrome/frame'
 import {
-  PARKED_PLAYBACK, PLAYBACK_BOX, playbackKit, playbackTimeAt, railCovered, railTime, type PlaybackInput, type PlaybackState, type PlaybackTarget,
+  PARKED_PLAYBACK, PLAYBACK_BOX, playbackKit, playbackTimeAt, railCovered, railTime,
+  type PlaybackInput, type PlaybackState, type PlaybackTarget,
 } from '$lib/render/chrome/playback'
 import { highlightRows, type PlotHit, type PlotState } from '$lib/render/chrome/hover'
 import { placeholderSaid } from '$lib/render/chrome/placeholder'
 import { STIMULUS_SLOT } from '$lib/render/chrome/stimulus'
 import { useContextMenu } from '$lib/context-menu'
 import { useTooltip } from '$lib/tooltip'
-import { estimateTooltipWidth } from '$lib/tooltip/tooltipState.svelte'
 import { getGazePlotterSession } from '$lib/session/context'
 import { isTextEntryTarget } from '$lib/workspace/keys'
 import { NONE } from '$lib/data/parts/table'
@@ -32,83 +32,65 @@ import { useMediaCache } from '../mediaCache.svelte'
 import { usePlayer } from '../playback.svelte'
 import type { PlotHost } from '../plotHost.svelte'
 import { mediaNote } from '../stimulusSpace'
-import { getTileStack, type Board } from './board.svelte'
+import {
+  getTileStack, showBoardTooltip, useSurfaceHandle,
+  type Board, type SurfaceRect as Rect,
+} from './board.svelte'
 
-export interface Rect {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
+export type { Rect }
 
 type Handle = PlotHandle<unknown, PlotHit<unknown>, PlotState<unknown>>
 type StripHandle = PlotHandle<PlaybackInput, PlotHit<PlaybackTarget>, PlaybackState>
-/** The plot's handle or its playback's: the pointer handling serves both. */
 type AnyHandle = Handle | StripHandle
 
 /** The playback's invisible controls: where they stand over the drawn ones and what they do. */
 export interface PlaybackMirror {
-  /** The play key and the rail, CSS px of the strip's mirror element. */
   readonly key: Rect
   readonly track: Rect
   readonly playing: boolean
   readonly disabled: boolean
-  /** The scrubber in covered time, ms: what the range input shows. */
   readonly length: number
   readonly value: number
   readonly valueText: string
   toggle(): void
-  /** A covered time from the range input. */
   seek(covered: number): void
   commitTime(): void
-  /** Arrows step a tenth of a second, a second with Shift, as the drawn scrubber's time reads. */
   keydown(event: KeyboardEvent): void
   keyup(event: KeyboardEvent): void
 }
 
-/** A tooltip stands this far right of and below what it points at, CSS px. */
-const TOOLTIP_OFFSET = 5
 /** A trail dragged into the rail's first share of this size is all of it. */
 const TRAIL_ALL_SHARE = 0.01
 const STEP_MS = 100
+/** A press here acts on the plot: the grid neither selects nor moves the tile. */
+const PRESS_KINDS = new Set(['play', 'scrub', 'join', 'trail', 'more'])
 
-function kindOf(target: unknown): string | null {
-  return typeof target === 'object' && target !== null && 'kind' in target && typeof target.kind === 'string' ? target.kind : null
-}
+const kindOf = (t: unknown): string | null =>
+  typeof t === 'object' && t !== null && 'kind' in t && typeof t.kind === 'string' ? t.kind : null
 
-function timeOf(target: unknown): number | null {
-  return typeof target === 'object' && target !== null && 'time' in target && typeof target.time === 'number' ? target.time : null
-}
+const timeOf = (t: unknown): number | null =>
+  typeof t === 'object' && t !== null && 'time' in t && typeof t.time === 'number' ? t.time : null
 
 /** Equal hit targets: the same fields, arrays compared element by element. */
 function sameTarget(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
   if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
-    return a.every((v, i) => v === b[i])
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
   }
   const ka = Object.keys(a)
-  const kb = Object.keys(b)
-  if (ka.length !== kb.length) return false
+  if (ka.length !== Object.keys(b).length) return false
   const ra = a as Record<string, unknown>
   const rb = b as Record<string, unknown>
-  for (const key of ka) {
-    const p = ra[key]
-    const q = rb[key]
-    if (p === q) continue
-    if (!Array.isArray(p) || !Array.isArray(q) || p.length !== q.length || !p.every((v, i) => v === q[i])) return false
-  }
-  return true
+  return ka.every(k => {
+    const p = ra[k], q = rb[k]
+    return p === q || (Array.isArray(p) && Array.isArray(q) && p.length === q.length && p.every((v, i) => v === q[i]))
+  })
 }
-
-/** A press here acts on the plot: the grid neither selects nor moves the tile. */
-const PRESS_KINDS = new Set(['play', 'scrub', 'join', 'trail', 'more'])
 
 export function usePlotDriver(o: {
   view: () => PlotView
   rect: () => Rect
-  /** The playback strip under the sheet, board px; null for a plot without one (or off a board). */
   strip: () => Rect | null
   host: () => PlotHost
   board: () => Board
@@ -136,96 +118,73 @@ export function usePlotDriver(o: {
     // Outside a session tree (a bare test mount).
   }
 
-  let handle = $state.raw<Handle | null>(null)
   let hover = $state.raw<unknown>(null)
 
-  // ── Playback and media of a stimulus view (view.stimulus): the player, the decoded medium and the frame shown.
+  // ── Playback and media of a stimulus view (view.stimulus).
   const stimulus = $derived(o.view().stimulus ?? null)
-  // Per field, so an equal value in a new view re-runs no player effect.
-  const dataEnd = $derived(stimulus?.dataEnd ?? null)
-  // A view with nothing to play (a placeholder) joins idle: no medium, moment or speed of its own.
-  const settings = $derived(stimulus === null || dataEnd === null ? null : stimulus.settings)
-  const medium = $derived(settings ? (stimulus?.medium ?? null) : null)
-  // The file the medium shows: its bytes are what is decoded.
+  const hasStimulusData = $derived(stimulus !== null && stimulus.dataEnd !== null)
+  const medium = $derived(hasStimulusData ? (stimulus?.medium ?? null) : null)
   const file = $derived(medium && medium.file !== NONE ? medium.file : null)
   const kind = $derived(file === null ? null : (medium?.kind ?? null))
-  const trailLength = $derived(stimulus?.trailLength ?? 0)
-  const playbackSpeed = $derived(settings?.playbackSpeed ?? 1)
   const playbackOff = $derived(stimulus?.playbackOff ?? null)
-  const covered = $derived(stimulus?.covered ?? null)
-  const savedTime = $derived(playbackOff ? null : (settings?.playTime ?? null))
-  const spanStart = $derived(stimulus?.span.start ?? 0)
-  const spanEnd = $derived(stimulus?.span.end ?? 0)
-  // Off: the plot never joins the clock, so it stays parked on everything.
   const playback = $derived(stimulus === null || playbackOff ? null : o.host().playback)
+  const videoStart = $derived((medium?.startUs ?? 0) / 1000)
 
-  // A medium that can't be decoded falls back to the fixation clock, and the playback says why.
   const media = useMediaCache()
-  /** A picture: null while it decodes; reads the cache version so it is set again when it is ready. */
   const image = $derived.by(() => {
     if (file === null || kind !== 'image') return null
     void media.version
     return media.picture(file)
   })
-  /** A video's frames. */
   const source = $derived(file === null || kind !== 'video' ? null : media.video(file))
   const mediaFailed = $derived.by(() => {
     if (file === null) return false
     void media.version
     return kind === 'video' ? (source?.error ?? null) !== null : media.failed(file)
   })
-  /** When the video's first frame shows, cell ms. */
-  const videoStart = $derived((medium?.startUs ?? 0) / 1000)
 
-  // `playTime` null shows everything: an image's idle state.
   const player = usePlayer({
+    stimulus: () => stimulus,
     playback: () => playback,
     kind: () => kind,
     videoEnd: () => (source?.info ? videoStart + source.info.durationUs / 1000 : 0),
-    hasData: () => dataEnd !== null,
-    dataEnd: () => dataEnd ?? 0,
-    timelineStart: () => spanStart,
-    timelineEnd: () => spanEnd,
-    speed: () => playbackSpeed,
-    trailLength: () => trailLength,
-    savedTime: () => savedTime,
-    spans: () => covered?.spans ?? null,
   })
 
-  /** A trail length being dragged on the playback rail, until it is committed. */
   let trailDraft = $state<number | null>(null)
+  const trailLength = $derived(stimulus?.trailLength ?? 0)
   const trail = $derived(trailDraft ?? trailLength)
   const playTime = $derived(playbackOff ? null : player.playTime)
-  /**
-   * The video's frame at the moment shown, decoding ahead while it plays. On a
-   * clock the nearest decoded frame shows while that one decodes.
-   */
   const frame = $derived.by(() => {
     if (!source || playTime === null) return null
     void source.version
     const us = (playTime - videoStart) * 1000
-    source.ahead(player.isPlaying ? us : null, playbackSpeed)
+    source.ahead(player.isPlaying ? us : null, stimulus?.settings.playbackSpeed ?? 1)
     return source.peek(us) ?? (player.clock ? source.nearest(us) : null)
   })
   const playbackState = $derived<PlaybackState>(
     stimulus === null ? PARKED_PLAYBACK : { time: playTime, playing: player.isPlaying, trail }
   )
-  const playbackNote = $derived(mediaFailed && kind !== null ? mediaNote(kind) : null)
-  /** The rail the control draws: the covered spans, else the player's span. */
-  const rail = $derived(covered?.spans ?? Float64Array.of(player.span.start, player.span.end))
+  const rail = $derived(stimulus?.covered?.spans ?? Float64Array.of(player.span.start, player.span.end))
   const railMs = $derived(railCovered(rail, Infinity))
   const playbackDisabled = $derived(
     player.span.end - player.span.start <= 0 || !player.clock || (kind === 'video' && !(source?.info ?? null) && !mediaFailed)
   )
-
-  // ── What the kits see.
-  const input = $derived(o.view().input)
-  /** The playback control's input: none for a plot that does not play or has nothing to play. */
   const playbackInput = $derived<PlaybackInput | null>(
-    stimulus === null || dataEnd === null
+    !hasStimulusData
       ? null
-      : { rail, event: covered?.event ?? '', enabled: playback !== null && !playbackDisabled, note: playbackNote ?? playbackOff }
+      : {
+          rail,
+          event: stimulus?.covered?.event ?? '',
+          enabled: playback !== null && !playbackDisabled,
+          note: (mediaFailed && kind !== null ? mediaNote(kind) : null) ?? playbackOff,
+        }
   )
+
+  // ── The plot and playback handles on the board.
+  // Memoized `$derived` so a new view/input with the same kit never re-registers the handle.
+  const kit = $derived(o.view().kit)
+  const plays = $derived(playbackInput !== null && o.strip() !== null)
+  const input = $derived(o.view().input)
   const state = $derived<PlotState<unknown>>({
     hover,
     highlights: o.host().highlights(),
@@ -233,145 +192,74 @@ export function usePlotDriver(o: {
     playback: playbackState,
   })
 
-  /** The input the handle holds: a new view's input object is a new input. */
-  let sent: unknown = null
-
-  // A view rebuilt around the same kit is the same plot: only its input is new.
-  const kit = $derived(o.view().kit)
-
-  // Registers the plot while the surface lives; a new kit is a new plot.
-  $effect(() => {
-    const board = o.board()
-    const surface = board.surface
-    const registered = kit
-    if (!surface) return
-    return untrack(() => {
-      const r = o.rect()
-      const h: Handle = surface.add(registered, input, r.x, r.y, r.width, r.height)
-      sent = input
-      h.setState(state)
+  const plotHandle = useSurfaceHandle<unknown, PlotHit<unknown>, PlotState<unknown>>({
+    surface: () => o.board().surface,
+    kit: () => kit,
+    input: () => input,
+    rect: o.rect,
+    state: () => state,
+    onAdd(h) {
+      const board = o.board()
+      const kitName = kit.name
       board.onError(h.id, (error) => {
-        // The tile takes the warning and says it until the next input.
-        if (stack) stack.failure = `${registered.name} could not be drawn. Changing its settings tries again.`
+        if (stack) stack.failure = `${kitName} could not be drawn. Changing its settings tries again.`
         report(error)
       })
-      // Enters by opacity alone.
-      h.setOpacity(0)
-      const entrance = requestAnimationFrame(() => h.setOpacity(1))
-      const raise = { raise: () => { h.raise(); strip?.raise() } }
+      const raise = { raise: () => { h.raise(); stripHandle.current?.raise() } }
       if (stack) stack.plot = raise
-      h.raise()
-      handle = h
       return () => {
-        cancelAnimationFrame(entrance)
         if (stack && stack.plot === raise) stack.plot = null
         board.onError(h.id, null)
-        h.remove()
-        if (handle === h) handle = null
         hover = null
       }
-    })
+    },
+    onInput() {
+      if (stack) stack.failure = null
+      untrack(rehit)
+    },
   })
 
-  $effect(() => {
-    const next = input
-    const h = handle
-    if (!h || next === sent) return
-    sent = next
-    if (stack) stack.failure = null
-    h.setInput(next)
-    untrack(rehit)
-  })
-
-  $effect(() => {
-    const { x, y, width, height } = o.rect()
-    handle?.setRect(x, y, width, height)
-  })
-
-  $effect(() => {
-    const s = state
-    handle?.setState(s)
-  })
-
-  // ── The playback control under the sheet, while the plot has something to play.
-  let strip = $state.raw<StripHandle | null>(null)
-  const plays = $derived(playbackInput !== null && o.strip() !== null)
-  $effect(() => {
-    const surface = o.board().surface
-    if (!surface || !plays) return
-    return untrack(() => {
-      const r = o.strip()
-      const first = playbackInput
-      if (r === null || first === null) return
-      const h: StripHandle = surface.add(playbackKit, first, r.x, r.y, r.width, r.height)
-      h.setState(playbackState)
-      h.setOpacity(0)
-      const entrance = requestAnimationFrame(() => h.setOpacity(1))
-      h.raise()
-      strip = h
-      return () => {
-        cancelAnimationFrame(entrance)
-        h.remove()
-        if (strip === h) strip = null
-      }
-    })
-  })
-  $effect(() => {
-    const next = playbackInput
-    if (next !== null) strip?.setInput(next)
-  })
-  $effect(() => {
-    const r = o.strip()
-    if (r !== null) strip?.setRect(r.x, r.y, r.width, r.height)
-  })
-  $effect(() => {
-    const s = playbackState
-    strip?.setState(s)
+  const stripHandle = useSurfaceHandle<PlaybackInput, PlotHit<PlaybackTarget>, PlaybackState>({
+    surface: () => o.board().surface,
+    kit: () => (plays ? playbackKit : null),
+    input: () => playbackInput,
+    rect: o.strip,
+    state: () => playbackState,
   })
 
   // Time, trail and the stimulus from the same moment.
   $effect(() => {
-    const h = handle
-    if (!h) return
-    if (stimulus === null) return
+    const h = plotHandle.current
+    if (!h || stimulus === null) return
     const time = playTime ?? PARKED
     const kept = trail > 0 ? trail : Infinity
     h.setTime(time, kept)
-    strip?.setTime(time, kept)
+    stripHandle.current?.setTime(time, kept)
     if (file !== null) h.setImage(STIMULUS_SLOT, kind === 'video' ? frame : image)
   })
 
-  // An open right-click menu covers the plot: hover tooltips wait for it to close.
   $effect(() => {
     if (contextMenu.current) tooltip.update(null, 0)
   })
 
-  // ── Pointer, on the sheet's mirror or the strip's: `on` is the one under it and what it hits.
+  // ── Pointer, on the sheet's mirror or the strip's.
   let on: { readonly element: HTMLElement; readonly handle: () => AnyHandle | null } | null = null
-  /** The last pointer position over a mirror, client px; null outside. */
   let pointer: { x: number; y: number } | null = null
   let last: PlotHit<unknown> | null = null
   let tooltipShown = false
-  /** A press in progress: what it does on move and release, and the mirror holding the pointer. */
   let press: { move(event: PointerEvent): void; up(event: PointerEvent): void; element: HTMLElement | null } | null = null
 
   const canvasPoint = (clientX: number, clientY: number) => {
     const rect = o.board().canvas?.getBoundingClientRect()
     return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) }
   }
-  const ratio = () => o.board().surface?.pixelRatio ?? 1
   const placementOf = (h: AnyHandle) => {
-    try {
-      return h.snapshot().placement
-    } catch {
-      return null
-    }
+    try { return h.snapshot().placement } catch { return null }
   }
-  /** Device px from a handle's origin under a client point. */
   const deviceAt = (h: AnyHandle, clientX: number, clientY: number) => {
     const p = canvasPoint(clientX, clientY)
     const placement = placementOf(h)
-    const r = ratio()
+    const r = o.board().surface?.pixelRatio ?? 1
     return { x: p.x * r - (placement?.x ?? 0), y: p.y * r - (placement?.y ?? 0) }
   }
 
@@ -391,8 +279,7 @@ export function usePlotDriver(o: {
       tooltipShown = false
       return
     }
-    const at = o.board().clientOf(h, hit.x, hit.y)
-    tooltip.update({ content: rows, x: at.x + TOOLTIP_OFFSET, y: at.y + TOOLTIP_OFFSET, width: estimateTooltipWidth(rows) })
+    showBoardTooltip(o.board(), tooltip, h, hit.x, hit.y, rows)
     tooltipShown = true
   }
 
@@ -408,7 +295,6 @@ export function usePlotDriver(o: {
     )
   }
 
-  /** Hits at a client point and applies what changed: hover, the cursor it publishes, the tooltip, the pointer's look. */
   function hitAt(clientX: number, clientY: number): void {
     const h = on?.handle() ?? null
     const element = on?.element ?? null
@@ -418,8 +304,7 @@ export function usePlotDriver(o: {
     const changed = !sameTarget(last?.target ?? null, hit?.target ?? null)
     last = hit
     if (changed) {
-      // The plot's own hover is what its sheet shows under the pointer; the strip's is its own.
-      hover = h === handle ? (hit?.target ?? null) : null
+      hover = h === plotHandle.current ? (hit?.target ?? null) : null
       publish(hit)
     }
     if (hit) showTooltip(h, hit)
@@ -428,11 +313,9 @@ export function usePlotDriver(o: {
       tooltipShown = false
     }
     element.style.cursor = styleFor(hit)
-    const blocks = !!hit?.toggle || PRESS_KINDS.has(kindOf(hit?.target) ?? '')
-    element.toggleAttribute('data-block-select', blocks)
+    element.toggleAttribute('data-block-select', !!hit?.toggle || PRESS_KINDS.has(kindOf(hit?.target) ?? ''))
   }
 
-  /** The point under a resting pointer may hold something else once the new scene is drawn. */
   function rehit(): void {
     const surface = o.board().surface
     if (!surface || pointer === null) return
@@ -505,11 +388,9 @@ export function usePlotDriver(o: {
           if (next !== null && next !== trailLength) pb.commitWindow(next)
         },
       })
-      return
     }
   }
 
-  /** Holds the pointer for a press: moves and the release go to it, and the grid never sees the press. */
   function capture(event: PointerEvent, then: { move(event: PointerEvent): void; up(event: PointerEvent): void }): void {
     event.stopPropagation()
     event.preventDefault()
@@ -533,10 +414,9 @@ export function usePlotDriver(o: {
   // Space plays the plot under the pointer, as on the drawn key.
   function onWindowKeydown(event: KeyboardEvent): void {
     if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey) return
-    const pb = playback
-    if (!pb || playbackDisabled || pointer === null || isTextEntryTarget(event)) return
+    if (!playback || playbackDisabled || pointer === null || isTextEntryTarget(event)) return
     event.preventDefault()
-    pb.toggle()
+    playback.toggle()
   }
   $effect(() => {
     if (stimulus === null) return
@@ -544,23 +424,14 @@ export function usePlotDriver(o: {
     return () => window.removeEventListener('keydown', onWindowKeydown)
   })
 
-  /** The pointer handling of a mirror over what `of` draws: the sheet's plot or the strip's control. */
   const mirrorOf = (of: () => AnyHandle | null): Attachment<HTMLElement> => (node) => {
-    const enter = () => {
-      if (press === null) on = { element: node, handle: of }
-    }
+    const enter = () => { if (press === null) on = { element: node, handle: of } }
     const move = (event: PointerEvent) => {
       pointer = { x: event.clientX, y: event.clientY }
       if (press !== null) press.move(event)
-      else {
-        enter()
-        hitAt(event.clientX, event.clientY)
-      }
+      else { enter(); hitAt(event.clientX, event.clientY) }
     }
-    const down = (event: PointerEvent) => {
-      enter()
-      startPress(event)
-    }
+    const down = (event: PointerEvent) => { enter(); startPress(event) }
     const up = (event: PointerEvent) => endPress(event)
     const out = () => leave()
     node.addEventListener('pointermove', move)
@@ -574,7 +445,6 @@ export function usePlotDriver(o: {
       node.removeEventListener('pointerup', up)
       node.removeEventListener('pointercancel', up)
       node.removeEventListener('pointerleave', out)
-      // A plot removed under the pointer gets no pointerleave: it retracts itself.
       if (on?.element === node) {
         if (pointer !== null || last !== null) o.host().publish(null)
         if (tooltipShown) tooltip.update(null, 0)
@@ -582,62 +452,44 @@ export function usePlotDriver(o: {
       }
     }
   }
-  const mirror = mirrorOf(() => handle)
-  const stripMirror = mirrorOf(() => strip)
 
-  // ── The playback's invisible controls, over the drawn key and rail.
-  /** Bumped after every frame that may have moved the control. */
+  // ── Settled-frame mirrors: playback control geometry & placeholder a11y text.
   let placed = $state(0)
+  let said = $state<string | null>(null)
   $effect(() => {
-    const h = strip
     const surface = o.board().surface
-    if (!h || !surface) return
+    const h = plotHandle.current
+    const s = stripHandle.current
+    if (!surface || (!h && !s)) return
+    void o.rect()
     void o.strip()
+    void input
     void playbackInput
     void surface.camera.zoom
     let live = true
     void surface.whenIdle().then(() => {
-      if (live) placed++
-    })
-    return () => {
-      live = false
-    }
-  })
-
-  // ── What a placeholder says, read once the board settles: the mirror's label carries it, so a
-  // sign drawn in place of the text still says it to assistive technology.
-  let said = $state<string | null>(null)
-  $effect(() => {
-    const h = handle
-    const surface = o.board().surface
-    if (!h || !surface) return
-    void o.rect()
-    void input
-    void surface.camera.zoom
-    let live = true
-    void surface.whenIdle().then(() => {
       if (!live) return
-      try {
-        const { scene, placement } = h.snapshot()
-        said = placeholderSaid(scene, placement)
-      } catch {
-        said = null
+      if (s) placed++
+      if (h) {
+        try {
+          const snap = h.snapshot()
+          said = placeholderSaid(snap.scene, snap.placement)
+        } catch {
+          said = null
+        }
       }
     })
-    return () => {
-      live = false
-    }
+    return () => { live = false }
   })
 
   const playbackMirror = $derived.by((): PlaybackMirror | null => {
     void placed
-    const h = strip
+    const h = stripHandle.current
     const surface = o.board().surface
     const pb = playback
     if (!h || !surface || !pb) return null
     const placement = untrack(() => placementOf(h))
     if (!placement) return null
-    // Device px to the mirror's own CSS px: through the pixel ratio and the board's zoom.
     const scale = 1 / (surface.pixelRatio * surface.camera.zoom)
     const box = (b: number): Rect => ({
       x: boxValue(placement.boxes, b, 0) * scale,
@@ -662,8 +514,7 @@ export function usePlotDriver(o: {
         const sign = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0
         if (sign === 0 || playbackDisabled) return
         event.preventDefault()
-        const next = Math.min(Math.max(value + sign * (event.shiftKey ? 10 : 1) * STEP_MS, 0), railMs)
-        pb.seek(railTime(rail, next))
+        pb.seek(railTime(rail, Math.min(Math.max(value + sign * (event.shiftKey ? 10 : 1) * STEP_MS, 0), railMs)))
       },
       keyup(event) {
         if (event.key.startsWith('Arrow')) pb.commitTime()
@@ -672,11 +523,9 @@ export function usePlotDriver(o: {
   })
 
   return {
-    mirror,
-    stripMirror,
-    get playback() {
-      return playbackMirror
-    },
+    mirror: mirrorOf(() => plotHandle.current),
+    stripMirror: mirrorOf(() => stripHandle.current),
+    get playback() { return playbackMirror },
     get label() {
       const name = o.view().kit.name
       return said === null ? name : `${name}. ${said}`

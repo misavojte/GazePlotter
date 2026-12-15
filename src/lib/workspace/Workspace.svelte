@@ -436,6 +436,8 @@
         onUpdate: applyMarquee,
       }}
     >
+      <!-- The board's canvas, kept mounted so WebGL shaders and font atlas survive empty/loading transitions. -->
+      <canvas class="board" aria-hidden="true" {@attach board.attach}></canvas>
       {#if dropOffered && (grid.isEmpty || isLoading)}
         <!-- Replaces an indicator card rather than stacking on it: both are
              centred at inset 0, and there are no plots here to preserve. -->
@@ -445,8 +447,6 @@
       {:else if isLoading}
         <IndicatorLoading progress={loading} />
       {:else}
-        <!-- The board's canvas, under the grid: the DOM above it is the plots' mirror. -->
-        <canvas class="board" aria-hidden="true" {@attach board.attach}></canvas>
         <!-- Lives with the grid it points into, so no branch can strand it.
              Outside .zoom-surface: a transformed ancestor would become the
              containing block for its `position: fixed`. -->

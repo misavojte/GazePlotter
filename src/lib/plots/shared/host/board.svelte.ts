@@ -7,14 +7,115 @@
  * Render on demand only: the surface schedules a frame when a setter runs or
  * a fade is under way, and none at rest.
  */
-import { getContext, setContext } from 'svelte'
+import { getContext, setContext, untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { getGazePlotterSession } from '$lib/session/context'
 import { attachCanvas } from '$lib/render/board/attach'
 import { createSurface } from '$lib/render/board/surface'
 import { createWebGLBackend, openWebGLContext } from '$lib/render/gl/backend'
+import type { TooltipRow } from '$lib/render/chrome/hover'
+import type { Decision, PlotKit } from '$lib/render/kit'
 import type { PlotHandle, Surface } from '$lib/render/surface'
 import { loadText } from '$lib/render/text/load'
+import { estimateTooltipWidth, type TooltipState } from '$lib/tooltip/tooltipState.svelte'
+
+export interface SurfaceRect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+/** A tooltip stands this far right of and below what it points at, CSS px. */
+const TOOLTIP_OFFSET = 5
+
+/** Places a board hit's tooltip next to `(x, y)` in handle device px. */
+export function showBoardTooltip(
+  board: Board,
+  tooltip: Pick<TooltipState, 'update'>,
+  handle: PlotHandle<unknown, unknown, unknown>,
+  x: number,
+  y: number,
+  rows: readonly TooltipRow[]
+): void {
+  const at = board.clientOf(handle, x, y)
+  const content = [...rows]
+  tooltip.update({
+    content,
+    x: at.x + TOOLTIP_OFFSET,
+    y: at.y + TOOLTIP_OFFSET,
+    width: estimateTooltipWidth(content),
+  })
+}
+
+/**
+ * Registers a kit on a board's surface while `surface` and `kit` are present,
+ * fades it in on the next frame, and keeps its input, rect and state synced.
+ */
+export function useSurfaceHandle<Input, Hit, State>(opts: {
+  surface: () => Surface | null
+  kit: () => PlotKit<Input, Decision, Hit, State> | null
+  input: () => Input | null
+  rect: () => SurfaceRect | null
+  state: () => State
+  onAdd?: (handle: PlotHandle<Input, Hit, State>) => (() => void) | void
+  onInput?: () => void
+}): { readonly current: PlotHandle<Input, Hit, State> | null } {
+  let handle = $state.raw<PlotHandle<Input, Hit, State> | null>(null)
+  let sent: Input | null = null
+  const surface = $derived(opts.surface())
+  const kit = $derived(opts.kit())
+
+  $effect(() => {
+    const s = surface
+    const k = kit
+    if (!s || !k) return
+    return untrack(() => {
+      const first = opts.input()
+      const r = opts.rect()
+      if (first === null || r === null) return
+      const h = s.add(k, first, r.x, r.y, r.width, r.height)
+      sent = first
+      h.setState(opts.state())
+      h.setOpacity(0)
+      const frame = requestAnimationFrame(() => h.setOpacity(1))
+      h.raise()
+      const cleanup = opts.onAdd?.(h)
+      handle = h
+      return () => {
+        cancelAnimationFrame(frame)
+        cleanup?.()
+        h.remove()
+        if (handle === h) handle = null
+      }
+    })
+  })
+
+  $effect(() => {
+    const next = opts.input()
+    const h = handle
+    if (!h || next === null || next === sent) return
+    sent = next
+    h.setInput(next)
+    opts.onInput?.()
+  })
+
+  $effect(() => {
+    const r = opts.rect()
+    if (r !== null) handle?.setRect(r.x, r.y, r.width, r.height)
+  })
+
+  $effect(() => {
+    const s = opts.state()
+    handle?.setState(s)
+  })
+
+  return {
+    get current() {
+      return handle
+    },
+  }
+}
 
 export interface Board {
   /** Null until the font and WebGL are ready, null again once the canvas is gone. */

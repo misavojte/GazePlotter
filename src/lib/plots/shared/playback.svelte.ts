@@ -10,6 +10,7 @@
 import { untrack } from 'svelte'
 import type { MediaKind } from '$lib/data/media/stimulusMedia'
 import type { PlotItemContract } from '$lib/plots/definePlot'
+import type { StimulusInput } from './stimulusSpace'
 import { getGazePlotterSession } from '$lib/session/context'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands'
 import type { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
@@ -116,49 +117,44 @@ export function usePlaybackMembership(ctx: {
  * (export) the plot shows the saved moment, else that same rest.
  */
 export function usePlayer(opts: {
+  stimulus: () => StimulusInput | null
   playback: () => PlotPlayback | null
   /** The kind of the file shown; null without one. */
   kind: () => MediaKind | null
   /** Cell time (ms) of the video's end; 0 without one, or while it is unknown. */
   videoEnd: () => number
-  hasData: () => boolean
-  /** Recording-time end of the plot's data (the last fixation's end). */
-  dataEnd: () => number
-  timelineStart: () => number
-  timelineEnd: () => number
-  speed: () => number
-  /** The committed trail length (ms); 0 = All. */
-  trailLength: () => number
-  /** The moment saved with the plot; restores the clock, and is what export draws. */
-  savedTime: () => number | null
-  /** Over every occurrence, the spans the clock passes through; null for one stretch. */
-  spans: () => Float64Array | null
 }) {
   const clock = $derived(opts.playback()?.clock ?? null)
   const isPlaying = $derived(clock?.playing ?? false)
+  const s = $derived(opts.stimulus())
+  const dataEnd = $derived(s?.dataEnd ?? null)
+  const active = $derived(s !== null && dataEnd !== null ? s : null)
+  const speed = $derived(active?.settings.playbackSpeed ?? 1)
+  const trailLength = $derived(s?.trailLength ?? 0)
+  const savedTime = $derived(active && !active.playbackOff ? (active.settings.playTime ?? null) : null)
+  const spans = $derived(s?.covered?.spans ?? null)
 
   /** The time range, else 0 to the data's or the video's end. */
   const span = $derived.by(() => {
-    if (!opts.hasData()) return { start: 0, end: 0 }
-    const start = opts.timelineStart()
-    const end = opts.timelineEnd() || Math.max(opts.dataEnd(), opts.videoEnd())
+    if (!active || dataEnd === null) return { start: 0, end: 0 }
+    const start = active.span.start
+    const end = active.span.end || Math.max(dataEnd, opts.videoEnd())
     return { start, end: Math.max(start, end) }
   })
 
   /** A video's idle time: the end of its first trail (All: the end). */
   const rest = $derived.by(() => {
     if (opts.kind() !== 'video' || !(span.end > span.start)) return null
-    const trail = opts.trailLength()
-    return Math.min(span.end, trail > 0 ? span.start + trail : span.end)
+    return Math.min(span.end, trailLength > 0 ? span.start + trailLength : span.end)
   })
 
-  const playTime = $derived(clock ? clock.time : (opts.savedTime() ?? rest))
+  const playTime = $derived(clock ? clock.time : (savedTime ?? rest))
 
   // Untracked writes: setting the player reads the clock's span, which must not re-run us.
   $effect(() => {
     const c = clock
     if (!c) return
-    const player = { span: span, speed: opts.speed(), rest, saved: opts.savedTime(), spans: opts.spans() }
+    const player = { span, speed, rest, saved: savedTime, spans }
     untrack(() => c.setPlayer(player))
   })
   return {
