@@ -7,12 +7,12 @@ import { createSceneBuilder } from '../build/builder'
 import type { Typesetter } from '../font'
 import type { Decision, DecideFrame, PlotKit } from '../kit'
 import {
-  FADE_MS, MORPH_MS, PARKED, adoptScene, contentScaleAt, createPlacement, fadesRunning, settleFades, setFadeTarget, steppedSize,
-  type ImagePixels, type PlotPlacement,
+  FADE_MS, FADE_STRIDE, MORPH_MS, PARKED, adoptScene, contentScaleAt, createPlacement, fadeValue, fadesRunning,
+  settleFades, setFadeTarget, steppedSize, type ImagePixels, type PlotPlacement,
 } from '../placement'
 import {
-  BOX_LIMIT, BOX_STRIDE, FADE_CHANNELS, HIT_BOX, PLACE_CHANNELS, HIT_F_STRIDE, HIT_I_STRIDE, HIT_ID, HIT_ROLE, NONE8,
-  ROLE, type Scene, type SceneBuilder,
+  BOX_LIMIT, BOX_STRIDE, FADE_CHANNELS, HEAD, HIT_BOX, PLACE_CHANNELS, HIT_F_STRIDE, HIT_I_STRIDE, HIT_ID, HIT_ROLE,
+  MARK_I_STRIDE, NONE8, ROLE, STYLE, headBox, styleFade, type Scene, type SceneBuilder,
 } from '../scene'
 import {
   LAYER_MAIN, LAYER_OVERLAY, type Backend, type Camera, type CreateSurface, type ImageSource, type PlotHandle,
@@ -193,6 +193,20 @@ function boxDeclared(scene: Scene, box: number): boolean {
   return scene.boxes[b + 2] !== ROLE.NONE || scene.boxes[b] !== NONE8 || scene.boxes[b + 1] !== NONE8
 }
 
+/** Bitmask of boxes (0 to BOX_LIMIT - 1) whose marks read each fade channel (0 to FADE_CHANNELS - 1). */
+function channelBoxesOf(scene: Scene, out: Uint16Array): void {
+  out.fill(0)
+  const I = scene.markI
+  for (let m = 0; m < scene.markCount; m++) {
+    const at = m * MARK_I_STRIDE
+    const fade = styleFade(I[at + STYLE]) - PLACE_CHANNELS
+    if (fade >= 0 && fade < FADE_CHANNELS) {
+      const box = headBox(I[at + HEAD])
+      if (box < BOX_LIMIT) out[fade] |= 1 << box
+    }
+  }
+}
+
 export const createSurface: CreateSurface = (backend: Backend, text: Typesetter, schedule: Schedule, options: SurfaceOptions = {}): Surface => {
   const background = options.background ?? TRANSPARENT
   const reducedMotion = options.reducedMotion === true
@@ -214,11 +228,15 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
   let drawOrder = new Int32Array(16)
   let nextId = 1
   let epoch = 0
+  let lastNow = -Infinity
   let running = false
   let lost = false
   let disposed = false
   let waiters: (() => void)[] = []
   const rectScratch = new Float64Array(4)
+  const oldChannelBoxes = new Uint16Array(FADE_CHANNELS)
+  const newChannelBoxes = new Uint16Array(FADE_CHANNELS)
+  const evictedByBox = new Float32Array(BOX_LIMIT)
 
   backend.setFont(text.font)
 
@@ -323,12 +341,15 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
     plot.stepHeight = stepHeight
     plot.stepRest = { width: restWidth, height: restHeight }
     const decision = plot.ops.decide({ width: stepWidth, height: stepHeight, text, atZoomOne: plot.stepRest })
+    const oldScene = plot.scene
+    let emittedNew = false
     if (inputNew || plot.scene === null || decision.emitKey !== plot.emitKey) {
       plot.emitKey = decision.emitKey
       const builder = createSceneBuilder(text)
       plot.ops.emit(builder)
       const scene = builder.finish()
       plot.scene = scene
+      emittedNew = true
       if (plot.placement === null) plot.placement = createPlacement(scene)
       else adoptScene(plot.placement, scene)
       applyDomains(plot, plot.placement)
@@ -339,8 +360,46 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
     }
     const placement = plot.placement
     if (placement === null) return true
-    for (let c = 0; c < FADE_CHANNELS; c++) setFadeTarget(placement.fades, c, decision.fades[c] ?? 1, clockMs)
-    if (reducedMotion) settleFades(placement.fades)
+    if (emittedNew && !inputNew && !reducedMotion && oldScene !== null && plot.scene !== null) {
+      channelBoxesOf(oldScene, oldChannelBoxes)
+      channelBoxesOf(plot.scene, newChannelBoxes)
+      evictedByBox.fill(0)
+      for (let c = 0; c < FADE_CHANNELS; c++) {
+        const lost = oldChannelBoxes[c] & ~newChannelBoxes[c]
+        if (lost === 0) continue
+        const v = fadeValue(placement.fades, c, clockMs)
+        if (v <= 0) continue
+        for (let b = 0; b < BOX_LIMIT; b++) {
+          if ((lost & (1 << b)) !== 0) evictedByBox[b] = Math.max(evictedByBox[b], v)
+        }
+      }
+      for (let c = 0; c < FADE_CHANNELS; c++) {
+        const target = decision.fades[c] ?? 1
+        const boxesMask = newChannelBoxes[c]
+        if (boxesMask === 0) {
+          placement.fades[c * FADE_STRIDE] = target
+          placement.fades[c * FADE_STRIDE + 1] = target
+          placement.fades[c * FADE_STRIDE + 2] = 0
+          continue
+        }
+        setFadeTarget(placement.fades, c, target, clockMs)
+        if (target === 1) {
+          let inherited = 0
+          for (let b = 0; b < BOX_LIMIT; b++) {
+            if ((boxesMask & (1 << b)) !== 0) inherited = Math.max(inherited, evictedByBox[b])
+          }
+          if (inherited > 0) {
+            const cur = fadeValue(placement.fades, c, clockMs)
+            const lifted = Math.min(1, cur + inherited)
+            placement.fades[c * FADE_STRIDE] = lifted
+            placement.fades[c * FADE_STRIDE + 2] = lifted === 1 ? 0 : clockMs
+          }
+        }
+      }
+    } else {
+      for (let c = 0; c < FADE_CHANNELS; c++) setFadeTarget(placement.fades, c, decision.fades[c] ?? 1, clockMs)
+      if (reducedMotion) settleFades(placement.fades)
+    }
     return true
   }
 
@@ -375,8 +434,9 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
     const deviceScale = scale * pixelRatio
     const morphs = !inputNew && !entering && !reducedMotion && plot.sent !== null && stepChanged(plot, stepWidth, stepHeight)
     if (morphs) {
+      shownBoxes.fill(0)
+      shownChannels.fill(1)
       plot.ops.place(deviceWidth, deviceHeight, deviceScale, shownBoxes, shownChannels)
-      addMorph(plot, shownBoxes, shownChannels, clockMs)
     } else if (inputNew || entering || reducedMotion) plot.morph = null
     decideAndEmit(plot, stepWidth, stepHeight, inputNew, clockMs)
     const placement = plot.placement
@@ -418,6 +478,25 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
   function startMorph(plot: PlotRecord, placement: PlotPlacement, clockMs: number): void {
     const boxes = placement.boxes
     const channels = placement.channels
+    let moved = false
+    for (let i = 0; i < boxes.length; i++) {
+      const d = shownBoxes[i] - boxes[i]
+      if (Number.isFinite(d) && Math.abs(d) > MORPH_FROM) {
+        moved = true
+        break
+      }
+    }
+    if (!moved) {
+      for (let i = 0; i < channels.length; i++) {
+        const d = shownChannels[i] - channels[i]
+        if (Number.isFinite(d) && Math.abs(d) > 1e-4) {
+          moved = true
+          break
+        }
+      }
+    }
+    if (!moved) return
+    addMorph(plot, shownBoxes, shownChannels, clockMs)
     const morph = plot.morph ?? new Float32Array(boxes.length + channels.length)
     let far = 0
     for (let i = 0; i < boxes.length; i++) {
@@ -675,12 +754,13 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
       if (plot === null || plot.placement === null || plot.scene === null) return null
       return hitInside(plot, plot.scene, plot.placement, x * pixelRatio - plot.placement.x, y * pixelRatio - plot.placement.y)
     },
-    frame(now) {
+    frame(rawNow) {
       if (disposed || lost) {
         running = false
         settleWaiters()
         return false
       }
+      const now = rawNow < lastNow ? lastNow : (lastNow = rawNow)
       running = false
       try {
         if (!anyFadeRunning(now - epoch)) epoch = now

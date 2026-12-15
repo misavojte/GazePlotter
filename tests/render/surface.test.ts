@@ -733,4 +733,111 @@ describe('surface', () => {
     expect(Array.from(fresh.snapshot().placement.fades.subarray(0, 2))).toEqual(Array.from(fades.subarray(0, 2)))
     expect(surface.idle).toBe(true)
   })
+
+  it('inherits evicted box opacity when a new scene drops an active channel, and settles markless channels', () => {
+    interface LevelDecision extends Decision {
+      level: number
+    }
+    const levelKit: PlotKit<TileInput, LevelDecision, TileHit, number> = {
+      name: 'level',
+      decide(_input, frame) {
+        const level = frame.width >= 360 ? 2 : 0
+        const fades = new Float32Array(FADE_CHANNELS)
+        fades[level] = 1
+        return { emitKey: `L${level}`, fades, level }
+      },
+      place(_d, width, height, _cs, boxes) {
+        boxes[0] = 0
+        boxes[1] = 0
+        boxes[2] = width
+        boxes[3] = height
+      },
+      emit(_input, d, scene) {
+        scene.box(0, ROLE.PLOT)
+        const ink = scene.color(0.1, 0.2, 0.3, 1)
+        scene.fade(PLACE_CHANNELS + d.level)
+        scene.rect(0, 0, 0, 1, 1, 0, 0, 0, 0, ink)
+        scene.plain()
+      },
+    }
+
+    const { clock, surface } = setup()
+    const plot = surface.add(levelKit, { title: 'L' }, 0, 0, 400, 300)
+    clock.run()
+    expect(fadeTriple(plot.snapshot().placement, 2)).toEqual([1, 1, 0])
+
+    // Jump straight from level 2 to level 0 (evicting channel 2's marks from box 0).
+    // Channel 0 must inherit channel 2's visible opacity (1) instead of flashing from 0 -> 1,
+    // and markless channel 2 must settle immediately at 0.
+    surface.setCamera(0, 0, 0.5)
+    clock.run(1)
+    expect(fadeTriple(plot.snapshot().placement, 0).slice(0, 2)).toEqual([1, 1])
+    expect(fadeTriple(plot.snapshot().placement, 2)).toEqual([0, 0, 0])
+  })
+
+  it('does not reset morphStart across DECIDE_STEP crossings that do not move boxes or channels', () => {
+    const morphKit: PlotKit<TileInput, TileDecision, TileHit, number> = {
+      name: 'morph',
+      decide(_input, frame) {
+        const fades = new Float32Array(FADE_CHANNELS).fill(1)
+        return { emitKey: frame.width >= 350 ? 'wide' : 'narrow', fades, width: frame.width }
+      },
+      place(d, width, height, _cs, boxes) {
+        boxes[0] = 0
+        boxes[1] = 0
+        boxes[2] = width
+        boxes[3] = height
+        // Only shifts between narrow and wide decisions; steady within each regime.
+        boxes[4] = d.width >= 350 ? 40 : 10
+        boxes[5] = 0
+        boxes[6] = Math.max(width - boxes[4], 0)
+        boxes[7] = height
+      },
+      emit(_input, _d, scene) {
+        scene.box(0, ROLE.PLOT)
+        scene.box(1, ROLE.DATA)
+        const ink = scene.color(0.1, 0.2, 0.3, 1)
+        scene.rect(1, 0, 0, 1, 1, 0, 0, 0, 0, ink)
+      },
+    }
+
+    const { clock, surface } = setup()
+    const plot = surface.add(morphKit, { title: 'M' }, 0, 0, 400, 300)
+    clock.run()
+    expect(plot.snapshot().placement.boxes[4]).toBe(40)
+
+    // Cross from wide to narrow: starts a 180 ms morph from 40 toward 10.
+    surface.setCamera(0, 0, 0.8)
+    clock.run(1)
+    expect(plot.snapshot().placement.boxes[4]).toBeGreaterThan(10)
+
+    // Cross several more DECIDE_STEPs inside narrow (boxes do not move across these steps):
+    // the morph must finish by MORPH_MS without being extended.
+    for (let i = 0; i < 6; i++) {
+      surface.setCamera(0, 0, 0.78 - i * 0.03)
+      clock.run(1)
+    }
+    // 7 * 16 = 112 ms elapsed so far; advance past 180 ms total.
+    clock.run(6)
+    expect(plot.snapshot().placement.boxes[4]).toBe(10)
+    expect(surface.idle).toBe(true)
+  })
+
+  it('clamps non-monotonic frame timestamps so clockMs never steps backward', () => {
+    const { backend, clock, surface } = setup()
+    const plot = surface.add(tileKit(counts()), { title: 'A' }, 0, 0, 500, 300)
+    clock.run()
+    backend.clear()
+
+    surface.setCamera(0, 0, 0.9)
+    // First frame at t = 2000 starts the fade at clockMs = 0.
+    surface.frame(2000)
+    // Synchronous frame with an earlier timestamp t = 1990 must clamp to 2000 (clockMs = 0), never negative.
+    surface.frame(1990)
+    // Later frame at t = 2060 advances cleanly to clockMs = 60.
+    surface.frame(2060)
+    const draws = backend.calls.filter((c) => c.name === 'draw')
+    expect(draws.map((c) => c.clock)).toEqual([0, 0, 60])
+    expect(fadeTriple(plot.snapshot().placement, 0)[1]).toBe(0)
+  })
 })
