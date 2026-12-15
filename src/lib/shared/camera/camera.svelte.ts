@@ -29,10 +29,15 @@ export const ZOOM_STEP = 1.25
 /** The most zoomed out, unless the content needs more to fit. */
 export const ZOOM_MIN = 0.25
 const ANIMATION_MS = 200
+const WHEEL_ANIMATION_MS = 180
+const WHEEL_PAN_TAU_MS = 55
 /** Content px that always stay in the frame when panning. */
 const WALL = 120
 /** Ctrl + wheel: zoom × e^(−rate·Δy px), so a mouse notch and a trackpad pinch both feel right. */
 const WHEEL_RATE = 0.002
+const WHEEL_NOTCH_PX = 60
+const WHEEL_PAN_NOTCH_PX = 100
+const TRACKPAD_HOLD_MS = 80
 export const FRAME_INSET: Insets = { top: 24, right: 24, bottom: 24, left: 24 }
 
 export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
@@ -55,6 +60,9 @@ export type CameraOptions = {
   initial?: View
 }
 
+const isWheelNotchDelta = (v: number) =>
+  Math.abs(v) >= 30 && (v % 120 === 0 || 120 % Math.abs(v) === 0)
+
 const sameView = (a: View, b: View) =>
   Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-4
 
@@ -67,6 +75,8 @@ export class Camera {
   #observer: ResizeObserver | null = null
   #content: () => Bounds | null = () => null
   #animation: number | null = null
+  /** Exponential glide is running (retargetable without restarting the loop). */
+  #gliding = false
   /** Where a running animation ends, so repeated steps build on it. */
   #target: View | null = null
   /** The zoom of `#target`, for readers that follow it (see `restingZoom`). */
@@ -80,6 +90,7 @@ export class Camera {
   #o: CameraOptions
   /** Two fingers are down (set by the surface): a surface's own gestures wait. */
   pinching = false
+  #trackpadUntil = 0
 
   constructor(options: CameraOptions) {
     this.#o = options
@@ -165,6 +176,10 @@ export class Camera {
     const to = this.#clamped(view)
     this.#fitted = false
     this.#stop()
+    if (from.x === to.x && from.y === to.y && from.zoom === to.zoom) {
+      this.#set(to)
+      return
+    }
     const raf = globalThis.requestAnimationFrame
     const reduced = globalThis.matchMedia?.(
       '(prefers-reduced-motion: reduce)'
@@ -172,9 +187,10 @@ export class Camera {
     if (!raf || reduced) return this.#set(to)
     this.#target = to
     this.#targetZoom = to.zoom
-    const start = globalThis.performance.now()
+    let start = globalThis.performance.now()
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / ms)
+      if (now < start) start = now
+      const t = clamp((now - start) / ms, 0, 1)
       const k = ease(t)
       this.#set({
         x: from.x + (to.x - from.x) * k,
@@ -324,12 +340,21 @@ export class Camera {
     if (!(event.ctrlKey || event.metaKey)) return false
     event.preventDefault()
     if (!this.#frame) return true
+    const now = globalThis.performance?.now() ?? 0
+    const discrete = this.#isDiscreteWheel(event, now)
+    const legacy = event as WheelEvent & { wheelDeltaY?: number }
+    const px = this.#wheelPixels(event.deltaY, legacy.wheelDeltaY, event.deltaMode, discrete, WHEEL_NOTCH_PX)
+    const anchor = this.#toFrame({ x: event.clientX, y: event.clientY })
+    const { min, max } = this.limits
+    if (discrete) {
+      const base = (this.#target ?? this.view).zoom
+      const zoom = clamp(base * Math.exp(-px * WHEEL_RATE), min, max)
+      this.animateTo(this.#around(this.view, zoom, anchor), WHEEL_ANIMATION_MS)
+      return true
+    }
     const from = this.#zoom
     this.#fitted = false
     this.#stop()
-    const px = this.#pixels(event.deltaY, event.deltaMode)
-    const anchor = this.#toFrame({ x: event.clientX, y: event.clientY })
-    const { min, max } = this.limits
     const zoom = clamp(from * Math.exp(-px * WHEEL_RATE), min, max)
     // Every step lands at once, as the Shift pan does: the content stays under the
     // fingers and the system's own momentum is the only motion.
@@ -340,13 +365,34 @@ export class Camera {
   /** Canvas-first: a plain wheel pans; Shift + wheel pans sideways. */
   wheelPan(event: WheelEvent): void {
     event.preventDefault()
-    const dx = this.#pixels(event.deltaX, event.deltaMode)
-    const dy = this.#pixels(event.deltaY, event.deltaMode)
+    const now = globalThis.performance?.now() ?? 0
+    const discrete = this.#isDiscreteWheel(event, now)
+    const legacy = event as WheelEvent & { wheelDelta?: number; wheelDeltaX?: number; wheelDeltaY?: number }
+    const dx = this.#wheelPixels(
+      event.deltaX ?? 0,
+      legacy.wheelDeltaX || ((event.deltaY ?? 0) === 0 ? legacy.wheelDelta : undefined),
+      event.deltaMode,
+      discrete,
+      WHEEL_PAN_NOTCH_PX
+    )
+    const dy = this.#wheelPixels(
+      event.deltaY ?? 0,
+      legacy.wheelDeltaY || ((event.deltaX ?? 0) === 0 ? legacy.wheelDelta : undefined),
+      event.deltaMode,
+      discrete,
+      WHEEL_PAN_NOTCH_PX
+    )
     // Shift pans sideways only, by the stronger axis: a trackpad's first
     // events of a gesture carry a little of both before the system settles
     // on one, and those must not pan down.
-    if (event.shiftKey) this.panBy(Math.abs(dy) > Math.abs(dx) ? -dy : -dx, 0)
-    else this.panBy(-dx, -dy)
+    const panX = event.shiftKey ? (Math.abs(dy) > Math.abs(dx) ? -dy : -dx) : -dx
+    const panY = event.shiftKey ? 0 : -dy
+    if (discrete) {
+      const base = this.#target ?? this.view
+      this.#glideTo({ ...base, x: base.x + panX, y: base.y + panY })
+      return
+    }
+    this.panBy(panX, panY)
   }
 
   /** One two-finger step: the midpoint (client px) moved by `delta`, the spread changed by `scale`. */
@@ -446,15 +492,105 @@ export class Camera {
     this.#zoom = v.zoom
   }
 
+  /** Exponentially damped pan toward `view`: adding notches never resets velocity or hitches a frame. */
+  #glideTo(view: View, tau = WHEEL_PAN_TAU_MS): void {
+    const to = this.#clamped(view)
+    this.#fitted = false
+    const raf = globalThis.requestAnimationFrame
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (!raf || reduced || sameView(this.view, to)) {
+      this.#stop()
+      return this.#set(to)
+    }
+    if (this.#gliding) {
+      this.#target = to
+      this.#targetZoom = to.zoom
+      return
+    }
+    this.#stop()
+    this.#target = to
+    this.#targetZoom = to.zoom
+    this.#gliding = true
+    let prev = globalThis.performance.now()
+    const step = (now: number) => {
+      const target = this.#target
+      if (!target) return
+      const dt = clamp(now - prev, 0, 50)
+      prev = Math.max(prev, now)
+      const k = 1 - Math.exp(-dt / tau)
+      const next = {
+        x: this.#x + (target.x - this.#x) * k,
+        y: this.#y + (target.y - this.#y) * k,
+        zoom: this.#zoom + (target.zoom - this.#zoom) * k,
+      }
+      if (
+        Math.abs(target.x - next.x) < 0.25 &&
+        Math.abs(target.y - next.y) < 0.25 &&
+        Math.abs(target.zoom - next.zoom) < 1e-4
+      ) {
+        this.#set(target)
+        this.#stop()
+        return
+      }
+      this.#set(next)
+      this.#animation = raf(step)
+    }
+    this.#animation = raf(step)
+  }
+
   #stop(): void {
     if (this.#animation !== null)
       globalThis.cancelAnimationFrame?.(this.#animation)
     this.#animation = this.#target = this.#targetZoom = null
+    this.#gliding = false
   }
 
   #centre(): Point | null {
     const size = this.size
     return size ? { x: size.width / 2, y: size.height / 2 } : null
+  }
+
+  /** Discrete mouse wheels emit isolated single-axis detents; trackpads emit continuous micro-deltas. */
+  #isDiscreteWheel(event: WheelEvent, now: number): boolean {
+    if (event.deltaMode !== 0) {
+      this.#trackpadUntil = 0
+      return true
+    }
+    const legacy = event as WheelEvent & { wheelDelta?: number; wheelDeltaX?: number; wheelDeltaY?: number }
+    const dx = event.deltaX ?? 0
+    const dy = event.deltaY ?? 0
+    const singleAxis = (dx === 0) !== (dy === 0)
+    const delta = dy !== 0 ? dy : dx
+    const legacyDelta = (dy !== 0 ? legacy.wheelDeltaY : legacy.wheelDeltaX) || legacy.wheelDelta
+    const abs = Math.abs(delta)
+    const hasLegacy = typeof legacyDelta === 'number' && legacyDelta !== 0
+    const isNotch =
+      singleAxis &&
+      (hasLegacy
+        ? abs >= 20 && isWheelNotchDelta(legacyDelta)
+        : abs >= 60 && Math.abs(Math.round(delta * 3) - delta * 3) < 1e-2)
+    if (!isNotch || now < this.#trackpadUntil) {
+      this.#trackpadUntil = now + TRACKPAD_HOLD_MS
+      return false
+    }
+    return true
+  }
+
+  /** Normalized delta in pixels for discrete mouse notches or raw pixels for trackpads. */
+  #wheelPixels(
+    delta: number,
+    legacyDelta: number | undefined,
+    mode: number,
+    discrete: boolean,
+    notchPx: number
+  ): number {
+    if (!discrete) return this.#pixels(delta, mode)
+    if (typeof legacyDelta === 'number' && legacyDelta !== 0 && isWheelNotchDelta(legacyDelta)) {
+      return Math.sign(delta || -legacyDelta) * (Math.abs(legacyDelta) / 120) * notchPx
+    }
+    if (mode === 1) return clamp(delta, -6, 6) * (notchPx / 3)
+    if (mode === 2) return Math.sign(delta) * notchPx
+    return delta
   }
 
   /** Wheel deltas in px: deltaMode 1 is lines (Firefox, some mice), 2 pages. */

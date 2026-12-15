@@ -552,3 +552,196 @@ describe('a fitted view as the frame resizes', () => {
     expect(cam.view).toEqual(fresh.view)
   })
 })
+
+describe('discrete wheel vs continuous trackpad zoom', () => {
+  function stubRafClock(startNow = 1000) {
+    let now = startNow
+    let nextId = 1
+    const queue = new Map<number, (t: number) => void>()
+    vi.stubGlobal('performance', { now: () => now })
+    vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => {
+      const id = nextId++
+      queue.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      queue.delete(id)
+    })
+    const stepFrame = (dt: number, rafTime = now + dt) => {
+      now += dt
+      const pending = [...queue.values()]
+      queue.clear()
+      for (const cb of pending) cb(rafTime)
+    }
+    const flush = (stepMs = 16) => {
+      let guard = 0
+      while (queue.size > 0 && guard++ < 100) stepFrame(stepMs)
+    }
+    return {
+      setNow: (t: number) => {
+        now = t
+      },
+      pendingCount: () => queue.size,
+      stepFrame,
+      flush,
+    }
+  }
+
+  function fullWheel(init: {
+    deltaY?: number
+    deltaX?: number
+    deltaMode?: number
+    wheelDeltaX?: number
+    wheelDeltaY?: number
+    ctrlKey?: boolean
+    shiftKey?: boolean
+    clientX?: number
+    clientY?: number
+  }) {
+    return {
+      deltaY: init.deltaY ?? 0,
+      deltaX: init.deltaX ?? 0,
+      deltaMode: init.deltaMode ?? 0,
+      wheelDeltaX: init.wheelDeltaX,
+      wheelDeltaY: init.wheelDeltaY,
+      ctrlKey: init.ctrlKey ?? true,
+      shiftKey: init.shiftKey ?? false,
+      metaKey: false,
+      clientX: init.clientX ?? 400,
+      clientY: init.clientY ?? 250,
+      preventDefault: vi.fn(),
+    } as unknown as WheelEvent & { preventDefault: ReturnType<typeof vi.fn> }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('animates discrete mouse wheel notches smoothly around the pointer without backward first-frame lurch', () => {
+    const raf = stubRafClock(1000)
+    const cam = camera()
+    // Client (400, 250) is frame (300, 200).
+    const before = gridAt(cam, 300, 200)
+
+    cam.wheel(fullWheel({ deltaY: 100, wheelDeltaY: -120 }))
+    // Discrete notch schedules an animation instead of teleporting in 1 frame.
+    expect(cam.zoom).toBe(ZOOM_MAX)
+    expect(raf.pendingCount()).toBe(1)
+
+    // First rAF arrives with a VSync timestamp earlier than performance.now() (1000): must not lurch > 1.
+    raf.stepFrame(0, 992)
+    expect(cam.zoom).toBe(ZOOM_MAX)
+    expect(gridAt(cam, 300, 200).x).toBeCloseTo(before.x)
+    expect(gridAt(cam, 300, 200).y).toBeCloseTo(before.y)
+
+    // Mid-animation step keeps the pointer anchor pinned.
+    raf.stepFrame(60)
+    expect(cam.zoom).toBeLessThan(ZOOM_MAX)
+    expect(cam.zoom).toBeGreaterThan(Math.exp(-60 * 0.002))
+    expect(gridAt(cam, 300, 200).x).toBeCloseTo(before.x)
+    expect(gridAt(cam, 300, 200).y).toBeCloseTo(before.y)
+
+    raf.flush()
+    expect(cam.zoom).toBeCloseTo(Math.exp(-60 * 0.002))
+    expect(gridAt(cam, 300, 200).x).toBeCloseTo(before.x)
+    expect(gridAt(cam, 300, 200).y).toBeCloseTo(before.y)
+  })
+
+  it('normalizes OS-scaled wheelDeltaY, deltaMode 1 (lines), and deltaMode 2 (pages) to consistent notch steps', () => {
+    for (const ev of [
+      { deltaY: 200, wheelDeltaY: -120 },
+      { deltaY: 3, deltaMode: 1 },
+      { deltaY: 1, deltaMode: 2 },
+    ]) {
+      const raf = stubRafClock(1000)
+      const cam = camera()
+      cam.wheel(fullWheel(ev))
+      expect(cam.zoom).toBe(ZOOM_MAX)
+      raf.flush()
+      expect(cam.zoom).toBeCloseTo(Math.exp(-60 * 0.002))
+    }
+  })
+
+  it('accumulates rapid consecutive notches onto restingZoom and reverses symmetrically', () => {
+    const raf = stubRafClock(1000)
+    const cam = camera()
+    cam.wheel(fullWheel({ deltaY: 100, wheelDeltaY: -120 }))
+    raf.stepFrame(32)
+    cam.wheel(fullWheel({ deltaY: 100, wheelDeltaY: -120 }))
+    expect(cam.restingZoom).toBeCloseTo(Math.exp(-120 * 0.002))
+
+    raf.flush()
+    expect(cam.zoom).toBeCloseTo(Math.exp(-120 * 0.002))
+
+    // Scrolling two notches back returns to full scale.
+    cam.wheel(fullWheel({ deltaY: -100, wheelDeltaY: 120 }))
+    cam.wheel(fullWheel({ deltaY: -100, wheelDeltaY: 120 }))
+    raf.flush()
+    expect(cam.zoom).toBeCloseTo(ZOOM_MAX)
+  })
+
+  it('applies continuous trackpad deltas immediately without rAF lag, even across brief fast spikes', () => {
+    const raf = stubRafClock(1000)
+    const cam = camera()
+
+    // Small fractional trackpad pinch event lands immediately.
+    cam.wheel(fullWheel({ deltaY: 4.5, wheelDeltaY: -14 }))
+    expect(raf.pendingCount()).toBe(0)
+    expect(cam.zoom).toBeCloseTo(Math.exp(-4.5 * 0.002))
+
+    // A fast flick spike within TRACKPAD_HOLD_MS (80 ms) stays direct without scheduling rAF.
+    raf.setNow(1030)
+    cam.wheel(fullWheel({ deltaY: 100, wheelDeltaY: -120 }))
+    expect(raf.pendingCount()).toBe(0)
+    expect(cam.zoom).toBeCloseTo(Math.exp(-104.5 * 0.002))
+
+    // Trackpad gesture with deltaX !== 0 also lands immediately.
+    raf.setNow(1500)
+    cam.wheel(fullWheel({ deltaX: 2, deltaY: 60 }))
+    expect(raf.pendingCount()).toBe(0)
+    expect(cam.zoom).toBeCloseTo(Math.exp(-164.5 * 0.002))
+  })
+
+  it('animates discrete vertical and sideways wheel pans smoothly and accumulates rapid notches', () => {
+    const raf = stubRafClock(1000)
+    const cam = camera()
+    const [x0, y0] = [cam.x, cam.y]
+
+    // Vertical notch animates smoothly and accumulates a second notch mid-flight.
+    cam.wheelPan(fullWheel({ deltaY: 100, wheelDeltaY: -120, ctrlKey: false }))
+    expect(cam.y).toBe(y0)
+    expect(raf.pendingCount()).toBe(1)
+    raf.stepFrame(40)
+    expect(cam.y).toBeLessThan(y0)
+    expect(cam.y).toBeGreaterThan(y0 - 100)
+    cam.wheelPan(fullWheel({ deltaY: 3, deltaMode: 1, ctrlKey: false }))
+    raf.flush()
+    expect(cam.x).toBeCloseTo(x0)
+    expect(cam.y).toBeCloseTo(y0 - 200)
+
+    // Sideways Shift+wheel (both OS-swapped deltaX and raw deltaY) also animates smoothly.
+    cam.wheelPan(fullWheel({ deltaX: 100, wheelDeltaX: -120, shiftKey: true, ctrlKey: false }))
+    expect(cam.x).toBeCloseTo(x0)
+    expect(raf.pendingCount()).toBe(1)
+    cam.wheelPan(fullWheel({ deltaY: 100, wheelDeltaY: -120, shiftKey: true, ctrlKey: false }))
+    raf.flush()
+    expect(cam.x).toBeCloseTo(x0 - 200)
+    expect(cam.y).toBeCloseTo(y0 - 200)
+    // High-res discrete wheel sub-notch (e.g. 1/3 notch: wheelDeltaY = 40, deltaY = -33.33).
+    cam.wheelPan(fullWheel({ deltaY: -100 / 3, wheelDeltaY: 40, ctrlKey: false }))
+    expect(raf.pendingCount()).toBe(1)
+    raf.flush()
+    expect(cam.y).toBeCloseTo(y0 - 200 + 100 / 3)
+  })
+
+  it('keeps continuous trackpad pan 1:1 without scheduling rAF', () => {
+    const raf = stubRafClock(1000)
+    const cam = camera()
+    const [x0, y0] = [cam.x, cam.y]
+
+    cam.wheelPan(fullWheel({ deltaX: 6, deltaY: 14, ctrlKey: false }))
+    expect(raf.pendingCount()).toBe(0)
+    expect(cam.x).toBeCloseTo(x0 - 6)
+    expect(cam.y).toBeCloseTo(y0 - 14)
+  })
+})
