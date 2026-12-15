@@ -2,9 +2,10 @@
 // transformer hands over one object per window (EvolvingMetricsWindow); they are read here once
 // into parallel Float64Arrays, and nothing downstream touches the objects again.
 //
-// Nothing here depends on the plot's size: the heatmap is a value span field (exact window edges,
-// the time-weighted mean of a pixel through the scale), and the overlay's line density, band and
-// mean are laid out in data space at a fixed resolution the engine resamples.
+// The heatmap does not depend on the plot's size: it is a value span field (exact window edges,
+// the time-weighted mean of a pixel through the scale). The overlay's line density, band and mean
+// are laid out in data space on a lattice matched to the data area's size (overlayLattice), so a
+// line is one content pixel wide and the mean is sampled once per pixel at every zoom.
 import { resolveScale } from '$lib/color/scale'
 import { percentileSorted } from '$lib/metrics/core/numeric'
 import { packValueSpans } from '$lib/render/kit/spans'
@@ -16,12 +17,45 @@ import { heatScale, type HeatScale } from '$lib/render/chrome/legend'
 import type { EvolvingMetricsInput } from './view'
 
 /**
- * The overlay's lattice: time columns over the timeline and value rows over the value axis. Fine
- * enough that a line's place is exact to a fraction of a pixel at usual sizes; the grid pools by
- * the largest value past one cell per pixel, so no line vanishes in a small plot.
+ * The overlay's lattice bounds: time columns over the timeline and value rows over the value axis.
+ * The lattice follows the data area (overlayLattice); these keep it sane when the area is tiny or
+ * huge. Past the cap a cell grows above a pixel (lines thicken a little in a deep zoom); below
+ * the floor the grid pools by the largest value past one cell per pixel, so no line vanishes.
  */
-export const OVERLAY_COLS = 2048
-export const OVERLAY_ROWS = 1024
+export const OVERLAY_MIN = 64
+export const OVERLAY_MAX_COLS = 4096
+export const OVERLAY_MAX_ROWS = 2048
+export const OVERLAY_MAX_CELLS = 1 << 22
+/** Lattice steps per doubling of the data area: a cell is 1 to 2^(-1/4) content px, so lines keep their weight. */
+const LATTICE_STEPS_PER_OCTAVE = 4
+
+export interface Lattice {
+  readonly cols: number
+  readonly rows: number
+}
+
+/** The lattice size at or just above `px` content pixels, on a ladder of quarter octaves. */
+function latticeAxis(px: number, max: number): number {
+  const size = Math.max(px, OVERLAY_MIN)
+  const step = Math.ceil(Math.log2(size) * LATTICE_STEPS_PER_OCTAVE - 1e-9)
+  return Math.min(max, Math.ceil(Math.pow(2, step / LATTICE_STEPS_PER_OCTAVE)))
+}
+
+/**
+ * The overlay's lattice for a data area of `width` by `height` content pixels: about one cell per
+ * pixel, so each participant's line is one pixel wide at any size or zoom (no thinning when
+ * zoomed in, no pooled thickening when zoomed out), stepped so a zoom rebuilds it rarely.
+ */
+export function overlayLattice(width: number, height: number): Lattice {
+  let cols = latticeAxis(width, OVERLAY_MAX_COLS)
+  let rows = latticeAxis(height, OVERLAY_MAX_ROWS)
+  if (cols * rows > OVERLAY_MAX_CELLS) {
+    const shrink = Math.sqrt(OVERLAY_MAX_CELLS / (cols * rows))
+    cols = Math.max(OVERLAY_MIN, Math.floor(cols * shrink))
+    rows = Math.max(OVERLAY_MIN, Math.floor(rows * shrink))
+  }
+  return { cols, rows }
+}
 
 export interface Series {
   /** Rows: participants in the transformer's order. */
@@ -159,10 +193,12 @@ export function heatOf(input: EvolvingMetricsInput): Heat {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The overlay, in data space: OVERLAY_COLS x OVERLAY_ROWS over the timeline and the value axis
+// The overlay, in data space: a cols x rows lattice over the timeline and the value axis
 // ---------------------------------------------------------------------------------------------
 
 export interface Overlay {
+  readonly cols: number
+  readonly rows: number
   /** Per cell, the opacity the participants' lines reach there: 1 - (1 - a)^n for n lines. */
   readonly density: Float32Array
   /** Lines that cross the most crowded cell. */
@@ -176,11 +212,18 @@ export interface Overlay {
   readonly bandYs: Float32Array
 }
 
-const overlayMemo = new WeakMap<object, Overlay>()
+/** Per transformer result, the lattices built most recently (a zoom back and forth reuses them). */
+const overlayMemo = new WeakMap<object, Map<string, Overlay>>()
+const OVERLAY_MEMO_SIZE = 4
+/** Scratch for countLines' per-cell line stamps, reused across lattices. */
+let stampScratch = new Int32Array(0)
 
-/** The per-line opacity of the old overlay: 2 / sqrt(participants), within 0.04 to 0.5. */
+/**
+ * The per-line opacity: 2.5 / sqrt(participants), within 0.06 to 0.5, so one line stays visible in
+ * a large cohort while crowded places still build up to the full grey.
+ */
 export function lineAlpha(n: number): number {
-  return Math.min(Math.max(2 / Math.sqrt(n), 0.04), 0.5)
+  return Math.min(Math.max(2.5 / Math.sqrt(n), 0.06), 0.5)
 }
 
 /**
@@ -188,7 +231,9 @@ export function lineAlpha(n: number): number {
  * once however many of its segments cross it), over typed arrays.
  */
 export function countLines(s: Series, cols: number, rows: number, counts: Int32Array): number {
-  const stamp = new Int32Array(cols * rows)
+  if (stampScratch.length < cols * rows) stampScratch = new Int32Array(cols * rows)
+  const stamp = stampScratch.subarray(0, cols * rows)
+  stamp.fill(0)
   counts.fill(0)
   const perMs = cols / s.duration
   const perValue = 1 / (s.vHi - s.vLo)
@@ -287,21 +332,30 @@ function bandLines(s: Series, p25: Float32Array, p75: Float32Array): { xs: Float
   return { xs: xs.slice(0, n), ys }
 }
 
-/** The overlay's density, band and mean; memoised per input, independent of the plot's size. */
-export function cohortOf(input: EvolvingMetricsInput): Overlay {
-  const known = overlayMemo.get(input.data)
-  if (known) return known
+/** The overlay's density, band and mean on a lattice (overlayLattice); memoised per input and lattice. */
+export function cohortOf(input: EvolvingMetricsInput, { cols, rows }: Lattice): Overlay {
+  const key = `${cols}x${rows}`
+  let byLattice = overlayMemo.get(input.data)
+  if (!byLattice) overlayMemo.set(input.data, (byLattice = new Map()))
+  const known = byLattice.get(key)
+  if (known) {
+    // Most recent last, so the oldest is evicted first.
+    byLattice.delete(key)
+    byLattice.set(key, known)
+    return known
+  }
   const s = seriesOf(input)
-  const counts = new Int32Array(OVERLAY_COLS * OVERLAY_ROWS)
-  const maxCount = countLines(s, OVERLAY_COLS, OVERLAY_ROWS, counts)
+  const counts = new Int32Array(cols * rows)
+  const maxCount = countLines(s, cols, rows, counts)
   const density = new Float32Array(counts.length)
   const alpha = lineAlpha(s.n)
   const byCount = new Float32Array(maxCount + 1)
   for (let c = 1; c <= maxCount; c++) byCount[c] = 1 - Math.pow(1 - alpha, c)
   for (let k = 0; k < counts.length; k++) density[k] = byCount[counts[k]]
-  const { mean, p25, p75 } = aggregates(s, OVERLAY_COLS)
+  const { mean, p25, p75 } = aggregates(s, cols)
   const band = bandLines(s, p25, p75)
-  const overlay: Overlay = { density, maxCount, mean, p25, p75, bandXs: band.xs, bandYs: band.ys }
-  overlayMemo.set(input.data, overlay)
+  const overlay: Overlay = { cols, rows, density, maxCount, mean, p25, p75, bandXs: band.xs, bandYs: band.ys }
+  byLattice.set(key, overlay)
+  if (byLattice.size > OVERLAY_MEMO_SIZE) byLattice.delete(byLattice.keys().next().value!)
   return overlay
 }

@@ -17,7 +17,7 @@ import { decideColorbar, emitColorbar, emitHeatRamp } from '$lib/render/chrome/l
 import { decideNames, emitNames, namesBand, namesReserve, type NamesDecision } from '$lib/render/chrome/names'
 import { defineSceneKit, fitGuard, refuse, timelineReason, type Refusal, type SceneDecision } from '$lib/render/chrome/placeholder'
 import { CURSOR_DASH, CURSOR_GAP, INK, cssRgba, emitChromeColors } from '$lib/render/chrome/tokens'
-import { OVERLAY_COLS, OVERLAY_ROWS, cohortOf, heatOf, seriesOf, windowAt, type Series } from './scenePrepare'
+import { cohortOf, heatOf, overlayLattice, seriesOf, windowAt, type Lattice, type Series } from './scenePrepare'
 import type { EvolvingMetricsInput } from './view'
 import type { EvolvingMetricsResult } from '../types'
 
@@ -45,6 +45,8 @@ export interface EvolvingMetricsDecision extends SceneDecision {
   readonly y: AxisDecision | null
   /** The heatmap's rows: names, or indices where names cannot all stand. */
   readonly names: NamesDecision | null
+  /** The overlay's lattice, about one cell per content pixel of the data area. */
+  readonly lattice: Lattice | null
 }
 
 /** Heatmap rows thinner than this cannot be told apart (the old fit guard). */
@@ -54,7 +56,7 @@ const FIT = cannotFitPlaceholder('height', ['Switch to Overlay mode in Plot Sett
 const SUMMARY = [205 / 255, 20 / 255, 4 / 255] as const
 const BAND_ALPHA = 0.12
 const MEAN_WIDTH = 1.5
-const INDIVIDUAL = 210 / 255
+const INDIVIDUAL = 150 / 255
 /** Heatmap hover outlines: rows sharing the hovered instant's span, the row under the pointer, cursor rows. */
 const OUTLINE = 1
 const OUTLINE_HOVERED = 2
@@ -93,10 +95,12 @@ function decide(input: EvolvingMetricsInput, frame: DecideFrame): EvolvingMetric
   if (heatmap) {
     const nd = decideNames(s.names, dataH, frame.text, fades, FADE.Y)
     fitGuard(fades, frame, FIT, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, 0, layout.minDataHeight))
-    return { emitKey: `heatmap ${xd.key} ${nd.key}`, fades, heatmap: true, frame: layout, fit: FIT, x: xd, y: null, names: nd }
+    return { emitKey: `heatmap ${xd.key} ${nd.key}`, fades, heatmap: true, frame: layout, fit: FIT, x: xd, y: null, names: nd, lattice: null }
   }
   const yd = decideAxis(valueSpec(s, data), dataH, frame.text, fades, FADE.Y)
-  return { emitKey: `overlay ${xd.key} ${yd.key}`, fades, heatmap: false, frame: layout, fit: null, x: xd, y: yd, names: null }
+  const lattice = overlayLattice(boxValue(boxes, BOX.DATA, 2), dataH)
+  const emitKey = `overlay ${xd.key} ${yd.key} ${lattice.cols}x${lattice.rows}`
+  return { emitKey, fades, heatmap: false, frame: layout, fit: null, x: xd, y: yd, names: null, lattice }
 }
 
 /** The scales both the scene and the overlay declare: time on 0, values on 1 (overlay only). */
@@ -144,7 +148,7 @@ function emitHeatmap(input: EvolvingMetricsInput, d: EvolvingMetricsDecision, s:
 
 function emitOverlay(input: EvolvingMetricsInput, d: EvolvingMetricsDecision, s: Series, b: SceneBuilder): void {
   emitChromeColors(b)
-  const o = cohortOf(input)
+  const o = cohortOf(input, d.lattice ?? overlayLattice(0, 0))
   const densityFirst = b.colors(Float32Array.of(INDIVIDUAL, INDIVIDUAL, INDIVIDUAL, 0, INDIVIDUAL, INDIVIDUAL, INDIVIDUAL, 1))
   const band = b.color(SUMMARY[0], SUMMARY[1], SUMMARY[2], BAND_ALPHA)
   const mean = b.color(SUMMARY[0], SUMMARY[1], SUMMARY[2], 1)
@@ -156,10 +160,10 @@ function emitOverlay(input: EvolvingMetricsInput, d: EvolvingMetricsDecision, s:
   b.begin(ROLE.DATA)
   b.clip(BOX.DATA)
   // Every participant's line, as the opacity its strokes would reach (one field, any count).
-  b.gridMark(BOX.DATA, t0, s.vHi, t1, s.vLo, 0, 0, 0, 0, b.grid(o.density, OVERLAY_COLS, OVERLAY_ROWS, b.ramp(densityFirst, 2, 0, 1), GRID_POOL))
+  b.gridMark(BOX.DATA, t0, s.vHi, t1, s.vLo, 0, 0, 0, 0, b.grid(o.density, o.cols, o.rows, b.ramp(densityFirst, 2, 0, 1), GRID_POOL))
   if (o.bandXs.length >= 2) b.bandMark(BOX.DATA, t0, s.vHi, t1, s.vLo, 0, 0, 0, 0, b.bands(o.bandXs, o.bandYs, 2, band), 0, 1)
-  const at = (i: number) => t0 + ((i + 0.5) / OVERLAY_COLS) * s.duration
-  for (let i = 0; i + 1 < OVERLAY_COLS; i++) {
+  const at = (i: number) => t0 + ((i + 0.5) / o.cols) * s.duration
+  for (let i = 0; i + 1 < o.cols; i++) {
     const a = o.mean[i]
     const c = o.mean[i + 1]
     if (Number.isNaN(a) || Number.isNaN(c)) continue

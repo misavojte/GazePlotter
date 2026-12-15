@@ -6,7 +6,7 @@ import { migrateColorList, resolveScale, sampleRamp } from '$lib/color/scale'
 import {
   evolvingMetricsSceneKit as kit, type EvolvingMetricsDecision, type EvolvingMetricsState,
 } from '$lib/plots/evolving-metrics/core/sceneKit'
-import { OVERLAY_COLS, OVERLAY_ROWS, aggregates, cohortOf, countLines, heatOf, seriesOf } from '$lib/plots/evolving-metrics/core/scenePrepare'
+import { aggregates, cohortOf, countLines, heatOf, overlayLattice, OVERLAY_MAX_CELLS, OVERLAY_MIN, seriesOf } from '$lib/plots/evolving-metrics/core/scenePrepare'
 import type { EvolvingMetricsInput } from '$lib/plots/evolving-metrics/core/view'
 import { fixationWindowSpans, timeWindowSpans } from '$lib/plots/evolving-metrics/core/windowSpans'
 import type { EvolvingMetricsParticipant, EvolvingMetricsResult, EvolvingMetricsSettings, EvolvingMetricsWindow } from '$lib/plots/evolving-metrics/types'
@@ -367,21 +367,47 @@ describe('evolving metrics kit: nothing dropped', () => {
     expect(gap.cells.filter(k => k % cols === 5)).toHaveLength(1)
   })
 
-  it('builds the overlay on a lattice in data space that no size changes', () => {
-    const o = cohortOf(DENSE_OVER)
-    const grids = new Set<number>()
+  it('builds the overlay on a lattice of about one cell per pixel of the data area, at any size', () => {
+    const latticeSizes = new Set<string>()
     for (const [w, h] of [[360, 260], [720, 480], [1200, 760]]) {
-      const scene = sceneOf(DENSE_OVER, decideAt(DENSE_OVER, w, h))
+      const d = decideAt(DENSE_OVER, w, h)
+      const lattice = required(d.lattice, 'the overlay lattice')
+      const o = cohortOf(DENSE_OVER, lattice)
+      const scene = sceneOf(DENSE_OVER, d)
+      const placement = plotStill(kit, DENSE_OVER, text, w, h, 1).placement
+      const data = boxOf(placement, BOX.DATA)
+      // At least one cell per pixel, under 1.2: a line is one pixel wide, never thinned or pooled.
+      expect(lattice.cols / data.w).toBeGreaterThanOrEqual(1)
+      expect(lattice.cols / data.w).toBeLessThan(1.2)
+      expect(lattice.rows / data.h).toBeGreaterThanOrEqual(1)
+      expect(lattice.rows / data.h).toBeLessThan(1.2)
+      expect(d.emitKey).toContain(`${lattice.cols}x${lattice.rows}`)
+      latticeSizes.add(`${lattice.cols}x${lattice.rows}`)
       const g = fieldsOf(scene, FIELD_GRID)
       expect(g).toHaveLength(1)
-      expect([scene.fields[g[0] * FIELD_STRIDE + GRID_COLS], scene.fields[g[0] * FIELD_STRIDE + GRID_ROWS]]).toEqual([OVERLAY_COLS, OVERLAY_ROWS])
+      expect([scene.fields[g[0] * FIELD_STRIDE + GRID_COLS], scene.fields[g[0] * FIELD_STRIDE + GRID_ROWS]]).toEqual([lattice.cols, lattice.rows])
       expect(scene.blocks).toContain(o.density)
-      grids.add(scene.blocks.indexOf(o.density))
+      // The same lattice again is the same arrays: nothing rebuilt or uploaded twice.
+      expect(cohortOf(DENSE_OVER, lattice)).toBe(o)
       expect(fieldsOf(scene, FIELD_BANDS)).toHaveLength(1)
       // One mean segment per two neighbouring samples that both have a mean.
       let pairs = 0
-      for (let k = 0; k + 1 < OVERLAY_COLS; k++) if (!Number.isNaN(o.mean[k]) && !Number.isNaN(o.mean[k + 1])) pairs++
+      for (let k = 0; k + 1 < o.cols; k++) if (!Number.isNaN(o.mean[k]) && !Number.isNaN(o.mean[k + 1])) pairs++
       expect(marksOf(scene, MARK.LINE).filter(m => scene.markF[m * MARK_F_STRIDE + P0] === 1.5)).toHaveLength(pairs)
+    }
+    expect(latticeSizes.size).toBe(3)
+  })
+
+  it('steps the lattice, keeps it within its bounds, and holds it across small size changes', () => {
+    expect(overlayLattice(0, 0)).toEqual({ cols: OVERLAY_MIN, rows: OVERLAY_MIN })
+    const huge = overlayLattice(20000, 20000)
+    expect(huge.cols * huge.rows).toBeLessThanOrEqual(OVERLAY_MAX_CELLS)
+    // A few pixels more or less keep the lattice (no rebuild on every step of a zoom).
+    expect(overlayLattice(600, 400)).toEqual(overlayLattice(608, 408))
+    for (let px = 64; px < 3000; px += 7) {
+      const { cols } = overlayLattice(px, 100)
+      expect(cols).toBeGreaterThanOrEqual(px)
+      expect(cols / px).toBeLessThan(1.2)
     }
   })
 
@@ -399,7 +425,7 @@ describe('evolving metrics kit: nothing dropped', () => {
     // Every sample with both quartiles is a point of the band at its exact quartiles; nothing else has height.
     for (const i of [SMALL_OVER, DENSE_OVER]) {
       const sr = seriesOf(i)
-      const o = cohortOf(i)
+      const o = cohortOf(i, overlayLattice(900, 500))
       const n = o.bandXs.length
       const unit = (v: number) => (sr.vHi - v) / (sr.vHi - sr.vLo)
       let tall = 0
@@ -409,12 +435,12 @@ describe('evolving metrics kit: nothing dropped', () => {
         expect(Number.isNaN(top) || Number.isNaN(bottom)).toBe(false)
         if (top === bottom) continue
         tall++
-        const k = Math.round(o.bandXs[j] * OVERLAY_COLS - 0.5)
+        const k = Math.round(o.bandXs[j] * o.cols - 0.5)
         expect(top).toBeCloseTo(unit(o.p75[k]), 6)
         expect(bottom).toBeCloseTo(unit(o.p25[k]), 6)
       }
       let valid = 0
-      for (let k = 0; k < OVERLAY_COLS; k++) if (!Number.isNaN(o.p25[k]) && o.p25[k] !== o.p75[k]) valid++
+      for (let k = 0; k < o.cols; k++) if (!Number.isNaN(o.p25[k]) && o.p25[k] !== o.p75[k]) valid++
       expect(tall).toBe(valid)
     }
   })
