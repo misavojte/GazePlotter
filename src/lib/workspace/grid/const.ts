@@ -62,10 +62,6 @@ export const WORKSPACE_BOTTOM_PADDING = 90
 export const WORKSPACE_RIGHT_PADDING = 0
 export const MIN_WORKSPACE_HEIGHT = 300 // Also used as fallback in height calculation
 export const DEFAULT_WORKSPACE_WIDTH = 1000
-// Shared by GridItem visual padding and plot size calculations. Applied
-// on all four sides of `.grid-item-body`. Total horizontal padding
-// (subtracted from figure width) is this × 2; same for vertical.
-export const GRID_ITEM_BODY_PADDING = 24
 /** The band on the desk above every sheet, where the plot's name stands. */
 export const GRID_ITEM_HEADER_HEIGHT = 40
 /** The strip on the board under the sheet of a plot that plays, where its playback stands (render/chrome/playback.ts). */

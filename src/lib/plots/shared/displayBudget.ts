@@ -11,6 +11,8 @@
  * window is a REAL one, never a fabricated sub-pixel step.
  */
 
+import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
+import { gridToPixelDimensions } from '$lib/workspace/grid/pixels'
 import type { WindowedInstance } from './metricResolver'
 
 /**
@@ -33,6 +35,12 @@ export const DEFAULT_MAX_COLUMNS = 4096
 export function resolveColumnBudget(plotWidthPx: number | undefined): number {
   if (plotWidthPx === undefined || !(plotWidthPx > 0)) return DEFAULT_MAX_COLUMNS
   return Math.min(DEFAULT_MAX_COLUMNS, Math.round(plotWidthPx))
+}
+
+/** Column budget for a plot spanning `itemWidth` grid cells (headless default when unknown). */
+export function columnBudgetForItem(itemWidth: number | undefined): number {
+  if (!itemWidth || !(itemWidth > 0)) return DEFAULT_MAX_COLUMNS
+  return resolveColumnBudget(gridToPixelDimensions(itemWidth, 1, DEFAULT_GRID_CONFIG).width)
 }
 
 export interface DisplayStride {

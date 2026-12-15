@@ -2,9 +2,7 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView, type PlotViewContext } from '$lib/plots/definePlot'
 import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
 import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
-import { resolveColumnBudget } from '$lib/plots/shared/displayBudget'
-import { calculatePlotWidthPx } from '$lib/plots/shared/plotSizeUtility'
-import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
+import { columnBudgetForItem } from '$lib/plots/shared/displayBudget'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { effectiveReduction, getMetric } from '$lib/metrics'
 import { getAoiStreamPlotData } from './transformer'
@@ -39,9 +37,7 @@ export function aoiStreamInput(
   settings: AoiStreamPlotSettings,
   ctx?: PlotViewContext
 ) {
-  const plotWidthPx =
-    ctx && ctx.itemWidth > 0 ? calculatePlotWidthPx(ctx.itemWidth, DEFAULT_GRID_CONFIG) : undefined
-  const maxColumns = resolveColumnBudget(plotWidthPx)
+  const maxColumns = columnBudgetForItem(ctx?.itemWidth)
   // An event range locks the rows on it; its axis comes from their windows.
   const { stimulusId } = settings
   const { min, max } = resolveTimeline(engine, settings)
