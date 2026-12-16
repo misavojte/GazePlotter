@@ -133,7 +133,7 @@ function eventRecordings(contributions: readonly EventContribution[], stimuli: r
   const recordings = [...endMs].sort(([a], [b]) => a - b).map(([cell, end], id) => {
     const stimulus = Math.floor(cell / P)
     const durationUs = end * US_PER_MS
-    return { id, participant: cell % P, name: participants[cell % P], clock: 'cell' as const, originUs: 0, durationUs, sections: [{ stimulus, startUs: 0, endUs: durationUs }] }
+    return { id, participant: cell % P, name: participants[cell % P], clock: 'cell' as const, originUs: 0, durationUs, sections: [{ stimulus, startUs: 0, endUs: durationUs }], frame: 'unknown' as const }
   })
   return { recordings, segments: emptySegmentTable(recordings.length) }
 }

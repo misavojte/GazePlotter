@@ -9,6 +9,7 @@ export const ogamaFormat = defineRowFormat({
   ids: ['ogama'],
   displayName: 'OGAMA',
   software: 'OGAMA',
+  frame: 'screen',
   brings: [],
   detect: probe =>
     probe.slice.includes('# Contents: Similarity Measurements of scanpaths.')

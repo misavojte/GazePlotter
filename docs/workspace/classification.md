@@ -16,13 +16,13 @@ A [Tobii Pro Lab project folder](/docs/upload-data/tobii-pro-lab#load-the-projec
 
 ## What a method needs
 
-Both methods need two things of a recording, the [capabilities](/docs/advanced/headless#capabilities) *gaze samples* and *visual angle*. The angle between two gaze points needs where the eye was and where the screen was, in millimetres, for every sample. GazePlotter assumes no viewing distance: a recording without them is not classified, and says why.
+Both methods need two things of a recording, the [capabilities](/docs/advanced/headless#capabilities) *gaze samples* and *visual angle*. The angle between two gaze points needs where the eye was and where the screen was, in millimetres. Where the samples hold the eyes' positions, those are used at every sample. Where they do not, a screen and viewing distance typed on the [Screen page](/docs/workspace/stimuli-library#the-screen) give it, with the eye taken to sit straight in front of the screen's centre for the whole recording; the methods paragraph says so, with the values. A recording with neither is not classified, and says why.
 
 | Capability | Meaning | To get it |
 | :--- | :--- | :--- |
 | Eye movements | The recording has eye movements, from its files or classified in GazePlotter. | Classify eye movements on the Classification page. |
 | Gaze samples | The recording has raw gaze samples. | Import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with the gaze point of each eye. |
-| Visual angle | The gaze samples have eye positions and gaze points in millimetres on a known screen, so angles can be measured. | Import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution. |
+| Visual angle | The gaze samples lie on a screen of known size in pixels and millimetres, and the eye's place is known: its position at every sample, or a typed viewing distance with the eye taken to sit before the screen's centre. Angles can be measured. | Type the screen's size in pixels and millimetres and the viewing distance on the Screen page of Stimuli. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution. |
 
 The table is the format registry's, the same words the app, `help capabilities` and `inspect` give; a test keeps them equal. [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab#gaze-samples) names the export columns. SMI BeGaze, Pupil Cloud, Varjo, Gazepoint, OGAMA and custom CSV bring no samples: their files' eye movements are used.
 
@@ -86,7 +86,7 @@ Stages in the paper's order:
 - **Merge adjacent fixations**: less than 40 ms and 0.7 degrees apart. The paper's values are taken; the reference's own default merges within 30 px.
 - **Discard short fixations**: under 40 ms.
 
-Both eyes are clustered apart and their weights averaged; a one-eye recording uses its eye. Distances are measured in millimetres on the display and angles at each fixation's median eye position, with no assumed viewing distance. A fixation's position is the median of its measured samples' gaze points, averaged over both eyes, or of the one eye measured.
+Both eyes are clustered apart and their weights averaged; a one-eye recording uses its eye. Distances are measured in millimetres on the display and angles from each fixation's median eye position: the one the tracker recorded, or, without recorded eye positions, the eye at the typed viewing distance before the screen's centre. The methods paragraph says which, with the screen's size and where it came from, and for recorded eyes their median distance from the screen. A fixation's position is the median of its measured samples' gaze points, averaged over both eyes, or of the one eye measured.
 
 The clustering weight is what I2MC cuts: on the Classification page the trace of a recording draws it, with the cutoff line, where I-VT draws the velocity and its threshold.
 

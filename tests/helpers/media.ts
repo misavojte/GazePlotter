@@ -61,7 +61,7 @@ export function mediaPatch(media: readonly TestMedium[]): MediaPatch {
         frameSource: video ? (m.frameSource ?? 'assumed') : null,
       },
     })
-    if (m.region) mappings.push({ id: mappings.length, row: { stimulus: m.stimulus, recording, ...m.region } })
+    if (m.region) mappings.push({ id: mappings.length, row: { stimulus: m.stimulus, recording, ...m.region, fit: 'custom' } })
   }
   return { files, media: rows, mappings }
 }

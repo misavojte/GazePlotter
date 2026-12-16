@@ -105,13 +105,19 @@ export function niceCeil(v: number): number {
   return Number((Math.ceil(v / step - 1e-9) * step).toPrecision(12))
 }
 
+/** "3.0°", or "2.8 to 3.3°" where the map's screens or viewing distances differ. */
+function degreesText([least, most]: readonly [number, number]): string {
+  const [a, b] = [least.toFixed(1), most.toFixed(1)]
+  return a === b ? `${a}°` : `${a} to ${b}°`
+}
+
 /** Colorbar title parts without its time qualifier: the quantity, then R and N in math notation (N says whom the time range left out). */
 export function heatmapLegendTitleParts(settings: FixationHeatmapPlotSettings, data: FixationHeatmapData): string[] {
   const quantity = settings.accumulate === 'duration' ? 'Fixation duration' : 'Fixation count'
   const share = settings.normalization === 'share'
   return [
     formatQuantity(share ? `${quantity} share` : quantity, heatmapUnit(settings)),
-    `R = ${formatGaze(data.radius)}`,
+    data.radiusDegrees === null ? `R = ${formatGaze(data.radius)}` : `R = ${formatGaze(data.radius)} px (${degreesText(data.radiusDegrees)})`,
     sampleQualifier([{ used: data.participants.length, leftOut: data.leftOut?.count ?? 0 }]),
   ]
 }

@@ -115,7 +115,7 @@ function implicationsHold(engine: DataEngine): void {
 
 const SAMPLES_REMEDY = 'Import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with the gaze point of each eye.'
 const ANGLE_REMEDY =
-  "Import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution."
+  "Type the screen's size in pixels and millimetres and the viewing distance on the Screen page of Stimuli. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution."
 
 describe('masks', () => {
   it('a key is one bit in registry order; a requirement is the OR of its keys', () => {
@@ -157,7 +157,7 @@ describe('the words', () => {
       ['gazePositions', null],
       ['events', { text: 'Import the event files in Prepare, Events.' }],
       ['gazeSamples', { text: SAMPLES_REMEDY }],
-      ['visualAngle', { text: ANGLE_REMEDY }],
+      ['visualAngle', { text: ANGLE_REMEDY, needs: 'gazeSamples' }],
       ['stimulusSize', { text: 'Set the picture or video in Prepare, Media.' }],
     ])
   })

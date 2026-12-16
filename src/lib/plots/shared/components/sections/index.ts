@@ -143,7 +143,7 @@ function classifiedByFact(engine: DataEngine, item: { type: string }): { label: 
   const meta = engine.metadata
   const evidence = untrack(() => engine.evidence)
   if (!meta || !evidence) return null
-  const sources = classificationSources(evidence, meta.classification, untrack(() => engine.recordingCapabilities))
+  const sources = classificationSources(evidence, untrack(() => engine.gazeSources), meta.classification, untrack(() => engine.recordingCapabilities))
   return { label: 'Classification', lines: [classifiedBy(sources, engine.classifyProgress !== null)] }
 }
 

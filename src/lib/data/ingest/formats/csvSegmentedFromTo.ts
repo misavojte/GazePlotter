@@ -7,6 +7,7 @@ export const csvSegmentedFromToFormat = defineRowFormat({
   ids: ['csv-segmented'],
   displayName: 'CSV (segmented, From/To)',
   software: null,
+  frame: 'unknown',
   brings: [],
   detect: probe =>
     probe.slice.includes('From') &&

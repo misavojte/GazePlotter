@@ -10,7 +10,8 @@ import { SOURCE_ACCEPTED_UNSEEN, SOURCE_ACCEPTED_VIEWED, SOURCE_DRAWN, retimed }
 import { mediumRange, type TrackTable } from '../aois/tracks'
 import { SHARED, type MappingRecord, type MediaFileRecord, type MediaPatch, type MediaTable, type MediumRecord } from './table'
 import type { MediaKind, VideoTiming } from './stimulusMedia'
-import type { Rect } from './mediaAlignment'
+import type { Placement } from './placement'
+import type { ScreenRecord } from './screens'
 
 /**
  * The one planner of what a stimulus shows: attach, replace or remove a
@@ -36,8 +37,8 @@ import type { Rect } from './mediaAlignment'
  *   its outlines are copied to a screen for every participant recorded on
  *   it (Copied, not checked: their keys accepted unseen), all in the same
  *   step.
- * - A placement puts the stimulus's picture where its source says it was
- *   shown, in gaze coordinates.
+ * - A placement sets how the experiment showed the stimulus's picture on
+ *   the screen: a rule, or a custom rectangle in the screen's pixels.
  * - An AOI file puts its outlines on its screen, made when there is none
  *   (no file, the size and frame time the AOI file states), and converts a
  *   shared screen the same way an own video does. An AOI it names that the
@@ -76,10 +77,10 @@ export interface AoiFileChange {
   keep: boolean
 }
 
-/** Where a stimulus's picture or video sits in gaze coordinates, as the source of its file states it. */
+/** How the experiment placed a stimulus's picture or video, as the source of its file states it. */
 export interface PlacementChange {
   stimulus: number
-  region: Rect
+  placement: Placement
 }
 
 /** A picture or video for a screen, an AOI file, or where a picture sits. */
@@ -224,11 +225,11 @@ export function planMediaChanges(meta: EngineMetadata, cells: CellView, changes:
   }
   for (const change of changes) if ('aois' in change) planAoiFile(meta, cells, draft, change, reached, converted)
   for (const change of changes) {
-    if (!('region' in change)) continue
+    if (!('placement' in change)) continue
     reached.add(change.stimulus)
-    const { x, y, width, height } = change.region
     const g = meta.media.mappingAt(change.stimulus, SHARED)
-    draft.mappings.set(meta.media.isMapping(g) ? g : draft.newMapping(), { stimulus: change.stimulus, recording: SHARED, x, y, width, height })
+    const row = mappingRow(change.stimulus, change.placement, null)
+    if (row) draft.mappings.set(meta.media.isMapping(g) ? g : draft.newMapping(), row)
   }
   return draft.commands(reached.size, source)
 }
@@ -394,21 +395,42 @@ function makeOwn(meta: EngineMetadata, cells: CellView, draft: Draft, stimulus: 
 }
 
 /**
- * Where the stimulus's picture sits in gaze coordinates: its lead row's
- * mapping, taken away when the region is the medium's own pixels at the
- * origin. Null when it has no medium or nothing changes.
+ * The mapping row of a placement for everyone on a stimulus: a chosen rule
+ * is always a row (no row: not set). A custom rectangle that equals the
+ * corner's (`own`, the medium's size, where known) is the corner rule; a
+ * custom rule without its rectangle is no placement (null).
  */
-export function planPlacement(meta: EngineMetadata, stimulus: number, region: Rect, source: string): MediaPutCommand | null {
+function mappingRow(stimulus: number, placement: Placement, own: { width: number; height: number } | null): MappingRecord | null {
+  const { rect } = placement
+  if (placement.fit === 'custom' && !rect) return null
+  const corner = own && rect && rect.x === 0 && rect.y === 0 && rect.width === own.width && rect.height === own.height
+  const fit = corner ? 'corner' : placement.fit
+  if (fit !== 'custom' || !rect) return { stimulus, recording: SHARED, fit, x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN }
+  return { stimulus, recording: SHARED, fit, x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+}
+
+const sameMapping = (a: MappingRecord | null, b: MappingRecord | null): boolean =>
+  a === b || (!!a && !!b && a.fit === b.fit && (a.fit !== 'custom' || (a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height)))
+
+/**
+ * How the experiment showed the picture or video for everyone on each of
+ * `stimuli`, as one step: their lead rows' mappings, each a chosen rule. A
+ * stimulus without a medium is passed over. Null when nothing changes.
+ */
+export function planPlacement(meta: Pick<EngineMetadata, 'media'>, stimuli: readonly number[], placement: Placement, source: string): MediaPutCommand | null {
   const media = meta.media
-  const m = media.mediumAt(stimulus, SHARED)
-  if (!media.isMedium(m)) return null
-  const g = media.mappingAt(stimulus, SHARED)
-  const was = media.mappingRecord(g)
-  const own = region.x === 0 && region.y === 0 && region.width === media.width[m] && region.height === media.height[m]
-  if (own) return was ? { type: 'media.put', mappings: [{ id: g, row: null }], stimuli: 1, source } : null
-  if (was && was.x === region.x && was.y === region.y && was.width === region.width && was.height === region.height) return null
-  const row: MappingRecord = { stimulus, recording: SHARED, x: region.x, y: region.y, width: region.width, height: region.height }
-  return { type: 'media.put', mappings: [{ id: was ? g : media.mappingIds, row }], stimuli: 1, source }
+  const mappings: { id: number; row: MappingRecord | null }[] = []
+  let next = media.mappingIds
+  for (const stimulus of stimuli) {
+    const m = media.mediumAt(stimulus, SHARED)
+    if (!media.isMedium(m)) continue
+    const g = media.mappingAt(stimulus, SHARED)
+    const was = media.mappingRecord(g)
+    const row = mappingRow(stimulus, placement, { width: media.width[m], height: media.height[m] })
+    if (sameMapping(was, row)) continue
+    mappings.push({ id: was ? g : next++, row })
+  }
+  return mappings.length > 0 ? { type: 'media.put', mappings, stimuli: new Set(mappings.map(c => c.row?.stimulus ?? media.mapStimulus[c.id])).size, source } : null
 }
 
 /**
@@ -453,4 +475,25 @@ export function mediaLabel(verb: MediaVerb, word: string, reach: string): string
     case 'start':
       return `Video start of ${reach}`
   }
+}
+
+/** What the Screen page types for every recording: a screen row without its recording. */
+export type ScreenValues = Omit<ScreenRecord, 'recording'>
+
+/**
+ * The screen typed for every recording, as one step: the row for every
+ * recording (SHARED) set to `values`, or taken away where nothing is typed
+ * in it; with `dropOwn`, the rows of single recordings (a combined study's)
+ * go too, so the values reach every recording. Null when nothing changes.
+ */
+export function planScreen(media: MediaTable, values: ScreenValues, dropOwn: boolean, source: string): MediaPutCommand | null {
+  const screens: { id: number; row: ScreenRecord | null }[] = []
+  const g = media.screenAt(SHARED)
+  const was = media.screenRecord(g)
+  const empty = [values.widthPx, values.heightPx, values.widthMm, values.heightMm, values.distanceMm].every(v => !Number.isFinite(v)) && values.coordinates === null
+  const row: ScreenRecord | null = empty ? null : { recording: SHARED, ...values }
+  const same = (a: ScreenRecord | null, b: ScreenRecord | null) => JSON.stringify(a) === JSON.stringify(b)
+  if (!same(was, row)) screens.push({ id: was ? g : media.screenIds, row })
+  if (dropOwn) for (let id = 0; id < media.screenIds; id++) if (media.isScreen(id) && media.scrRecording[id] !== SHARED) screens.push({ id, row: null })
+  return screens.length > 0 ? { type: 'media.put', screens, stimuli: 0, source } : null
 }

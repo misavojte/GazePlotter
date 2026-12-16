@@ -217,10 +217,12 @@ describe('Tobii Pro Lab project folder', () => {
     // The fitted picture sits as Pro Lab showed it, its AOI on its own pixels.
     const medium = cells.mediumOf(shelf, 0)
     expect(meta.media.width[medium]).toBe(2740)
-    const mapping = meta.media.mappingRecord(cells.mappingOf(shelf, 0))
-    expect(mapping?.x).toBeCloseTo(397.414, 3)
-    expect(mapping?.width).toBeCloseTo(1125.171, 3)
-    expect(mapping?.height).toBe(1080)
+    // Fitted is a rule, read on the recording's 1920 x 1080 screen.
+    expect(meta.media.mappingRecord(cells.mappingOf(shelf, 0))?.fit).toBe('fit')
+    const region = cells.shown(meta.media, shelf, 0)?.region
+    expect(region?.x).toBeCloseTo(397.414, 3)
+    expect(region?.width).toBeCloseTo(1125.171, 3)
+    expect(region?.height).toBe(1080)
     expect(meta.aois.tracks).toHaveLength(1)
     expect(meta.aois.parts.itemName[meta.aois.parts.partItem[meta.aois.tracks[0].part]]).toBe('Logo')
     expect(Array.from(meta.aois.tracks[0].outline.keyTimeUs)).toEqual([Number.NaN])

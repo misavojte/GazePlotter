@@ -38,7 +38,7 @@
     wash?: boolean
     /** Fill the box, cropping the picture (a column head), instead of fitting it whole. */
     fill?: boolean
-    /** A video's play badge; off where the tile's corner chip says it (StimulusTile). */
+    /** A video's play badge; off where the tile's corner mark says it (StimulusTile). */
     badge: boolean
   }
 

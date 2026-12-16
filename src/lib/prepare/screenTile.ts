@@ -1,11 +1,11 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { CellView } from '$lib/data/engine/cellView'
-import { stimulusMedium } from '$lib/data/engine'
+import { mediumOfCell, stimulusMedium } from '$lib/data/engine'
 import { ownVideos } from '$lib/data/library/ownScreens'
 import { count } from '$lib/data/library/format'
 import { participantRecordings } from '$lib/data/library/participantSummary'
 import { stimulusFixations, type Rect } from './aoiOutlines'
-import { stimulusScreen, type ScreenSize } from './stage'
+import type { ScreenPx } from '$lib/data/media/placement'
 
 /**
  * One stimulus as the Stimuli tiles draw it (the overview, a running
@@ -17,10 +17,10 @@ import { stimulusScreen, type ScreenSize } from './stage'
 export interface ScreenTile {
   id: number
   name: string
-  /** The corner chip: a video's length or a picture's size; null without one stored (the box's note says so). */
-  chip: MediaChip | null
-  /** The screen and the picture on it; null for each person's own video (a dark box). */
-  screen: { size: ScreenSize | null; region: Rect | null; picture: { file: number; kind: 'image' | 'video' } | null; dots: Float64Array | null } | null
+  /** The box's corner marks; null without a file stored (the box's note says so). */
+  marks: MediaMarks | null
+  /** The screen and the picture on it; for each person's own video, the first one alone; null when there is none (a dark box). */
+  screen: { size: ScreenPx | null; region: Rect | null; picture: { file: number; kind: 'image' | 'video' } | null; dots: Float64Array | null } | null
   /** Written in the box. */
   note: string | undefined
   label: string | undefined
@@ -30,16 +30,25 @@ export interface ScreenTile {
   seen: { from: number; to: number } | null
 }
 
-/** A tile's corner chip: a play mark and its length for a video, the size for a picture. */
-export interface MediaChip {
-  video: boolean
-  text: string
+/**
+ * A tile's corner marks: top left the stored file's size, in the Stimuli
+ * library only, where a picture is attached and placed; bottom left what
+ * moves, a video with its length or each person's own video with how many.
+ */
+export interface MediaMarks {
+  /** "1920 × 1080"; "Mixed sizes" for own videos of different sizes; null: the corner stays empty. */
+  size: string | null
+  video: { own: boolean; text: string } | null
 }
 
-/** The chip of a picture or video `width` by `height`, a video `lengthUs` long (0: not known yet). */
-export function mediaChip(kind: 'image' | 'video', width: number, height: number, lengthUs: number): MediaChip {
-  if (kind === 'video') return { video: true, text: lengthUs > 0 ? `${seconds(lengthUs / 1000)} s` : '' }
-  return { video: false, text: `${width} × ${height}` }
+/** A picture's or video's marks with its size, `width` by `height`, a video `lengthUs` long (0: not known yet). */
+export function mediaMarks(kind: 'image' | 'video', width: number, height: number, lengthUs: number): MediaMarks {
+  return { ...videoMarks(kind, lengthUs), size: `${width} × ${height}` }
+}
+
+/** Only what moves: outside the Stimuli library a tile's size is noise. */
+export function videoMarks(kind: 'image' | 'video', lengthUs: number): MediaMarks {
+  return { size: null, video: kind === 'video' ? { own: false, text: lengthUs > 0 ? `${seconds(lengthUs / 1000)} s` : '' } : null }
 }
 
 /** The fixations drawn on a tile: enough to show where they fall. */
@@ -77,18 +86,28 @@ export function screenTile(engine: DataEngine, cells: CellView | null, id: numbe
   const own = ownVideos(engine, id)
   if (own) {
     const missing = own.missing > 0 ? `${count(own.missing)} of ${count(own.people)} videos missing` : `${count(own.people)} people, each their own video`
-    return { id, name, chip: null, screen: null, note: own.missing > 0 ? `Own videos, ${count(own.missing)} missing` : "Each person's own video", label: `${name}, ${missing}`, people, seen }
+    // The size top left when every video has the same one; the first video stands for them all in the box.
+    const sizes = new Set<string>()
+    for (const p of people) {
+      const v = mediumOfCell(engine, id, p)
+      if (v && v.kind === 'video') sizes.add(`${v.width} × ${v.height}`)
+    }
+    const first = own.first === null ? null : mediumOfCell(engine, id, own.first)
+    const shown = own.people - own.missing
+    const marks: MediaMarks = { size: sizes.size === 1 ? [...sizes][0] : sizes.size > 1 ? 'Mixed sizes' : null, video: { own: true, text: own.missing > 0 ? `${count(shown)} of ${count(own.people)}` : count(own.people) } }
+    const screen = first && first.kind !== null ? { size: null, region: { x: 0, y: 0, width: first.width, height: first.height }, picture: { file: first.file, kind: first.kind }, dots: null } : null
+    return { id, name, marks, screen, note: screen ? undefined : 'No videos yet', label: `${name}, ${missing}`, people, seen }
   }
   const m = stimulusMedium(engine, id)
   const media = m && m.kind !== null ? m : null
-  // The screen as its stage reads it: from the recordings, else from the same evenly thinned fixations.
-  const size = cells ? stimulusScreen(engine, id, stimulusFixations(cells, id).points) : null
-  if (!media) return { id, name, chip: null, screen: { size, region: null, picture: null, dots: null }, note: 'Drop a picture here', label: undefined, people, seen }
+  // The screen as its stage reads it: the size most of its recordings' screens have, where known.
+  const size = cells ? cells.commonScreen(id) : null
+  if (!media) return { id, name, marks: null, screen: { size, region: null, picture: null, dots: null }, note: 'Drop a picture here', label: undefined, people, seen }
   const still = media.kind === 'image'
   return {
     id,
     name,
-    chip: mediaChip(media.kind ?? 'image', media.width, media.height, media.lengthUs),
+    marks: mediaMarks(media.kind ?? 'image', media.width, media.height, media.lengthUs),
     screen: { size, region: media.region, picture: { file: media.file, kind: media.kind ?? 'image' }, dots: still && cells ? stimulusFixations(cells, id, THUMB_DOTS).points : null },
     note: media.region ? undefined : 'Not placed on the screen',
     label: undefined,

@@ -1,7 +1,8 @@
 <script lang="ts">
   import Play from 'lucide-svelte/icons/play'
   import Plus from 'lucide-svelte/icons/plus'
-  import type { MediaChip } from './screenTile'
+  import UsersRound from 'lucide-svelte/icons/users-round'
+  import type { MediaMarks } from './screenTile'
   import { useTooltipAction } from '$lib/tooltip'
   import type { Snippet } from 'svelte'
 
@@ -9,8 +10,9 @@
    * One stimulus in a tile grid (StimulusTiles): a box with what the
    * library draws of it (`thumb`, given the box's size in CSS px), or a
    * plain box, white or dark (`dark`: each person's own video); `note`
-   * written in the middle of the box; `chip` in its top left corner (a
-   * video's play mark and length, a picture's size); the name; one fixed-height line
+   * written in the middle of the box; `marks` in its corners (top left the
+   * file's size, bottom left a video's play mark and length, or each
+   * person's own video with how many); the name; one fixed-height line
    * (`kind`) and the library's own last line (`line`). The whole tile is
    * one button; without `onclick` it is a picture only (a running Join's
    * tiles). `lit` shows it as hovered when its row is pointed at.
@@ -27,8 +29,8 @@
     thumb?: Snippet<[number, number]>
     /** Written in the middle of the box. */
     note?: string
-    /** In the box's top left corner: what the stored file is. */
-    chip?: MediaChip | null
+    /** In the box's corners: the stored file's size and whether it moves. */
+    marks?: MediaMarks | null
     /** The plain box is dark, as a video: each person's own video. */
     dark?: boolean
     /** One line under the name, one line high whatever it says. */
@@ -42,7 +44,7 @@
     add?: boolean
   }
 
-  let { name, label, thumb, note, chip = null, dark = false, kind, lit = false, line, onclick, onhover, size = 'regular', add = false }: Props = $props()
+  let { name, label, thumb, note, marks = null, dark = false, kind, lit = false, line, onclick, onhover, size = 'regular', add = false }: Props = $props()
   const small = $derived(size === 'small')
   let boxWidth = $state(0)
   const W = $derived(small ? 90 : boxWidth)
@@ -73,8 +75,13 @@
       {@render thumb(W, H)}
     {/if}
     {#if note}<span class="note">{note}</span>{/if}
-    {#if chip}
-      <span class="chip" data-overlay>{#if chip.video}<Play size={10} fill="currentColor" strokeWidth={0} />{/if}{#if chip.text}<span>{chip.text}</span>{/if}</span>
+    {#if marks?.size}<span class="chip top" data-overlay>{marks.size}</span>{/if}
+    {#if marks?.video}
+      <span class="chip bottom" data-overlay>
+        <Play size={10} fill="currentColor" strokeWidth={0} />
+        {#if marks.video.own}<UsersRound size={12} strokeWidth={2.25} aria-hidden="true" />{/if}
+        {#if marks.video.text}<span>{marks.video.text}</span>{/if}
+      </span>
     {/if}
   </span>
   <span class="name" use:tooltipAction={{ content: name, whenClipped: true, disabled: (label ?? name) !== name }}>{name}</span>
@@ -149,7 +156,6 @@
   /* The play badge's dark, as a chip: says what the file is without covering the picture. */
   .chip {
     position: absolute;
-    top: 6px;
     left: 6px;
     display: inline-flex;
     align-items: center;
@@ -164,6 +170,12 @@
     line-height: 20px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .chip.top {
+    top: 6px;
+  }
+  .chip.bottom {
+    bottom: 6px;
   }
   .note {
     position: absolute;

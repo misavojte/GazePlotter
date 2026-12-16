@@ -6,6 +6,7 @@ export const gazePointFormat = defineRowFormat({
   ids: ['gazepoint'],
   displayName: 'GazePoint',
   software: 'GazePoint',
+  frame: 'unknown',
   brings: [],
   detect: probe =>
     probe.slice.includes('FPOGS') && probe.slice.includes('FPOGD')

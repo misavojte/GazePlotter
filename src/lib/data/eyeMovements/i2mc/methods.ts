@@ -38,7 +38,7 @@ export function i2mcMethods(params: I2mcParams, madeBy: string, rates: readonly 
       ]
   return [
     ...body,
-    "Clustering and fixation edges used gaze points in millimetres on the display; angles were measured at each fixation's median eye position between gaze points on the display, with no assumed viewing distance.",
+    "Clustering and fixation edges used gaze points in millimetres on the display; angles were measured from each fixation's median eye position between gaze points on the display.",
     "Fixation positions are the median of their measured samples' gaze points averaged over both eyes, or of the one eye measured.",
   ].join(' ')
 }

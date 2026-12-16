@@ -3,7 +3,7 @@ import { getCategoriesSelections, getEventsSelections, getParticipantOrderVector
 import type { EventView } from '$lib/data/engine/eventView'
 import { EVENT_STRIDE } from '$lib/data/binary'
 import { DEFAULT_NO_AOI_TREATMENT, FIXATION_CATEGORY_ID, OUTSIDE_TREATMENT, type StoredSelection } from '$lib/data/types'
-import type { Rect } from '$lib/data/media/mediaAlignment'
+import type { Placement } from '$lib/data/media/placement'
 import { recipeCycle, recipesOfItem, renamedRecipes, withRecipes, type IntervalDraft, type RecipeEdit } from '$lib/data/events/intervals'
 import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { NONE, nameKey, type PartPatch, type PartTable } from '$lib/data/parts/table'
@@ -13,7 +13,7 @@ import type { WorkspaceCommand } from '$lib/workspace/commands/types'
 import { andList, count, mediaWord, plural } from '$lib/data/library/format'
 import { REFUSE, capital, paletteSwatches } from '$lib/data/library/words'
 import { LoggedLibraryData, type LibraryBus, type StepFocus, type StepLibrary } from '$lib/data/library/stepLog'
-import { mediaLabel, ownMedium, planMediaChanges, planPlacement, planStart, type ScreenChange } from '$lib/data/media/mediaChange'
+import { mediaLabel, ownMedium, planMediaChanges, planPlacement, planScreen, planStart, type ScreenChange, type ScreenValues } from '$lib/data/media/mediaChange'
 import { SHARED } from '$lib/data/media/table'
 import { detectJoinOverlap } from '$lib/data/library/overlap'
 import { eyeMovementTotalsFor, typeShare } from '$lib/data/library/eyeMovementSummary'
@@ -206,12 +206,15 @@ export type AxisKind = 'participant' | 'stimulus'
 /**
  * Stimuli only, one undo step named for Undo with its reach: files
  * attached, replaced or removed (`media`, planned by `planMediaChanges`),
- * where the stimulus's medium sits in gaze coordinates (`placement`) and
+ * how the experiment placed the stimuli's media on the screen (`placement`) and
  * when its video starts on the cell clock (`start`, µs).
  */
 export type AxisMediaCommand =
   | { kind: 'media'; changes: readonly ScreenChange[] }
-  | { kind: 'placement'; stimulus: number; region: Rect }
+  /** How the experiment showed the picture or video for everyone on each stimulus. */
+  | { kind: 'placement'; stimuli: readonly number[]; placement: Placement }
+  /** The screen typed for every recording (`planScreen`); `dropOwn` takes single recordings' rows away. */
+  | { kind: 'screen'; values: ScreenValues; dropOwn: boolean }
   /** A screen's video start: the stimulus's for everyone (`participant` null), or one participant's own. */
   | { kind: 'start'; stimulus: number; participant: number | null; startUs: number }
 
@@ -322,7 +325,11 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
 
   protected planOwn(command: AxisMediaCommand, table: PartTable): Planned {
     const meta = this.engine.metadata
-    const stimuli = command.kind === 'media' ? command.changes.map(c => c.stimulus) : [command.stimulus]
+    if (command.kind === 'screen') {
+      const step = meta && this.kind === 'stimulus' ? planScreen(meta.media, command.values, command.dropOwn, SOURCE) : null
+      return step ? { ok: true, patch: null, recipes: [], follow: [step], focus: null } : { ok: false, reason: REFUSE.notApplied }
+    }
+    const stimuli = command.kind === 'media' ? command.changes.map(c => c.stimulus) : command.kind === 'placement' ? command.stimuli : [command.stimulus]
     if (this.kind !== 'stimulus' || !meta || stimuli.length === 0 || stimuli.some(s => !table.isItem(s))) return { ok: false, reason: REFUSE.notApplied }
     // One stimulus lands on it; several stay where the list is.
     const focus = stimuli.length === 1 ? stimuli[0] : null
@@ -332,8 +339,8 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
       return { ok: true, patch: null, recipes: [], follow: planMediaChanges(meta, cells, command.changes, SOURCE), focus }
     }
     if (command.kind === 'placement') {
-      // Placement moves the lead row's medium, which must exist.
-      const step = planPlacement(meta, command.stimulus, command.region, SOURCE)
+      // Placement moves the lead rows' media, which must exist.
+      const step = planPlacement(meta, command.stimuli, command.placement, SOURCE)
       return step ? { ok: true, patch: null, recipes: [], follow: [step], focus } : { ok: false, reason: REFUSE.notApplied }
     }
     // Only a video has a start: the screen's, for everyone or the participant's own.
@@ -346,7 +353,9 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
   protected labelOwn(command: AxisMediaCommand): string {
     const table = this.table()
     const reach = (ids: readonly number[]) => (ids.length === 1 && table ? (table.itemName[ids[0]] ?? '') : plural(ids.length, 'stimulus', 'stimuli'))
-    if (command.kind !== 'media') return mediaLabel(command.kind === 'placement' ? 'place' : 'start', '', reach([command.stimulus]))
+    if (command.kind === 'screen') return 'Screen'
+    if (command.kind === 'placement') return mediaLabel('place', '', reach(command.stimuli))
+    if (command.kind === 'start') return mediaLabel('start', '', reach([command.stimulus]))
     const { changes } = command
     const stimuli = [...new Set(changes.map(c => c.stimulus))]
     // One participant's own screen reads "P14 on S3".
@@ -366,7 +375,7 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
     if (change.participant === null) return stimulusMedium(this.engine, change.stimulus)
     const media = this.engine.metadata?.media
     const cells = this.engine.cells
-    return media && cells ? media.shown(ownMedium(media, cells, change.stimulus, change.participant), NONE) : null
+    return media && cells ? media.shown(ownMedium(media, cells, change.stimulus, change.participant), NONE, null) : null
   }
 
   /** A removed file leaves no trace on the page: "Video removed." (read before the change, from the file it removes). */
@@ -816,8 +825,7 @@ export class EyeMovementLibraryData extends ColouredPartLibraryData<Classificati
     const now = this.classification()
     const next = command.classification
     if (sameRows(now, next)) return { ok: false, reason: 'Eye movements come from there already.' }
-    const evidence = this.engine.evidence
-    const refusal = next && evidence ? settingRefusal(next, evidence) : null
+    const refusal = next && this.engine.evidence ? settingRefusal(next, this.engine.gazeSources) : null
     if (refusal) return { ok: false, reason: refusal }
     return { ok: true, patch: null, recipes: [], follow: [{ type: 'classification.put', classification: next, source: SOURCE }], focus: null }
   }

@@ -117,7 +117,8 @@ export function evidenceFromLegacyBuffers(buffers: LegacySegmentBuffers): Eviden
           builder.givenLabel[g] = aoiPool[pointer + a]
         }
       }
-      builder.endRecording(s, p, '')
+      // A version 6 study does not say which format its gaze came from.
+      builder.endRecording(s, p, '', 'unknown')
     }
   }
   return { ...emptyEvidence(), ...builder.finish(), unitSets: defaultUnitSets('workspace') }
@@ -182,8 +183,8 @@ export function reportSinceV6(
   stimulusNames: readonly string[],
   noAoiName: string
 ): string[] {
-  // Version 6 had one shared medium per stimulus row.
-  const shownOf = stimulusNames.map((_, s) => media.shown(media.mediumAt(s, SHARED), media.mappingAt(s, SHARED)))
+  // Version 6 had one shared medium per stimulus row, placed by a rectangle (a custom rule: no screen needed).
+  const shownOf = stimulusNames.map((_, s) => media.shown(media.mediumAt(s, SHARED), media.mappingAt(s, SHARED), null))
   const { rowStart, startUs, endUs, category, x, y } = evidence.segments
   const outside = new Uint32Array(stimulusNames.length)
   if (x && y) {

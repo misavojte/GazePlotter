@@ -33,7 +33,23 @@ export interface Recording {
   originUs: number
   durationUs: number
   sections: Section[]
+  /** Where its gaze coordinates live: see {@link GazeFrame}. */
+  frame: GazeFrame
 }
+
+/**
+ * Where a recording's gaze coordinates live, as its import knows it:
+ * - `screen`: the format states them, in the screen's pixels from its top
+ *   left corner, y down (Tobii, SMI BeGaze, OGAMA);
+ * - `picture`: an export mapped them onto the stimulus's picture (a Tobii
+ *   snapshot or page seen through glasses): the picture's own pixels, on no
+ *   screen, nothing to place. Such a recording is a stream of its own beside
+ *   the participant's recording, on the same clock, as the same fixations
+ *   sit elsewhere on each surface;
+ * - `unknown`: a generic file that does not say; the coordinates typed on
+ *   the Screen page say (top left pixels until typed).
+ */
+export type GazeFrame = 'screen' | 'picture' | 'unknown'
 
 export type UnitKind = 'fixation' | 'sample'
 
@@ -139,6 +155,8 @@ export interface SampleRecord {
   eyes: SampleEyes
   /** Null: no geometry, so no I-VT. */
   display: SampleDisplay | null
+  /** The median distance of the eyes from the display, mm, from the tracker's eye positions: the viewing distance; NaN without them. */
+  eyeDistanceMm: number
   rows: number
   /** The encoded entry: each column its own stream, as `columns` places them. */
   bytes: Blob

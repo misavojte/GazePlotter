@@ -1,6 +1,7 @@
 import { FIXATION_SEED_NAME } from '$lib/data/binary'
 import { cutAtSections, emptyEvidence, EvidenceBuilder, US_PER_MS } from '$lib/data/evidence/store'
-import type { Section, SampleRecord, UnitSet } from '$lib/data/evidence/types'
+import type { GazeFrame, Section, SampleRecord, UnitSet } from '$lib/data/evidence/types'
+import type { FileFrame } from './format'
 import type { PackedSamples } from '$lib/data/evidence/samples'
 import type { DataType, DatasetExclusionIssue, DatasetExclusionNotice } from '$lib/data/types'
 import {
@@ -192,7 +193,8 @@ class RecordingBucket {
   constructor(
     readonly participant: number,
     readonly name: string,
-    readonly originUs: number
+    readonly originUs: number,
+    readonly frame: GazeFrame
   ) {}
 
   add(startUs: number, endUs: number, category: number, x: number, y: number): void {
@@ -264,6 +266,8 @@ export class SegmentWriter implements DatasetSink {
 
   // The file being read (its index in fileNames); -1 when none was begun (archives read as one).
   private fileIndex = -1
+  /** Per file (an archive read before any file: -1), where its format says its gaze coordinates live. */
+  private readonly frames = new Map<number, FileFrame>()
   private fileNames: string[] = []
   // The format of the first file read and the software that wrote it: the import record names them.
   private formatId = ''
@@ -396,11 +400,11 @@ export class SegmentWriter implements DatasetSink {
    * like the first: the twin rule joins the two, or keeps them apart when
    * they show one stimulus. COLD PATH.
    */
-  beginRecording(participant: string, name: string, originUs: number): number {
+  beginRecording(participant: string, name: string, originUs: number, frame: GazeFrame): number {
     const occurrence = this.recordingsOf.get(participant) ?? 0
     this.recordingsOf.set(participant, occurrence + 1)
     const row = this.internOccurrence(this.participants, this.participantNames, participant, occurrence, false)
-    return this.recordings.push(new RecordingBucket(row, name, originUs)) - 1
+    return this.recordings.push(new RecordingBucket(row, name, originUs, frame)) - 1
   }
 
   /** Where the recording shows `stimulus`: [startUs, endUs) on its clock. COLD PATH. */
@@ -503,9 +507,10 @@ export class SegmentWriter implements DatasetSink {
     else this.declaredAois.set(stimulus, new Set([aoi]))
   }
 
-  /** Called by the job before an archive's read (never by formats): the program that wrote it, when no file named one before. */
-  madeBy(software: string): void {
+  /** Called by the job before an archive's read (never by formats): the program that wrote it, when no file named one before, and where its gaze coordinates live. */
+  madeBy(software: string, frame: FileFrame): void {
     if (this.fileNames.length === 0 && this.software === '') this.software = software
+    this.frames.set(this.fileIndex, frame)
   }
 
   /** Called by the job before each file's rows (never by formats): files are told apart in a cell that several hold. */
@@ -515,6 +520,8 @@ export class SegmentWriter implements DatasetSink {
     name = '',
     /** The program that wrote the file, as its format names it; '' when unknown. */
     software = '',
+    /** Where the file's gaze coordinates live, as its format declares. */
+    frame: FileFrame = 'unknown',
     /** The event names that open and close an interval, as the format declares them. */
     markers: SuffixPair | undefined = undefined
   ): void {
@@ -526,6 +533,7 @@ export class SegmentWriter implements DatasetSink {
     }
     this.fileIndex = this.fileNames.length
     this.fileNames.push(name)
+    this.frames.set(this.fileIndex, frame)
   }
 
   useClassification(setting: Classifier): void {
@@ -732,7 +740,9 @@ export class SegmentWriter implements DatasetSink {
           }
         }
 
-        out.endRecording(s, p, this.participantNames[p] ?? '')
+        // A cell's gaze is in the screen's pixels only when every file that holds it says so.
+        const frame = runs.every((f, at) => at % 2 === 1 || this.frames.get(f) === 'screen') ? 'screen' : 'unknown'
+        out.endRecording(s, p, this.participantNames[p] ?? '', frame)
         if (joined) this.joined.push({ s, p, files: [...new Set(runs.filter((_, at) => at % 2 === 0))], identical, overlapping })
       }
 
@@ -800,7 +810,7 @@ export class SegmentWriter implements DatasetSink {
         if (!section) outsideEvents++
         else placedEvents.push({ stimulus: section.stimulus, participant: bucket.participant, channel: event.channel, startMs: (event.timeUs - section.startUs) / US_PER_MS })
       }
-      out.endDeviceRecording(bucket.participant, bucket.name, bucket.originUs, sections[i])
+      out.endDeviceRecording(bucket.participant, bucket.name, bucket.originUs, sections[i], bucket.frame)
       if (bucket.samples) samples.push({ recording: id, importRecord: 0, ...bucket.samples })
     })
     if (outsideEvents > 0) this.warnings.push(`${outsideEvents} event(s) occurred outside any stimulus and were dropped`)

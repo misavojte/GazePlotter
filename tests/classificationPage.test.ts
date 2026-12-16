@@ -85,13 +85,14 @@ describe('the Classification page, state by state', () => {
     expect(canDo(study)).toMatchInlineSnapshot(`
       {
         "records": false,
+        "screen": false,
         "text": "GazePlotter classifies eye movements itself from raw gaze samples. These files have none. Gaze samples come with a Tobii Pro Lab project, or Tobii Pro Lab exports with the gaze point of each eye. Import the recordings again from one of them, in place of these files.",
       }
     `)
     expect(word(study)).toBe('SMI BeGaze')
   })
 
-  it('gaze samples without visual angle: both methods need it, and the import records name the columns', () => {
+  it('gaze samples without visual angle: both methods need it, and the Screen page gives it', () => {
     const study = studyOf(null, many(3, { software: 'Tobii Pro Lab', hz: 300, angle: false }))
     expect(radio(study)).toMatchInlineSnapshot(`
       [
@@ -103,7 +104,8 @@ describe('the Classification page, state by state', () => {
     expect(canDo(study)).toMatchInlineSnapshot(`
       {
         "records": true,
-        "text": "GazePlotter classifies eye movements itself from gaze samples with visual angle. These samples have none. Visual angle comes with a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution. Import the recordings again from one of them, in place of these files.",
+        "screen": true,
+        "text": "GazePlotter classifies eye movements itself from gaze samples with visual angle. These samples have none. Type the screen's size in pixels and millimetres and the viewing distance, and they have it. Exports that record it themselves: a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution.",
       }
     `)
   })
@@ -222,13 +224,13 @@ describe('the Classification page, state by state', () => {
     expect(word(study)).toBe('2 sources')
   })
 
-  it('without visual angle under a method: kept or left out, both pointing at the import records', () => {
+  it('without visual angle under a method: kept or left out, both pointing at the Screen page', () => {
     const study = studyOf(IVT, [{ software: 'Tobii Pro Lab', hz: 300, angle: false }, { software: null, hz: 300, angle: false }, { software: null, hz: 300, classified: true }])
     expect(lines(study)).toMatchInlineSnapshot(`
       [
         "Eye movements come from 2 sources, so participants across them do not compare.",
-        "1 recording has gaze samples without visual angle, so it keeps its file's eye movements. The import records name the missing columns. [Import records]",
-        "1 recording has gaze samples without visual angle and no fixations in its file, so it is left out. [Import records]",
+        "1 recording has gaze samples without visual angle, so it keeps its file's eye movements. Type the screen's size and the viewing distance to give it. [Set the screen and distance…]",
+        "1 recording has gaze samples without visual angle and no fixations in its file, so it is left out. [Set the screen and distance…]",
       ]
     `)
   })

@@ -21,10 +21,10 @@
   import { IntervalsDraft } from './intervalsDraft.svelte'
   import { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
   import { presenceCount, stimulusEvents, summarizeEventChannel, summarizeIntervalDraft, type EventChannelSummary } from './eventSummary'
-  import type { PairingErrorKind } from '$lib/data/events/intervals'
   import EventLanes from './events/EventLanes.svelte'
   import EventTiles, { type EventTile } from './events/EventTiles.svelte'
   import PersonRows, { type PersonNote, type PersonRow } from './events/PersonRows.svelte'
+  import PairFigure, { type PairExample, type PairFault } from './events/PairFigure.svelte'
   import Figure from './kit/Figure.svelte'
   import { timeLabel } from './kit/timeAxis'
   import type { EventLibraryUi, EventTask } from './colouredLibraryUi'
@@ -217,8 +217,6 @@
 
   // ── Pair start and end events: the new event, before anything is committed ──
 
-  const PAIRING_WORDS: Record<PairingErrorKind, string> = { 'unclosed-start': 'Start with no end', 'orphan-end': 'End with no start', 'double-start': 'Start again before its end' }
-
   /**
    * T1: what the new event would be. On one stimulus, its occurrences
    * person by person, every start or end that pairs with nothing in amber,
@@ -228,7 +226,9 @@
   function pairView(task: EventTask) {
     const meta = engine.metadata
     if (!study || !meta || task.kind !== 'intervals') return null
-    const pairs = task.draft.shown.flatMap(row => {
+    // Before a way to pair is picked, the pairs the names suggest stand in, so the first step can show how pairing works.
+    const offered = task.draft.method === null ? task.draft.found : task.draft.shown
+    const pairs = offered.flatMap(row => {
       const start = meta.channels.itemNamed(row.draft.startName)
       const end = meta.channels.itemNamed(row.draft.endName)
       return start === NONE && end === NONE ? [] : [{ row, start, end, name: row.draft.name || `${row.draft.startName} to ${row.draft.endName}` }]
@@ -255,17 +255,33 @@
       return {
         kind: 'tiles' as const,
         title: `${name} on each stimulus, as it would be made`,
-        lead: `Each ring fills with the people who would have it, out of those who recorded that stimulus. In amber: starts or ends left out. Pick one to see it person by person.${which}`,
+        lead: `Each ring: the people who would have it, out of those who recorded that stimulus. Pick one to see it person by person.${which}`,
         tiles,
       }
     }
 
     const d = focus.per[0]
-    const errorsOf = new Map<number, number[]>()
-    for (const e of d.errors) errorsOf.set(e.participant, [...(errorsOf.get(e.participant) ?? []), e.time])
-    const rows: PersonRow[] = d.summary.rows.map(r => ({ id: r.participant, name: nameOf(r.participant), recording: r.recording, spans: r.spans, warnings: Float64Array.from(errorsOf.get(r.participant) ?? []), count: r.spans.length / 2 }))
     const recorded = d.summary.rows.filter(r => r.recording !== null).length
     const had = d.summary.rows.filter(r => r.recording !== null && r.spans.length > 0).length
+    const wrong = new Set(d.errors.map(e => e.participant))
+    const rows: PersonRow[] = d.summary.rows.map(r => ({ id: r.participant, name: nameOf(r.participant), recording: r.recording, spans: r.spans, count: r.spans.length / 2 }))
+    // The example: the first person whose marks all pair, with their first new event.
+    const clean = d.summary.rows.find(r => r.spans.length > 0 && !wrong.has(r.participant))
+    const example: PairExample | null = clean ? { name: nameOf(clean.participant), recording: clean.recording, start: clean.spans[0], end: clean.spans[1] } : null
+    const faults: PairFault[] = d.summary.rows
+      .filter(r => wrong.has(r.participant))
+      .map(r => {
+        const stream = d.streams.get(r.participant)
+        return {
+          id: r.participant,
+          name: nameOf(r.participant),
+          recording: r.recording,
+          starts: stream?.starts ?? new Float64Array(0),
+          ends: stream?.ends ?? new Float64Array(0),
+          spans: r.spans,
+          errors: d.errors.filter(e => e.participant === r.participant).map(e => ({ time: e.time, kind: e.kind })),
+        }
+      })
     const none = d.summary.rows.filter(r => r.spans.length === 0)
     const neither = none.every(r => {
       const stream = d.streams.get(r.participant)
@@ -273,23 +289,46 @@
     })
     const noneNames = none.map(r => nameOf(r.participant))
     const notRecorded = study.order.length - d.summary.rows.length
-    const kinds = (Object.keys(PAIRING_WORDS) as PairingErrorKind[]).filter(kind => d.errors.some(e => e.kind === kind))
     const notes: PersonNote[] = [
-      ...kinds.map(kind => {
-        const of = d.errors.filter(e => e.kind === kind)
-        return { label: `${PAIRING_WORDS[kind]}: ${count(of.length)}, left out`, text: of.map(e => `${nameOf(e.participant)} at ${timeLabel(e.time)} s`).join(', '), warn: true }
-      }),
       { label: `No ${name}: ${count(none.length)}`, text: noneNames.length > 0 && neither ? `${andList(noneNames)} ${noneNames.length === 1 ? 'has' : 'have'} neither event` : noneNames.join(', ') },
       { label: `Did not record ${stimulusName}: ${count(notRecorded)}`, text: notRecorded > 0 ? 'The other participants' : '' },
     ]
+    // The figure follows the task's open step: how pairing works first, then what it makes, and on the errors step what it leaves out.
+    const step = task.place.open
+    const show: 'example' | 'rows' | 'faults' = step === 'errors' && faults.length > 0 ? 'faults' : (step === 'method' || step === null) && example ? 'example' : 'rows'
+    const words = {
+      example: {
+        title: `A start and its end become one ${name}`,
+        lead: `${example?.name ?? ''} on ${stimulusName}: each start pairs with the next end.`,
+        key: undefined,
+      },
+      rows: {
+        title: `${name} on ${stimulusName}, person by person`,
+        lead: `${plural(d.intervals, 'time', 'times')} for ${count(had)} of the ${peopleOf(recorded)} who recorded it, as it would be made.${which}`,
+        key: `Grey: how long each recording ran. Each bar: one ${name}, from a start to the next end.`,
+      },
+      faults: {
+        title: `${plural(faults.length, 'person needs', 'people need')} a look`,
+        lead: `What pairs with nothing is left out; the rest of their marks still pair.${which}`,
+        key: `Grey: how long each recording ran. Each bar: one ${name} made.`,
+      },
+    }[show]
     return {
       kind: 'rows' as const,
-      title: `${name} on ${stimulusName}, as it would be made`,
-      lead: `${plural(d.intervals, 'time', 'times')} for ${count(had)} of the ${peopleOf(recorded)} who recorded it. Each runs from a start to the next end.${which}`,
-      key: `Grey: how long each recording ran. Red: each ${name}, from its start to its end. Amber: a start or an end that pairs with nothing.`,
-      rows,
-      extent: d.summary.extent,
-      notes,
+      ...words,
+      figure: {
+        name,
+        startName: focus.pair.row.draft.startName,
+        endName: focus.pair.row.draft.endName,
+        startColor: focus.pair.start === NONE ? 'var(--c-darkgrey)' : colourOf(focus.pair.start),
+        endColor: focus.pair.end === NONE ? 'var(--c-darkgrey)' : colourOf(focus.pair.end),
+        example,
+        rows,
+        extent: d.summary.extent,
+        notes,
+        faults,
+        show,
+      },
     }
   }
 </script>
@@ -381,7 +420,7 @@
     {@render data(deleting)}
   {:else if pair?.kind === 'rows'}
     <Figure title={pair.title} lead={pair.lead} key={pair.key}>
-      <PersonRows rows={pair.rows} extent={pair.extent} countLabel="Times" notes={pair.notes} color="var(--c-events)" />
+      <PairFigure {...pair.figure} color="var(--c-events)" />
     </Figure>
   {:else if pair?.kind === 'tiles'}
     <Figure title={pair.title} lead={pair.lead}>

@@ -7,6 +7,7 @@ export const beGazeFormat = defineRowFormat({
   ids: ['begaze'],
   displayName: 'SMI BeGaze',
   software: 'SMI BeGaze',
+  frame: 'screen',
   brings: [],
   detect: probe =>
     probe.slice.includes('Event Start Trial Time [ms]') &&

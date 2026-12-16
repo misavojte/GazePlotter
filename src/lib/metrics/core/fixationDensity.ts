@@ -13,7 +13,7 @@ import { pictureRegion } from '$lib/data/media/table'
 import type { Rect } from '$lib/data/media/mediaAlignment'
 import { fillWindowFrame, segmentInRange, type WindowFrame } from './dsl'
 import { spansAt, type Ranges } from '$lib/data/engine/timeRange'
-import { percentileSorted } from './numeric'
+import { medianSorted, percentileSorted } from './numeric'
 
 /** The located fixations of some participants on one stimulus, each within their own time window. */
 export interface ScopedFixations {
@@ -503,8 +503,14 @@ export function fixationsWithin(
 
 /** Bound on the points a robust extent sorts: a deterministic stride sample beyond it. */
 const EXTENT_SAMPLE_CAP = 200_000
-/** Auto radius as a share of the longer side of the robust fixation extent. */
+/** Auto radius as a share of the longer side of the robust fixation extent, where the study's gaze has no visual angle. */
 const AUTO_RADIUS_SHARE = 0.05
+/**
+ * Auto radius in degrees of visual angle where the study's gaze has them:
+ * R = 3 sigma with sigma 1°, a common choice that covers foveal vision and
+ * typical tracker accuracy.
+ */
+export const AUTO_RADIUS_DEG = 3
 /** Robust extent bounds: 1st and 99th percentile per axis. */
 const ROBUST_QUANTILE = 0.01
 /** Without media the extent clamps outliers beyond this share of the robust
@@ -519,7 +525,7 @@ interface PointExtent {
 }
 
 /** Every participant's located fixations on `stimuli`, all times: one bbox + one robust extent. */
-function fixationExtent(cells: CellView, stimuli: number[]): PointExtent | null {
+function fixationExtent(cells: CellView, stimuli: number[], onScreens: boolean): PointExtent | null {
   const xs = cells.x
   const ys = cells.y
   if (!xs || !ys) return null
@@ -533,6 +539,7 @@ function fixationExtent(cells: CellView, stimuli: number[]): PointExtent | null 
   const eachPoint = (visit: (x: number, y: number) => void) => {
     for (const s of stimuli) {
       for (const p of cells.participantItems) {
+        if (onScreens && cells.frames[cells.recording(s, p)] === 'picture') continue
         const { startIndex, endIndex } = cells.fixationRange(s, p)
         for (let k = startIndex; k < endIndex; k++) {
           const i = fixIdx[k]
@@ -582,7 +589,7 @@ function fixationExtent(cells: CellView, stimuli: number[]): PointExtent | null 
 /** Per cell view extents: the rows under a cell view never change (a join builds a new one). */
 const extentCache = new WeakMap<
   CellView,
-  { dataset?: PointExtent | null; stimuli: Map<number, PointExtent | null> }
+  { dataset?: PointExtent | null; stimuli: Map<number, PointExtent | null>; degree?: number | null }
 >()
 
 function cacheOf(cells: CellView) {
@@ -595,7 +602,7 @@ function datasetExtent(cells: CellView): PointExtent | null {
   const cache = cacheOf(cells)
   if (cache.dataset === undefined) {
     const stimuli = Array.from({ length: cells.stimuliCount }, (_, s) => s).filter(s => cells.stimulusOf(s) === s)
-    cache.dataset = fixationExtent(cells, stimuli)
+    cache.dataset = fixationExtent(cells, stimuli, true)
   }
   return cache.dataset
 }
@@ -604,30 +611,99 @@ function stimulusExtent(cells: CellView, row: number): PointExtent | null {
   const cache = cacheOf(cells)
   const stimulusId = cells.stimulusOf(row)
   if (!cache.stimuli.has(stimulusId)) {
-    cache.stimuli.set(stimulusId, fixationExtent(cells, [stimulusId]))
+    cache.stimuli.set(stimulusId, fixationExtent(cells, [stimulusId], false))
   }
   return cache.stimuli.get(stimulusId) ?? null
 }
 
 /**
- * Auto kernel radius: a share of the robust extent of ALL fixations in the
- * dataset, so every stimulus and selection of one study gets the same kernel
- * (it describes the eye and tracker, not the picture). Falls back to the media
+ * The study's screen pixels per degree of visual angle at the screen's
+ * centre: the median over the recordings with fixations on a screen
+ * (`pxPerDegree`), so one kernel serves every stimulus and selection. Null
+ * when any of them has no visual angle, so a map never mixes two rules.
+ * Recordings whose gaze lies on a picture already are passed over.
+ */
+function studyPxPerDegree(cells: CellView): number | null {
+  const cache = cacheOf(cells)
+  if (cache.degree === undefined) {
+    const seen = new Set<number>()
+    const values: number[] = []
+    let missing = false
+    for (let s = 0; s < cells.stimuliCount && !missing; s++) {
+      if (cells.stimulusOf(s) !== s) continue
+      for (const p of cells.participantItems) {
+        const { startIndex, endIndex } = cells.fixationRange(s, p)
+        const r = cells.recording(s, p)
+        if (endIndex <= startIndex || r < 0 || seen.has(r) || cells.frames[r] === 'picture') continue
+        seen.add(r)
+        const degree = cells.pxPerDegree(r)
+        if (degree === null) {
+          missing = true
+          break
+        }
+        values.push(degree)
+      }
+    }
+    values.sort((a, b) => a - b)
+    cache.degree = missing || values.length === 0 ? null : medianSorted(values)
+  }
+  return cache.degree
+}
+
+/**
+ * Auto kernel radius, one for every stimulus and selection of a study (it
+ * describes the eye and tracker, not the picture): AUTO_RADIUS_DEG where the
+ * study's gaze has visual angle (`studyPxPerDegree`), else a share of the
+ * robust extent of all the study's fixations on a screen. Gaze an export mapped onto
+ * a picture counts in that picture's pixels, where no screen's degree holds:
+ * its stimulus takes the share of its own extent. Falls back to the media
  * size, then to 1, when the fixations have no extent.
  */
-export function autoRadius(cells: CellView, picture: Rect | null): number {
-  const robust = datasetExtent(cells)?.robust
+export function autoRadius(cells: CellView, stimulus: number, picture: Rect | null): number {
+  const mapped = cells.isMapped(cells.stimulusOf(stimulus))
+  const degree = mapped ? null : studyPxPerDegree(cells)
+  if (degree !== null) return AUTO_RADIUS_DEG * degree
+  const robust = (mapped ? stimulusExtent(cells, stimulus) : datasetExtent(cells))?.robust
   const side = robust ? Math.max(robust.width, robust.height) : 0
   if (side > 0) return side * AUTO_RADIUS_SHARE
   if (picture) return Math.max(picture.width, picture.height) * AUTO_RADIUS_SHARE
   return 1
 }
 
+/**
+ * A radius in degrees of visual angle on the screens of these participants'
+ * recordings of a stimulus, the least and the most; null where any of them
+ * has no visual angle or holds gaze mapped onto the picture.
+ */
+export function radiusDegrees(cells: CellView, stimulus: number, participants: readonly number[], radius: number): readonly [number, number] | null {
+  let least = Infinity
+  let most = -Infinity
+  for (const p of participants) {
+    const r = cells.recording(stimulus, p)
+    if (r < 0) continue
+    const degree = cells.pxPerDegree(r)
+    if (degree === null) return null
+    least = Math.min(least, radius / degree)
+    most = Math.max(most, radius / degree)
+  }
+  return most >= least ? [least, most] : null
+}
+
+/** The auto radius for a stimulus and the rule that gave it, for an export; null without spatial data. */
+export function autoRadiusText(engine: DataEngine, stimulusId: number): string | null {
+  const radius = autoRadiusFor(engine, stimulusId)
+  const cells = engine.cells
+  if (radius === null || !cells) return null
+  const degree = cells.isMapped(cells.stimulusOf(stimulusId)) ? null : studyPxPerDegree(cells)
+  const rule = degree === null ? `${AUTO_RADIUS_SHARE * 100} % of the fixations' extent` : `${AUTO_RADIUS_DEG}° at the study's median of ${degree.toFixed(2)} px per degree`
+  return `${Number(radius.toPrecision(7))} (${rule})`
+}
+
 /** The resolved auto radius for a stimulus, for the pane label; null without spatial data. */
 export function autoRadiusFor(engine: DataEngine, stimulusId: number): number | null {
   const cells = engine.cells
   if (!cells?.hasSpatialData) return null
-  return autoRadius(cells, pictureRegion(shownMedium(engine, stimulusId)))
+  return autoRadius(cells, stimulusId, pictureRegion(shownMedium(engine, stimulusId)))
 }
 
 /**

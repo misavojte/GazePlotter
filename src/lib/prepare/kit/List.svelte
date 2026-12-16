@@ -8,7 +8,7 @@
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { count, matches } from '$lib/data/library/format'
   import Screen from './Screen.svelte'
-  import ActionsMenu from './ActionsMenu.svelte'
+  import MenuButton from './MenuButton.svelte'
   import Rows from './Rows.svelte'
   import type { ListView } from './listView.svelte'
   import type { SavedSelections } from './savedSelections.svelte'
@@ -73,7 +73,8 @@
   let headOpen = $state(false)
 
   const shownRows = $derived(find ? rows.filter(r => matches(r.name, find)) : rows)
-  const allLabel = $derived(`All ${count(rows.length)} ${rows.length === 1 ? one : many}`)
+  // "All 1 type" reads wrong: one row is just named.
+  const allLabel = $derived(rows.length === 1 ? `1 ${one}` : `All ${count(rows.length)} ${many}`)
   const plotsWord = (n: number) => (n === 0 ? 'In no plot' : n === 1 ? 'In 1 plot' : `In ${count(n)} plots`)
 
   // ── The head: the saved selections ────────────────────────────────────────
@@ -123,7 +124,7 @@
 {/snippet}
 
 {#snippet end()}
-  <ActionsMenu items={menu} />
+  <MenuButton label="Actions" items={menu} />
 {/snippet}
 
 <Screen current={allLabel} {head} {end} {foot}>

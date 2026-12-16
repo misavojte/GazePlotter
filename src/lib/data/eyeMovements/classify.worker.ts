@@ -34,7 +34,7 @@ export async function handleClassifyRequest(request: ClassifyRequest, post: (rep
   const progress = (done: number) => post({ type: 'progress', generation, done }, [])
   try {
     if (request.type === 'run') {
-      const results = await classifyAll(request.records, request.setting, progress, buffers)
+      const results = await classifyAll(request.sources, request.setting, progress, buffers)
       post({ type: 'done', generation, results }, resultBuffers(results))
     } else {
       const compared = await compareAll(request.trials, request.compared, progress, buffers)

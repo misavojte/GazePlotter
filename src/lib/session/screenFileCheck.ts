@@ -146,7 +146,7 @@ export function whyText(meta: EngineMetadata, look: NeedsLook): string {
 export function sharedGoes(meta: EngineMetadata, stimulus: number): string | null {
   const shared = meta.media.mediumAt(stimulus, SHARED)
   if (shared === NONE) return null
-  const kind = meta.media.shown(shared, NONE)?.kind ?? null
+  const kind = meta.media.shown(shared, NONE, null)?.kind ?? null
   const [from, to] = mediumRange(meta.aois.tracks, shared)
   const copied = to > from ? `${kind ? 'Its' : 'The'} outlines are copied to each participant, not checked.` : ''
   return [kind ? `The ${mediaWord([kind])} for everyone is removed.` : '', copied].filter(t => t !== '').join(' ') || null

@@ -3,7 +3,7 @@ import type { WorkspaceLayoutItem } from '$lib/data/types'
 import type { FileMetadataType, ParseSettings } from '../types'
 import type { ReadMediaFile } from '$lib/data/media/mediaChange'
 import type { AoiFileRead } from '$lib/data/aois/aoiFiles'
-import type { Rect } from '$lib/data/media/mediaAlignment'
+import type { Placement } from '$lib/data/media/placement'
 
 /**
  * A screen's picture or video as a format read it: the file by its path in
@@ -26,8 +26,8 @@ export interface ScreenRead {
   participant: string | null
   file: ScreenFileRead | null
   aois: AoiFileRead | null
-  /** Where the picture or video sat on the screen, gaze coordinates, for everyone's screen; null where its own pixels are the gaze coordinates or the format does not say. */
-  region: Rect | null
+  /** How the experiment placed the picture or video for everyone on the screen; null where the format does not say. */
+  placement: Placement | null
 }
 
 /**

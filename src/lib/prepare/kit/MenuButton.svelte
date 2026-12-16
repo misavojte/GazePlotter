@@ -3,22 +3,23 @@
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
 
   /**
-   * Actions, the list's one menu (slice 3b): a labelled button in the list
-   * header, never a bare ⋯, holding what works on the whole list (Join
-   * several…, Rename several…, Sort A to Z, Sort Z to A, and a library's
-   * own). One item's actions are on its page.
+   * A labelled button that opens a menu, never a bare ⋯: the list header's
+   * Actions (what works on the whole list: Join several…, Rename several…,
+   * the sorts and a library's own; one item's actions are on its page), and
+   * the one choice a line above the tiles asks for.
    */
   interface Props {
+    label: string
     items: MenuItem[]
   }
 
-  const { items }: Props = $props()
+  const { label, items }: Props = $props()
   const menuAction = useContextMenuAction()
   let open = $state(false)
 </script>
 
 <span class="actions" use:menuAction={{ items, position: 'bottom', horizontalAlign: 'end', onOpen: () => (open = true), onClose: () => (open = false) }}>
-  <button type="button" class="button" class:open aria-haspopup="menu">Actions<ChevronDown size={14} aria-hidden="true" /></button>
+  <button type="button" class="button" class:open aria-haspopup="menu">{label}<ChevronDown size={14} aria-hidden="true" /></button>
 </span>
 
 <style>

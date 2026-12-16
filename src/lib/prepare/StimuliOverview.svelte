@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  import type { MenuItem } from '$lib/context-menu'
+
+  /** The line above the tiles: what is not known of some pictures' placement, with the menu that answers it, or the way to the Screen page. */
+  export type Placing = { text: string; items: MenuItem[] } | { text: string; onscreen: () => void }
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
@@ -7,6 +14,8 @@
   import ScreenThumb from './ScreenThumb.svelte'
   import StimulusTile from './StimulusTile.svelte'
   import StimulusTiles from './StimulusTiles.svelte'
+  import MenuButton from './kit/MenuButton.svelte'
+  import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
   import { allowFileDrag, carriesFiles } from '$lib/workspace/fileDrop.svelte'
 
   /**
@@ -20,10 +29,13 @@
    * its tile and the other way round (`lit`, `onhover`). A tile opens its
    * stimulus. Pictures, videos and AOI files dropped here are added
    * (`ondropfiles`): on a tile, all for its stimulus; elsewhere, each where
-   * its name says.
+   * its name says. While it matters how the experiment showed some pictures
+   * and nobody has said, one line above the tiles asks, and its menu answers
+   * for all of them (`placing`).
    */
   interface Props {
     stimuli: readonly { id: number; name: string }[]
+    placing: Placing | null
     lit: number | null
     onhover: (id: number | null) => void
     onopen: (id: number) => void
@@ -31,7 +43,7 @@
     ondropfiles: (files: File[], stimulus: number | null) => void
   }
 
-  let { stimuli, lit, onhover, onopen, ondropfiles }: Props = $props()
+  let { stimuli, placing, lit, onhover, onopen, ondropfiles }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   /** The people ring: its radius and stroke, in px. */
@@ -63,9 +75,22 @@
 >
   <Figure
     title="What people saw"
-    lead="Each picture sits where people saw it, in a frame for the screen when the recordings give its size. A dot is a fixation; orange ones fell off the picture and count as Outside the stimulus."
+    lead="The frame is the screen, when its size is known. A dot is a fixation; orange ones fell off the picture and count as Outside the stimulus."
     key="Each ring fills with the people who saw that stimulus, out of all {count(roster)}. People saw some stimuli longer than others, and longer viewing means more fixations."
   >
+    {#if placing}
+      <div class="placing">
+        <svg class="mark" width="10" height="20" viewBox="0 0 10 20" aria-hidden="true"><circle cx="5" cy="10" r="3.6" /></svg>
+        <p>{placing.text}</p>
+        <div class="way">
+          {#if 'items' in placing}
+            <MenuButton label="Choose" items={placing.items} />
+          {:else}
+            <span class="link"><PaneEditLink flush onclick={placing.onscreen}>Set the screen…</PaneEditLink></span>
+          {/if}
+        </div>
+      </div>
+    {/if}
     <StimulusTiles>
       {#each tiles as tile (tile.id)}
         {@const screen = tile.screen}
@@ -75,7 +100,7 @@
             label={tile.label}
             note={tile.note}
             dark={screen === null}
-            chip={tile.chip}
+            marks={tile.marks}
             lit={lit === tile.id}
             onclick={() => onopen(tile.id)}
             onhover={on => onhover(on ? tile.id : null)}
@@ -116,6 +141,53 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+  }
+
+  .placing {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 24px;
+    padding: 12px 12px 12px 14px;
+    border-radius: var(--rounded-md);
+    background: var(--c-white);
+  }
+  .placing p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 5px 0;
+    font-size: var(--text-md);
+    line-height: 20px;
+  }
+  .way {
+    flex: none;
+  }
+  .link {
+    display: block;
+    padding: 5px 0;
+  }
+  /* A phone: the action under the text, not beside a narrow column of it. */
+  @container library (max-width: 480px) {
+    .placing {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .placing p {
+      flex-basis: calc(100% - 24px);
+    }
+    .way {
+      margin-left: 20px;
+    }
+  }
+  .mark {
+    flex: none;
+    margin-top: 5px;
+  }
+  .mark circle {
+    fill: none;
+    stroke: var(--c-warning);
+    stroke-width: 2;
   }
 
   /* A tile's stimulus for a drop, out of the grid's way. */

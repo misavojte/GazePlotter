@@ -4,7 +4,7 @@
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import { responsive } from '$lib/workspace/responsive.svelte'
   import { portal } from '$lib/shared/placement'
-  import { fadeThroughIn, fadeThroughOut } from '$lib/shared/motion'
+  import { drill } from '$lib/shared/motion'
   import { getLibraryHost } from './host'
 
   /**
@@ -12,8 +12,8 @@
    * side is what it is (the page's first line, then the list, an item's page
    * or a task, one at a time) and sits in the workspace's panel. The data
    * side is how it looks in the data (the picture, the recordings, the
-   * occurrences) and goes to the grey surface over the board, coming in by a
-   * fade through as the panel's view drills in.
+   * occurrences) and goes to the grey surface over the board, drilling in
+   * with the panel's view (`drill`).
    * A phone, one side at a time: the list first, the data one tap away
    * ("Show recordings"), and back the same way.
    */
@@ -26,16 +26,17 @@
     dataName: string
     list: Snippet
     pane: Snippet
+    /** On a phone, whether the data side is in front. */
+    showData: boolean
   }
 
-  let { label, paneLabel, dataName, list, pane }: Props = $props()
+  let { label, paneLabel, dataName, list, pane, showData = $bindable() }: Props = $props()
 
   const host = getLibraryHost()
-  let showData = $state(false)
 </script>
 
 {#if responsive.isMobile}
-  <section class="side" aria-label={label} hidden={showData}>
+  <section class="side phone" aria-label={label} hidden={showData}>
     <div class="list">{@render list()}</div>
     <button type="button" class="switch" onclick={() => (showData = true)}><span class="text">Show {dataName}</span><ChevronRight size={14} aria-hidden="true" /></button>
   </section>
@@ -54,8 +55,7 @@
       aria-label={paneLabel}
       hidden={host.covered}
       use:portal={host.stage}
-      in:fadeThroughIn|global
-      out:fadeThroughOut|global
+      in:drill|global={{ way: 'forward' }}
     >
       {@render pane()}
     </section>
@@ -94,6 +94,11 @@
     position: absolute;
     inset: 0;
     pointer-events: auto;
+  }
+  /* The width the narrow rules (@container library) read: the data side's, and on a phone, where it fills the screen, the list side's too. */
+  .data,
+  .phone {
+    container: library / inline-size;
   }
   [hidden] {
     display: none;

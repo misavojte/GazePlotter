@@ -168,7 +168,7 @@ export class HitIndex {
   /**
    * Reads what each item cell's medium is now (the cells read their media
    * anew before this, `CellView.fillMedia`), and the media each item reads.
-   * `keyed` shares one key between the cells of one (medium, mapping).
+   * `keyed` shares one key between the cells of one (medium, mapping, screen size).
    */
   private readMedia(keyed: Map<string, { shown: ShownMedium | null; key: Float64Array | null }>): void {
     const { cells } = this
@@ -182,10 +182,11 @@ export class HitIndex {
       for (const p of cells.participantItems) {
         const m = cells.medium[s * P + p]
         const g = cells.mapping[s * P + p]
-        const pair = `${m} ${g}`
+        const screen = cells.screenOf(s, p)
+        const pair = `${m} ${g} ${screen ? `${screen.width}x${screen.height}` : ''}`
         let read = keyed.get(pair)
         if (!read) {
-          const shown = this.media.shown(m, g)
+          const shown = this.media.shown(m, g, screen)
           read = { shown, key: this.keyOf(shown) }
           keyed.set(pair, read)
         }

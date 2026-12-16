@@ -100,8 +100,10 @@
     padding-bottom: 4px;
     font-size: var(--text-md);
   }
+  /* On the area's base line, as each lane's name sits on its bars' (the area keeps 10 px under it). */
   .step-name {
     padding-bottom: 4px;
+    margin-bottom: 10px;
     font-size: var(--text-md);
     color: var(--c-darkgrey);
   }

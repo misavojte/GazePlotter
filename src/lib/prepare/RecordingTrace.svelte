@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { ClassifyBuffers, recordingRefusal, refusalText, runClassifier, traceClassifier } from '$lib/data/eyeMovements/methods'
   import { gazeInput } from '$lib/data/eyeMovements/gaze'
   import type { Classifier } from '$lib/data/eyeMovements/setting'
@@ -49,9 +50,14 @@
   const current = $derived(view.study.setting ? $state.snapshot(view.study.setting) : null)
   /** The method whose signal is drawn. */
   const setting = $derived<Classifier>(compared ? $state.snapshot(compared) : (current ?? presetSetting('ivt', 'fixation')))
-  const refused = $derived(record ? recordingRefusal(setting, record) : null)
+  /** The samples with the geometry their angles use: the tracker's, else what was typed on the screen. */
+  const gaze = $derived.by(() => {
+    void engine.mediaVersion
+    return record ? (untrack(() => engine.gazeSources).find(g => g.record === record) ?? null) : null
+  })
+  const refused = $derived(gaze ? recordingRefusal(setting, gaze) : null)
   const problem = $derived.by(() => {
-    if (!record || refused?.lacking === 'gazeSamples') return 'This recording has no gaze samples.'
+    if (!gaze || refused?.lacking === 'gazeSamples') return 'This recording has no gaze samples.'
     if (refused?.lacking === 'visualAngle') return 'The gaze samples of this recording have no visual angle.'
     return refused?.refusal ? refusalText(refused.refusal) : null
   })
@@ -73,8 +79,8 @@
 
   /** The trace, copied out of the reused buffers, and the compared method's fixations while comparing with one. */
   const loaded = $derived(
-    record && !problem
-      ? gazeInput(record).then(input => {
+    gaze && !problem
+      ? gazeInput(gaze).then(input => {
           const t = traceClassifier(setting, input, buffers)
           const signal = Float64Array.from(t.signal)
           // A linear signal's axis reaches its highest value and the cutoff, to the next half.

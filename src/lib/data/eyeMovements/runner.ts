@@ -1,4 +1,5 @@
-import type { SampleRecord, Section } from '$lib/data/evidence/types'
+import type { Section } from '$lib/data/evidence/types'
+import type { GazeSource } from '$lib/data/media/screens'
 import { sectionCounts, type FixationSpans, type LostSamples } from './compare'
 import { eyeValid, gazeInput, type GazeInput, type MovementResult } from './gaze'
 import { ClassifyBuffers, runClassifier } from './methods'
@@ -11,8 +12,8 @@ import type { Classifier } from './setting'
  */
 export interface CompareTrial {
   sections: Section[]
-  /** The samples: classified when `classify`, read for the sample table when `table`. */
-  record: SampleRecord | null
+  /** The samples with their geometry: classified when `classify`, read for the sample table when `table`. */
+  source: GazeSource | null
   /** The fixations the study reads, or null where it has none. */
   current: FixationSpans | null
   /** The compared side's fixations when they are not classified here; null when classified or absent. */
@@ -37,12 +38,12 @@ export interface CompareResult {
  */
 export interface ClassifyRunner {
   /**
-   * Classifies each record with the setting's method (each one it accepts:
+   * Classifies each source with the setting's method (each one it accepts:
    * the caller checks `classifiable`) and resolves with their results in
    * order. `progress` hears how many are done. A run started while another
    * is going stops that one, which rejects.
    */
-  run(records: readonly SampleRecord[], setting: Classifier, progress: (done: number) => void): Promise<MovementResult[]>
+  run(sources: readonly GazeSource[], setting: Classifier, progress: (done: number) => void): Promise<MovementResult[]>
   /**
    * Counts each trial's sections for a comparison, classifying with
    * `compared` the trials that ask it. Runs beside `run`, never stopping it;
@@ -57,16 +58,16 @@ const rowsOf = ({ intervals, fixations: f }: MovementResult): MovementResult => 
   fixations: { count: f.count, startUs: f.startUs, endUs: f.endUs, x: f.x, y: f.y },
 })
 
-/** The setting's method over the records on the calling thread, one at a time. */
+/** The setting's method over the sources on the calling thread, one at a time. */
 export async function classifyAll(
-  records: readonly SampleRecord[],
+  sources: readonly GazeSource[],
   setting: Classifier,
   progress: (done: number) => void,
   buffers = new ClassifyBuffers()
 ): Promise<MovementResult[]> {
   const out: MovementResult[] = []
-  for (const record of records) {
-    out.push(rowsOf(runClassifier(setting, await gazeInput(record), buffers)))
+  for (const source of sources) {
+    out.push(rowsOf(runClassifier(setting, await gazeInput(source), buffers)))
     progress(out.length)
   }
   return out
@@ -90,7 +91,7 @@ export async function compareAll(
   const counts: Float64Array[] = []
   const results: (MovementResult | null)[] = []
   for (const trial of trials) {
-    const input = trial.record && (trial.classify || trial.table) ? await gazeInput(trial.record) : null
+    const input = trial.source && (trial.classify || trial.table) ? await gazeInput(trial.source) : null
     const result = input && trial.classify && compared ? rowsOf(runClassifier(compared, input, buffers)) : null
     const side = result ? result.fixations : trial.given
     counts.push(sectionCounts(trial.sections, trial.current, side, input && trial.table ? lostSamples(input) : null))
@@ -102,13 +103,13 @@ export async function compareAll(
 
 /** A classification on the calling thread. */
 export const inlineClassify: ClassifyRunner = {
-  run: (records, setting, progress) => classifyAll(records, setting, progress),
+  run: (sources, setting, progress) => classifyAll(sources, setting, progress),
   compare: (trials, compared, progress) => compareAll(trials, compared, progress),
 }
 
 /** A request to the classification worker. Sample records carry their Blobs: a clone shares the bytes. */
 export type ClassifyRequest =
-  | { type: 'run'; generation: number; records: SampleRecord[]; setting: Classifier }
+  | { type: 'run'; generation: number; sources: GazeSource[]; setting: Classifier }
   | { type: 'compare'; generation: number; trials: CompareTrial[]; compared: Classifier | null }
 
 /** A reply of the classification worker: a count done, the results (their buffers transferred), or why it stopped. */
@@ -198,8 +199,8 @@ export class WorkerClassify implements ClassifyRunner {
     this.comparison = new Lane(start)
   }
 
-  async run(records: readonly SampleRecord[], setting: Classifier, progress: (done: number) => void): Promise<MovementResult[]> {
-    const reply = await this.setting.send(generation => ({ type: 'run', generation, records: [...records], setting }), progress)
+  async run(sources: readonly GazeSource[], setting: Classifier, progress: (done: number) => void): Promise<MovementResult[]> {
+    const reply = await this.setting.send(generation => ({ type: 'run', generation, sources: [...sources], setting }), progress)
     if (reply.type !== 'done') throw new Error('The classification worker answered another request.')
     return reply.results
   }

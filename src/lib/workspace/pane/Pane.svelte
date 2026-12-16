@@ -15,9 +15,7 @@
   import PaneTitle from './PaneTitle.svelte'
   import PaneFoot from './PaneFoot.svelte'
   import WorkspaceControls from '../controls/WorkspaceControls.svelte'
-  import { fly } from 'svelte/transition'
-  import { cubicOut } from 'svelte/easing'
-  import { prefersReducedMotion } from 'svelte/motion'
+  import { drill } from '$lib/shared/motion'
   import { PLOT_GLYPHS } from '$lib/plots/glyphs'
   import Download from 'lucide-svelte/icons/download'
   import { exportFiguresModal } from '$lib/modals/definitions'
@@ -114,10 +112,7 @@
       : (getPlotSubtitle(paneItem, engine) ?? []).map(part => part.value).join(', ')
   )
   const plotGlyph = $derived(paneItem && !isBulk ? (PLOT_GLYPHS as Record<string, string | undefined>)[paneItem.type] : undefined)
-  // Going in slides from the right, coming back from the left: the panel
-  // drills, and the motion says which way. A short, quiet slide (the owner
-  // preferred it over the M3 shared axis for the panel, 2026-12-13).
-  const DRILL = $derived({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut })
+  // Going in drills from the right, coming back from the left (`drill`, shared with Prepare's views).
   const toggle = () => (grid.inspectorShown = rail)
   const toggleLabel = $derived(rail ? 'Expand the panel' : 'Collapse the panel')
   // A tooltip in the panel stands just outside it, level with its control:
@@ -207,7 +202,7 @@
         <PaneBack label="Back to the study" onclick={close}>{@render lead?.(true)}</PaneBack>
         <!-- Keyed: a single/bulk switch remounts the view, resetting its scroll. -->
         {#key isBulk}
-          <div class="view" in:fly|global={{ x: 16, ...DRILL }}>
+          <div class="view" in:drill|global={{ way: 'forward' }}>
             <PaneTitle title={isBulk ? bulkTitle : title}>
               {#snippet glyph()}
                 {#if plotGlyph}<span class="picture" aria-hidden="true">{@html plotGlyph}</span>{:else}<Layers size={16} strokeWidth={1.75} aria-hidden="true" />{/if}
@@ -258,13 +253,13 @@
             </svg>
           </button>
         </div>
-        <div class="view" in:fly|global={{ x: -16, ...DRILL }}>
+        <div class="view" in:drill|global={{ way: 'back' }}>
           <div class="body"><StudyPane {actions} {camera} {rail} /></div>
         </div>
       {/if}
       </div>
       {#if library}
-        <div class="library" in:fly|global={{ x: 16, ...DRILL }}>{@render libraries()}</div>
+        <div class="library" in:drill|global={{ way: 'forward' }}>{@render libraries()}</div>
       {/if}
       </div>
       <!-- One sequence at both widths: left to right, or top to bottom in
@@ -339,7 +334,7 @@
     display: flex;
     flex-direction: column;
     /* Coming back from a library, as from a plot: the view returns from the
-       left (DRILL's slide, 200 ms, cubic out). */
+       left (as `drill`: 200 ms, cubic out). */
     transition:
       opacity 200ms cubic-bezier(0.33, 1, 0.68, 1),
       transform 200ms cubic-bezier(0.33, 1, 0.68, 1);

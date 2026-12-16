@@ -5,6 +5,7 @@ import { MediaTable } from '$lib/data/media/table'
 import type { DataType, DatasetExclusionIssue } from '$lib/data/types'
 import { DEFAULT_NO_AOI_TREATMENT } from '$lib/data/types'
 import type { SegmentRow } from '../types'
+import type { GazeFrame } from '$lib/data/evidence/types'
 import type { PackedSamples } from '$lib/data/evidence/samples'
 import { EventCellsBuilder, EventStore, coversOf, type EventCells } from '$lib/data/events/store'
 import { NO_RECIPES, draftNameErrors, planIntervals, proposePairsBySuffix, withRecipes, type IntervalDraft, type SuffixPair } from '$lib/data/events/intervals'
@@ -74,10 +75,12 @@ export interface DatasetSink {
    * Opens a recording on the device clock (sources with one clock for a whole
    * recording) that starts at `originUs` µs, and returns its handle. A
    * participant's second recording is a row named alike, settled by the twin
-   * rule. COLD PATH. Sources with no shared clock write cells through
-   * `addSegmentBytes`.
+   * rule. `frame`: where its gaze coordinates live (`GazeFrame`: the
+   * screen's pixels, or an export's mapping onto its stimulus's picture).
+   * COLD PATH.
+   * Sources with no shared clock write cells through `addSegmentBytes`.
    */
-  beginRecording(participant: string, name: string, originUs: number): number
+  beginRecording(participant: string, name: string, originUs: number, frame: GazeFrame): number
   /** Where a recording shows `stimulus`: [startUs, endUs) on its clock. A stimulus shown again is a row of its own. COLD PATH. */
   addSection(recording: number, stimulus: string, startUs: number, endUs: number): void
   /**

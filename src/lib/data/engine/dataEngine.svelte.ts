@@ -21,7 +21,7 @@ import type { RecordingComparison } from '../eyeMovements/compare'
 import { compareTrials } from '../eyeMovements/provenance'
 import { derivedRecordings, derivedRows, movementRows, replaceDerivedRows, withoutDerivedRows, type MovementRows } from '../evidence/derivedRows'
 import { readRows } from '../evidence/store'
-import { sampleBits } from '../evidence/samples'
+import { gazeSources, geometryKey, hasVisualAngle, sourceBits, type GazeSource } from '../media/screens'
 import { CAPABILITIES, bitOf, meets, type CapabilitiesDocument, type CapabilityCount } from '../capabilities'
 import { remedyOf } from '../ingest/formats/registry'
 
@@ -29,6 +29,7 @@ const EYE_MOVEMENTS = bitOf('eyeMovements')
 const GAZE_POSITIONS = bitOf('gazePositions')
 const EVENTS = bitOf('events')
 const STIMULUS_SIZE = bitOf('stimulusSize')
+const VISUAL_ANGLE = bitOf('visualAngle')
 
 /** Where the engine counts hits, and who hears of a recount that lands after its command. */
 export interface EngineHits {
@@ -65,6 +66,8 @@ export class DataEngine {
   private _evidence: Evidence | null = null
   /** The evidence per (stimulus, participant) cell, times in ms. Derived. */
   private _cells: CellView | null = null
+  /** Each sample record with the geometry its angles use, from the cells' screens. Derived with them. */
+  private _sources: GazeSource[] = []
   /** Hit index blocks per cell and remaps per stimulus. Derived. */
   private _hits: HitIndex | null = null
   private readonly hitCompute: EngineHits
@@ -192,6 +195,7 @@ export class DataEngine {
     const evidence = this._evidence
     if (!meta || !evidence) return
     this._cells = new CellView(evidence, meta.stimuli, meta.participants, meta.media)
+    this._sources = gazeSources(evidence, this._cells.screens)
     this.mediaVersion++
     const hits: HitIndex = new HitIndex(this._cells, evidence, meta.aois, meta.media, this.hitCompute.runner, epoch => {
       // A recount of an index a reload replaced lands nowhere.
@@ -209,8 +213,11 @@ export class DataEngine {
    * `eyeMovements`: the rows the cells read (GazePlotter's classified rows
    * included) are not empty. `gazePositions`: one of those rows has a
    * finite point (a row that lost tracking holds NaN). `gazeSamples`: the
-   * recording has a sample record; `visualAngle`: that record has a display
-   * plane and eye origins (`hasGeometry`). `events`: see {@link deriveEventBits}.
+   * recording has a sample record; `visualAngle`: its screen's size in px
+   * and mm and the viewing distance are known, from the tracker or typed
+   * (`media/screens.ts`), for gaze samples and for gaze positions imported
+   * without them alike; never for gaze an export mapped onto a picture.
+   * `events`: see {@link deriveEventBits}.
    */
   private deriveRecordingBits(evidence: Evidence) {
     const R = evidence.recordings.length
@@ -229,10 +236,12 @@ export class DataEngine {
           break
         }
       }
+      const screen = this._cells?.screens[r]
+      if ((b & GAZE_POSITIONS) !== 0 && screen && evidence.recordings[r].frame !== 'picture' && hasVisualAngle(screen)) b |= VISUAL_ANGLE
       bits[r] = b
     }
-    for (const record of evidence.samples) {
-      if (record.recording < R) bits[record.recording] |= sampleBits(record)
+    for (const source of this._sources) {
+      if (source.record.recording < R) bits[source.record.recording] |= sourceBits(source)
     }
     this.recordingBits = bits
     this.deriveEventBits()
@@ -374,7 +383,7 @@ export class DataEngine {
     const loads = this.loads
     // Plain copies: a worker message cannot clone a reactive proxy.
     const setting = compared ? { ...$state.snapshot(compared), version: CLASSIFIERS[compared.method].version } : null
-    const trials = compareTrials(evidence, this.metadata?.classification ?? null, setting, this.held)
+    const trials = compareTrials(evidence, this._sources, this.metadata?.classification ?? null, setting, this.held)
     const { counts, results } = await this.classifyCompute.runner.compare(trials, setting, done => progress(done, trials.length))
     if (loads !== this.loads) return null
     if (setting && results.some(result => result !== null)) {
@@ -415,7 +424,7 @@ export class DataEngine {
     const has = derivedRecordings(evidence)
     const records = classifiable(
       setting,
-      evidence.samples.filter(record => !has[record.recording])
+      this._sources.filter(source => !has[source.record.recording])
     )
     if (records.length === 0) {
       this.classifyProgress = null
@@ -433,7 +442,7 @@ export class DataEngine {
       .then(results => {
         const evidence = this._evidence
         if (!current() || !evidence || !this.derivedKinds) return
-        const rows = new Map(records.map((record, i) => [record.recording, movementRows(results[i], evidence.recordings[record.recording].sections)]))
+        const rows = new Map(records.map(({ record }, i) => [record.recording, movementRows(results[i], evidence.recordings[record.recording].sections)]))
         this._evidence = replaceDerivedRows(evidence, rows, this.derivedKinds, derivedSetName(setting))
         this.classifyProgress = null
         this.installEvidence()
@@ -491,6 +500,7 @@ export class DataEngine {
    * the bytes a file row brings (a removed file's go). The cells read their
    * media anew in place, and the hit index recounts what the change moved:
    * outlines sit in a medium's pixels and time, Outside needs its extent.
+   * A screen row builds the cells, hits and capabilities anew, as a load.
    */
   applyMedia(patch: MediaPatch) {
     const meta = this.metadata
@@ -500,9 +510,35 @@ export class DataEngine {
       if (!row) this.files.remove(id)
       else if (blob) this.files.setBlob(id, blob)
     }
+    // A screen moves gaze points, places pictures anew and decides visual angle: everything derived is built again.
+    if (patch.screens && patch.screens.length > 0) return this.applyScreens()
     this._cells?.fillMedia(meta.media)
     this.mediaVersion++
     this.refreshHits()
+  }
+
+  /**
+   * After a typed screen changed: everything derived is built again, and
+   * the recordings whose angles it changed (a size, a distance) lose the
+   * rows GazePlotter classified on the old geometry and are classified
+   * again; rows held for another setting go too, as they were made on it.
+   */
+  private applyScreens() {
+    const evidence = this._evidence
+    const before = new Map(this._sources.map(source => [source.record.recording, geometryKey(source.geometry)]))
+    this.installEvidence()
+    if (!evidence) return
+    const changed = this._sources.filter(source => before.get(source.record.recording) !== geometryKey(source.geometry)).map(source => source.record.recording)
+    if (changed.length === 0) return
+    this.held = null
+    const has = derivedRecordings(evidence)
+    const drop = new Map(changed.filter(r => has[r]).map(r => [r, null]))
+    this.classifyGeneration++
+    if (drop.size > 0) {
+      this._evidence = replaceDerivedRows(evidence, drop, new Uint32Array(0), '')
+      this.installEvidence()
+    }
+    this.classifyMissing()
   }
 
   /**
@@ -708,6 +744,11 @@ export class DataEngine {
   /** The evidence per cell (times in ms, fixation index). Null before a dataset is loaded. */
   get cells(): CellView | null {
     return this._cells
+  }
+
+  /** Each sample record with the geometry its angles use (`media/screens.ts`), in the evidence's order. */
+  get gazeSources(): readonly GazeSource[] {
+    return this._sources
   }
 
   /** The hit index: blocks per cell, remaps per stimulus. Null before a dataset is loaded. */

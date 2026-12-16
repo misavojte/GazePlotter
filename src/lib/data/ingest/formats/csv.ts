@@ -14,6 +14,7 @@ export const csvFormat = defineRowFormat({
   ids: ['csv'],
   displayName: 'CSV (time series)',
   software: null,
+  frame: 'unknown',
   brings: [],
   detect: probe => {
     const headerColumns = probe.headerRow.split(',')

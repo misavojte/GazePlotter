@@ -6,6 +6,7 @@
   import { count } from '$lib/data/library/format'
   import { eyeMovementTotalsFor, gapSpans, gapSpansOver, lengthsOf, percentText, segmentSpans, segmentSpansOver, shareOf, typeShare } from '$lib/data/library/eyeMovementSummary'
   import { formatDuration } from '$lib/shared/format'
+  import { timeLabel } from './kit/timeAxis'
   import { useTooltipAction } from '$lib/tooltip'
   import PaneTable, { type PaneTableRow } from '$lib/workspace/pane/PaneTable.svelte'
   import Figure from './kit/Figure.svelte'
@@ -160,7 +161,8 @@
       }
       blocks.sort((x, y) => y[1] - y[0] - (x[1] - x[0]))
       for (const [a, b] of blocks) {
-        const length = formatDuration(b - a)
+        // Short, as the time axis writes it: "100 ms", "1.7 s".
+        const length = b - a < 1000 ? `${Math.round(b - a)} ms` : `${timeLabel(b - a)} s`
         const half = ((name.length + length.length + 1) * TAG_CHAR_PX) / 2
         const tick = (((a + b) / 2) / extent) * width
         const at = Math.max(half, Math.min(width - half, tick))

@@ -1,8 +1,10 @@
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
 import { cellRecordingTable, readRows, US_PER_MS } from '$lib/data/evidence/store'
-import type { Evidence } from '$lib/data/evidence/types'
+import type { Evidence, GazeFrame } from '$lib/data/evidence/types'
 import { NONE, type PartTable } from '$lib/data/parts/table'
-import { SHARED, type MediaTable } from '$lib/data/media/table'
+import { SHARED, type MediaTable, type ShownMedium } from '$lib/data/media/table'
+import { isOwnFrame, pxPerDegree, screenPx, screensOf, toOwnFrame, unitsLike, type RecordingScreen, type Unframed } from '$lib/data/media/screens'
+import type { ScreenPx } from '$lib/data/media/placement'
 
 /**
  * The evidence as plots and metrics read it: per (stimulus, participant)
@@ -16,8 +18,12 @@ import { SHARED, type MediaTable } from '$lib/data/media/table'
  * never in undo.
  *
  * Rows are the evidence's own rows: `category`, `x` and `y` are its
- * columns, unshared copies are never made. Only the times are converted, to
- * the cell's clock. Each recording is first narrowed to the run of one unit
+ * columns. Only the times are converted, to the cell's clock, and the gaze
+ * points of a recording whose coordinates start elsewhere than the top left
+ * or count a share of the screen (as typed on its screen): those are moved
+ * into GazePlotter's frame, in copies of `x` and `y` made only then. Each
+ * recording's screen is resolved once here (`screens.ts`); a change to a
+ * screen row builds the view anew. Each recording is first narrowed to the run of one unit
  * set (`readRows`: GazePlotter's derived rows where present, else the
  * import's), so within a cell rows are in time order and each row lies in
  * one cell.
@@ -61,6 +67,12 @@ export class CellView {
   readonly medium: Uint32Array
   /** Per cell, the mapping that places its medium, NONE for the medium's own pixels; found by the same rule. */
   readonly mapping: Uint32Array
+  /** Per recording, its screen: what the tracker recorded, else what was typed. */
+  readonly screens: readonly RecordingScreen[]
+  /** Per recording, where its gaze coordinates live (`GazeFrame`): `picture`, an export mapped it onto its stimulus's picture, on no screen. */
+  readonly frames: readonly GazeFrame[]
+  /** Recordings whose gaze is not in GazePlotter's frame, and why (`Unframed`): their positions stay as imported, and hold no visual angle. */
+  readonly unframed: ReadonlyMap<number, Unframed>
   /** The rows that are fixations, cell after cell, in time order. */
   readonly fixationIndex: Uint32Array
   /** Per cell, [first, end) into `fixationIndex`. */
@@ -79,9 +91,12 @@ export class CellView {
     const seg = evidence.segments
     const rows = seg.startUs.length
     this.category = seg.category
-    this.x = seg.x
-    this.y = seg.y
     this.hasSpatialData = seg.x !== null && seg.y !== null
+    this.screens = screensOf(evidence, media)
+    this.frames = evidence.recordings.map(rec => rec.frame)
+    const moved = seg.x !== null && seg.y !== null && this.screens.some((screen, r) => !isOwnFrame(screen) && this.frames[r] !== 'picture')
+    this.x = moved && seg.x ? seg.x.slice() : seg.x
+    this.y = moved && seg.y ? seg.y.slice() : seg.y
     this.startMs = new Float64Array(rows)
     this.endMs = new Float64Array(rows)
     const byRow = cellRecordingTable(evidence, stimuliCount, participantCount)
@@ -155,6 +170,23 @@ export class CellView {
       }
     }
     this.fixationIndex = fixationIndex.subarray(0, f)
+    const unframed = new Map<number, Unframed>()
+    const undescribed = new Map<number, [number, number][]>()
+    if (this.x && this.y) {
+      for (let cell = 0; cell < this.recordings.length; cell++) {
+        const r = this.recordings[cell]
+        if (r < 0 || this.frames[r] === 'picture') continue
+        const start = this.table[cell * 2]
+        const end = this.table[cell * 2 + 1]
+        if (this.screens[r].coordinatesFrom === null) undescribed.set(r, [...(undescribed.get(r) ?? []), [start, end]])
+        else if (!toOwnFrame(this.screens[r], this.x, this.y, start, end)) unframed.set(r, 'size')
+      }
+      for (const [r, ranges] of undescribed) {
+        const like = unitsLike(this.x, this.y, ranges)
+        if (like) unframed.set(r, like)
+      }
+    }
+    this.unframed = unframed
     this.fillMedia(media)
   }
 
@@ -172,7 +204,8 @@ export class CellView {
         const own = recording >= 0 ? media.mediumAt(row, recording) : NONE
         const ownMapping = recording >= 0 ? media.mappingAt(row, recording) : NONE
         this.medium[cell] = own !== NONE ? own : shared
-        this.mapping[cell] = ownMapping !== NONE ? ownMapping : placed
+        // Gaze mapped onto the picture is in its pixels already: nothing places it.
+        this.mapping[cell] = recording >= 0 && this.frames[recording] === 'picture' ? NONE : ownMapping !== NONE ? ownMapping : placed
       }
     }
   }
@@ -244,6 +277,76 @@ export class CellView {
   mappingOf(stimulus: number, participant: number): number {
     const cell = this.at(stimulus, participant)
     return cell < 0 ? NONE : this.mapping[cell]
+  }
+
+  /** The size of the screen the cell's gaze was measured on, px; null where unknown or mapped onto the picture. */
+  screenOf(stimulus: number, participant: number): ScreenPx | null {
+    const r = this.recording(stimulus, participant)
+    return r < 0 || this.frames[r] === 'picture' ? null : screenPx(this.screens[r])
+  }
+
+  /**
+   * The screens a stimulus item's people were recorded on, by size, the most
+   * people first (the first of a tie keeps its place): a null size for people
+   * on a screen of unknown size. People whose gaze was mapped onto the
+   * picture are on no screen and left out.
+   */
+  screensOn(stimulus: number): { size: ScreenPx | null; people: number }[] {
+    const out: { size: ScreenPx | null; people: number }[] = []
+    for (const p of this.participantItems) {
+      const r = this.recording(stimulus, p)
+      if (r < 0 || this.frames[r] === 'picture') continue
+      const size = screenPx(this.screens[r])
+      const entry = out.find(e => e.size?.width === size?.width && e.size?.height === size?.height)
+      if (entry) entry.people++
+      else out.push({ size, people: 1 })
+    }
+    return out.sort((a, b) => b.people - a.people)
+  }
+
+  /** The screen a stimulus item was shown on, px: the known size most of its people's screens have; null where none is known. Where it shows the picture for everyone, as one, on its page. */
+  commonScreen(stimulus: number): ScreenPx | null {
+    return this.screensOn(stimulus).find(e => e.size !== null)?.size ?? null
+  }
+
+  /** Whether a picture of this size is exactly as large as every screen the stimulus item was shown on: every placement rule but a typed position then puts it in the same place. */
+  fillsScreens(stimulus: number, width: number, height: number): boolean {
+    const screens = this.screensOn(stimulus)
+    return screens.length > 0 && screens.every(e => e.size?.width === width && e.size.height === height)
+  }
+
+  /** Whether every recording on a stimulus item holds gaze an export mapped onto its picture (and one does). */
+  isMapped(stimulus: number): boolean {
+    let any = false
+    for (const p of this.participantItems) {
+      const r = this.recording(stimulus, p)
+      if (r < 0) continue
+      if (this.frames[r] !== 'picture') return false
+      any = true
+    }
+    return any
+  }
+
+  /** The recordings on a stimulus item, one a person, whose gaze lies on a screen and has a position there. */
+  gazeOn(stimulus: number): number[] {
+    const { x, y } = this
+    if (!x || !y) return []
+    return Array.from(this.participantItems).flatMap(p => {
+      const r = this.recording(stimulus, p)
+      if (r < 0 || this.frames[r] === 'picture') return []
+      for (let i = this.rowStart(stimulus, p); i < this.rowEnd(stimulus, p); i++) if (Number.isFinite(x[i]) && Number.isFinite(y[i])) return [r]
+      return []
+    })
+  }
+
+  /** A recording's gaze pixels per degree at its screen's centre (`pxPerDegree`); null where its gaze is not in screen pixels. */
+  pxPerDegree(recording: number): number | null {
+    return this.frames[recording] === 'picture' || this.unframed.has(recording) ? null : pxPerDegree(this.screens[recording])
+  }
+
+  /** The medium the cell reads, placed on its screen; null without one. */
+  shown(media: MediaTable, stimulus: number, participant: number): ShownMedium | null {
+    return media.shown(this.mediumOf(stimulus, participant), this.mappingOf(stimulus, participant), this.screenOf(stimulus, participant))
   }
 
   /** Where the cell's clock starts on its recording's clock, µs: the evidence times minus this are the cell's. */

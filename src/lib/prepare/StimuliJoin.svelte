@@ -70,7 +70,7 @@
     const dots = screen?.dots ? concat(sources.map(t => t.screen?.dots ?? null)) : null
     return {
       name: into === null ? 'Not chosen yet' : nameOf(into),
-      chip: lead.chip,
+      marks: lead.marks,
       screen: screen ? { ...screen, dots } : null,
       note: boxNote(lead),
       people: recorded.size,
@@ -125,7 +125,7 @@
       {#each shown as tile, i (tile.id)}
         {@const screen = tile.screen}
         {#if i > 0}<span class="op" aria-hidden="true">+</span>{/if}
-        <StimulusTile name={tile.name} label={tile.label} note={boxNote(tile)} chip={tile.chip} dark={screen === null} kind={plural(tile.people.length, 'person', 'people')} thumb={screen ? sourceThumb : undefined} />
+        <StimulusTile name={tile.name} label={tile.label} note={boxNote(tile)} marks={tile.marks} dark={screen === null} kind={plural(tile.people.length, 'person', 'people')} thumb={screen ? sourceThumb : undefined} />
         {#snippet sourceThumb(width: number, height: number)}
           {#if screen}{@render thumb(screen, width, height)}{/if}
         {/snippet}
@@ -149,7 +149,7 @@
           note={result.note}
           dark={screen === null}
           kind={result.recordings === result.people ? plural(result.people, 'person', 'people') : `${plural(result.people, 'person', 'people')}, ${plural(result.recordings, 'recording', 'recordings')}`}
-          chip={result.chip}
+          marks={result.marks}
           thumb={screen ? resultThumb : undefined}
         />
         {#snippet resultThumb(width: number, height: number)}

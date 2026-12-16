@@ -591,7 +591,7 @@ describe('fixations on a playing video', () => {
     const cells = engine.cells
     const hits = engine.hits
     if (!meta || !cells?.x || !cells.y || !hits) return []
-    const transform = transformOf(video.shown(video.mediumAt(0, SHARED), video.mappingAt(0, SHARED)))
+    const transform = transformOf(video.shown(video.mediumAt(0, SHARED), video.mappingAt(0, SHARED), null))
     const remap = hits.remap(0)
     const isCategory = meta.aois.list.map(entry => entry.keeps.length > 0)
     const rowHits = new RowHits()

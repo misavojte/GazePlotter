@@ -14,6 +14,7 @@ export const tobiiFormat = defineRowFormat({
   ids: ['tobii', 'tobii-with-event'],
   displayName: 'Tobii Pro Lab',
   software: 'Tobii Pro Lab',
+  frame: 'screen',
   brings: [
     { key: 'gazeSamples', when: 'the gaze point of each eye' },
     { key: 'visualAngle', when: "each eye's position and gaze point in millimetres, and the recording resolution" },

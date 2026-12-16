@@ -1,0 +1,58 @@
+import type { Rect } from './mediaAlignment'
+
+/**
+ * How the experiment showed a picture or video on its screen, as a rule,
+ * never as a rectangle fitted to the gaze: the rectangle follows from the
+ * rule and each recording's screen size when it is read, so recordings on
+ * screens of other sizes each get their own, and a corrected screen size
+ * moves every picture with it.
+ *
+ * - `corner`: its own pixels at the screen's top left, the gaze coordinates
+ *   an outline was drawn in (a picture with no rule chosen is drawn so, and
+ *   shown as not set);
+ * - `centre`: its own pixels, centred;
+ * - `fit`: as large as fits, proportions kept, centred;
+ * - `stretch`: stretched over the whole screen;
+ * - `custom`: a rectangle typed in the screen's pixels, kept as typed.
+ *
+ * The rules that need the screen's size fall back to `corner` on a screen of
+ * unknown size, and say so where they are chosen.
+ */
+export type Fit = 'corner' | 'centre' | 'fit' | 'stretch' | 'custom'
+
+/** Every rule, by its code in the table's column: `corner` is 0. */
+export const FITS: readonly Fit[] = ['corner', 'centre', 'fit', 'stretch', 'custom']
+
+/** A rule, with the custom rule's rectangle in the screen's pixels (null under the others). */
+export interface Placement {
+  fit: Fit
+  rect: Rect | null
+}
+
+/** A screen's size in its gaze pixels. */
+export interface ScreenPx {
+  width: number
+  height: number
+}
+
+/** Whether the rule needs the screen's size. */
+export const needsScreen = (fit: Fit): boolean => fit === 'centre' || fit === 'fit' || fit === 'stretch'
+
+/**
+ * Where a picture of `width` by `height` px sits on `screen` under the rule,
+ * in the screen's pixels; `rect` is the custom rule's. Null where neither the
+ * picture's size nor a custom rectangle is known.
+ */
+export function placedRegion(fit: Fit, rect: Rect | null, width: number, height: number, screen: ScreenPx | null): Rect | null {
+  if (fit === 'custom') return rect
+  if (!(width > 0 && height > 0)) return null
+  if (fit === 'corner' || !screen) return { x: 0, y: 0, width, height }
+  if (fit === 'stretch') return { x: 0, y: 0, width: screen.width, height: screen.height }
+  const k = fit === 'fit' ? Math.min(screen.width / width, screen.height / height) : 1
+  const w = width * k
+  const h = height * k
+  return { x: (screen.width - w) / 2, y: (screen.height - h) / 2, width: w, height: h }
+}
+
+/** The rule a stored or picked value names; the corner, GazePlotter's own frame, for anything else. */
+export const fitOf = (value: string): Fit => FITS.find(f => f === value) ?? 'corner'

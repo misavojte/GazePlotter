@@ -1,15 +1,16 @@
-import { bitOf } from '$lib/data/capabilities'
 import { verifyZipEntry } from '$lib/data/zip/blobZip'
 import { BYTES_PER, LAYOUTS, assertLittleEndian } from './layouts'
 import type { ColumnDescriptor, EntryDescriptor, Evidence, SampleDisplay, SampleEyes, SampleRecord } from './types'
+import { medianSorted } from '$lib/metrics/core/numeric'
 
 /**
  * Gaze samples as evidence: one entry of layout `samples` per recording,
  * held as a Blob and read a few columns at a time. Both eyes are kept
  * (eye selection is an I-VT parameter and stays re-runnable); a one-eye
  * source writes that eye only. The angle a sample's gaze makes is exact per
- * sample from its eye origin and the display plane, so no viewing distance
- * is stored anywhere. 56 bytes a sample with both eyes, origins and pupils
+ * sample from its eye origin and the display plane where the tracker gives
+ * both; what the user types about a screen never enters the samples
+ * (`media/screens.ts`). 56 bytes a sample with both eyes, origins and pupils
  * before encoding, 32 with one; about 39 % of that encoded.
  *
  * Each column is its own stream in the entry, one after another with no
@@ -44,19 +45,9 @@ export const originColumns = (eyes: SampleEyes): SampleColumn[] => SIDES[eyes].f
 /** Whether the record holds the column. */
 export const hasSampleColumn = (record: Pick<SampleRecord, 'columns'>, name: SampleColumn): boolean => record.columns.some(c => c.name === name)
 
-/**
- * Whether the record's gaze makes angles (capability `visualAngle`): a
- * display plane places the gaze points in mm, and the eye origins give the
- * angle its vertex. No viewing distance is assumed, so both are needed.
- */
-export const hasGeometry = (record: Pick<SampleRecord, 'display' | 'eyes' | 'columns'>): boolean =>
-  record.display !== null && originColumns(record.eyes).every(name => hasSampleColumn(record, name))
 
-const GAZE_SAMPLES = bitOf('gazeSamples')
-const VISUAL_ANGLE = bitOf('visualAngle')
-
-/** The capability bits a sample record gives its recording: `gazeSamples`, and `visualAngle` with geometry. */
-export const sampleBits = (record: Pick<SampleRecord, 'display' | 'eyes' | 'columns'>): number => GAZE_SAMPLES | (hasGeometry(record) ? VISUAL_ANGLE : 0)
+/** Bound on the samples the eye distance sorts: a stride sample beyond it. */
+const DISTANCE_SAMPLE_CAP = 100_000
 
 /**
  * The typed columns a format fills for one recording at a time, reused for
@@ -136,6 +127,40 @@ export class SampleBuffers {
     }
   }
 
+  /**
+   * The median distance of the eyes from the display over the first `rows`
+   * samples, mm: each sample's eyes averaged, one without a finite position
+   * passed over, a stride sample beyond DISTANCE_SAMPLE_CAP. The plane is the
+   * display's, else the tracker frame's z = 0, where a typed screen lies. NaN
+   * without eye positions.
+   */
+  private eyeDistance(display: SampleDisplay | null): number {
+    if (!this.origins || this.rows === 0) return Number.NaN
+    const c = display ? display.corners : [0, 0, 0, 1, 0, 0, 0, 1, 0]
+    const u = [c[3] - c[0], c[4] - c[1], c[5] - c[2]]
+    const v = [c[6] - c[0], c[7] - c[1], c[8] - c[2]]
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+    const len = Math.hypot(n[0], n[1], n[2])
+    if (!(len > 0)) return Number.NaN
+    const sides = SIDES[this.eyes].map(side => ORIGIN[side].map(name => this.column(name)))
+    const step = Math.max(1, Math.ceil(this.rows / DISTANCE_SAMPLE_CAP))
+    const found = new Float64Array(Math.ceil(this.rows / step))
+    let count = 0
+    for (let i = 0; i < this.rows; i += step) {
+      let sum = 0
+      let eyes = 0
+      for (const [ox, oy, oz] of sides) {
+        const d = Math.abs((ox[i] - c[0]) * n[0] + (oy[i] - c[1]) * n[1] + (oz[i] - c[2]) * n[2]) / len
+        if (Number.isFinite(d)) {
+          sum += d
+          eyes++
+        }
+      }
+      if (eyes > 0) found[count++] = sum / eyes
+    }
+    return medianSorted(found.subarray(0, count).sort())
+  }
+
   private setColumn(name: SampleColumn, values: Float32Array<ArrayBuffer>): void {
     switch (name) {
       case 'lx': this.lx = values; return
@@ -162,6 +187,9 @@ export class SampleBuffers {
     assertLittleEndian()
     const { rows, eyes } = this
     const specs = LAYOUTS.samples.columns
+    const eyeDistanceMm = this.eyeDistance(display)
+    // Eye positions blank throughout are none: the recording then takes a typed distance.
+    if (Number.isNaN(eyeDistanceMm)) this.origins = false
     const held = this.held()
     const columns = [
       { name: 'timeUs', ...specs.timeUs, planes: toPlanes(this.timeUs.subarray(0, rows)) },
@@ -174,7 +202,7 @@ export class SampleBuffers {
         offset += column.size
         return column
       })
-      return { nominalHz, eyes, display, rows, bytes: new Blob(streams), columns: described }
+      return { nominalHz, eyes, display, eyeDistanceMm, rows, bytes: new Blob(streams), columns: described }
     })
   }
 }
@@ -336,6 +364,7 @@ export function sampleHeader(record: SampleRecord): NonNullable<EntryDescriptor[
     corners: display ? display.corners : null,
     widthPx: display ? display.widthPx : null,
     heightPx: display ? display.heightPx : null,
+    eyeDistanceMm: Number.isFinite(record.eyeDistanceMm) ? record.eyeDistanceMm : null,
   }
 }
 
@@ -345,7 +374,7 @@ const isSampleEyes = (value: unknown): value is SampleEyes => typeof value === '
 /** A record from its entry: the descriptor and the entry's bytes, unread. `samplesProblem` checks it. */
 export function sampleRecordOf(descriptor: EntryDescriptor, bytes: Blob): SampleRecord {
   const header = descriptor.header ?? {}
-  const { corners, widthPx, heightPx, nominalHz, importRecord, eyes } = header
+  const { corners, widthPx, heightPx, nominalHz, importRecord, eyes, eyeDistanceMm } = header
   return {
     recording: descriptor.owner.recording,
     importRecord: typeof importRecord === 'number' ? importRecord : null,
@@ -353,6 +382,7 @@ export function sampleRecordOf(descriptor: EntryDescriptor, bytes: Blob): Sample
     // Checked by `sampleRecordProblem`: an unknown value refuses the file.
     eyes: isSampleEyes(eyes) ? eyes : 'both',
     display: Array.isArray(corners) && typeof widthPx === 'number' && typeof heightPx === 'number' ? { corners, widthPx, heightPx } : null,
+    eyeDistanceMm: typeof eyeDistanceMm === 'number' ? eyeDistanceMm : Number.NaN,
     rows: descriptor.rows,
     bytes,
     // A stream without a size is refused by `sampleRecordProblem`.

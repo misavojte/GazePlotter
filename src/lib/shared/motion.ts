@@ -2,15 +2,15 @@ import type { Action } from 'svelte/action'
 import { flip } from 'svelte/animate'
 import type { AnimationConfig } from 'svelte/animate'
 import type { TransitionConfig } from 'svelte/transition'
+import { cubicOut } from 'svelte/easing'
 import { colorToRgb } from '$lib/color/conversions'
 
 /**
  * Motion only where it means something (five uses): a dialog
  * arriving, a task's next step
  * uncovering, a commit confirming itself on the changed object, a
- * reordered row moving, and a library's screens giving way (shared axis X
- * on the left, where the list, a page and a task take turns; fade through
- * on the right, where one item's data replaces another's). Tabs, buttons, titles and
+ * reordered row moving, and a view drilling in or out (`drill`: the panel
+ * and the canvas beside it, one motion for both). Tabs, buttons, titles and
  * headers swap at once. Durations and curves come from the motion tokens in
  * DesignTokens.svelte, read where they run, so CSS stays their one source.
  *
@@ -186,65 +186,23 @@ export function reorder(node: Element, rects: { from: DOMRect; to: DOMRect }): A
   return flip(node, rects, { duration: 250, easing: ease('emphasized') })
 }
 
-// ── A library screen gives way to the next ──────────────────────────────────
+// ── A view drills in or out ─────────────────────────────────────────────────
 
-/** Where a screen change goes: deeper (a page from the list, a task from a page) or back. */
+/** Where a view change goes: deeper (a page from the list, a plot from the study) or back up. */
 export type Way = 'forward' | 'back'
-
-/** How far a screen slides on the shared X axis (M3: 30 px). */
-const AXIS_PX = 30
-/** The share of a screen change in which the old screen fades out (M3: the first 90 of 300 ms). */
-const FADE_OUT_SHARE = 0.3
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 
 /**
- * M3 shared axis X, the screen that enters: from 30 px right (forward) or
- * left (back), fading in after the old screen has faded out.
+ * The one drill of the panel and of the canvas beside it: the new view
+ * slides 16 px in from the side it comes from (the right going in, the left
+ * coming back) and settles in 200 ms; the old one goes at once. Short and
+ * quiet: the owner preferred it to the M3 shared axis (2026-12-13).
  */
-export function axisIn(_node: Element, { way }: { way: Way }): TransitionConfig {
+export function drill(_node: Element, { way }: { way: Way }): TransitionConfig {
   if (reducedMotion()) return STILL
-  const curve = ease('decelerate')
-  const from = way === 'forward' ? AXIS_PX : -AXIS_PX
-  return {
-    duration: ms('medium'),
-    css: t => `opacity: ${clamp01((t - FADE_OUT_SHARE) / (1 - FADE_OUT_SHARE))}; transform: translateX(${from * (1 - curve(t))}px)`,
-  }
-}
-
-/**
- * M3 shared axis X, the screen that leaves: 30 px left (forward) or right
- * (back), faded out in the first third. It takes no input while it goes.
- */
-export function axisOut(node: Element, { way }: { way: Way }): TransitionConfig {
-  leaveQuietly(node)
-  if (reducedMotion()) return STILL
-  const curve = ease('accelerate')
-  const to = way === 'forward' ? -AXIS_PX : AXIS_PX
-  return {
-    duration: ms('medium'),
-    css: (_t, u) => `opacity: ${1 - clamp01(u / FADE_OUT_SHARE)}; transform: translateX(${to * curve(u)}px)`,
-  }
-}
-
-/** M3 fade through, the page that enters: once the old one is gone (the first third), it fades in growing from 92%. */
-export function fadeThroughIn(_node: Element): TransitionConfig {
-  if (reducedMotion()) return STILL
-  const curve = ease('decelerate')
-  return {
-    duration: ms('medium'),
-    css: t => {
-      const p = clamp01((t - FADE_OUT_SHARE) / (1 - FADE_OUT_SHARE))
-      return `opacity: ${p}; transform: scale(${0.92 + 0.08 * curve(p)})`
-    },
-  }
-}
-
-/** M3 fade through, the page that leaves: it fades out quickly, in place. */
-export function fadeThroughOut(node: Element): TransitionConfig {
-  leaveQuietly(node)
-  if (reducedMotion()) return STILL
-  return { duration: ms('medium') * FADE_OUT_SHARE, easing: ease('accelerate'), css: t => `opacity: ${t}` }
+  const from = way === 'forward' ? 16 : -16
+  return { duration: 200, easing: cubicOut, css: (t, u) => `opacity: ${t}; transform: translateX(${from * u}px)` }
 }
 
 /**

@@ -4,6 +4,7 @@ import { pictureRegion } from '$lib/data/media/table'
 import type { GroupScope } from '../../core/dsl'
 import {
   autoRadius,
+  autoRadiusText,
   densityExtent,
   gridFor,
   scopedFixations,
@@ -23,6 +24,7 @@ const params = [
     min: 0,
     description: "Kernel radius in gaze units, as on the heatmap. 0 uses the heatmap's Auto radius.",
     toLabel: v => (v > 0 ? `radius ${v}` : 'auto radius'),
+    auto: autoRadiusText,
   }),
 ] as const
 
@@ -55,7 +57,7 @@ function participantMaps(scope: GroupScope, radius: number): (SparseMap | null)[
   const extent = densityExtent(cells, scope.stimulusId, picture)
   if (!extent) return none
 
-  const r = radius > 0 ? radius : autoRadius(cells, picture)
+  const r = radius > 0 ? radius : autoRadius(cells, scope.stimulusId, picture)
   const grid = gridFor(extent, r, CELLS_PER_RADIUS, MAX_CELLS)
   const values = new Float32Array(grid.cols * grid.rows)
   // Every participant's fixations at once, pooled over their spans; each one's

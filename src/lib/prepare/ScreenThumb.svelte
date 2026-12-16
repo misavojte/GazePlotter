@@ -1,7 +1,8 @@
 <script lang="ts">
   import { STAGE } from './aoi-library/paint'
   import { stillOf } from './stills.svelte'
-  import { OFF_RGB, ON_RGB, type ScreenSize } from './stage'
+  import { OFF_RGB, ON_RGB } from './stage'
+  import type { ScreenPx } from '$lib/data/media/placement'
   import type { Rect } from './aoiOutlines'
 
   /** The screen's fill (--c-lightgrey) and edge. */
@@ -15,17 +16,16 @@
    * units, with the picture or video where people saw it, at its true
    * place and size. On a still picture `dots`, its fixations in gaze units,
    * are dark where they fall on the picture and orange where they fall off
-   * it (Outside the stimulus). The screen is drawn only when the
-   * recordings give its size: a screen guessed from the farthest fixation
-   * differs per stimulus and can be smaller than the picture, so there the
+   * it (Outside the stimulus). The screen is drawn only where its size is
+   * known (from the tracker or typed on the Screen page); elsewhere the
    * picture and its fixations stand alone. Everything drawn is fitted
-   * together into the box, at its top left.
+   * together into the box, centred.
    */
   interface Props {
     width: number
     height: number
-    /** The screen, from 0 to its size; drawn only when `given`. */
-    screen: ScreenSize | null
+    /** The screen, from 0 to its size; null where its size is unknown. */
+    screen: ScreenPx | null
     /** Where the picture sat on the screen; null without one. */
     region: Rect | null
     /** The stored picture or video; null when none is. */
@@ -38,7 +38,7 @@
   const still = $derived(picture?.blob ? stillOf(picture.blob, picture.kind) : null)
 
   /** The screen frame: the recordings' screen; with nothing else to draw, an empty 16 by 10 one. */
-  const frame = $derived(screen?.given ? screen : !region && !(dots && dots.length > 0) ? { width: 16, height: 10 } : null)
+  const frame = $derived(screen ? screen : !region && !(dots && dots.length > 0) ? { width: 16, height: 10 } : null)
 
   /** What the box spans, in gaze units: the frame, the picture and, without a frame, the fixations. */
   const world = $derived.by(() => {
@@ -82,9 +82,9 @@
     // Clear of the box's edges, so the screen's edge and the outermost dots show whole.
     const pad = frame ? 1 : DOT_R + 1
     const k = Math.min((width - 2 * pad) / w.width, (height - 2 * pad) / w.height)
-    // At the box's top left, where the tile's corner chip sits and its name below starts.
-    const ox = pad - w.x * k
-    const oy = pad - w.y * k
+    // Centred in the box: the corner marks sit over its corners, whatever the shape.
+    const ox = (width - w.width * k) / 2 - w.x * k
+    const oy = (height - w.height * k) / 2 - w.y * k
     if (frame) {
       const sw = frame.width
       const sh = frame.height

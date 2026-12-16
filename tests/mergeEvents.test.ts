@@ -24,6 +24,7 @@ function makeData(stimuli: string[], participants: string[]): DataType {
     participant: p,
     name,
     clock: 'device' as const,
+    frame: 'screen' as const,
     originUs: 0,
     durationUs: 1000,
     sections: stimuli.map((_, s) => ({ stimulus: s, startUs: s * 100, endUs: s * 100 + 100 })),

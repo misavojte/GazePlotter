@@ -175,7 +175,7 @@ export class IngestJob {
         answered = `${question.id}=${answerText(answer)}`
         return answer
       }
-      sink.madeBy(def.software ?? '')
+      sink.madeBy(def.software ?? '', def.frame)
       const read = await def.read(claimed, sink, ctx, askFor)
       lastSettings = { type: def.id, rowDelimiter: '\n', columnDelimiter: def.columnDelimiter, encoding: 'utf-8', userInputSetting: answered, headerRowId: 0 }
       formats.push(def.id)
@@ -199,7 +199,7 @@ export class IngestJob {
         answered = `${question.id}=${answerText(answer)}`
       }
       const settings = buildParseSettings(match.def, match.typeId, probe, answered)
-      sink.beginFile(settings, source.name, match.def.software ?? '', match.def.intervalMarkers)
+      sink.beginFile(settings, source.name, match.def.software ?? '', match.def.frame, match.def.intervalMarkers)
       await match.def.read(
         { opened, typeId: match.typeId, probe, settings, answer },
         sink,

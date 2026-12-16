@@ -99,7 +99,7 @@
     return under
   })
 
-  /** What the right shows, and on which stimulus, for Swap: any change of it fades through, in place. */
+  /** What the right shows, and on which stimulus, for Swap: it drills with the left, and between siblings swaps at once. */
   const paneKey = $derived.by((): string => {
     const on = `${scope ?? 'all'}:`
     if (pane) return `${on}pane`
@@ -131,13 +131,19 @@
     if (event.defaultPrevented || !(host?.isActive ?? true)) return
     onkey?.(event)
   }
+  /** A phone shows one side at a time, the list side first. What opens there from the data side (a tile's page, the library's own screen) brings it to the front. */
+  let showData = $derived.by(() => {
+    void ui.screen
+    void overviewShown
+    return false
+  })
 </script>
 
 <svelte:window onkeydown={key} />
 
 {#snippet left()}
   <div class="left" data-popover-edge>
-    <Swap key={view.key} depth={view.depth} motion="axis">
+    <Swap key={view.key} depth={view.depth}>
       {#if ui.task}
         {@const task = ui.task}
         {#if isKitTask(task)}
@@ -190,7 +196,7 @@
 {/snippet}
 
 {#snippet right()}
-  <Swap key={paneKey} depth={1} motion="fade">
+  <Swap key={paneKey} depth={view.depth}>
     {#if pane}
       {@render pane()}
     {:else if joinView && ui.join}
@@ -210,7 +216,7 @@
 
 <div class="lib" use:finishOnInput>
   <p class="sr-only" aria-live="polite">{ui.spoken}</p>
-  <Frame {label} paneLabel={paneLabel ?? (overviewShown ? words.many : (ui.dataItem?.name ?? words.many))} {dataName} list={left} pane={right} />
+  <Frame {label} paneLabel={paneLabel ?? (overviewShown ? words.many : (ui.dataItem?.name ?? words.many))} {dataName} list={left} pane={right} bind:showData />
 </div>
 
 <style>

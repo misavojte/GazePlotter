@@ -262,6 +262,12 @@ async function closeAll() {
     else await page.keyboard.press('Escape')
     await page.waitForTimeout(400)
   }
+  // On a phone the list's Back is hidden while the list's own data side is in front.
+  const listSide = libraryPage().locator('button.switch.back').first()
+  if (await listSide.isVisible()) {
+    await listSide.click()
+    await page.waitForTimeout(400)
+  }
   for (let i = 0; i < 3 && (await back.count()) > 0; i++) {
     const popped = page.evaluate(() => new Promise(resolve => {
       addEventListener('popstate', () => resolve(true), { once: true })
@@ -326,6 +332,20 @@ async function openPairing() {
   await openLibrary('Events')
   await page.getByRole('button', { name: 'Actions' }).click()
   await page.getByRole('menuitem', { name: 'Pair start and end events…' }).click()
+}
+
+/** Pair start and end events on scenevideo.mp4, the walk start and end picked, its figure showing. */
+async function pairOnOneStimulus() {
+  await openLibrary('Events', 'scenevideo.mp4')
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await page.getByRole('menuitem', { name: 'Pair start and end events…' }).click()
+  await page.getByText('Pick a start and an end event', { exact: true }).click()
+  for (const [field, event] of [['Start event', '01-walk IntervalStart'], ['End event', '01-walk IntervalEnd']]) {
+    await page.getByRole('button', { name: field, exact: true }).click()
+    await page.locator('[role="menu"], [role="listbox"]').getByText(event, { exact: true }).click()
+  }
+  await showData()
+  await expect(page.getByText('person by person', { exact: false }).first()).toBeVisible()
 }
 
 /** A plain light PNG of `w` by `h` (grey, no dependency), the picture outlines are drawn on. */
@@ -484,8 +504,8 @@ async function attach(stimulus: string, video = false) {
   const chooser = page.waitForEvent('filechooser')
   await side.getByRole('button', { name: 'Attach picture or video…', exact: true }).click()
   await (await chooser).setFiles(file)
-  // The placement bar comes with the attached file (on a phone it sits on the hidden picture side).
-  await expect(dialog.locator('[aria-label="Placement"]')).toBeAttached({ timeout: 30_000 })
+  // The stage comes with the attached file (on a phone it sits on the hidden picture side).
+  await expect(dialog.locator('.stage canvas').first()).toBeAttached({ timeout: 30_000 })
   attached.add(stimulus)
 }
 
@@ -639,7 +659,8 @@ async function plotOn(plot: string, stimulus: string, choices: [string, string][
   await settled()
   await page.keyboard.press('Shift+Digit1')
   await dismissAll()
-  await expect(page.locator('.grid-item').getByText(stimulus, { exact: true })).toBeVisible()
+  // The stimulus name is drawn on the plot's canvas, so the drawn plot itself is what to wait for.
+  await expect(page.locator('.grid-item').getByRole('img').first()).toBeVisible()
 }
 
 /** The TTFF switch's name in the metric settings. */
@@ -857,6 +878,42 @@ const views: { name: string; go: () => Promise<void> }[] = [
   },
   { name: 'events pair task', go: openPairing },
   {
+    // One stimulus, on the first step: the worked example, at rest.
+    name: 'events pair example',
+    go: async () => {
+      await openLibrary('Events', 'scenevideo.mp4')
+      await page.getByRole('button', { name: 'Actions' }).click()
+      await page.getByRole('menuitem', { name: 'Pair start and end events…' }).click()
+      await showData()
+      await expect(page.getByText('A start and its end become one', { exact: false })).toBeVisible()
+      // The example builds itself once in 2.8 s; the check reads its resting frame.
+      await page.waitForTimeout(3000)
+    },
+  },
+  {
+    // A start and an end picked: the new event person by person.
+    name: 'events pair one stimulus',
+    go: pairOnOneStimulus,
+  },
+  {
+    // Paired by how the names end, on the stimulus some of whose marks pair with nothing: the errors step.
+    name: 'events pair why',
+    go: async () => {
+      await openLibrary('Events', 'All stimuli')
+      await page.getByRole('button', { name: 'Actions' }).click()
+      await page.getByRole('menuitem', { name: 'Pair start and end events…' }).click()
+      await page.getByText('By how their names end', { exact: true }).click()
+      await showData()
+      await libraryPage().locator('button').filter({ hasText: /[0-9]+ left out/ }).first().click()
+      await settled()
+      if (await page.locator('button.switch.back').isVisible()) await page.locator('button.switch.back').click()
+      await page.getByText('Pairs with errors', { exact: true }).click()
+      await settled()
+      await showData()
+      await expect(page.getByText(/need.? a look/).first()).toBeVisible()
+    },
+  },
+  {
     name: 'events pair pick',
     go: async () => {
       await openPairing()
@@ -900,6 +957,65 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await libraryPage().getByText(DRAWN_ON, { exact: true }).first().click()
       await showData()
       await expect(page.locator('.stage canvas').first()).toBeVisible()
+    },
+  },
+  {
+    // How the experiment showed the picture: the rules with their drawings, those needing a screen size waiting for it.
+    name: 'stimulus placement',
+    go: async () => {
+      await attach(DRAWN_ON)
+      await openLibrary('Stimuli')
+      await libraryPage().getByText(DRAWN_ON, { exact: true }).first().click()
+      const rules = libraryPage().getByText('How the experiment showed it', { exact: true }).first()
+      await rules.scrollIntoViewIfNeeded()
+      await expect(libraryPage().getByText('Fit to the screen', { exact: true }).first()).toBeVisible()
+    },
+  },
+  {
+    // A picture whose place on the screen is not known: one line above the tiles, here for want of the screen's size.
+    name: 'stimuli placement asked',
+    go: async () => {
+      await attach(DRAWN_ON)
+      await openLibrary('Stimuli')
+      await showData()
+      await expect(page.getByText(/AOI hits may be wrong/)).toBeVisible()
+    },
+  },
+  {
+    // The line's way to the Screen page: on a phone it must land on the fields, not stay on the data side.
+    name: 'stimuli placement to screen',
+    go: async () => {
+      await attach(DRAWN_ON)
+      await openLibrary('Stimuli')
+      await showData()
+      await page.getByRole('button', { name: 'Set the screen…', exact: true }).or(page.getByText('Set the screen…', { exact: true })).first().click()
+      await settled()
+      await expect(libraryPage().getByRole('spinbutton').first()).toBeVisible()
+    },
+  },
+  {
+    // A tile's page, from the data side: on a phone its own side comes forward.
+    name: 'stimuli tile to page',
+    go: async () => {
+      await attach(DRAWN_ON)
+      await openLibrary('Stimuli')
+      await showData()
+      await page.locator(`[data-stimulus] button`).nth(1).click()
+      await settled()
+      await expect(libraryPage().getByText('How the experiment showed it', { exact: true }).first()).toBeVisible()
+    },
+  },
+  {
+    // The Screen page: the recordings' screens, the typed size, distance and gaze corner; beside it the screen and the eye.
+    name: 'stimuli screen',
+    go: async () => {
+      await openLibrary('Stimuli')
+      await libraryPage().getByText('Screen', { exact: true }).last().click()
+      await expect(libraryPage().getByRole('heading', { name: 'Screen', exact: true }).first()).toBeVisible()
+      await libraryPage().getByRole('spinbutton', { name: 'Viewing distance in millimetres' }).fill('650')
+      await libraryPage().getByRole('spinbutton', { name: 'Viewing distance in millimetres' }).press('Enter')
+      await showData()
+      await expect(page.getByText('The screen and the eye', { exact: true }).first()).toBeVisible()
     },
   },
   {
@@ -1212,7 +1328,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
         await dialog.getByRole('button', { name: 'Next participant' }).first().click()
         await expect(dialog.getByRole('button', { name: 'All participants' }).first()).toHaveAttribute('aria-pressed', 'false', { timeout: 1000 })
       }).toPass({ timeout: 20_000 })
-      await expect(dialog.locator('[aria-label="Placement"]')).toBeAttached({ timeout: 30_000 })
+      await expect(dialog.locator('[aria-label="Video start"]')).toBeAttached({ timeout: 30_000 })
       await settled()
     },
   },

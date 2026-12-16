@@ -14,6 +14,7 @@ export const pupilCloudZipFormat: ArchiveFormatDefinition = {
   id: 'pupil-cloud-zip',
   displayName: 'Pupil Cloud',
   software: 'Pupil Cloud',
+  frame: 'unknown',
   brings: [],
   columnDelimiter: ',',
   claim: async files => files.filter(f => f.path.toLowerCase().endsWith('.zip')),

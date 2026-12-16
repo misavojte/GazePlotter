@@ -10,6 +10,7 @@ import { SHARED, type MediaFileRecord, type MediaTable } from '$lib/data/media/t
 import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { IngestResult } from '../kernel/result'
+import { gazeSources, screensOf, type ScreenRecord } from '$lib/data/media/screens'
 import { CLASSIFIERS, categoryPatch, classifiable, classifierLabel, derivedSetName, sameRows } from '$lib/data/eyeMovements/methods'
 import type { Classifier } from '$lib/data/eyeMovements/setting'
 import { derivedRecordings, replaceDerivedRows } from '$lib/data/evidence/derivedRows'
@@ -246,8 +247,9 @@ export function combineWorkspaces(
   }
 
   const joined = joinEvidence(parts)
+  if (rest.length > 0) carryScreens(data, [{ media: data.media, part: 0 }, ...pending], joined.recordingTo)
   data.classification = combinedSetting(settings, warnings)
-  data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, warnings)
+  data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, data.media, warnings)
   const types = data.classification ? categoryPatch(data.categories, data.classification) : null
   if (types) data.categories = data.categories.apply(types)
   for (const { name, media, aois, decides, stim, fileTo, part } of pending) {
@@ -322,6 +324,7 @@ function settleClassification(
   recordingTo: readonly ReadonlyMap<number, number>[],
   parts: readonly PartSetting[],
   setting: Classifier | null,
+  media: MediaTable,
   warnings: string[]
 ): Evidence {
   const held = derivedRecordings(evidence)
@@ -335,7 +338,7 @@ function settleClassification(
     const classified = derivedRecordings(settled)
     const again = classifiable(
       setting,
-      settled.samples.filter(record => !classified[record.recording])
+      gazeSources(settled, screensOf(settled, media)).filter(source => !classified[source.record.recording])
     ).length
     const verb = again === 1 ? 'is' : 'are'
     // Under another build's setting the engine classifies nothing, so those recordings wait for Run again.
@@ -429,6 +432,26 @@ function placeMedia(
     for (const id of unused) delete blobs[id]
   }
   return mediumTo
+}
+
+/**
+ * The screens typed in each file, on the joined recordings: a recording's
+ * row follows it, and a file's row for every recording becomes the own row
+ * of each of its recordings without one, so it reaches no other file's.
+ */
+function carryScreens(data: Workspace['data'], files: readonly { media: MediaTable; part: number }[], recordingTo: readonly ReadonlyMap<number, number>[]): void {
+  const rows: ScreenRecord[] = []
+  for (const { media, part } of files) {
+    const all = media.screenRecord(media.screenAt(SHARED))
+    for (const [from, to] of recordingTo[part]) {
+      const own = media.screenRecord(media.screenAt(from))
+      if (own) rows.push({ ...own, recording: to })
+      else if (all) rows.push({ ...all, recording: to })
+    }
+  }
+  const gone = Array.from({ length: data.media.screenIds }, (_, id) => id).filter(id => data.media.isScreen(id))
+  const at = data.media.screenIds
+  data.media = data.media.apply({ screens: [...gone.map(id => ({ id, row: null })), ...rows.map((row, i) => ({ id: at + i, row }))] })
 }
 
 /** Earlier parse first; a file without a date goes last (the sort is stable, so ties keep upload order). */

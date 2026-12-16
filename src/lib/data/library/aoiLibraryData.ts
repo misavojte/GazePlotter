@@ -178,7 +178,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     const p = this.viewedOn(stimulus)
     if (p === null) return stimulusMedium(this.engine, stimulus)
     const cells = this.engine.cells
-    return cells ? meta.media.shown(cells.mediumOf(stimulus, p), cells.mappingOf(stimulus, p)) : null
+    return cells ? cells.shown(meta.media, stimulus, p) : null
   }
 
   private get meta() {

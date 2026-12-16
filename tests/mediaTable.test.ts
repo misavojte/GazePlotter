@@ -29,7 +29,7 @@ describe('ids and lookup', () => {
     expect(t.fileOf(2)).toBe(NONE)
     expect(t.mediaOn(0)).toEqual([0, 1])
     expect(t.usesOf(0)).toBe(1)
-    expect(t.shown(1, 0)).toMatchObject({ name: 'own.png', region: { x: 5, y: 5, width: 60, height: 60 } })
+    expect(t.shown(1, 0, null)).toMatchObject({ name: 'own.png', region: { x: 5, y: 5, width: 60, height: 60 } })
   })
 
   it('never reuses a removed id: the row stays a gap, and an inverse patch restores it', () => {
@@ -67,7 +67,7 @@ describe('the file form', () => {
     expect(form).toEqual({
       mediaFiles: [['s0.mp4', 'video/mp4', 9e6], ['s1.png', 'image/png', null]],
       media: [[0, -1, 0, 1500, 1280, 720, 33333, 'measured'], [1, 0, 1, 0, 10, 10, null, null]],
-      mappings: [[1, 0, 1, 2, 3, 4]],
+      mappings: [[1, 0, 1, 2, 3, 4, 'custom']],
     })
     expect(writeMedia(readMedia(JSON.parse(JSON.stringify(form)), 2, 1)).form).toEqual(form)
   })
@@ -75,7 +75,7 @@ describe('the file form', () => {
   it('writes nothing for an empty table, and ignores trailing elements on read', () => {
     expect(writeMedia(MediaTable.empty()).form).toEqual({})
     const t = readMedia({ mediaFiles: [['a.png', 'image/png', null, 'later']], media: [[0, -1, 0, 0, 5, 5, null, null, 'later']] }, 1, 0)
-    expect(t.shown(0, NONE)).toMatchObject({ name: 'a.png', width: 5 })
+    expect(t.shown(0, NONE, null)).toMatchObject({ name: 'a.png', width: 5 })
   })
 
   it('refuses a row that names no stimulus, recording or file, an unknown frame source, and two rows of one key', () => {
@@ -109,19 +109,19 @@ describe('frame runs', () => {
   it('go with their file: attached, replaced, removed and undone exactly', () => {
     const first = runs(0)
     const t = mediaTable([{ stimulus: 0, kind: 'video', width: 10, height: 10, frames: first }])
-    expect(t.shown(0, NONE)?.frames).toBe(first)
+    expect(t.shown(0, NONE, null)?.frames).toBe(first)
     // Another file in its place brings its own runs; the undo brings back the first.
     const second = runs(5)
     const replace = { files: [{ id: 0, row: { name: 'b.mp4', mime: 'video/mp4', lengthUs: Number.NaN, frames: second } }] }
     const replaced = t.apply(replace)
-    expect(replaced.shown(0, NONE)?.frames).toBe(second)
-    expect(replaced.apply(inverseMediaPatch(t, replace, () => null)).shown(0, NONE)?.frames).toBe(first)
+    expect(replaced.shown(0, NONE, null)?.frames).toBe(second)
+    expect(replaced.apply(inverseMediaPatch(t, replace, () => null)).shown(0, NONE, null)?.frames).toBe(first)
     // Removed: the row is gone with its runs; the undo brings them back.
     const remove = removeFile(t, 0)
     const removed = t.apply(remove)
     expect(removed.fileFrames[0]).toBeNull()
-    expect(removed.shown(0, NONE)?.frames).toBeNull()
-    expect(removed.apply(inverseMediaPatch(t, remove, () => null)).shown(0, NONE)?.frames).toBe(first)
+    expect(removed.shown(0, NONE, null)?.frames).toBeNull()
+    expect(removed.apply(inverseMediaPatch(t, remove, () => null)).shown(0, NONE, null)?.frames).toBe(first)
   })
 
   it('round-trip at their file\'s position; a file not written takes its runs with it', async () => {

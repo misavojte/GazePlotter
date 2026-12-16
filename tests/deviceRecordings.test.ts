@@ -32,7 +32,7 @@ function deviceStudy(): DataType {
   const sink = new SegmentWriter()
   const fixation = sink.internCategory('Fixation')
   const saccade = sink.internCategory('Saccade')
-  const recording = sink.beginRecording('P1', '', 900_000)
+  const recording = sink.beginRecording('P1', '', 900_000, 'screen')
   for (const [stimulus, start, end] of SECTIONS) sink.addSection(recording, stimulus, start, end)
   for (const [start, end, category, x, y] of UNITS) sink.addRecordingSegment(recording, start, end, category === 0 ? fixation : saccade, x, y)
   return sink.buildFinalData()
@@ -80,7 +80,7 @@ describe('a device-clock recording', () => {
     const sink = new SegmentWriter()
     const fixation = sink.internCategory('Fixation')
     for (const participant of ['P1', 'P2']) {
-      const recording = sink.beginRecording(participant, '', 0)
+      const recording = sink.beginRecording(participant, '', 0, 'screen')
       // Added out of order: the sink orders sections by time.
       sink.addSection(recording, 'Cross', 2_000_000, 2_500_000)
       sink.addSection(recording, 'Cross', 0, 500_000)
@@ -101,7 +101,7 @@ describe('a device-clock recording', () => {
     const sink = new SegmentWriter()
     const fixation = sink.internCategory('Fixation')
     const record = (participant: string, stimulus: string) => {
-      const recording = sink.beginRecording(participant, '', 0)
+      const recording = sink.beginRecording(participant, '', 0, 'screen')
       sink.addSection(recording, stimulus, 0, 1_000_000)
       sink.addRecordingSegment(recording, 0, 100_000, fixation, 1, 1)
     }
@@ -118,7 +118,7 @@ describe('a device-clock recording', () => {
   it('leaves out a section that overlaps the one before, with a warning', () => {
     const sink = new SegmentWriter()
     const fixation = sink.internCategory('Fixation')
-    const recording = sink.beginRecording('P1', '', 0)
+    const recording = sink.beginRecording('P1', '', 0, 'screen')
     sink.addSection(recording, 'A', 0, 1_000_000)
     sink.addSection(recording, 'B', 900_000, 2_000_000)
     sink.addRecordingSegment(recording, 0, 100_000, fixation, 1, 1)
@@ -131,7 +131,7 @@ describe('a device-clock recording', () => {
     const sink = new SegmentWriter()
     const buffers = new SampleBuffers()
     for (const participant of ['P1', 'P2']) {
-      const recording = sink.beginRecording(participant, '', 0)
+      const recording = sink.beginRecording(participant, '', 0, 'screen')
       sink.addSection(recording, 'A', 0, 1_000_000)
       sink.addRecordingSegment(recording, 0, 100_000, sink.internCategory('Fixation'), 1, 1)
       buffers.begin(participant === 'P1' ? 3 : 5, 'both', false, false)
@@ -148,13 +148,13 @@ describe('a device-clock recording', () => {
     const settle: { resolve: (packed: PackedSamples) => void; reject: (error: Error) => void }[] = []
     const encode = (recording: number) =>
       sink.addSamples(recording, new Promise<PackedSamples>((resolve, reject) => settle.push({ resolve, reject })))
-    const empty = { nominalHz: 300, eyes: 'both', display: null, rows: 0, bytes: new Blob([]), columns: [] } satisfies PackedSamples
+    const empty = { nominalHz: 300, eyes: 'both', display: null, eyeDistanceMm: Number.NaN, rows: 0, bytes: new Blob([]), columns: [] } satisfies PackedSamples
     const roomed = () => {
       const state = { done: false }
       void sink.samplesRoom().then(() => (state.done = true))
       return state
     }
-    const recordings = Array.from({ length: SAMPLE_ENCODES_IN_FLIGHT + 1 }, (_, i) => sink.beginRecording(`P${i}`, '', 0))
+    const recordings = Array.from({ length: SAMPLE_ENCODES_IN_FLIGHT + 1 }, (_, i) => sink.beginRecording(`P${i}`, '', 0, 'screen'))
     for (let i = 0; i < SAMPLE_ENCODES_IN_FLIGHT - 1; i++) encode(recordings[i])
     await expect(sink.samplesRoom()).resolves.toBeUndefined()
     encode(recordings[SAMPLE_ENCODES_IN_FLIGHT - 1])

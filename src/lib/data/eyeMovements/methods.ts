@@ -1,8 +1,8 @@
 import { lacking, maskOf, needsWords, type CapabilityKey, type Requirement } from '$lib/data/capabilities'
 import { field } from '$lib/data/fields'
 import { getDefaultCategoryColor } from '$lib/data/engine/utils/interpreters'
-import { sampleBits } from '$lib/data/evidence/samples'
-import type { Evidence, SampleEyes, SampleRecord } from '$lib/data/evidence/types'
+import type { SampleEyes } from '$lib/data/evidence/types'
+import { sourceBits, type GazeSource } from '$lib/data/media/screens'
 import { PART_ROW, rowsPatch } from '$lib/data/parts/library'
 import { NONE, type PartPatch, type PartTable } from '$lib/data/parts/table'
 import { FIXATION_SEED_NAME } from '$lib/data/binary/schema'
@@ -243,15 +243,15 @@ export function sameRows(made: Classifier | null, next: Classifier | null): bool
 export const requiredMask = (setting: Classifier): number => maskOf(methodOf(setting).requires)
 
 /**
- * Why the setting's method leaves a sample record unclassified: the
+ * Why the setting's method leaves a recording's samples unclassified: the
  * capability it lacks (`gazeSamples` never, since it has samples;
  * `visualAngle` without geometry), else the method's own refusal. Null:
  * this build classifies it.
  */
-export function recordingRefusal(setting: Classifier, record: SampleRecord): { lacking: CapabilityKey | null; refusal: Refusal | null } {
-  const missing = lacking(sampleBits(record), requiredMask(setting))
+export function recordingRefusal(setting: Classifier, source: GazeSource): { lacking: CapabilityKey | null; refusal: Refusal | null } {
+  const missing = lacking(sourceBits(source), requiredMask(setting))
   if (missing) return { lacking: missing.key, refusal: null }
-  return { lacking: null, refusal: refusalOf(setting, record.nominalHz, record.eyes) }
+  return { lacking: null, refusal: refusalOf(setting, source.record.nominalHz, source.record.eyes) }
 }
 
 /** The method's own refusal of a recording at `hz` with `eyes`, its capabilities aside. */
@@ -259,10 +259,10 @@ export function refusalOf<M extends ClassifierMethod>(setting: { method: M; para
   return methodOf(setting).refusal(setting.params, hz, eyes)
 }
 
-/** The sample records the setting's method classifies: what it needs, and no refusal. */
-export const classifiable = (setting: Classifier, records: readonly SampleRecord[]): SampleRecord[] =>
-  records.filter(record => {
-    const why = recordingRefusal(setting, record)
+/** The recordings' samples the setting's method classifies: what it needs, and no refusal. */
+export const classifiable = (setting: Classifier, sources: readonly GazeSource[]): GazeSource[] =>
+  sources.filter(source => {
+    const why = recordingRefusal(setting, source)
     return why.lacking === null && why.refusal === null
   })
 
@@ -272,15 +272,15 @@ export const classifiable = (setting: Classifier, records: readonly SampleRecord
  * method needs, or every such recording refused. Some recordings refused is
  * mixed provenance, reported, not refused.
  */
-export function settingRefusal(setting: Classifier, evidence: Evidence): string | null {
+export function settingRefusal(setting: Classifier, sources: readonly GazeSource[]): string | null {
   const method = methodOf(setting)
   const problem = paramsProblemOf(setting)
   if (problem) return `Check the values: ${problem}.`
   const mask = requiredMask(setting)
-  const bits = evidence.samples.reduce((b, record) => b | sampleBits(record), 0)
+  const bits = sources.reduce((b, source) => b | sourceBits(source), 0)
   const missing = lacking(bits, mask)
   if (missing) return `${needsWords(missing)}.`
-  const refusals = evidence.samples.map(record => recordingRefusal(setting, record))
+  const refusals = sources.map(source => recordingRefusal(setting, source))
   const first = refusals.find(r => r.refusal !== null)?.refusal
   if (first && refusals.every(r => r.lacking !== null || r.refusal !== null)) return `${method.name} cannot classify any recording: ${refusalText(first)}`
   return null

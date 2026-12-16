@@ -180,7 +180,7 @@ export function screenChangesOf(meta: EngineMetadata, screens: readonly ScreenRe
       if (blob) changes.push({ stimulus, participant, file: { ...read, blob } })
       else notes.add(`${path}: not in the upload.`)
     }
-    if (screen.region && participant === null) changes.push({ stimulus, region: screen.region })
+    if (screen.placement && participant === null) changes.push({ stimulus, placement: screen.placement })
     if (screen.aois) {
       changes.push({ stimulus, participant, aois: screen.aois, keep: false })
       for (const l of screen.aois.left) notes.add(`${screen.stimulus}: ${l.name}, ${l.why}`)

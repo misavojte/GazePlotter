@@ -1,7 +1,6 @@
 import { densityAlpha, densityGrid } from '$lib/data/media/mediaAlignment'
 import { toScreen, toWorld, type Insets, type View } from '$lib/shared/camera/core'
 import { linearTicksFor } from '$lib/plots/shared/ticks'
-import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 
 /**
  * What the Prepare panes beside a list draw on: the stimulus where it was
@@ -78,11 +77,6 @@ export function pointerLocal(el: Element | null, e: { clientX: number; clientY: 
 export function pointerWorld(el: Element | null, view: View, e: { clientX: number; clientY: number }): { x: number; y: number } {
   const p = pointerLocal(el, e)
   return toWorld(view, p.x, p.y)
-}
-
-/** Unit direction vectors for arrow-key nudging. */
-export const ARROW_NUDGE: Record<string, readonly [number, number]> = {
-  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 }
 
 /** A canvas the density raster reuses between frames. */
@@ -175,64 +169,6 @@ export function splitInside(
 
 /** Room the gaze axes' labels take round the screen on the Stimuli stage, so the fitted screen stays clear of them. */
 export const STAGE_INSETS: Insets = { top: 30, right: 12, bottom: 12, left: 52 }
-
-/** The largest fixation coordinate on each axis, or null without positive ones. */
-export function gazeMax(points: Float64Array): { x: number; y: number } | null {
-  let x = 0
-  let y = 0
-  for (let i = 0; i < points.length; i += 2) {
-    if (points[i] > x) x = points[i]
-    if (points[i + 1] > y) y = points[i + 1]
-  }
-  return x > 0 && y > 0 ? { x, y } : null
-}
-
-/** A screen's size in gaze units. */
-export interface ScreenSize {
-  width: number
-  height: number
-  /** The recordings give it; false: it runs up to the farthest fixation. */
-  given: boolean
-}
-
-/**
- * The screen a stimulus was shown on, in gaze units, from 0 to its size on
- * each axis: the size its recordings give (the most common one where they
- * differ), else up to the largest fixation coordinate (`points`, everyone's
- * fixations there). Null with neither.
- */
-export function stimulusScreen(engine: DataEngine, stimulus: number, points: Float64Array): ScreenSize | null {
-  void engine.metadata
-  const cells = engine.cells
-  const evidence = engine.evidence
-  const sizes: ScreenSize[] = []
-  if (cells && evidence && evidence.samples.length > 0 && stimulus >= 0 && stimulus < cells.stimuliCount) {
-    const displays = new Map(evidence.samples.map(r => [r.recording, r.display]))
-    for (let p = 0; p < cells.participantCount; p++) {
-      const r = cells.recording(stimulus, p)
-      const display = r < 0 ? null : displays.get(evidence.recordings[r]?.id ?? -1)
-      if (display) sizes.push({ width: display.widthPx, height: display.heightPx, given: true })
-    }
-  }
-  const given = mostCommon(sizes)
-  if (given) return given
-  const max = gazeMax(points)
-  return max ? { width: max.x, height: max.y, given: false } : null
-}
-
-/** The size that occurs most often, the first of a tie; null for none. */
-export function mostCommon(sizes: readonly ScreenSize[]): ScreenSize | null {
-  const counts = new Map<string, { size: ScreenSize; n: number }>()
-  let best: { size: ScreenSize; n: number } | null = null
-  for (const size of sizes) {
-    const key = `${size.width}x${size.height}`
-    const entry = counts.get(key) ?? { size, n: 0 }
-    entry.n++
-    counts.set(key, entry)
-    if (!best || entry.n > best.n) best = entry
-  }
-  return best?.size ?? null
-}
 
 /** One mark of a gaze axis: where it sits along the axis in px, its label, and whether it names an edge of the picture. */
 export interface AxisMark {

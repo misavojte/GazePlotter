@@ -7,8 +7,9 @@
  */
 
 import { FIXATION_SEED_NAME } from '$lib/data/binary/schema'
-import { hasGeometry, readSamples, type SampleColumn } from '$lib/data/evidence/samples'
-import type { SampleDisplay, SampleRecord } from '$lib/data/evidence/types'
+import { readSamples, type SampleColumn } from '$lib/data/evidence/samples'
+import type { SampleDisplay } from '$lib/data/evidence/types'
+import type { GazeSource } from '$lib/data/media/screens'
 
 /**
  * One eye's columns as the samples layout stores them, at least as long as
@@ -19,7 +20,7 @@ export interface GazeEye {
   /** Gaze point on the display, px from its top left. */
   x: Float32Array
   y: Float32Array
-  /** Gaze origin (the eye), mm, in the frame of the display's corners. */
+  /** Gaze origin (the eye), mm, in the frame of the display's corners: the tracker's per sample, or one typed position repeated. */
   ox: Float32Array
   oy: Float32Array
   oz: Float32Array
@@ -92,21 +93,28 @@ const EYE_COLUMNS = {
 
 /**
  * The input a classifier reads of one recording: per eye its gaze points and
- * eye positions (never the pupils), read for one use. Throws for a record
- * without visual angle (`hasGeometry`): a classifier runs only over
- * recordings with it.
+ * eye positions (never the pupils), read for one use. A typed eye position
+ * (`Geometry.eye`) is repeated along the samples, as valid wherever the gaze
+ * point is. Throws for a source without visual angle (geometry null): a
+ * classifier runs only over recordings with it.
  */
-export async function gazeInput(record: SampleRecord): Promise<GazeInput> {
-  const display = record.display
-  if (!display || !hasGeometry(record)) throw new Error('The gaze samples have no visual angle, so GazePlotter cannot classify them.')
+export async function gazeInput({ record, geometry }: GazeSource): Promise<GazeInput> {
+  if (!geometry) throw new Error('The gaze samples have no visual angle, so GazePlotter cannot classify them.')
+  const { display, eye: typed } = geometry
   const sides = record.eyes === 'both' ? (['left', 'right'] as const) : ([record.eyes] as const)
-  const { timeUs, columns } = await readSamples(record, sides.flatMap(side => EYE_COLUMNS[side]))
-  const eye = (k: number): GazeEye => ({ x: columns[k], y: columns[k + 1], ox: columns[k + 2], oy: columns[k + 3], oz: columns[k + 4] })
+  const names = sides.flatMap(side => (typed ? EYE_COLUMNS[side].slice(0, 2) : EYE_COLUMNS[side]))
+  const { timeUs, columns } = await readSamples(record, names)
+  const width = typed ? 2 : 5
+  const at = (value: number) => new Float32Array(timeUs.length).fill(value)
+  const eye = (k: number): GazeEye =>
+    typed
+      ? { x: columns[k], y: columns[k + 1], ox: at(typed[0]), oy: at(typed[1]), oz: at(typed[2]) }
+      : { x: columns[k], y: columns[k + 1], ox: columns[k + 2], oy: columns[k + 3], oz: columns[k + 4] }
   return {
     timeUs,
     nominalHz: record.nominalHz,
     left: record.eyes === 'right' ? null : eye(0),
-    right: record.eyes === 'left' ? null : eye(record.eyes === 'both' ? 5 : 0),
+    right: record.eyes === 'left' ? null : eye(record.eyes === 'both' ? width : 0),
     display,
   }
 }

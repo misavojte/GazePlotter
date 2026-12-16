@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { compareTrials, eyesFound, fixationCounts, type ClassificationSource } from '$lib/data/eyeMovements/provenance'
   import { classifierLabel } from '$lib/data/eyeMovements/methods'
@@ -110,7 +111,7 @@
   const ownSide = $derived.by((): RecordingComparison[] => {
     if (!comparing) return []
     void engine.mediaVersion
-    return compareTrials(view.evidence, study.setting, null, null).map((trial, r) => ({
+    return compareTrials(view.evidence, untrack(() => engine.gazeSources), study.setting, null, null).map((trial, r) => ({
       recording: r,
       stimuli: trial.sections.map(s => s.stimulus),
       current: trial.current !== null,

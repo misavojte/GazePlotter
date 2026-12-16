@@ -188,7 +188,14 @@
   {:else if eventUi}
     <EventLibrary ui={eventUi} scope={scope === 'all' ? null : scope} onscope={stimulus => go('events', stimulus)} />
   {:else if eyeUi}
-    <EyeMovementLibrary ui={eyeUi} scope={scope === 'all' ? null : scope} />
+    <EyeMovementLibrary
+      ui={eyeUi}
+      scope={scope === 'all' ? null : scope}
+      onscreen={() => {
+        prepare.push('stimuli', prepare.stimulus ?? 'all')
+        prepare.uis.stimuli.showScreen('screen')
+      }}
+    />
   {/if}
 </div>
 

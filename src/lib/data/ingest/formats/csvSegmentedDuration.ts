@@ -11,6 +11,7 @@ export const csvSegmentedDurationFormat = defineRowFormat({
   ids: ['csv-segmented-duration'],
   displayName: 'CSV (segmented, duration)',
   software: null,
+  frame: 'unknown',
   brings: [],
   detect: probe =>
     probe.slice.includes('timestamp') &&

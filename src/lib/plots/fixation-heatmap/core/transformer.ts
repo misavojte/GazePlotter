@@ -8,6 +8,7 @@ import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveRanges, type LeftOut, type Ranges } from '$lib/data/engine/timeRange'
 import {
   autoRadius,
+  radiusDegrees,
   densityExtent,
   gridFor,
   isCoarseGrid,
@@ -56,7 +57,7 @@ export function getFixationHeatmapData(
   const selected = getParticipantsIds(engine, settings, stimulusId)
   // The picture every selected participant saw; null when they saw different screens.
   const picture = pictureRegion(shownMedium(engine, stimulusId, selected))
-  const radius = settings.radius > 0 ? settings.radius : autoRadius(cells, picture)
+  const radius = settings.radius > 0 ? settings.radius : autoRadius(cells, stimulusId, picture)
   const windows = resolveRanges(engine, stimulusId, selected, timeRangeOf(settings))
   const { participantIds: ids, leftOut } = windows
   if (ids.length === 0 && leftOut) return unavailable('no-window', leftOut)
@@ -172,6 +173,7 @@ function computeHeatmap(
       reach,
       max,
       radius,
+      radiusDegrees: radiusDegrees(cells, stimulusId, participants.map(p => p.id), radius),
       coarse: isCoarseGrid(grid, radius),
       extent,
       clip: media ? extent : null,

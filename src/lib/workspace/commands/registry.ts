@@ -596,7 +596,7 @@ export function createWorkspaceCommandRegistry(
     const meta = engine.metadata
     if (!meta) return null
     if (command.type === 'aoi.restore') return aoiRefusal(meta, command.edit)
-    if (command.type === 'classification.put') return command.classification && engine.evidence ? settingRefusal(command.classification, engine.evidence) : null
+    if (command.type === 'classification.put') return command.classification && engine.evidence ? settingRefusal(command.classification, engine.gazeSources) : null
     if (!isAoiCommand(command)) return null
     try {
       planAoi(meta, [command])

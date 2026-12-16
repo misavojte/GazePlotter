@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  cleanFloat,
-  densityAlpha,
-  densityGrid,
-  moveRect,
-  hitTest,
-  resizeRect,
-  snapStep,
-  snapValue,
-  stepDecimals,
-} from '../src/lib/data/media/mediaAlignment'
+import { densityAlpha, densityGrid } from '../src/lib/data/media/mediaAlignment'
 import { boundsOf, fitView, toScreen, toWorld, zoomAround } from '../src/lib/shared/camera/core'
 
 describe('views', () => {
@@ -27,90 +17,6 @@ describe('views', () => {
     const back = toWorld(view, centre.x, centre.y)
     expect(back.x).toBeCloseTo(960)
     expect(back.y).toBeCloseTo(540)
-  })
-})
-
-describe('snapping', () => {
-  it('derives display decimals from the step', () => {
-    expect([1, 0.1, 0.01, 10].map(stepDecimals)).toEqual([0, 1, 2, 0])
-  })
-
-  it('snaps pixel data to whole numbers and normalized data to decimals', () => {
-    expect(snapStep({ x: 0, y: 0, zoom: 0.3 })).toBe(1)
-    expect(snapStep({ x: 0, y: 0, zoom: 600 })).toBe(0.001)
-    expect(snapValue(0.1 + 0.2, 0.001)).toBe(0.3)
-  })
-})
-
-describe('hitTest', () => {
-  const view = { x: 0, y: 0, zoom: 1 }
-  const rect = { x: 100, y: 100, width: 200, height: 100 }
-  it('prefers corners over the body, and misses outside', () => {
-    expect(hitTest(view, rect, 302, 198, 6)).toEqual({ kind: 'corner', corner: 'se' })
-    expect(hitTest(view, rect, 99, 101, 6)).toEqual({ kind: 'corner', corner: 'nw' })
-    expect(hitTest(view, rect, 200, 150, 6)).toEqual({ kind: 'body' })
-    expect(hitTest(view, rect, 50, 50, 6)).toBeNull()
-  })
-})
-
-describe('resizeRect', () => {
-  const start = { x: 100, y: 100, width: 200, height: 100 }
-
-  it('anchors the opposite corner and keeps the aspect ratio', () => {
-    expect(resizeRect(start, 'se', 500, 210, true, 1)).toEqual({
-      x: 100,
-      y: 100,
-      width: 400,
-      height: 200,
-    })
-    // Anchor = se corner (300, 200); the taller pull (2x) wins over the wider (0.5x).
-    expect(resizeRect(start, 'nw', 200, 0, true, 1)).toEqual({
-      x: -100,
-      y: 0,
-      width: 400,
-      height: 200,
-    })
-  })
-
-  it('frees the aspect ratio on request and never goes below the minimum', () => {
-    expect(resizeRect(start, 'ne', 400, 50, false, 1)).toEqual({
-      x: 100,
-      y: 50,
-      width: 300,
-      height: 150,
-    })
-    const tiny = resizeRect(start, 'se', 0, 0, false, 5)
-    expect(tiny.width).toBe(5)
-    expect(tiny.height).toBe(5)
-  })
-})
-
-describe('precision', () => {
-  it('moves by the delta and keeps the typed fraction', () => {
-    expect(moveRect({ x: 360.25, y: 140.5, width: 800, height: 600 }, 10, -1)).toEqual({
-      x: 370.25,
-      y: 139.5,
-      width: 800,
-      height: 600,
-    })
-    expect(moveRect({ x: 0.1, y: 0, width: 1, height: 1 }, 0.001, 0).x).toBe(0.101)
-    expect(cleanFloat(0.1 + 0.2)).toBe(0.3)
-  })
-
-  it('keeps the exact aspect ratio when rounding a locked resize', () => {
-    // 1200 x 800 (3:2), dragged so the width rounds to 901.
-    const r = resizeRect({ x: 0, y: 0, width: 1200, height: 800 }, 'se', 900.6, 0, true, 1, 1)
-    expect(r.width).toBe(901)
-    expect(r.width / r.height).toBeCloseTo(1.5, 12)
-    expect(r.x).toBe(0)
-    expect(r.y).toBe(0)
-  })
-
-  it('keeps the anchored corner exact', () => {
-    const start = { x: 10.25, y: 20.75, width: 100, height: 50 }
-    const r = resizeRect(start, 'nw', 0, 0, false, 1, 1)
-    expect(r.x + r.width).toBe(110.25)
-    expect(r.y + r.height).toBe(70.75)
   })
 })
 

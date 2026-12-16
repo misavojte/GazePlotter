@@ -2,7 +2,8 @@ import { lacking, type CapabilityKey } from '$lib/data/capabilities'
 import { andList, plural } from '$lib/data/library/format'
 import { firstAtOrAbove } from '$lib/data/sorted'
 import { FIXATION_CATEGORY_ID } from '$lib/data/types'
-import { hasGeometry, readSamples } from '$lib/data/evidence/samples'
+import { readSamples } from '$lib/data/evidence/samples'
+import { displayMm, type GazeSource } from '$lib/data/media/screens'
 import { readRows, rowRanges } from '$lib/data/evidence/store'
 import type { Evidence, Recording, SampleRecord } from '$lib/data/evidence/types'
 import type { MovementRows } from '$lib/data/evidence/derivedRows'
@@ -11,6 +12,7 @@ import { FIXATION } from './gaze'
 import { CLASSIFIERS, classifiable, derivedSetName, methodsOf, recordingRefusal, refusalKey, requiredMask, sameRows, type Refusal } from './methods'
 import type { CompareTrial } from './runner'
 import type { Classifier } from './setting'
+import { medianSorted } from '$lib/metrics/core/numeric'
 
 /** Where one recording's cells read their eye movements, and why the setting's method left it unclassified. */
 export interface ClassificationSource {
@@ -43,10 +45,14 @@ export interface ClassificationSources {
   methods: string
 }
 
-/** Each recording's source. `bits`: per recording its capability bits (`DataEngine.recordingCapabilities`). */
-export function classificationSources(evidence: Evidence, setting: Classifier | null, bits: Uint8Array): ClassificationSources {
+/**
+ * Each recording's source. `bits`: per recording its capability bits
+ * (`DataEngine.recordingCapabilities`); `sources`: the samples with their
+ * geometry (`DataEngine.gazeSources`).
+ */
+export function classificationSources(evidence: Evidence, sources: readonly GazeSource[], setting: Classifier | null, bits: Uint8Array): ClassificationSources {
   const read = readSources(evidence, setting)
-  const sampled = new Map(evidence.samples.map(record => [record.recording, record]))
+  const sampled = new Map(sources.map(source => [source.record.recording, source]))
   const older = setting !== null && setting.version !== CLASSIFIERS[setting.method].version
   const recordings = read.map(({ from, software }, id): ClassificationSource => {
     if (!setting) return { from, software, lacking: from ? null : 'eyeMovements', refusal: null }
@@ -58,8 +64,47 @@ export function classificationSources(evidence: Evidence, setting: Classifier | 
     const refusal = recordingRefusal(setting, samples).refusal ?? (older ? { kind: 'older' as const } : null)
     return { from, software, lacking: null, refusal }
   })
-  const rates = recordings.flatMap((source, id) => (source.from === 'derived' ? [sampled.get(id)?.nominalHz ?? Number.NaN] : []))
-  return { setting, recordings, methods: methodsText(setting, recordings, rates) }
+  const derived = recordings.flatMap((source, id) => (source.from === 'derived' ? [sampled.get(id) ?? null] : []))
+  const rates = derived.map(source => source?.record.nominalHz ?? Number.NaN)
+  const geometry = geometryText(derived.flatMap(source => (source ? [source] : [])))
+  return { setting, recordings, methods: [methodsText(setting, recordings, rates), geometry].filter(Boolean).join(' ') }
+}
+
+/**
+ * Where the angles of the recordings GazePlotter classified were measured
+ * from, for the methods paragraph: the eyes' positions the tracker recorded
+ * at every sample, or one eye typed straight in front of the screen's
+ * centre, with the screen and distance it assumed, group by group.
+ */
+function geometryText(sources: readonly GazeSource[]): string {
+  // Groups of recordings with the same words, in first-seen order, with the tracked eyes' median distance of each.
+  const groups = new Map<string, number[]>()
+  for (const { record, geometry } of sources) {
+    if (!geometry) continue
+    const mm = displayMm(geometry.display)
+    const screen = `a screen of ${Math.round(mm.width)} by ${Math.round(mm.height)} mm at ${geometry.display.widthPx} by ${geometry.display.heightPx} px, ${record.display ? 'as the tracker recorded it' : 'as typed in GazePlotter'}`
+    let text: string
+    if (geometry.eye) {
+      const c = geometry.display.corners
+      // The screen's centre: halfway between its top right and bottom left corners.
+      const centre = [0, 1, 2].map(k => (c[3 + k] + c[6 + k]) / 2)
+      const distance = Math.hypot(geometry.eye[0] - centre[0], geometry.eye[1] - centre[1], geometry.eye[2] - centre[2])
+      text = `without recorded eye positions, angles assumed the eye ${Math.round(distance)} mm straight in front of the screen's centre, as typed in GazePlotter, on ${screen}; head movement was not followed`
+    } else text = `angles were measured from the eye positions the tracker recorded at every sample, on ${screen}`
+    const distances = groups.get(text) ?? []
+    distances.push(geometry.eye ? Number.NaN : record.eyeDistanceMm)
+    groups.set(text, distances)
+  }
+  return [...groups].map(([text, distances]) => `For ${plural(distances.length, 'recording', 'recordings')}, ${text}${trackedDistance(distances)}.`).join(' ')
+}
+
+/** The tracked eyes' viewing distance of a group, from each recording's median: the median, and the range with more than one; empty without one. */
+function trackedDistance(distances: readonly number[]): string {
+  const sorted = distances.filter(Number.isFinite).sort((a, b) => a - b)
+  if (sorted.length === 0) return ''
+  const median = Math.round(medianSorted(sorted))
+  if (sorted.length === 1) return `; the eyes were a median ${median} mm from the screen`
+  return `; the eyes were a median ${median} mm from the screen (recordings' medians ${Math.round(sorted[0])} to ${Math.round(sorted[sorted.length - 1])} mm)`
 }
 
 /** The software of file rows whose import record names none (a 1.x workspace, a generic CSV). */
@@ -284,31 +329,33 @@ function heldSpans(rows: MovementRows): FixationSpans {
  */
 export function compareTrials(
   evidence: Evidence,
+  sources: readonly GazeSource[],
   own: Classifier | null,
   compared: Classifier | null,
   held: { setting: Classifier; rows: ReadonlyMap<number, MovementRows> } | null
 ): CompareTrial[] {
   const { imported, importedSet, derived } = rowRanges(evidence)
   const read = readRows(evidence)
-  const sampled = new Map(evidence.samples.map(record => [record.recording, record]))
+  const sampled = new Map(sources.map(source => [source.record.recording, source]))
   const useHeld = compared !== null && held !== null && sameRows(held.setting, compared) ? held.rows : null
   return evidence.recordings.map((recording, r): CompareTrial => {
-    const record = sampled.get(r) ?? null
+    const source = sampled.get(r) ?? null
+    const record = source?.record ?? null
     const onClock = (fromApp: boolean) => fromApp || (record !== null && record.importRecord !== null && evidence.unitSets[importedSet[r]]?.importRecord === record.importRecord)
     const currentFromApp = derived[r * 2] <= derived[r * 2 + 1]
     const current = own !== null && !currentFromApp ? null : fixationSpans(evidence, read[r * 2], read[r * 2 + 1])
     const kept = useHeld?.get(r)
-    const classify = compared !== null && !kept && record !== null && classifiable(compared, [record]).length > 0
+    const classify = compared !== null && !kept && source !== null && classifiable(compared, [source]).length > 0
     const given = compared === null ? fixationSpans(evidence, imported[r * 2], imported[r * 2 + 1]) : kept ? heldSpans(kept) : null
     const comparedOnClock = compared !== null || onClock(false)
     return {
       sections: recording.sections,
-      record,
+      source,
       current,
       given,
       classify,
       // The samples are read through `gazeInput`, which takes them with visual angle only.
-      table: record !== null && hasGeometry(record) && current !== null && (classify || given !== null) && onClock(currentFromApp) && comparedOnClock,
+      table: source !== null && source.geometry !== null && current !== null && (classify || given !== null) && onClock(currentFromApp) && comparedOnClock,
     }
   })
 }

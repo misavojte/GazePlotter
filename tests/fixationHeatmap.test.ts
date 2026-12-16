@@ -14,6 +14,7 @@ import {
   stampReach,
   OUTSIDE_REACH,
   autoRadius,
+  AUTO_RADIUS_DEG,
 } from '../src/lib/metrics/core/fixationDensity'
 import { getFixationHeatmapData } from '../src/lib/plots/fixation-heatmap/core/transformer'
 import { createFrameScratch, heatmapFrame } from '../src/lib/plots/fixation-heatmap/core/frame'
@@ -31,8 +32,10 @@ import type {
   FixationHeatmapTransformResult,
 } from '../src/lib/plots/fixation-heatmap/types'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
-import { mediaPatch, type TestMedium } from './helpers/media'
-import { SHARED } from '../src/lib/data/media/table'
+import { mediaPatch, mediaTable, type TestMedium } from './helpers/media'
+import { placementOpen, positionsText } from '../src/lib/data/library/placementOpen'
+import { MediaTable, SHARED } from '../src/lib/data/media/table'
+import { planScreen } from '../src/lib/data/media/mediaChange'
 import { span } from './helpers/testEngine'
 
 /** [start, end, x, y]; NaN x = a fixation without coordinates. */
@@ -256,7 +259,85 @@ describe('getFixationHeatmapData', () => {
     const s0 = ok(getFixationHeatmapData(e, settings({ stimulusId: 0, radius: 0 })))
     const s1 = ok(getFixationHeatmapData(e, settings({ stimulusId: 1, radius: 0 })))
     expect(s0.radius).toBe(s1.radius)
-    expect(s1.radius).toBe(autoRadius(cellsOf(e), null))
+    expect(s1.radius).toBe(autoRadius(cellsOf(e), 1, null))
+  })
+
+  it('takes the auto radius as 3 degrees where the study has visual angle, and reports R in degrees', () => {
+    const typed = planScreen(MediaTable.empty(), { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: null }, false, 'test')
+    const e = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed?.screens }) })
+    const degree = 2 * 650 * Math.tan(Math.PI / 360) * (1920 / 531)
+    const auto = ok(getFixationHeatmapData(e, settings({ radius: 0 })))
+    expect(auto.radius).toBeCloseTo(AUTO_RADIUS_DEG * degree, 6)
+    expect(auto.radiusDegrees?.[0]).toBeCloseTo(AUTO_RADIUS_DEG, 6)
+    expect(auto.radiusDegrees?.[1]).toBeCloseTo(AUTO_RADIUS_DEG, 6)
+    // A typed radius stays in pixels and is read back in degrees too.
+    expect(ok(getFixationHeatmapData(e, settings({ radius: 82 }))).radiusDegrees?.[0]).toBeCloseTo(82 / degree, 6)
+    // Without a distance, the share of the fixations' extent, and no degrees.
+    expect(ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ radius: 0 }))).radiusDegrees).toBeNull()
+  })
+
+  it('asks how a picture was shown only while AOI hits depend on it, and reports it in the methods', () => {
+    const study = (screen: boolean, fit: 'fit' | 'corner' | null, width = 800) => {
+      const media = mediaTable([{ stimulus: 1, width, height: width === 1920 ? 1080 : 600 }]).apply({
+        screens: screen ? [{ id: 0, row: { recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: null } }] : [],
+        mappings: fit ? [{ id: 0, row: { stimulus: 1, recording: SHARED, x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN, fit } }] : [],
+      })
+      return engineOf([[], [P0, P1]], { media })
+    }
+    expect(placementOpen(study(true, null), 1)).toBe('rule')
+    expect(placementOpen(study(true, 'fit'), 1)).toBeNull()
+    // A rule that needs the screen's size stays open until it is known; one that does not is settled.
+    expect(placementOpen(study(false, 'fit'), 1)).toBe('screen')
+    expect(placementOpen(study(false, 'corner'), 1)).toBeNull()
+    expect(placementOpen(study(false, null), 1)).toBe('screen')
+    expect(placementOpen(study(true, null, 1920), 1)).toBeNull()
+    expect(positionsText(study(true, null), [1])).toContain('For 1 stimulus (S1), how the picture or video')
+    expect(positionsText(study(true, 'fit'), [1])).not.toContain('For 1 stimulus')
+  })
+
+  it('leaves gaze mapped onto pictures out of the radius on screens', () => {
+    const snapshot: Fix[] = [[0, 100, 0, 0], [100, 300, 6000, 6000]]
+    const of = (mapped: boolean) => {
+      const e = engineOf([[], [P0, P1], [snapshot, snapshot]])
+      const cells = cellsOf(e)
+      const held = [0, 1].map(p => cells.recording(2, p))
+      if (mapped) Object.defineProperty(cells, 'frames', { value: cells.frames.map((f, r) => (held.includes(r) ? 'picture' : f)) })
+      return [autoRadius(cells, 1, null), autoRadius(cells, 2, null)]
+    }
+    const alone = autoRadius(cellsOf(engineOf([[], [P0, P1]])), 1, null)
+    expect(of(false)[0]).toBeCloseTo(300, 0)
+    expect(of(true)[0]).toBe(alone)
+    expect(of(true)[1]).toBeCloseTo(300, 0)
+  })
+
+  it('reads one study radius in the degrees of each map: a range on mixed screens, none on mapped gaze', () => {
+    const row = { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: null }
+    const screens = [
+      { id: 0, row: { recording: SHARED, ...row } },
+      { id: 1, row: { recording: 0, ...row, widthPx: 3840, heightPx: 2160, widthMm: 597, heightMm: 336 } },
+    ]
+    const e = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens }) })
+    const cells = cellsOf(e)
+    expect([0, 1].map(p => cells.recording(1, p)).sort()).toEqual([0, 1])
+    const mixed = ok(getFixationHeatmapData(e, settings({ radius: 0 })))
+    expect(mixed.radius).toBeCloseTo(171, 0)
+    expect(mixed.radiusDegrees?.map(d => d.toFixed(1))).toEqual(['2.3', '4.2'])
+    expect(heatmapLegendTitle(settings(), mixed)).toContain('(2.3 to 4.2°)')
+
+    const m = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens }) })
+    Object.defineProperty(cellsOf(m), 'frames', { value: ['picture', 'picture'] })
+    const mapped = ok(getFixationHeatmapData(m, settings({ radius: 0 })))
+    expect(mapped.radiusDegrees).toBeNull()
+    expect(mapped.radius).toBeLessThan(mixed.radius)
+    expect(heatmapLegendTitle(settings(), mapped)).not.toContain('°')
+  })
+
+  it('knows when a picture is as large as every screen, so no rule moves it', () => {
+    const typed = planScreen(MediaTable.empty(), { widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: null }, false, 'test')
+    const cells = cellsOf(engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed?.screens }) }))
+    expect(cells.fillsScreens(1, 1920, 1080)).toBe(true)
+    expect(cells.fillsScreens(1, 1600, 900)).toBe(false)
+    expect(cellsOf(engineOf([[], [P0, P1]])).fillsScreens(1, 1920, 1080)).toBe(false)
   })
 
   it('clamps a far outlier out of the view without media, and says so', () => {
@@ -296,7 +377,7 @@ describe('getFixationHeatmapData', () => {
     const data = ok(getFixationHeatmapData(e, settings()))
     expect(data.clip).toEqual({ x: 0, y: 0, width: 400, height: 300 })
     expect(data.summary.outside).toBe(1)
-    e.applyMedia({ mappings: [{ id: 0, row: { stimulus: 1, recording: SHARED, x: 5000, y: 5000, width: 400, height: 300 } }] })
+    e.applyMedia({ mappings: [{ id: 0, row: { stimulus: 1, recording: SHARED, x: 5000, y: 5000, width: 400, height: 300, fit: 'custom' } }] })
     expect(getFixationHeatmapData(e, settings())).toEqual({ kind: 'unavailable', reason: 'none-on-media' })
   })
 

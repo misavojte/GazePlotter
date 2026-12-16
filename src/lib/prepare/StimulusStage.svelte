@@ -5,59 +5,45 @@
   import { getGazePlotterSession } from '$lib/session'
   import { useTooltipAction } from '$lib/tooltip'
   import { getAllParticipants, mediumOfCell, stimulusMedium } from '$lib/data/engine'
-  import { cleanFloat, hitTest, moveRect, resizeRect, snapStep, snapValue, type Rect } from '$lib/data/media/mediaAlignment'
-  import { boundsOf, toWorld, type View } from '$lib/shared/camera/core'
+  import { cleanFloat, type Rect } from '$lib/data/media/mediaAlignment'
+  import { boundsOf, type View } from '$lib/shared/camera/core'
   import { Camera } from '$lib/shared/camera/camera.svelte'
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
   import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
   import { mediaWord, plural } from '$lib/data/library/format'
   import { recordedBy } from '$lib/data/library/participantSummary'
-  import { fixationsInside, stimulusFixations, viewWorld } from './aoiOutlines'
+  import { placementCounts, stimulusFixations, viewWorld } from './aoiOutlines'
   import Figure from './kit/Figure.svelte'
-  import {
-    ARROW_NUDGE,
-    axisMarks,
-    drawFixationDots,
-    drawMedia,
-    OFF_RGB,
-    ON_RGB,
-    PIXEL_ZOOM,
-    pointerLocal,
-    prepareCanvas,
-    screenRect,
-    splitInside,
-    STAGE_INSETS,
-    stimulusScreen,
-    type DotScratch,
-  } from './stage'
+  import { axisMarks, drawFixationDots, drawMedia, OFF_RGB, ON_RGB, PIXEL_ZOOM, prepareCanvas, screenRect, splitInside, STAGE_INSETS, type DotScratch } from './stage'
 
   /**
    * A screen on its stimulus's page in the Stimuli library, as one figure:
-   * the screen in the eye tracker's coordinates (its size from the
-   * recordings, else up to the farthest fixation), with the stimulus's
-   * picture or video for everyone, or one participant's own video, where it
-   * was shown, and the fixations to check it against (everyone's, or one
-   * participant's): dark on the picture, orange off it. Dashed guides run
-   * from the picture's edges to the axes, labelled with the edges' values,
-   * so the fields under the stage read as places. A picture or video for
-   * everyone moves by dragging it, a corner resizes it, and the fields take
-   * exact values; a participant's own video sits in its own pixels, and
-   * only its start moves. Each change is one undo step, named for the
-   * header's Undo (`onmedia`). Above the stage, how many fixations land on
-   * the picture; under it, how many fell off and count as Outside the
-   * stimulus. The file verbs (Attach, Replace, Reset, Remove) are the
-   * library's, on the page and the row's right-click; without a file the
-   * figure offers Attach (`onattach`) and each participant's own video
-   * (`onaddfiles`: many files, matched to the participants by name); a file
-   * whose bytes this study does not hold is named as not found, with Attach
-   * again beside it. `switcher` is the head of a stimulus that shows each
-   * participant's own video: whose screen this is.
+   * the screen the gaze was measured on, numbered in the eye tracker's
+   * coordinates (drawn where its size is known: from the tracker, or typed
+   * on the Screen page), with the stimulus's picture or video for everyone,
+   * or one participant's own video, where the experiment showed it, and the
+   * fixations to check it against (everyone's, or one participant's): dark
+   * on the picture, orange off it. How it was shown is picked on the page,
+   * as a rule, never by dragging: fitting the picture to the dots would let
+   * the gaze decide its own AOI hits. Dashed guides run from the picture's
+   * edges to the axes, labelled with the edges' values. A custom position
+   * is typed in the four fields under the stage, each change one undo step
+   * (`onmedia`). Under it, plain counts: fixations off the screen, and on
+   * the screen but off the picture (Outside the stimulus). Gaze an export
+   * mapped onto the picture is in its pixels already: nothing to place. A
+   * participant's own video sits in its own pixels, and only its start
+   * moves. Without a file the figure offers Attach (`onattach`) and each
+   * participant's own video (`onaddfiles`: many files, matched to the
+   * participants by name); a file whose bytes this study does not hold is
+   * named as not found, with Attach again beside it. `switcher` is the head
+   * of a stimulus that shows each participant's own video: whose screen
+   * this is.
    */
   interface Props {
     stimulus: number
     /** Whose own video it shows; null: the stimulus's for everyone. */
     participant: number | null
-    /** Runs a change of the screen's placement or start, one undo step. */
+    /** Runs a change of the screen's custom position or start, one undo step. */
     onmedia: (command: AxisMediaCommand) => void
     /** Opens the file picker for this screen's one file. */
     onattach: () => void
@@ -73,10 +59,8 @@
   const tooltipAction = useTooltipAction()
   const mediaCache = useMediaCache()
 
-  const HIT_PX = 9
-  const NUDGE_SETTLE_MS = 600
   const ALL = 'all'
-  /** The stage's height bounds, px: tall enough to place a picture precisely, never taller than a screen's worth. */
+  /** The stage's height bounds, px: tall enough to check a picture's place, never taller than a screen's worth. */
   const MIN_H = 240
   const MAX_H = 640
   /** A plain axis label closer than this to an edge's label gives way. */
@@ -86,10 +70,8 @@
   const SCREEN_EDGE = '#b9bbc6'
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  /** The screen's medium: where it sits and when its video starts, edited here next to its file. A joined stimulus shows its lead row's. */
+  /** The screen's medium: where it sits and when its video starts. A joined stimulus shows its lead row's. */
   const medium = $derived(participant === null ? stimulusMedium(engine, stimulus) : mediumOfCell(engine, stimulus, participant))
-  /** A picture or video for everyone is placed by hand; a participant's own sits in its own pixels. */
-  const placeable = $derived(participant === null)
   /** The medium while it shows a file. */
   const media = $derived(medium && medium.kind ? medium : null)
   /** When the video's first frame shows, ms since the stimulus began in the recording (the cell clock); null for a still. */
@@ -99,7 +81,8 @@
     void engine.files.version
     return media !== null && engine.files.getBlob(media.file) === null
   })
-  const saved = $derived(media ? media.region : null)
+  /** Where the medium sits on the screen drawn. */
+  const region = $derived(media ? media.region : null)
   /** The picture, or a video's first frame. */
   const mediaElement = $derived.by(() => {
     if (!media) return null
@@ -111,6 +94,18 @@
     void source?.version
     return source?.peek(0) ?? null
   })
+
+  /** The screens the stimulus's people had, the most people first; whether the export mapped the gaze onto the picture. */
+  const frame = $derived.by(() => {
+    void engine.mediaVersion
+    const cells = untrack(() => engine.cells)
+    if (!cells) return { screens: [], mapped: false }
+    return { screens: participant === null ? cells.screensOn(stimulus) : [{ size: cells.screenOf(stimulus, participant), people: 1 }], mapped: cells.isMapped(stimulus) }
+  })
+  /** The screen the axes number: the known size most people had; null where none is known or the gaze is the picture's. */
+  const screen = $derived(frame.mapped ? null : (frame.screens.find(e => e.size !== null)?.size ?? null))
+  /** A custom position is typed here; the rules are picked on the page. */
+  const custom = $derived(participant === null && media?.fit === 'custom' && !frame.mapped)
 
   let fixationsFrom = $state(ALL)
   /** How many people were recorded on the stimulus: the "All 41 people" of the picker. */
@@ -128,6 +123,7 @@
   /** Everyone's fixations, evenly thinned past a limit. */
   const allPoints = $derived.by(() => {
     void engine.metadata
+    void engine.mediaVersion
     const cells = untrack(() => engine.cells)
     return cells ? stimulusFixations(cells, stimulus).points : new Float64Array(0)
   })
@@ -135,29 +131,25 @@
   const points = $derived.by(() => {
     if (from === null) return allPoints
     void engine.metadata
+    void engine.mediaVersion
     const cells = untrack(() => engine.cells)
     return cells ? stimulusFixations(cells, stimulus, undefined, from).points : new Float64Array(0)
   })
-  /** The screen the axes number, whoever's fixations show. */
-  const screen = $derived(stimulusScreen(engine, stimulus, allPoints))
-
-  // ── The placement: saved, or as it moves under the pointer ───────────────
-  let live = $state.raw<Rect | null>(null)
-  const region = $derived(live ?? saved)
-  /** Of the fixations shown, every one counted (never the thinned sample): how many land on the picture where it sits. */
+  /** Of the fixations shown, every one counted (never the thinned sample), each on its own person's screen. */
   const counts = $derived.by(() => {
-    if (!region || !media) return null
-    void engine.metadata
+    if (!media) return null
+    void engine.mediaVersion
     const cells = untrack(() => engine.cells)
-    return cells ? fixationsInside(cells, stimulus, region, from) : null
+    const table = engine.metadata?.media
+    return cells && table ? placementCounts(cells, table, stimulus, from) : null
   })
 
-  // ── View: fitted to what was there on arrival; edits never move it ───────
+  // ── View: fitted to what was there on arrival; a new placement never moves it ─
   /** Changes with the file, not with its placement. */
   const mediaKey = $derived(media ? `${media.file}|${media.width}|${media.height}` : '')
   const world = $derived.by(() => {
     void mediaKey
-    const at = untrack(() => saved)
+    const at = untrack(() => region)
     const w = viewWorld(at, allPoints)
     if (!screen) return w
     // The whole screen, from 0 to its size, is in view.
@@ -170,7 +162,7 @@
   const camera: Camera = new Camera({
     insets: () => STAGE_INSETS,
     // Picture px are world units scaled by the placement.
-    maxZoom: () => (media && saved ? (PIXEL_ZOOM * media.width) / saved.width : PIXEL_ZOOM),
+    maxZoom: () => (media && region ? (PIXEL_ZOOM * media.width) / region.width : PIXEL_ZOOM),
     content: () => boundsOf(world),
   })
   /** The column's width, and the stage's height: the world at that width, within bounds. */
@@ -184,29 +176,27 @@
   const width = $derived(camera.size?.width ?? 0)
   const height = $derived(camera.size?.height ?? 0)
   const view = $derived<View | null>(width > 0 && height > 0 ? camera.view : null)
-  const step = $derived(view ? snapStep(view) : 1)
 
-  // A new stimulus starts fitted, with nothing in hand.
+  // A new stimulus starts fitted, with everyone's fixations.
   $effect(() => {
     void stimulus
     untrack(() => {
       camera.fitNow()
-      live = null
       fixationsFrom = ALL
     })
   })
 
-  /** Fits the view to the stimulus: after its file changed, so the new one shows whole. */
+  /** Fits the view to the stimulus: after its file or its placement changed, so the picture shows whole. */
   export function fit() {
     camera.fitNow()
   }
 
   // ── Commands ──────────────────────────────────────────────────────────────
-  /** The medium shown elsewhere in gaze coordinates. */
+  /** The custom position typed. */
   function place(r: Rect) {
-    if (!saved || !placeable) return
-    if (r.x === saved.x && r.y === saved.y && r.width === saved.width && r.height === saved.height) return
-    onmedia({ kind: 'placement', stimulus, region: { x: r.x, y: r.y, width: r.width, height: r.height } })
+    if (!region || !custom) return
+    if (r.x === region.x && r.y === region.y && r.width === region.width && r.height === region.height) return
+    onmedia({ kind: 'placement', stimuli: [stimulus], placement: { fit: 'custom', rect: { x: r.x, y: r.y, width: r.width, height: r.height } } })
   }
 
   /** The video's first frame shown at another recording time, ms. */
@@ -215,97 +205,18 @@
     onmedia({ kind: 'start', stimulus, participant, startUs: value * 1000 })
   }
 
-  // ── Pointer ───────────────────────────────────────────────────────────────
-  type Corner = 'nw' | 'ne' | 'sw' | 'se'
-  /** A placement drag; a pan drag is the camera's. */
-  let drag: { corner: Corner | null; start: Rect; from: { x: number; y: number }; step: number } | null = null
-  let cursor = $state('grab')
+  // ── Pointer: the stage only pans and zooms ────────────────────────────────
   let svg = $state<SVGSVGElement | null>(null)
-
-  const CURSORS: Record<Corner, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' }
-
-  function hoverCursor(e: MouseEvent, p: { x: number; y: number }): string {
-    if (e.ctrlKey || e.metaKey || !view || !region || !placeable) return 'grab'
-    const grab = hitTest(view, region, p.x, p.y, HIT_PX)
-    return !grab ? 'grab' : grab.kind === 'body' ? 'move' : CURSORS[grab.corner]
-  }
-
   let quietFocus = $state(false)
   const QUIET_FOCUS = { preventScroll: true, focusVisible: false }
 
   function onPointerDown(e: PointerEvent) {
-    if (!view || e.button !== 0) return
-    const p = pointerLocal(svg, e)
-    if (camera.pinching) return
-    svg?.setPointerCapture(e.pointerId)
+    if (!view || e.button !== 0 || camera.pinching) return
     // Focus from a click, without the keyboard focus frame: that is for arriving by Tab.
     quietFocus = true
     svg?.focus(QUIET_FOCUS)
-    flushNudge()
-    const grab = region && placeable && !e.ctrlKey && !e.metaKey ? hitTest(view, region, p.x, p.y, HIT_PX) : null
-    if (grab && region) {
-      drag = { corner: grab.kind === 'corner' ? grab.corner : null, start: region, from: toWorld(view, p.x, p.y), step }
-      return
-    }
     camera.pan(e)
-    cursor = 'grabbing'
   }
-
-  function onPointerMove(e: PointerEvent) {
-    const p = pointerLocal(svg, e)
-    if (camera.pinching || camera.panning) return
-    const d = drag
-    if (!d || !view) {
-      cursor = hoverCursor(e, p)
-      return
-    }
-    // The view now, not at the start: a Ctrl + scroll mid-drag keeps the picture under the pointer.
-    const w = toWorld(view, p.x, p.y)
-    // Only the drag's change is rounded, never the stored position.
-    live =
-      d.corner === null
-        ? moveRect(d.start, snapValue(w.x - d.from.x, d.step), snapValue(w.y - d.from.y, d.step))
-        : resizeRect(d.start, d.corner, w.x, w.y, !e.shiftKey, d.step, d.step)
-  }
-
-  function commitLive() {
-    const moved = live
-    live = null
-    if (moved) place(moved)
-  }
-
-  function onPointerUp(e: PointerEvent) {
-    cursor = hoverCursor(e, pointerLocal(svg, e))
-    if (!drag) return
-    drag = null
-    commitLive()
-  }
-
-  /** Ends the drag without effect. */
-  function dropDrag() {
-    drag = null
-    live = null
-    cursor = 'grab'
-  }
-
-  // Arrow keys nudge by the drag step (Shift: ten); a burst is one undo step.
-  let nudgeTimer: ReturnType<typeof setTimeout> | null = null
-  function flushNudge() {
-    if (nudgeTimer === null) return
-    clearTimeout(nudgeTimer)
-    nudgeTimer = null
-    commitLive()
-  }
-  function onKeyDown(e: KeyboardEvent) {
-    const dir = ARROW_NUDGE[e.key]
-    if (!dir || !region || !placeable || e.altKey) return
-    e.preventDefault()
-    const by = step * (e.shiftKey ? 10 : 1)
-    live = moveRect(region, dir[0] * by, dir[1] * by)
-    if (nudgeTimer !== null) clearTimeout(nudgeTimer)
-    nudgeTimer = setTimeout(flushNudge, NUDGE_SETTLE_MS)
-  }
-  $effect(() => () => flushNudge())
 
   // ── Typed values: applied when the field is left or Enter is pressed ─────
   const FIELDS = [
@@ -329,9 +240,9 @@
   }
 
   function typed(key: (typeof FIELDS)[number]['key'], input: HTMLInputElement) {
-    if (!saved) return
-    const value = parseField(input, shown(saved[key]), key === 'width' || key === 'height')
-    if (value !== null) place({ ...saved, [key]: value })
+    if (!region) return
+    const value = parseField(input, shown(region[key]), key === 'width' || key === 'height')
+    if (value !== null) place({ ...region, [key]: value })
   }
 
   function typedStart(input: HTMLInputElement) {
@@ -372,35 +283,64 @@
     } else drawFixationDots(ctx, points, view, dpr, onDots, ON_RGB)
   })
 
-  // ── Overlay: axes, guides, the picture's frame and corners ───────────────
+  // ── Overlay: axes, guides, the picture's frame ───────────────────────────
   const screenPx = $derived(view && screen ? screenRect(view, { x: 0, y: 0, width: screen.width, height: screen.height }) : null)
-  const frame = $derived(view && region ? screenRect(view, region) : null)
+  const box = $derived(view && region ? screenRect(view, region) : null)
   /** The axes run along the screen's top and left edges, held inside the stage when the screen is panned past them. */
   const axisY = $derived(screenPx ? Math.min(height, Math.max(STAGE_INSETS.top - 4, screenPx.y)) : 0)
   const axisX = $derived(screenPx ? Math.min(width, Math.max(STAGE_INSETS.left - 4, screenPx.x)) : 0)
   const xMarks = $derived(screen && screenPx ? axisMarks(screen.width, screenPx.w, 'horizontal', region ? [region.x, region.x + region.width] : [], LABEL_GAP) : [])
   const yMarks = $derived(screen && screenPx ? axisMarks(screen.height, screenPx.h, 'vertical', region ? [region.y, region.y + region.height] : [], LABEL_GAP) : [])
-  const corners = $derived(frame && placeable ? [[frame.x, frame.y], [frame.x + frame.w, frame.y], [frame.x, frame.y + frame.h], [frame.x + frame.w, frame.y + frame.h]] : [])
 
   // ── Words ─────────────────────────────────────────────────────────────────
   const word = $derived(media?.kind ? mediaWord([media.kind]) : 'picture')
   const whose = $derived(participant === null ? '' : (engine.metadata?.participants.itemName[participant] ?? ''))
-  const title = $derived(!media ? (participant === null ? 'No picture or video yet' : `No video for ${whose}`) : `Where the ${word} sat on the screen`)
+  const title = $derived(!media ? (participant === null ? 'No picture or video yet' : `No video for ${whose}`) : frame.mapped ? `Where the gaze landed on the ${word}` : `Where the ${word} sat on the screen`)
+  /** The other screen sizes people had, said once: the rule placed the picture on each. */
+  const others = $derived(frame.screens.filter(e => e.size !== null && e.size !== screen))
+  /** The farthest fixation on each axis: a picture far larger than the gaze reaches was likely shown scaled down. */
+  const reach = $derived.by(() => {
+    let x = 0
+    let y = 0
+    for (let i = 0; i + 1 < allPoints.length; i += 2) {
+      if (allPoints[i] > x) x = allPoints[i]
+      if (allPoints[i + 1] > y) y = allPoints[i + 1]
+    }
+    return { x, y }
+  })
+  /** Said when the picture keeps its own size and is larger than the screen, or than where any fixation went: an export at another size than shown. */
+  const larger = $derived.by(() => {
+    if (!media || frame.mapped || participant !== null || (media.fit !== null && media.fit !== 'corner' && media.fit !== 'centre')) return ''
+    const over = screen ? media.width > screen.width * 1.05 || media.height > screen.height * 1.05 : allPoints.length > 0 && media.width > reach.x * 1.5 && media.height > reach.y * 1.5
+    if (!over) return ''
+    return screen ? ` The ${word} is larger than the screen: if the experiment scaled it down, pick Fit to the screen; if it was scrolled or panned, see the note under the rules.` : ` The ${word} is much larger than where any fixation went: if the experiment scaled it down, set the screen's size and pick Fit to the screen; if it was scrolled or panned, see the note under the rules.`
+  })
+  /** Without a rule, a picture as large as every screen sits where any rule would put it. */
+  const fills = $derived.by(() => {
+    void engine.mediaVersion
+    const cells = untrack(() => engine.cells)
+    return media !== null && media.fit === null && cells !== null && cells.fillsScreens(stimulus, media.width, media.height)
+  })
   const lead = $derived.by(() => {
-    const frameWords = "The frame is the screen, numbered in the eye tracker's coordinates."
-    if (!media) return participant === null ? `Attach what participants saw, and plots draw it behind the gaze. ${frameWords} Every fixation has its place on it.` : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`
-    if (!placeable) return `${frameWords} ${whose}'s own video fills it in its own pixels, with ${whose}'s fixations over it; only when it starts can change.`
-    return `${frameWords} Every fixation has its place on it, so the ${word} has to sit exactly where people saw it. Drag it, or a corner, until the dots land on what people looked at.`
+    if (!media) return participant === null ? 'Attach what participants saw, and plots draw it behind the gaze.' : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`
+    if (frame.mapped) return `The export mapped each fixation onto this ${word}, so the gaze is in its own pixels: there is nothing to place.`
+    if (participant !== null) return `${whose}'s own video fills the screen in its own pixels, with ${whose}'s fixations over it; only when it starts can change.`
+    if (!screen && media.fit === null) return `The screen's size is unknown and no rule is chosen, so the ${word} sits at its own size, top left. To place it, set the screen's size and pick how your experiment showed it.${larger}`
+    if (!screen) return `The screen's size is unknown, so the ${word} sits at its own size, top left. Set the screen's size, and it is placed as your experiment showed it.${larger}`
+    if (fills) return `The frame is the screen in the eye tracker's pixels, and the ${word} is exactly as large: every rule except a typed position puts it in the same place.`
+    if (media.fit === null) return `The frame is the screen in the eye tracker's pixels. No rule is chosen yet, so the ${word} sits at its own size, top left: pick how your experiment showed it; the dots only check it.${larger}`
+    return `The frame is the screen in the eye tracker's pixels. Pick how your experiment showed the ${word}; the dots only check it.${larger}`
   })
   const key = $derived.by(() => {
-    const dots = media ? `A dot is a fixation: dark on the ${word}, orange off it.` : 'A dot is a fixation.'
-    const moves = placeable && media ? ` Ctrl and scroll zooms in, double-click fits the screen again, arrow keys nudge the ${word}, Shift ten times as far.` : ' Ctrl and scroll zooms in, double-click fits the screen again.'
-    const size = screen && !screen.given ? " The recordings do not give the screen's size, so it runs to the farthest fixation." : ''
-    return dots + moves + size
+    const dots = media && !frame.mapped ? `A dot is a fixation: dark on the ${word}, orange off it.` : 'A dot is a fixation.'
+    const sizes = others.length > 0 ? ` Drawn on the ${screen?.width} × ${screen?.height} screen most people had; ${others.map(e => `${plural(e.people, 'person', 'people')} had ${e.size?.width} × ${e.size?.height}`).join(', ')}, and the ${word} sits on theirs as the same rule puts it.` : ''
+    const typed = custom && others.length > 0 ? ` A typed position is the same rectangle on every screen size.` : ''
+    const unknown = screen && participant === null ? frame.screens.find(e => e.size === null) : undefined
+    const lost = unknown ? ` ${plural(unknown.people, 'person was', 'people were')} on a screen of unknown size: there the ${word} sits at its own size, top left, until it is set on the Screen page.` : ''
+    return `${dots} Ctrl and scroll zooms in, double-click fits the screen again.${sizes}${typed}${lost}`
   })
   /** The participant picker, on a screen for everyone with fixations. */
   const showFrom = $derived(participant === null && (allPoints.length > 0 || fixationsFrom !== ALL))
-  const off = $derived(counts ? counts.total - counts.inside : 0)
 </script>
 
 <Figure {title} {lead} {key}>
@@ -438,17 +378,10 @@
         </span>
       </span>
     {/if}
-    {#if media && counts && counts.total > 0}
-      <span class="share" use:tooltipAction={{ content: `Fixations that fall on the ${word} where it is placed` }}>
-        <b>{Math.round((counts.inside / counts.total) * 100)}%</b> of {plural(counts.total, 'fixation', 'fixations')} on the {word}
-      </span>
-    {:else if media && placeable}
-      <span class="share">No fixations with coordinates here to check the placement against.</span>
-    {/if}
   </div>
 
   <div class="host" bind:clientWidth={hostWidth}>
-    <div class="stage" style:height="{stageHeight}px" {@attach camera.surface({ onPinch: dropDrag })}>
+    <div class="stage" style:height="{stageHeight}px" {@attach camera.surface({})}>
       <canvas bind:this={canvas} style:width="{width}px" style:height="{height}px"></canvas>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
       <svg
@@ -456,16 +389,12 @@
         {width}
         {height}
         class:quiet={quietFocus}
-        role="application"
+        role="img"
         tabindex="0"
-        aria-label="The screen with the picture or video where it was shown. Drag it to move it, a corner to resize it, or use the arrow keys. Ctrl + scroll or two fingers zoom, double-click fits."
-        style:cursor
+        aria-label="The screen with the picture or video where it was shown, and the fixations. Drag to pan, Ctrl + scroll or two fingers to zoom, double-click fits."
+        style:cursor="grab"
         onpointerdown={onPointerDown}
-        onpointermove={onPointerMove}
-        onpointerup={onPointerUp}
-        onpointercancel={dropDrag}
         onblur={() => (quietFocus = false)}
-        onkeydown={onKeyDown}
       >
         {#if screenPx}
           <line class="axis" x1={screenPx.x} x2={screenPx.x + screenPx.w} y1={axisY} y2={axisY} />
@@ -478,55 +407,46 @@
             {#if !m.edge}<line class="tick" x1={axisX} x2={axisX - 5} y1={screenPx.y + m.at} y2={screenPx.y + m.at} />{/if}
             {#if m.label}<text class="label" class:edge={m.edge} x={axisX - 9} y={screenPx.y + m.at} dy="4" text-anchor="end">{m.label}</text>{/if}
           {/each}
-          {#if frame}
-            <line class="guide" x1={frame.x} x2={frame.x} y1={axisY - 4} y2={frame.y} />
-            <line class="guide" x1={frame.x + frame.w} x2={frame.x + frame.w} y1={axisY - 4} y2={frame.y} />
-            <line class="guide" x1={axisX - 4} x2={frame.x} y1={frame.y} y2={frame.y} />
-            <line class="guide" x1={axisX - 4} x2={frame.x} y1={frame.y + frame.h} y2={frame.y + frame.h} />
+          {#if box}
+            <line class="guide" x1={box.x} x2={box.x} y1={axisY - 4} y2={box.y} />
+            <line class="guide" x1={box.x + box.w} x2={box.x + box.w} y1={axisY - 4} y2={box.y} />
+            <line class="guide" x1={axisX - 4} x2={box.x} y1={box.y} y2={box.y} />
+            <line class="guide" x1={axisX - 4} x2={box.x} y1={box.y + box.h} y2={box.y + box.h} />
           {/if}
         {/if}
-        {#if frame}
-          <rect class="frame" x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
-          {#each corners as [hx, hy], i (i)}
-            <rect class="handle" x={hx - 4.5} y={hy - 4.5} width="9" height="9" />
-          {/each}
+        {#if box}
+          <rect class="frame" x={box.x} y={box.y} width={box.w} height={box.h} />
         {/if}
       </svg>
     </div>
   </div>
 
-  {#if media && saved}
-    <div class="fields" role="group" aria-label="Placement">
-      {#each placeable ? FIELDS : [] as f (f.key)}
-        <label class="well">
-          <span class="k">{f.label}</span>
-          <input
-            type="number"
-            step="any"
-            value={shown((region ?? saved)[f.key])}
-            aria-label="{f.title}, in the eye tracker's units"
-            onchange={e => typed(f.key, e.currentTarget)}
-            onkeydown={onFieldKey}
-          />
-        </label>
-      {/each}
-      {#if startMs !== null}
-        <label class="well wide" use:tooltipAction={{ content: "When the video's first frame shows, in ms since this stimulus began in the recording. Negative if the video started first." }}>
-          <span class="k">Starts at</span>
-          <input type="number" step="any" value={String(startMs)} aria-label="Video starts at, in ms" onchange={e => typedStart(e.currentTarget)} onkeydown={onFieldKey} />
-          <span class="k">ms</span>
-        </label>
-      {/if}
-      {#if placeable}<span class="units">in the eye tracker's units</span>{/if}
-    </div>
-    {#if counts && counts.total > 0}
-      <p class="off">
-        {#if off === 0}
-          <b>No fixation fell off the {word}.</b>
-        {:else}
-          <b>{plural(off, 'fixation', 'fixations')} fell off the {word}:</b> <span class="muted">{off === 1 ? 'it counts' : 'they count'} as Outside the stimulus, not on an AOI.</span>
+  {#if media && region}
+    {#if custom || startMs !== null}
+      <div class="fields" role="group" aria-label={custom ? 'Custom position' : 'Video start'}>
+        {#each custom ? FIELDS : [] as f (f.key)}
+          <label class="well">
+            <span class="k">{f.label}</span>
+            <input type="number" step="any" value={shown(region[f.key])} aria-label="{f.title}, in the screen's pixels" onchange={e => typed(f.key, e.currentTarget)} onkeydown={onFieldKey} />
+          </label>
+        {/each}
+        {#if startMs !== null}
+          <label class="well wide" use:tooltipAction={{ content: "When the video's first frame shows, in ms since this stimulus began in the recording. Negative if the video started first." }}>
+            <span class="k">Starts at</span>
+            <input type="number" step="any" value={String(startMs)} aria-label="Video starts at, in ms" onchange={e => typedStart(e.currentTarget)} onkeydown={onFieldKey} />
+            <span class="k">ms</span>
+          </label>
         {/if}
+        {#if custom}<span class="units">in the screen's pixels</span>{/if}
+      </div>
+    {/if}
+    {#if counts && counts.total > 0}
+      <p class="counts">
+        {#if screen}<span><b>Off the screen</b> {plural(counts.offScreen, 'fixation', 'fixations')} <span class="muted">(an offset or drift, looking away, or a wrong screen size or coordinates)</span></span>{/if}
+        <span><b>{screen && !frame.mapped ? 'On the screen, off the' : 'Off the'} {word}</b> {plural(counts.offPicture, 'fixation', 'fixations')} <span class="muted">(Outside the stimulus in plots)</span></span>
       </p>
+    {:else if participant === null}
+      <p class="counts muted">No fixations with positions here to check against.</p>
     {/if}
   {/if}
 </Figure>
@@ -558,7 +478,7 @@
     color: var(--c-black);
   }
 
-  /* Whose fixations, and how many land on the picture: one line, never wrapping. */
+  /* Whose fixations: one line, never wrapping. */
   .top {
     display: flex;
     align-items: center;
@@ -569,7 +489,6 @@
     font-size: var(--text-md);
     white-space: nowrap;
   }
-  /* The picker keeps its width; on a narrow page the share wraps under it. */
   .from {
     flex: none;
     display: flex;
@@ -582,19 +501,6 @@
   .from-select {
     width: 180px;
   }
-  .share {
-    margin-left: auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--c-darkgrey);
-  }
-  .share b {
-    color: var(--c-black);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
   .host {
     margin-top: 6px;
   }
@@ -649,13 +555,6 @@
     stroke-width: 1.5;
     pointer-events: none;
   }
-  .handle {
-    fill: var(--c-white);
-    stroke: var(--c-black);
-    stroke-width: 1.5;
-    pointer-events: none;
-  }
-
   .fields {
     display: flex;
     flex-wrap: wrap;
@@ -714,13 +613,17 @@
     color: var(--c-darkgrey);
   }
 
-  .off {
+  .counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
     margin: 14px 0 0;
     min-height: 20px;
     font-size: var(--text-md);
     line-height: 20px;
+    font-variant-numeric: tabular-nums;
   }
-  .off b {
+  .counts b {
     font-weight: 600;
   }
   .muted {

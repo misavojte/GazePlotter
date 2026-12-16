@@ -7,6 +7,8 @@ import type { ScanpathSimilarityData } from '../src/lib/plots/scanpath-similarit
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { mediaPatch } from './helpers/media'
 import { overlap, sparseOf } from '../src/lib/metrics/definitions/spatial/heatmapOverlap'
+import { exportMetrics } from '../src/lib/data/export/mappers/metrics'
+import { autoRadiusText } from '../src/lib/metrics/core/fixationDensity'
 import { sharedRanges } from '../src/lib/data/engine/timeRange'
 
 /** [start, end, x, y]; NaN x = a fixation without coordinates. */
@@ -177,5 +179,42 @@ describe('sparse overlap', () => {
     expect(Array.from(m.runs)).toEqual([1, 3, 0, 5, 6, 2])
     expect(Array.from(m.values)).toEqual([1, 2, 3])
     expect(sparseOf(new Float32Array(4)).values.length).toBe(0)
+  })
+})
+
+describe('the codebook of a metric export', () => {
+  const codebook = async (stimuli: Fix[][][], radius: number, stimulusIds: number[]) => {
+    const engine = makeTestEngine(
+      stimuli.map(ps => ps.map(fs => fs.map(([s, e]) => [s, e, 0]))),
+      {
+        spatial: stimuli.map(ps => ps.map(fs => fs.map(([, , x, y]) => [x, y]))),
+        metricInstances: [{ ...testInstance('heatmapOverlap', { kind: 'identity-participant-pair-matrix' }, { params: { radius } }), id: 'overlap' }],
+      }
+    )
+    const table = await exportMetrics(engine, { fileName: 'm', participantIds: [0, 1], stimulusIds, metricInstanceIds: ['overlap'], format: 'long', includeCodebook: true })
+    return { engine, text: table.codebookContent ?? '' }
+  }
+  const people: Fix[][] = [[[0, 100, 100, 100], [100, 300, 400, 100]], [[0, 100, 120, 100], [100, 300, 800, 500]]]
+  const near: Fix[][] = [[[0, 100, 10, 10], [100, 300, 40, 30]], [[0, 100, 12, 10], [100, 300, 60, 50]]]
+
+  it('gives the radius Auto stood for, once where it is the same and per stimulus where it differs', async () => {
+    const { engine, text } = await codebook([people, people], 0, [0, 1])
+    const radius = autoRadiusText(engine, 0) ?? 'none'
+    expect(radius).toMatch(/^[0-9.]+ \(5 % of the fixations' extent\)$/)
+    expect(text).toContain(`auto radius = ${radius}`)
+    expect(text).not.toContain(' on S0')
+
+    const mapped = await codebook([people, near], 0, [0, 1])
+    Object.defineProperty(mapped.engine.cells, 'isMapped', { value: () => true })
+    const own = [0, 1].map(id => autoRadiusText(mapped.engine, id))
+    expect(own[0]).not.toBe(own[1])
+    const again = await exportMetrics(mapped.engine, { fileName: 'm', participantIds: [0, 1], stimulusIds: [0, 1], metricInstanceIds: ['overlap'], format: 'long', includeCodebook: true })
+    expect(again.codebookContent).toContain(`auto radius = ${own[0]} on S0; ${own[1]} on S1`)
+  })
+
+  it('adds nothing to a typed radius', async () => {
+    const { text } = await codebook([people, people], 50, [0])
+    expect(text).toContain('radius 50')
+    expect(text).not.toContain('auto radius')
   })
 })

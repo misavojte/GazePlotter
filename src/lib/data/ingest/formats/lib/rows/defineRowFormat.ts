@@ -32,6 +32,7 @@ export interface RowFormatSpec {
   ids: readonly string[]
   displayName: string
   software: StreamFormatDefinition['software']
+  frame: StreamFormatDefinition['frame']
   brings: StreamFormatDefinition['brings']
   detect(probe: SourceProbe): string | null
   columnDelimiter: string | ((probe: SourceProbe) => string)
@@ -53,6 +54,7 @@ export function defineRowFormat(spec: RowFormatSpec): StreamFormatDefinition {
     ids: spec.ids,
     displayName: spec.displayName,
     software: spec.software,
+    frame: spec.frame,
     brings: spec.brings,
     detect: spec.detect,
     columnDelimiter: spec.columnDelimiter,

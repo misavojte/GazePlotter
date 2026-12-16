@@ -24,9 +24,11 @@
   interface Props {
     ui: EyeMovementLibraryUi
     view: ClassificationState
+    /** Opens the Screen page, where the screen's size and the viewing distance give visual angle. */
+    onscreen: () => void
   }
 
-  let { ui, view }: Props = $props()
+  let { ui, view, onscreen }: Props = $props()
   const { engine, modalState } = getGazePlotterSession()
 
   /** Where the gaze samples are told apart in an export (the docs). */
@@ -64,6 +66,9 @@
         return
       case 'records':
         void modalState.push(importModal, { records: true })
+        return
+      case 'screen':
+        onscreen()
         return
       case 'compare':
         ui.compareWithRow(does.value)
@@ -132,6 +137,7 @@
       <div class="methods">
         <p>{can.text}</p>
         <div class="links">
+          {#if can.screen}<PaneEditLink flush onclick={() => act({ kind: 'screen' })}>Set the screen and distance…</PaneEditLink>{/if}
           {#if can.records}<PaneEditLink flush onclick={() => act({ kind: 'records' })}>Import records</PaneEditLink>{/if}
           <PaneEditLink flush onclick={() => window.open(EXPORT_DOCS, '_blank', 'noopener')} title="Opens the docs in a new tab">Exporting gaze samples</PaneEditLink>
         </div>

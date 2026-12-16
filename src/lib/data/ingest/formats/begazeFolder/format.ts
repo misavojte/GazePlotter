@@ -54,6 +54,7 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
   id: 'begaze-folder',
   displayName: 'SMI BeGaze experiment folder',
   software: 'SMI BeGaze',
+  frame: 'screen',
   brings: [],
   columnDelimiter: '\t',
 
@@ -214,7 +215,7 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
       const moved = timing ? { ...timing, startUs: (timing.startUs ?? 0) + deltaUs } : null
       const file = await media(recording, moved)
       const aois = await aoiRead(recording, false, deltaUs, timing, true)
-      if (file || aois) screens.push({ stimulus, participant, file, aois, region: null })
+      if (file || aois) screens.push({ stimulus, participant, file, aois, placement: null })
     }
     const shown = new Set<string>()
     const picture = async (s: BeGazeStimulus, stimulus: string): Promise<void> => {
@@ -222,7 +223,7 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
       shown.add(stimulus)
       const file = await media(s, null)
       const aois = await aoiRead(s, true, 0, null, false)
-      if (file || aois) screens.push({ stimulus, participant: null, file, aois, region: null })
+      if (file || aois) screens.push({ stimulus, participant: null, file, aois, placement: null })
     }
     for (const trial of trials) {
       const stimulus = nameOf(trial)

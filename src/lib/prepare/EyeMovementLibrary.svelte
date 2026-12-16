@@ -42,9 +42,11 @@
     ui: EyeMovementLibraryUi
     /** The stimulus shown, or null for all of them. */
     scope: number | null
+    /** Opens the Screen page over this library: the screen's size and the viewing distance give visual angle. */
+    onscreen: () => void
   }
 
-  let { ui, scope }: Props = $props()
+  let { ui, scope, onscreen }: Props = $props()
   const { engine } = getGazePlotterSession()
   const shown = $derived(ui.shown)
 
@@ -68,7 +70,7 @@
     void engine.capabilityVersion
     if (!meta || !evidence) return null
     const bits = untrack(() => engine.recordingCapabilities)
-    return { evidence, study: classificationStudy(evidence, classificationSources(evidence, meta.classification, bits), bits) }
+    return { evidence, study: classificationStudy(evidence, classificationSources(evidence, untrack(() => engine.gazeSources), meta.classification, bits), bits) }
   })
   const classificationOpen = $derived(ui.screen !== null && classification !== null)
 
@@ -168,7 +170,7 @@
 {/snippet}
 
 {#snippet classificationScreen()}
-  {#if classification}<ClassificationPage {ui} view={classification} />{/if}
+  {#if classification}<ClassificationPage {ui} view={classification} {onscreen} />{/if}
 {/snippet}
 
 {#snippet classificationPane()}

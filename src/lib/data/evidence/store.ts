@@ -1,4 +1,4 @@
-import type { Evidence, GivenSource, GivenTable, Recording, Section, SegmentTable, UnitSet } from './types'
+import type { Evidence, GazeFrame, GivenSource, GivenTable, Recording, Section, SegmentTable, UnitSet } from './types'
 import { firstAbove } from '../sorted'
 
 /** Microseconds per millisecond: evidence is µs, the cell view and plots are ms. */
@@ -111,8 +111,8 @@ export class EvidenceBuilder {
     this.runStart = this.rows
   }
 
-  /** Closes the rows written since the last call as one `cell` recording of `participant` on `stimulus`, of the import's unit set. */
-  endRecording(stimulus: number, participant: number, name: string): void {
+  /** Closes the rows written since the last call as one `cell` recording of `participant` on `stimulus`, of the import's unit set, its gaze in `frame`. */
+  endRecording(stimulus: number, participant: number, name: string, frame: GazeFrame): void {
     const r0 = this.segRowStart[this.segRowStart.length - 1]
     this.endRun(this.unitSet)
     let durationUs = 0
@@ -126,6 +126,7 @@ export class EvidenceBuilder {
       originUs: 0,
       durationUs,
       sections: [{ stimulus, startUs: 0, endUs: durationUs }],
+      frame,
     })
     this.segRowStart.push(this.rows)
     this.sources.push({
@@ -145,15 +146,16 @@ export class EvidenceBuilder {
    * closed, as one `device` recording: times on its clock, starting at
    * `originUs`, showing `sections`. The given spans written since the last
    * source, if any, are its one given source, judged on the import's unit set.
+   * `frame`: see `GazeFrame`.
    */
-  endDeviceRecording(participant: number, name: string, originUs: number, sections: Section[]): void {
+  endDeviceRecording(participant: number, name: string, originUs: number, sections: Section[], frame: GazeFrame): void {
     const r0 = this.segRowStart[this.segRowStart.length - 1]
     if (this.runStart !== this.rows) throw new Error('A device recording has rows outside a unit set run')
     let endUs = originUs
     for (const section of sections) if (section.endUs > endUs) endUs = section.endUs
     for (let i = r0; i < this.rows; i++) if (this.endUs[i] > endUs) endUs = this.endUs[i]
     const id = this.recordings.length
-    this.recordings.push({ id, participant, name, clock: 'device', originUs, durationUs: endUs - originUs, sections })
+    this.recordings.push({ id, participant, name, clock: 'device', originUs, durationUs: endUs - originUs, sections, frame })
     this.segRowStart.push(this.rows)
     if (this.givenRows === this.givenRowStart[this.givenRowStart.length - 1]) return
     this.sources.push({
@@ -246,7 +248,7 @@ export function evidenceFromNested(
           builder.givenLabel[g] = segment[k]
         }
       }
-      builder.endRecording(s, p, '')
+      builder.endRecording(s, p, '', 'unknown')
     }
   }
   return { ...emptyEvidence(), ...builder.finish(), unitSets: defaultUnitSets(format), importRecords: [] }

@@ -760,7 +760,7 @@ export function transformDataToScarfPlot(
       const mPoint: number[] = []
 
       const medium = reader.mediumOf(stimulusId, pid)
-      const vis = shownSlots.length > 0 && layout.media.shown(medium, NONE)?.timed ? aoiVisibility(layout, medium) : null
+      const vis = shownSlots.length > 0 && layout.media.shown(medium, NONE, null)?.timed ? aoiVisibility(layout, medium) : null
       for (let piece = firstPiece; piece < pieces.length; piece += 3) {
         const pieceMin = pieces[piece]
         const pieceMax = pieces[piece + 1]

@@ -36,6 +36,7 @@ import type { PlotMetricContract } from '$lib/metrics/filters'
 import { refusalCause, refusalMessage, unmetNeed } from '$lib/metrics/core/aoiSlots'
 import { bitOf } from '$lib/data/capabilities'
 import { classificationSources, recordingClassifiedBy } from '$lib/data/eyeMovements/provenance'
+import { positionsText } from '$lib/data/library/placementOpen'
 import { refusesRange } from '$lib/metrics/core/dsl'
 import {
   anchorOccurrences,
@@ -84,6 +85,20 @@ export const baseEmptyWhen = (baseId: string): string =>
 export function emptyWhen(inst: MetricInstance): string {
   const rule = baseEmptyWhen(inst.baseId)
   return inst.projection.kind === 'windowed' ? `${rule} A recording shorter than one window has no rows.` : rule
+}
+
+/** What each of an instance's params left at Auto stood for: "auto radius = 124", or per stimulus where it differs. */
+function autoValues(engine: DataEngine, inst: MetricInstance, stimulusIds: readonly number[]): string[] {
+  return (getMetric(inst.baseId)?.meta.params ?? []).flatMap(p => {
+    if (!p.auto || (inst.params[p.id] ?? p.default) !== 0) return []
+    const found = stimulusIds.flatMap(id => {
+      const value = p.auto?.(engine, id) ?? null
+      return value === null ? [] : [{ name: getStimulus(engine, id).name, value }]
+    })
+    if (found.length === 0) return []
+    const same = found.every(f => f.value === found[0].value)
+    return [`auto ${p.id} = ${same ? found[0].value : found.map(f => `${f.value} on ${f.name}`).join('; ')}`]
+  })
 }
 
 export type MetricDataExportOptions = {
@@ -516,7 +531,7 @@ export async function exportMetrics(
     return [...cells, window.occurrence?.toString() ?? '', bound(window.spans[0]), bound(window.spans.at(-1))]
   }
   // Per recording, who classified its eye movements ('' for a cell without a recording), and the methods paragraph the codebook carries.
-  const sources = engine.evidence && engine.metadata ? classificationSources(engine.evidence, engine.metadata.classification, engine.recordingCapabilities) : null
+  const sources = engine.evidence && engine.metadata ? classificationSources(engine.evidence, engine.gazeSources, engine.metadata.classification, engine.recordingCapabilities) : null
   const classifiedBy = sources ? sources.recordings.map(source => recordingClassifiedBy(source, sources.setting)) : []
   const classifiedByOf = (stimulusId: number, participantId: number) => classifiedBy[engine.cells?.recording(stimulusId, participantId) ?? -1] ?? ''
   const includeCodebook = !!options.includeCodebook
@@ -957,7 +972,7 @@ export async function exportMetrics(
           metric?.meta.measurementClass ?? '',
           // instanceReadout includes the summary statistic + reduction; params
           // alone can't distinguish median/max/min in the codebook.
-          instanceReadout(inst).join(', '),
+          [...instanceReadout(inst), ...autoValues(engine, inst, options.stimulusIds)].join(', '),
           formatProjectionReadout(inst) ?? '',
           windowStr,
           projectionOutputShape(inst.projection),
@@ -969,8 +984,8 @@ export async function exportMetrics(
           isRefMissing.toString(),
           // The rule of the CSV writer: what float32 storage holds.
           '7 significant digits',
-          // The methods paragraph of the eye movements the metrics read, as the Classification page and inspect give it.
-          sources?.methods ?? '',
+          // The methods paragraph of the eye movements the metrics read, as the Classification page gives it, and what is not known of the gaze positions.
+          [sources?.methods, positionsText(engine, options.stimulusIds)].filter(Boolean).join(' '),
         ])
       }
 

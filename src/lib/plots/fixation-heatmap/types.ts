@@ -66,6 +66,8 @@ export interface FixationHeatmapData {
   /** Peak over the shown cells: inside the media rect with media, else all. */
   max: number
   radius: number
+  /** R in degrees of visual angle on the map's screens, the least and the most; null without them (`radiusDegrees`). */
+  radiusDegrees: readonly [number, number] | null
   /** True when the grid cell is too coarse for R and peaks read low (a small R on a large extent). */
   coarse: boolean
   /** The gaze rectangle the view frames: the media region, or the fixations' extent. */

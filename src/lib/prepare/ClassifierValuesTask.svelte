@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
+  import { getGazePlotterSession } from '$lib/session'
   import { CLASSIFIERS, fixOf, methodOf, paramsProblemOf, recordingRefusal, refusalKey, refusedWords, sameRows, startingValues, type Refusal } from '$lib/data/eyeMovements/methods'
   import { sameValue } from '$lib/data/fields'
   import { type ClassifierParams, type ClassifierMethod } from '$lib/data/eyeMovements/setting'
@@ -32,6 +33,7 @@
   }
 
   let { ui, task, view }: Props = $props()
+  const { engine } = getGazePlotterSession()
 
   const EYES: { value: IvtEyeSelection; label: string }[] = [
     { value: 'average', label: 'Average (one valid eye when the other is not)' },
@@ -65,8 +67,9 @@
   const refused = $derived.by(() => {
     if (problem) return { lines: [], all: false }
     const groups = new Map<string, { reason: Refusal; n: number }>()
-    for (const record of view.evidence.samples) {
-      const reason = recordingRefusal(next, record).refusal
+    void engine.mediaVersion
+    for (const source of untrack(() => engine.gazeSources)) {
+      const reason = recordingRefusal(next, source).refusal
       if (!reason) continue
       const key = refusalKey(reason)
       groups.set(key, { reason, n: (groups.get(key)?.n ?? 0) + 1 })

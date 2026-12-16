@@ -24,6 +24,8 @@ import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { EyeMovementLibraryData } from '$lib/data/library/partLibraryData'
 import { createMockGridStore } from './helpers/workspaceCommandFixtures'
+import { sourcesOf } from './helpers/gazeSources'
+import { SHARED } from '$lib/data/media/table'
 import { openWorkspace, workspaceFile } from './helpers/workspaceFile'
 import type { DataType, RawIngestPayload } from '$lib/data/types'
 
@@ -59,7 +61,7 @@ async function build(people: Person[], setting?: Classifier): Promise<{ data: Da
   const fixation = sink.internCategory('Fixation')
   const buffers = new SampleBuffers()
   for (const { name, samples, raw, angle = true } of people) {
-    const recording = sink.beginRecording(name, '', 0)
+    const recording = sink.beginRecording(name, '', 0, 'screen')
     sink.addSection(recording, 'A', T0, T0 + 500_000)
     sink.addSection(recording, 'B', T0 + 500_000, T0 + N * DT)
     if (!raw) {
@@ -171,7 +173,7 @@ describe('the classification setting', () => {
 describe('the read rule', () => {
   it("reads a recording's derived rows when it has them, else its import's", async () => {
     const data = await study([{ name: 'P1', samples: true }, { name: 'P2', samples: true }])
-    const input = await gazeInput(data.evidence.samples[0])
+    const input = await gazeInput(sourcesOf(data)[0])
     const result = runClassifier(IVT, input, new ClassifyBuffers())
     const types = processAndValidateData({ ...data, classification: IVT }).categories
     const rows = new Map([[0, movementRows(result, data.evidence.recordings[0].sections)]])
@@ -229,7 +231,7 @@ describe('the engine', () => {
     expect(rows.some(r => r[2] === 'Saccade')).toBe(false)
     const found = fixations(cell(engine, 0))
     expect(found.map(r => r[3])).toEqual([Math.round(xOf(2)), Math.round(xOf(12))])
-    expect(sourceCounts(classificationSources(evidenceOf(engine), I2MC, engine.recordingCapabilities).recordings).derived).toBe(1)
+    expect(sourceCounts(classificationSources(evidenceOf(engine), engine.gazeSources, I2MC, engine.recordingCapabilities).recordings).derived).toBe(1)
   })
 
   it('installs held rows on a pick and on Undo without classifying, and classifies again on replay', async () => {
@@ -292,7 +294,7 @@ describe('the engine', () => {
     const { engine, bus } = harness(older, { ...inlineClassify, run })
     await engine.classified()
     expect(run).not.toHaveBeenCalled()
-    const sources = classificationSources(evidenceOf(engine), meta(engine).classification, engine.recordingCapabilities)
+    const sources = classificationSources(evidenceOf(engine), engine.gazeSources, meta(engine).classification, engine.recordingCapabilities)
     expect(sources.recordings.map(r => [r.from, r.refusal])).toEqual([
       ['derived', null],
       ['file', { kind: 'older' }],
@@ -323,7 +325,7 @@ describe('the engine', () => {
     const run = vi.fn(inlineClassify.run)
     const reopened = harness(processAndValidateData(saved), { ...inlineClassify, run })
     await reopened.engine.classified()
-    expect(run.mock.calls[0][0].map(r => r.recording)).toEqual([0, 1])
+    expect(run.mock.calls[0][0].map(r => r.record.recording)).toEqual([0, 1])
     expect([cell(reopened.engine, 0, 0), cell(reopened.engine, 0, 1)]).toEqual([cell(engine, 0, 0), cell(engine, 0, 1)])
   })
 
@@ -331,7 +333,7 @@ describe('the engine', () => {
     const { engine, bus } = harness(await study([{ name: 'P1', samples: true }, { name: 'P2', samples: false }]))
     bus.apply(put(IVT))
     await engine.classified()
-    const sources = classificationSources(evidenceOf(engine), IVT, engine.recordingCapabilities)
+    const sources = classificationSources(evidenceOf(engine), engine.gazeSources, IVT, engine.recordingCapabilities)
     expect(sources.recordings).toEqual([
       { from: 'derived', software: 'The file', lacking: null, refusal: null },
       { from: 'file', software: 'The file', lacking: 'gazeSamples', refusal: null },
@@ -374,11 +376,11 @@ describe('the engine', () => {
 
   it('the methods text per state: the files; a method with a file kept and a recording left out', async () => {
     const files = harness(await study([{ name: 'P1', samples: false }, { name: 'P2', samples: false }]))
-    expect(classificationSources(evidenceOf(files.engine), null, files.engine.recordingCapabilities).methods).toMatchInlineSnapshot(`"Eye movements are those classified by the eye tracker's software, as exported."`)
+    expect(classificationSources(evidenceOf(files.engine), files.engine.gazeSources, null, files.engine.recordingCapabilities).methods).toMatchInlineSnapshot(`"Eye movements are those classified by the eye tracker's software, as exported."`)
     const { engine, bus } = harness(await study([{ name: 'P1', samples: true }, { name: 'P2', samples: false }, { name: 'P3', samples: false, raw: true }]))
     bus.apply(put(IVT))
     await engine.classified()
-    expect(classificationSources(evidenceOf(engine), IVT, engine.recordingCapabilities).methods).toMatchInlineSnapshot(`"Eye movements were classified with GazePlotter 2.0.0's implementation of the Tobii I-VT filter (Olsen, 2012) with the values of Tobii Pro Lab's I-VT Fixation filter, from the raw gaze samples (300 Hz): gaze averaged over both eyes, or the one valid eye; no gap fill-in; moving median over 3 samples; velocity over 20 ms windows (7 samples), with recordings split at gaps over 75 ms; threshold 30 degrees per second; adjacent fixations merged when less than 75 ms and at most 0.5 degrees apart; fixations shorter than 60 ms left unclassified. Fixation positions are the mean of their samples' gaze points after eye selection and noise reduction. 1 recording had no gaze samples with visual angle; its eye movements are those classified by the eye tracker's software, as exported. 1 recording had no fixations and was left out."`)
+    expect(classificationSources(evidenceOf(engine), engine.gazeSources, IVT, engine.recordingCapabilities).methods).toMatchInlineSnapshot(`"Eye movements were classified with GazePlotter 2.0.0's implementation of the Tobii I-VT filter (Olsen, 2012) with the values of Tobii Pro Lab's I-VT Fixation filter, from the raw gaze samples (300 Hz): gaze averaged over both eyes, or the one valid eye; no gap fill-in; moving median over 3 samples; velocity over 20 ms windows (7 samples), with recordings split at gaps over 75 ms; threshold 30 degrees per second; adjacent fixations merged when less than 75 ms and at most 0.5 degrees apart; fixations shorter than 60 ms left unclassified. Fixation positions are the mean of their samples' gaze points after eye selection and noise reduction. 1 recording had no gaze samples with visual angle; its eye movements are those classified by the eye tracker's software, as exported. 1 recording had no fixations and was left out. For 1 recording, angles were measured from the eye positions the tracker recorded at every sample, on a screen of 1000 by 1000 mm at 1000 by 1000 px, as the tracker recorded it; the eyes were a median 600 mm from the screen."`)
   })
 
   it('refuses a study none of whose recordings the method can classify', async () => {
@@ -413,8 +415,54 @@ describe('the engine', () => {
 describe('refusals', () => {
   it('leave samples without visual angle to the capability, for every method', async () => {
     const data = await study([{ name: 'P1', samples: true, angle: false }])
-    for (const setting of [IVT, I2MC]) expect(recordingRefusal(setting, data.evidence.samples[0])).toEqual({ lacking: 'visualAngle', refusal: null })
+    for (const setting of [IVT, I2MC]) expect(recordingRefusal(setting, sourcesOf(data)[0])).toEqual({ lacking: 'visualAngle', refusal: null })
     expect(applyOperation(data, 'classification = i2mc').unmatched[0]).toContain('visual angle')
+  })
+
+  it('classify samples without eye positions once a viewing distance is typed, the eye before the screen centre', async () => {
+    const { engine, bus } = harness(await study([{ name: 'P1', samples: true, angle: false }]))
+    expect(engine.gazeSources[0].geometry).toBeNull()
+    const typed = { recording: SHARED, widthPx: Number.NaN, heightPx: Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: 600, coordinates: null }
+    expect(bus.apply({ type: 'media.put', screens: [{ id: 0, row: typed }], stimuli: 0, source: 'test' })).toBe(true)
+    expect(engine.gazeSources[0].geometry?.eye).toEqual([500, 500, 600])
+    expect(recordingRefusal(IVT, engine.gazeSources[0])).toEqual({ lacking: null, refusal: null })
+    bus.apply(put(IVT))
+    await engine.classified()
+    expect(fixations(cell(engine, 0))).toHaveLength(2)
+  })
+})
+
+describe('a typed screen that changes', () => {
+  const typed = (distanceMm: number) => ({ recording: SHARED, widthPx: Number.NaN, heightPx: Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm, coordinates: null })
+
+  it('classifies again on the new geometry, and the methods say the typed distance', async () => {
+    const run = vi.fn<ClassifyRunner['run']>((records, setting, progress) => inlineClassify.run(records, setting, progress))
+    const { engine, bus } = harness(await study([{ name: 'P1', samples: true, angle: false }]), { ...inlineClassify, run })
+    bus.apply({ type: 'media.put', screens: [{ id: 0, row: typed(600) }], stimuli: 0, source: 'test' })
+    bus.apply(put(IVT))
+    await engine.classified()
+    const methods = () => classificationSources(evidenceOf(engine), engine.gazeSources, IVT, engine.recordingCapabilities).methods
+    expect(methods()).toContain("For 1 recording, without recorded eye positions, angles assumed the eye 600 mm straight in front of the screen's centre, as typed in GazePlotter, on a screen of")
+    expect(methods()).toContain('head movement was not followed')
+    const runs = run.mock.calls.length
+    bus.apply({ type: 'media.put', screens: [{ id: 0, row: typed(1200) }], stimuli: 0, source: 'test' })
+    await engine.classified()
+    expect(run.mock.calls.length).toBe(runs + 1)
+    expect(engine.gazeSources[0].geometry?.eye).toEqual([500, 500, 1200])
+    expect(Array.from(derivedRecordings(evidenceOf(engine)))).toEqual([1])
+    expect(methods()).toContain('the eye 1200 mm')
+  })
+
+  it('leaves the classification alone when the change moves no angle', async () => {
+    const run = vi.fn<ClassifyRunner['run']>((records, setting, progress) => inlineClassify.run(records, setting, progress))
+    const { engine, bus } = harness(await study([{ name: 'P1', samples: true }]), { ...inlineClassify, run })
+    bus.apply(put(IVT))
+    await engine.classified()
+    const runs = run.mock.calls.length
+    // The tracker's own geometry wins over a typed distance: nothing moves.
+    bus.apply({ type: 'media.put', screens: [{ id: 0, row: typed(900) }], stimuli: 0, source: 'test' })
+    await engine.classified()
+    expect(run.mock.calls.length).toBe(runs)
   })
 })
 
@@ -422,19 +470,19 @@ describe('the classification worker job', () => {
   it('classifies one recording at a time, says how many are done, and transfers the results', async () => {
     const data = await study([{ name: 'P1', samples: true }, { name: 'P2', samples: true }])
     const replies: { reply: ClassifyReply; transfer: number }[] = []
-    await handleClassifyRequest({ type: 'run', generation: 4, records: data.evidence.samples, setting: I2MC }, (reply, transfer) => replies.push({ reply, transfer: transfer.length }))
+    await handleClassifyRequest({ type: 'run', generation: 4, sources: sourcesOf(data), setting: I2MC }, (reply, transfer) => replies.push({ reply, transfer: transfer.length }))
     expect(replies.map(r => r.reply.type)).toEqual(['progress', 'progress', 'done'])
     const done = replies[2].reply
     if (done.type !== 'done') throw new Error(done.type)
     expect(done.generation).toBe(4)
     expect(replies[2].transfer).toBeGreaterThan(0)
-    expect(done.results).toEqual(await classifyAll(data.evidence.samples, I2MC, () => {}))
+    expect(done.results).toEqual(await classifyAll(sourcesOf(data), I2MC, () => {}))
   })
 
   it('says why it stopped', async () => {
     const data = await study([{ name: 'P1', samples: true }])
     const replies: ClassifyReply[] = []
-    await handleClassifyRequest({ type: 'run', generation: 1, records: data.evidence.samples, setting: { ...IVT, params: { ...IVT_PRESETS.fixation, windowUs: 1000 } } }, reply => replies.push(reply))
+    await handleClassifyRequest({ type: 'run', generation: 1, sources: sourcesOf(data), setting: { ...IVT, params: { ...IVT_PRESETS.fixation, windowUs: 1000 } } }, reply => replies.push(reply))
     expect(replies.at(-1)).toEqual({ type: 'fail', generation: 1, message: '300 Hz is too slow for a 1 ms velocity window: it holds 1 samples, I-VT needs 3.' })
   })
 })
@@ -595,6 +643,20 @@ describe('combining studies', () => {
     const joined = harness(combined.data)
     await joined.engine.classified()
     expect(Array.from(derivedRecordings(evidenceOf(joined.engine)))).toEqual([1, 1])
+  })
+
+  it("carries each file's typed screen to its own recordings, never to another file's", async () => {
+    const typed = (distanceMm: number) => ({ recording: SHARED, widthPx: Number.NaN, heightPx: Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm, coordinates: null })
+    const base = await study([{ name: 'P1', samples: true, angle: false }])
+    base.media = base.media.apply({ screens: [{ id: 0, row: typed(600) }] })
+    const other = await study([{ name: 'P2', samples: true, angle: false }])
+    const combined = combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
+    const { media, evidence, participants } = combined.data
+    expect(media.screenRecord(media.screenAt(SHARED))).toBeNull()
+    const own = evidence.recordings.map((_, r) => media.screenRecord(media.screenAt(r)))
+    expect(own.filter(row => row !== null).map(row => row?.distanceMm)).toEqual([600])
+    const angled = sourcesOf(combined.data).filter(g => g.geometry !== null)
+    expect(angled.map(g => participants.itemName[evidence.recordings[g.record.recording].participant])).toEqual(['P1'])
   })
 
   it('takes a method setting over the files when a later file has samples and no fixations', async () => {

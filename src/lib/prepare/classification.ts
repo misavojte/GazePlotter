@@ -181,6 +181,8 @@ export type LineAction =
   | { kind: 'again' }
   /** Open the import records, which name the missing columns. */
   | { kind: 'records' }
+  /** Open the Screen page: the screen's size and the viewing distance give visual angle. */
+  | { kind: 'screen' }
   /** Compare with this radio row in the right side. */
   | { kind: 'compare'; value: string }
   /** Open the method's values task filled with these values. */
@@ -250,9 +252,9 @@ export function recordingLines(study: ClassificationStudy, run: { progress: Clas
         if (n === 0) continue
         const what = key === 'gazeSamples' ? 'no gaze samples' : 'gaze samples without visual angle'
         const text = kept
-          ? `${recordingsHave(n)} ${what}, ${keeps(n, true)}.${key === 'visualAngle' ? ' The import records name the missing columns.' : ''}`
+          ? `${recordingsHave(n)} ${what}, ${keeps(n, true)}.${key === 'visualAngle' ? " Type the screen's size and the viewing distance to give it." : ''}`
           : `${recordingsHave(n)} ${what} and no fixations in ${plural(n, 'its file', 'their files')}, ${keeps(n, false)}.`
-        lines.push({ key: `${key} ${kept}`, text, warn: false, action: key === 'visualAngle' ? { words: 'Import records', does: { kind: 'records' } } : null })
+        lines.push({ key: `${key} ${kept}`, text, warn: false, action: key === 'visualAngle' ? { words: 'Set the screen and distance…', does: { kind: 'screen' } } : null })
       }
     }
     // By the method's reason and what the recordings keep; rows of an earlier build are the line above.
@@ -313,6 +315,8 @@ export interface CanDo {
   text: string
   /** The import records name the missing columns. */
   records: boolean
+  /** Typing the screen and the distance on the Screen page gives what is missing. */
+  screen: boolean
 }
 
 /**
@@ -331,6 +335,7 @@ export function canDo(study: ClassificationStudy): CanDo | null {
         ...(from ? [`Gaze samples come with ${from}. Import the recordings again from one of them, in place of these files.`] : []),
       ].join(' '),
       records: false,
+      screen: false,
     }
   }
   if (missing.includes('visualAngle')) {
@@ -338,9 +343,11 @@ export function canDo(study: ClassificationStudy): CanDo | null {
     return {
       text: [
         'GazePlotter classifies eye movements itself from gaze samples with visual angle. These samples have none.',
-        ...(from ? [`Visual angle comes with ${from}. Import the recordings again from one of them, in place of these files.`] : []),
+        "Type the screen's size in pixels and millimetres and the viewing distance, and they have it.",
+        ...(from ? [`Exports that record it themselves: ${from}.`] : []),
       ].join(' '),
       records: true,
+      screen: true,
     }
   }
   return null

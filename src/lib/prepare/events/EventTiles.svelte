@@ -20,7 +20,7 @@
   import { mediumOfCell, stimulusMedium } from '$lib/data/engine'
   import { ownVideos } from '$lib/data/library/ownScreens'
   import StimulusTile from '../StimulusTile.svelte'
-  import { mediaChip } from '../screenTile'
+  import { videoMarks, type MediaMarks } from '../screenTile'
   import StimulusTiles from '../StimulusTiles.svelte'
   import OutlineThumb from '../aoi-library/OutlineThumb.svelte'
 
@@ -40,13 +40,15 @@
   let { tiles, color, onopen }: Props = $props()
   const { engine } = getGazePlotterSession()
 
+  const OWN: MediaMarks = { size: null, video: { own: true, text: '' } }
+
   /** A tile's picture: the stimulus's own, or the first participant's video of a stimulus of own videos; `own` a stimulus of own videos. */
   function pictureOf(stimulus: number) {
     const videos = ownVideos(engine, stimulus)
     const own = videos !== null
     const m = videos ? (videos.first === null ? null : mediumOfCell(engine, stimulus, videos.first)) : stimulusMedium(engine, stimulus)
-    if (!m || m.kind === null) return { own, picture: null, chip: null }
-    return { own, picture: { blob: engine.files.getBlob(m.file), media: { width: m.width, height: m.height, kind: m.kind } }, chip: own ? { video: true, text: '' } : mediaChip(m.kind, m.width, m.height, m.lengthUs) }
+    if (!m || m.kind === null) return { own, picture: null, marks: own ? OWN : null }
+    return { own, picture: { blob: engine.files.getBlob(m.file), media: { width: m.width, height: m.height, kind: m.kind } }, marks: own ? OWN : videoMarks(m.kind, m.lengthUs) }
   }
 </script>
 
@@ -59,7 +61,7 @@
         label="{tile.name}: {tile.first}, {tile.second}"
         thumb={shown.picture ? thumb : undefined}
         note={shown.picture ? undefined : shown.own ? 'No videos yet' : 'No picture or video'}
-        chip={shown.picture ? shown.chip : null}
+        marks={shown.marks}
         dark={shown.own && !shown.picture}
         line={ring}
         onclick={() => onopen(tile.id)}

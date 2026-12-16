@@ -817,7 +817,7 @@ describe('media.put over several stimuli', () => {
     const meta = engine.metadata
     if (!meta) throw new Error('no data')
     const moved = { x: 20, y: 10, width: 200, height: 100 }
-    const step = planPlacement(meta, 0, moved, 'test')
+    const step = planPlacement(meta, [0], { fit: 'custom', rect: moved }, 'test')
     if (!step) throw new Error('nothing planned')
     expect(ws.apply(step)).toBe(true)
     expect(stimulusMedium(engine, 0)?.region).toEqual(moved)
@@ -826,10 +826,10 @@ describe('media.put over several stimuli', () => {
     expect(stimulusMedium(engine, 0)).toMatchObject({ mapping: NONE, region: { x: 0, y: 0, width: 100, height: 50 } })
     expect(ws.redo()).toBe(true)
     expect(stimulusMedium(engine, 0)?.region).toEqual(moved)
-    // Its own pixels at the origin again: the mapping goes.
-    const own = planPlacement(engine.metadata ?? meta, 0, { x: 0, y: 0, width: 100, height: 50 }, 'test')
+    // Its own pixels at the origin again: a chosen rule, kept as a row (no row: not set).
+    const own = planPlacement(engine.metadata ?? meta, [0], { fit: 'corner', rect: null }, 'test')
     if (!own) throw new Error('nothing planned')
-    expect(own.mappings).toEqual([{ id: 0, row: null }])
+    expect(own.mappings).toMatchObject([{ id: 0, row: { stimulus: 0, fit: 'corner' } }])
   })
 })
 

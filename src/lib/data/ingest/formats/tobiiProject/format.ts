@@ -1,7 +1,7 @@
 import type { ArchiveFormatDefinition } from '../../kernel/format'
 import type { ScreenRead } from '../../kernel/result'
 import type { SampleDisplay } from '$lib/data/evidence/types'
-import type { Rect } from '$lib/data/media/mediaAlignment'
+import type { Placement, ScreenPx } from '$lib/data/media/placement'
 import type { VideoTiming } from '$lib/data/media/stimulusMedia'
 import { SampleBuffers } from '$lib/data/evidence/samples'
 import { tobiiOutlines, type AoiFileRead } from '$lib/data/aois/aoiFiles'
@@ -55,26 +55,28 @@ const filesIn = (paths: Iterable<string>, dir: string, ext: string): string[] =>
   [...paths].filter(p => p.startsWith(`${dir}/`) && p.endsWith(ext) && !p.slice(dir.length + 1).includes('/')).sort()
 
 /**
- * Whether Pro Lab's placement of a picture on a screen is known: a picture
- * smaller than the screen and fitted to it was never seen on a real
- * project, so whether Pro Lab enlarges it is not known.
+ * How Pro Lab placed a picture of `width` by `height` px, as GazePlotter's
+ * rule, for recordings on screens of `sizes` px: FitToScreen scales it to fit,
+ * keeping its shape; NativeSize keeps its pixels; then it is aligned. A
+ * centred or top left placement is a rule, so screens of other sizes each
+ * get their own rectangle; any other alignment is a custom rectangle, known
+ * only on one screen size. A picture smaller than a screen and fitted to it
+ * was never seen on a real project, so whether Pro Lab enlarges it is not
+ * known. Null where the placement is not known.
  */
-export const placementKnown = (placement: TobiiPlacement, width: number, height: number, screenW: number, screenH: number): boolean =>
-  placement.stretch !== 'FitToScreen' || Math.min(screenW / width, screenH / height) <= 1
-
-/**
- * Where a picture of `width` by `height` px sits on a screen of `screenW` by
- * `screenH` px, as Pro Lab places it: FitToScreen scales it to fit, keeping
- * its shape; NativeSize keeps its pixels; then it is aligned. Null where its
- * pixels are the screen's. Only where `placementKnown`.
- */
-export function placementRegion(placement: TobiiPlacement, width: number, height: number, screenW: number, screenH: number): Rect | null {
-  const scale = placement.stretch === 'FitToScreen' ? Math.min(screenW / width, screenH / height) : 1
+export function tobiiPlacement(placement: TobiiPlacement, width: number, height: number, sizes: readonly ScreenPx[]): Placement | null {
+  const fitted = placement.stretch === 'FitToScreen'
+  if (fitted && sizes.some(s => Math.min(s.width / width, s.height / height) > 1)) return null
+  const centred = placement.horizontal === 'Center' && placement.vertical === 'Center'
+  if (centred) return { fit: fitted ? 'fit' : 'centre', rect: null }
+  if (!fitted && placement.horizontal === 'Left' && placement.vertical === 'Top') return { fit: 'corner', rect: null }
+  if (sizes.length !== 1) return null
+  const screen = sizes[0]
+  const scale = fitted ? Math.min(screen.width / width, screen.height / height) : 1
   const w = width * scale
   const h = height * scale
   const along = (side: string, space: number, size: number) => (side === 'Left' || side === 'Top' ? 0 : side === 'Center' ? (space - size) / 2 : space - size)
-  const region = { x: along(placement.horizontal, screenW, w), y: along(placement.vertical, screenH, h), width: w, height: h }
-  return region.x === 0 && region.y === 0 && w === width && h === height ? null : region
+  return { fit: 'custom', rect: { x: along(placement.horizontal, screen.width, w), y: along(placement.vertical, screen.height, h), width: w, height: h } }
 }
 
 export const tobiiProjectFormat: ArchiveFormatDefinition = {
@@ -82,6 +84,7 @@ export const tobiiProjectFormat: ArchiveFormatDefinition = {
   id: 'tobii-project',
   displayName: 'Tobii Pro Lab project',
   software: 'Tobii Pro Lab',
+  frame: 'screen',
   brings: [
     { key: 'gazeSamples', when: null },
     { key: 'visualAngle', when: null },
@@ -135,7 +138,7 @@ export const tobiiProjectFormat: ArchiveFormatDefinition = {
 
     // Recordings by participant, then in the order recorded; their streams opened as each is read.
     const rows = new Map(db.recordings.map(r => [r.briefKey, r]))
-    const notes = { unlisted: 0, broken: 0, noMedia: 0, unplaced: 0, unknownFit: 0, screenSizes: 0, ownMedia: db.media.filter(m => m.recordingId !== null).length }
+    const notes = { unlisted: 0, broken: 0, noMedia: 0, unplaced: 0, ownMedia: db.media.filter(m => m.recordingId !== null).length }
     const briefs: { brief: TobiiRecordingBrief; participant: string; startUs: number }[] = []
     const streamOf = (brief: TobiiRecordingBrief, layout: StreamLayout): Promise<SensorStream> => {
       const sensor = brief.sensors.find(s => s.logicalName === layout.name) ?? refuse(`a recording has no ${layout.name} sensor`)
@@ -185,7 +188,7 @@ export const tobiiProjectFormat: ArchiveFormatDefinition = {
       const timeUs = samples.timeUs.subarray(0, n)
       for (let i = 1; i < n; i++) if (timeUs[i] < timeUs[i - 1]) refuse(`gaze sample ${i} of a recording is earlier than the one before`)
 
-      const recording = sink.beginRecording(participant, '', startUs)
+      const recording = sink.beginRecording(participant, '', startUs, 'screen')
       for (const interval of intervals) {
         if (interval.shownUs === null) continue
         const stimulus = stimuli.get(interval.stimulusKey) ?? refuse(`stimulus ${interval.stimulusKey} has no stimulus file`)
@@ -239,23 +242,18 @@ export const tobiiProjectFormat: ArchiveFormatDefinition = {
               own: false,
               left: read.left,
             }
-      // A picture is placed by the screen it was shown on: recordings at other sizes would each need their own.
-      let region: Rect | null = null
-      if (sizes.size > 1) notes.screenSizes++
-      else {
-        const [w, h] = [...sizes][0].split('x').map(Number)
-        if (placementKnown(placement, file.width, file.height, w, h)) region = placementRegion(placement, file.width, file.height, w, h)
-        else notes.unknownFit++
-      }
-      if (media || aois) out.push({ stimulus: stimulus.name, participant: null, file: media, aois, region })
+      // A rule places the picture on each recording's screen; a custom rectangle needs them all of one size.
+      const shownOn = [...sizes].map(k => k.split('x').map(Number)).map(([width, height]) => ({ width, height }))
+      const placed = tobiiPlacement(placement, file.width, file.height, shownOn)
+      if (!placed) notes.unplaced++
+      if (media || aois) out.push({ stimulus: stimulus.name, participant: null, file: media, aois, placement: placed })
     }
 
     if (filterNote) note(1, filterNote)
     note(notes.unlisted, `${countText(notes.unlisted, 'recording')} the project's database does not list left out.`)
     note(notes.broken, `${countText(notes.broken, 'recording')} Pro Lab marks as broken or faulted left out.`)
     note(notes.noMedia, `${countText(notes.noMedia, 'stimulus file')} not in the folder or not a picture or video left out.`)
-    note(notes.screenSizes, `${countText(notes.screenSizes, 'picture')} shown on screens of different sizes not placed: place ${notes.screenSizes === 1 ? 'it' : 'them'} on the stimulus page.`)
-    note(notes.unknownFit, `${countText(notes.unknownFit, 'picture')} smaller than the screen and fitted to it not placed: place ${notes.unknownFit === 1 ? 'it' : 'them'} on the stimulus page.`)
+    note(notes.unplaced, `${countText(notes.unplaced, 'picture')} not placed, as the project does not say how Pro Lab showed ${notes.unplaced === 1 ? 'it' : 'them'} on every screen: pick how on the stimulus page.`)
     note(notes.ownMedia, `${countText(notes.ownMedia, 'screen recording')} not read: no project with screen recordings has been checked yet.`)
     // Every claimed file is settled: read, or left unopened (screens are passed on by path; keyboard, mouse, webcam, calibrations).
     const read = skipRest()

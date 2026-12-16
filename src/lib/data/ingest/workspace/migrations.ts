@@ -646,7 +646,7 @@ function migrateStimulusMedia(payload: Record<string, unknown>): number[] {
     const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(k => num(field(r, k)))
     if (x === undefined || y === undefined || w === undefined || h === undefined) continue
     if (x === 0 && y === 0 && w === width && h === height) continue
-    mappings.push([stimulus, -1, x, y, w, h])
+    mappings.push([stimulus, -1, x, y, w, h, 'custom'])
   }
   if (files.length > 0) payload.mediaFiles = files
   if (media.length > 0) payload.media = media

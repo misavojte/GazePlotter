@@ -1,5 +1,6 @@
 import type { MetricNeed } from './dsl'
 import type { LeafKind } from './projection'
+import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { CAPABILITIES, bitOf, type CapabilityKey } from '$lib/data/capabilities'
 
 type ParamType = 'integer' | 'number' | 'enum' | 'boolean' | 'string'
@@ -22,6 +23,8 @@ export interface ParamDef<T> {
    *  shown only when `> 1`); `null`/`''` omits it. See {@link paramToLabel}
    *  for the type defaults this overrides. */
   toLabel?: (value: T) => string | null | undefined
+  /** For a number whose 0 means Auto: what Auto stands for on a stimulus, the value and its rule in words, so an export can state it; null where there is none. */
+  auto?: (engine: DataEngine, stimulusId: number) => string | null
   /**
    * A boolean param's demands when on, as data: the needs it adds to the
    * metric's own ({@link MetricNeed}) and the projection leaves it rules out

@@ -5,7 +5,7 @@
   import { countByWord, hitsWord } from '$lib/data/library/words'
   import Figure from '../kit/Figure.svelte'
   import StimulusTile from '../StimulusTile.svelte'
-  import { mediaChip } from '../screenTile'
+  import { videoMarks } from '../screenTile'
   import StimulusTiles from '../StimulusTiles.svelte'
   import OutlineThumb, { type ThumbOutline } from './OutlineThumb.svelte'
   import { getLibraryUi } from './ui.svelte'
@@ -121,7 +121,7 @@
         {label}
         thumb={s.media && !tile.own ? picture : undefined}
         note={tile.own ? "Each person's own video" : s.media ? undefined : 'No picture or video'}
-        chip={s.media && !tile.own ? mediaChip(s.media.kind, s.media.width, s.media.height, s.media.durationUs ?? 0) : null}
+        marks={tile.own ? { size: null, video: { own: true, text: '' } } : s.media ? videoMarks(s.media.kind, s.media.durationUs ?? 0) : null}
         dark={tile.own}
         kind={tile.how}
         line={join ? sum : open ? hitsLine : squares}

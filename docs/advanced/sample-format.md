@@ -42,7 +42,7 @@ One entry of `data.evidence.entries` for samples:
   - **corners**, **widthPx**, **heightPx**: the display plane, or null when the source gives no geometry. `corners` holds the top-left, top-right and bottom-left corners of the screen (x, y, z each, 9 numbers) in the mm frame of the eye origins; the screen is `widthPx` by `heightPx` pixels. A gaze point (x, y) in px lies at `tl + (x / widthPx)(tr - tl) + (y / heightPx)(bl - tl)`.
   - **importRecord**: the import that brought the samples, an `id` in `data.evidence.importRecords`.
 
-A reader should ignore a column whose name it does not know: a later version may add columns.
+A reader should ignore a column whose name it does not know: a later version may add columns. Adding a column or a header field keeps version 1; only a change to how an existing column is stored makes version 2. The screen size and viewing distance typed in GazePlotter are not part of the samples: they are kept with the stimuli in `workspace.json`.
 
 ## Columns
 
@@ -124,7 +124,7 @@ def read_samples(path: str) -> dict:
             columns = {}
             for column in entry["columns"]:
                 if column["type"] not in ("f64", "f32"):
-                    continue  # a column of a later version
+                    continue  # a column added later, still version 1
                 stream = data[column["offset"] : column["offset"] + column["size"]]
                 columns[column["name"]] = decode_column(stream, entry["rows"], column["type"])
             recordings[entry["owner"]["recording"]] = columns

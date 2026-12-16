@@ -26,7 +26,7 @@ The map is built from fixations as classified in the source file. GazePlotter st
 
 Below the map, the legend states what is needed to read and reproduce it. It is part of exported figures.
 
-- **Legend**: The color bar from 0 to the scale maximum, drawn with the map's opacity and fade as they look on a white background (over an image, the colors mix with it). In the opacity map, the bar runs from the mask color, where nobody looked, to white, where the mask is clear. Its title says what the color means, for example `Fixation duration share / % (R = 94; N = 12; t ≥ 1000 ms)`: the quantity and unit, the kernel radius used, the number of participants averaged (*N = 11 of 12* when the time range left one out), and the time range.
+- **Legend**: The color bar from 0 to the scale maximum, drawn with the map's opacity and fade as they look on a white background (over an image, the colors mix with it). In the opacity map, the bar runs from the mask color, where nobody looked, to white, where the mask is clear. Its title says what the color means, for example `Fixation duration share / % (R = 123 px (3.0°); N = 12; t ≥ 1000 ms)`: the quantity and unit, the kernel radius used (also in degrees of visual angle where every recording on the map has them, as a range where screens or viewing distances differ; degrees hold at the screen's center), the number of participants averaged (*N = 11 of 12* when the time range left one out), and the time range.
 - **Notes**: Hovering the legend title lists only the notes that apply: a video frame drawn only under a map of its moment, participants who each saw their own video (the map is then drawn on an empty screen in gaze coordinates, see [Each participant's own video](/docs/workspace/stimuli-library#each-participants-own-video)), a radius below the grid resolution (peaks then read low), fixations outside the media (or outside the view, without media), fixations without coordinates, and participants without located fixations.
 
 Without reference media, the view frames all fixations on the stimulus, plus a margin of R, the same frame for every participant selection and time range. A few fixations far outside the bulk (more than half its size past its edges) are left outside the view; they still count, and the legend notes list them.
@@ -60,7 +60,7 @@ The settings that decide the numbers on the map. The collapsed section header re
 - **Normalization**: How participants are combined.
   - *Share per participant*: Each participant's map is divided by that participant's own total and the maps are averaged, in %. Every participant weighs the same, however long they looked (default).
   - *Mean per participant*: The maps are averaged in the accumulated unit (ms or fixations per participant). Participants who looked longer weigh more.
-- **Radius R (0 = Auto: …)**: The kernel radius R in gaze-coordinate units (pixels for Tobii Pro Lab data); the kernel's σ is R / 3. 0 = Auto: 5 % of the longer side of the central 98 % of all fixations in the dataset, shown in the label. One auto radius applies to every stimulus and participant selection of the dataset.
+- **Radius R (0 = Auto: …)**: The kernel radius R in gaze-coordinate units (pixels for Tobii Pro Lab data); the kernel's σ is R / 3. 0 = Auto: 3° of visual angle (σ = 1°) where every recording with fixations on a screen has [visual angle](/docs/workspace/classification#what-a-method-needs), at the study's median pixels per degree; otherwise 5 % of the longer side of the central 98 % of all the study's fixations on a screen. The label shows the value. One auto radius applies to every stimulus and participant selection of the dataset, except a stimulus whose gaze was mapped onto its picture, which takes 5 % of its own fixations' extent, in the picture's pixels.
 
 ### Visualization
 The collapsed section header shows the view.
@@ -137,7 +137,9 @@ W_j is participant j's total weight over located fixations in the time range, in
 - **Within R** in the tooltip is the same disc of radius R that the kernel reaches.
 
 ### Choosing a Radius
-R is set in gaze units (pixels of the stimulus). Where recordings have gaze samples with [visual angle](/docs/workspace/classification#what-a-method-needs), GazePlotter measures angles to classify eye movements, but the radius stays in pixels: the viewing distance differs between samples and participants, and one map takes one radius. Most exports carry no viewing geometry at all. A common choice is σ of about 1° of visual angle, which covers foveal vision and typical tracker accuracy; then R is about 3° in pixels. One degree spans 2 · d · tan(0.5°) on the screen at viewing distance d. For example, a 23.8-inch 1920 px wide screen (52.7 cm) viewed from 65 cm gives 1.13 cm, or about 41 px per degree: σ = 41 px, R = 123 px.
+R is set in gaze units: pixels of the screen, or of the picture when the gaze was mapped onto it. A common choice is σ of about 1° of visual angle, which covers foveal vision and typical tracker accuracy; then R is about 3°. One degree spans 2 · d · tan(0.5°) on the screen at viewing distance d. For example, a 23.8-inch 1920 px wide screen (52.7 cm) viewed from 65 cm gives 1.13 cm, or about 41 px per degree: σ = 41 px, R = 124 px. At this width, heat cannot separate neighboring symbols or legend entries; use AOIs for those.
+
+The automatic radius does this for you where the study has visual angle: the screen's size in pixels and millimetres, and the viewing distance, either typed on the [Screen page](/docs/workspace/stimuli-library) or the median of the eye positions the tracker recorded. Each recording gets its pixels per degree at the screen's centre, and the study's median of them sets one radius for every map of gaze on a screen, so maps of one study stay comparable. If any recording with fixations on a screen lacks visual angle, or its gaze is not known to be in pixels, the automatic radius falls back to the share of the extent of all fixations on a screen for the whole study, never a mix. On screens or at distances unlike the median, the same radius is more or fewer degrees, which the legend gives as a range. Off the center a degree spans more pixels: on the example screen about 16 % more at the left and right edges and 22 % in the corners. A radius you type stays in pixels, and the legend reads it back in degrees.
 
 ## Comparing Heatmaps
 
@@ -183,21 +185,21 @@ Both color bars then end at that value, and exported figures keep the shared sca
 ## Report These Settings
 
 A heatmap is reproducible only with its settings. Report:
-- The software version (GazePlotter 1.10.2 changed how a Start-only time range clips fixations).
+- The software version (for example GazePlotter 2.0.0).
 - The fixation source: tracker, fixation filter (for example Tobii I-VT), and the coordinate column.
 - The stimulus, the participant selection, and N.
 - The time range, with its conventions (clipped durations, midpoint counts).
 - **Accumulate** and **Normalization**.
-- R and σ, in pixels and degrees.
+- R and σ, in pixels and degrees, with the screen's size, the viewing distance, and whether it was typed or tracked.
 - **Scale max** (automatic or the fixed value) and the color scale.
 
 A methods sentence to adapt:
 
-> Fixation heatmaps were computed in GazePlotter 1.10.2 from fixations classified by the Tobii I-VT filter (Fixation point X/Y). For each participant, fixation durations from 1000 ms after stimulus onset to the end of the recording (clipped to that range) were smoothed with a Gaussian kernel (σ = 41 px, about 1°, tapered to zero at R = 3σ), divided by the participant's total duration of located fixations within that range, and averaged across the 16 participants of each group. All maps share a fixed color scale maximum of 2.4 %.
+> Fixation heatmaps were computed in GazePlotter 2.0.0 from fixations classified by the Tobii I-VT filter (Fixation point X/Y). For each participant, fixation durations from 1000 ms after stimulus onset to the end of the recording (clipped to that range) were smoothed with a Gaussian kernel (σ = 41 px, 1° at the center of the 527 × 296 mm, 1920 × 1080 px screen seen from a median tracked distance of 650 mm, tapered to zero at R = 3σ), divided by the participant's total duration of located fixations within that range, and averaged across the 16 participants of each group. All maps share a fixed color scale maximum of 2.4 %.
 
 ## Data Notes
 
-- **Tobii Pro Lab snapshots**: A stimulus with its own `Mapped fixation X/Y [stimulus]` columns uses only those; an empty cell is a fixation that was not mapped onto the snapshot, and it has no coordinate. Each snapshot has its own pixel frame, so in snapshot studies consider setting R per stimulus. See [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/#spatial-coordinates).
+- **Tobii Pro Lab snapshots**: A stimulus with its own `Mapped fixation X/Y [stimulus]` columns uses only those; an empty cell is a fixation that was not mapped onto the snapshot, and it has no coordinate. Each snapshot has its own pixel frame, so the automatic radius is each snapshot's own. See [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/#spatial-coordinates).
 - **Custom CSV time series**: That layout splits rows by AOI changes, so each "fixation" is an AOI run located at its first sample, not a fixation centroid. Use a segmented layout with fixation rows for heatmaps. See [Custom CSV](/docs/upload-data/custom-csv/).
 
 ## Related

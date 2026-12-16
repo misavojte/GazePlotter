@@ -3,6 +3,7 @@
  * to choose stimuli, participants and selections, and the recording spans
  * the metrics will range over. The metrics are `metricInstances`.
  */
+import { positionsText } from '$lib/data/library/placementOpen'
 import { fileRows } from '../aois/catalog'
 import type { DataEngine } from '../engine/dataEngine.svelte'
 import {
@@ -181,7 +182,7 @@ async function comparedOf(engine: DataEngine, data: DataType, compared: Classifi
   const comparisons = (await engine.compareClassification(compared)) ?? []
   const summary = summarizeComparison(comparisons)
   const { evidence } = data
-  const samples = new Map(evidence.samples.map(record => [record.recording, record]))
+  const samples = new Map(engine.gazeSources.map(source => [source.record.recording, source]))
   const bits = engine.recordingCapabilities
   return {
     setting: classificationLine(compared),
@@ -215,7 +216,8 @@ async function comparedOf(engine: DataEngine, data: DataType, compared: Classifi
  */
 async function classificationOf(engine: DataEngine, data: DataType, compareWith?: { setting: Classifier | null }): Promise<ClassificationInspection> {
   const { evidence, classification: setting } = data
-  const sources = classificationSources(evidence, setting, engine.recordingCapabilities)
+  const sources = classificationSources(evidence, engine.gazeSources, setting, engine.recordingCapabilities)
+  const methods = [sources.methods, positionsText(engine, getStimuli(engine).map(s => s.id))].filter(Boolean).join(' ')
   const participantName = (row: number) => data.participants.itemName[data.participants.partItem[row]] ?? data.participants.partName[row] ?? ''
   const samples = new Map(evidence.samples.map(record => [record.recording, record]))
   const share = (n: number, of: number) => (of > 0 ? Number((n / of).toFixed(4)) : 0)
@@ -247,7 +249,7 @@ async function classificationOf(engine: DataEngine, data: DataType, compareWith?
       ? { note: 'Made by an earlier GazePlotter. Write the classification line again to classify with this one.' }
       : {}),
     recordings,
-    ...(sources.methods ? { methods: sources.methods } : {}),
+    ...(methods ? { methods } : {}),
     ...(compareWith ? { compared: await comparedOf(engine, data, compareWith.setting, participantName) } : {}),
   }
 }

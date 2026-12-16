@@ -1,3 +1,4 @@
+import type { GazeFrame } from '$lib/data/evidence/types'
 /**
  * Format contract — see `src/lib/data/ingest/README.md` for the model and
  * `src/lib/data/ingest/formats/` for every implementation.
@@ -43,6 +44,9 @@ export interface StreamFormatInput {
   answer: Answer | null
 }
 
+/** Where a file's gaze coordinates live, as its format declares: never `picture`, which only a mapping lane of a recording is. */
+export type FileFrame = Exclude<GazeFrame, 'picture'>
+
 /**
  * A capability a format's recordings bring (`$lib/data/capabilities`), and
  * what the export must hold for it, in words ("the gaze point of each
@@ -62,6 +66,8 @@ export interface StreamFormatDefinition {
   displayName: string
   /** The program that wrote these files, as the import record and "Classified by" name it; null when the format does not tell (a generic CSV). */
   software: string | null
+  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the Screen page's coordinates say). */
+  frame: FileFrame
   /** The capabilities its recordings can bring; empty for most. */
   brings: readonly Brings[]
   /**
@@ -110,6 +116,8 @@ export interface ArchiveFormatDefinition {
   displayName: string
   /** The program that wrote these files, as the import record and "Classified by" name it; null when the format does not tell (a generic CSV). */
   software: string | null
+  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the Screen page's coordinates say). */
+  frame: FileFrame
   /** The capabilities its recordings can bring; empty for most. */
   brings: readonly Brings[]
   /** The column delimiter of the tables its files hold, as its `ParseSettings` record it. */

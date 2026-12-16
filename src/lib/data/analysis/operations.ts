@@ -34,6 +34,7 @@ import { fileRows } from '../aois/catalog'
 import { countText } from '$lib/shared/format'
 import { quote, tokens, words, type Tok } from './words'
 import { CLASSIFICATION_GRAMMAR, classificationLine, parseClassification } from './classificationWords'
+import { gazeSources, screensOf } from '../media/screens'
 import { CLASSIFIERS, categoryPatch, sameRows, settingRefusal } from '../eyeMovements/methods'
 import { withoutDerivedRows } from '../evidence/derivedRows'
 
@@ -487,7 +488,7 @@ export const OPERATIONS: readonly Verb[] = [
       const normal = classificationLine(next)
       const said = next ? `from ${CLASSIFIERS[next.method].name}` : 'from the files'
       if (sameRows(data.classification, next)) return { data, unmatched: [], said, normal }
-      const refusal = next ? settingRefusal(next, data.evidence) : null
+      const refusal = next ? settingRefusal(next, gazeSources(data.evidence, screensOf(data.evidence, data.media))) : null
       if (refusal) return fail(data, refusal)
       // Another setting: GazePlotter's rows go, and the engine classifies every recording again when the study loads.
       const types = next ? categoryPatch(data.categories, next) : null

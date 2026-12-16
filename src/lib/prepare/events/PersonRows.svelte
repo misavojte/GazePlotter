@@ -7,8 +7,6 @@
     recording: { start: number; end: number } | null
     /** The event, `[start, end, ...]` in ms: an instant a thin mark, a lasting one a bar as long as it lasted. */
     spans: Float64Array
-    /** Moments drawn as warnings (a start or an end that pairs with nothing), in ms. */
-    warnings?: Float64Array
     count: number
   }
 
@@ -16,7 +14,6 @@
   export interface PersonNote {
     label: string
     text: string
-    warn?: boolean
   }
 </script>
 
@@ -30,7 +27,7 @@
   /**
    * One event on one stimulus, person by person (E3, and the pairing
    * task's preview T1): each person a row with their recording as a grey
-   * band, the event on it in its colour, warnings in amber, and how many times
+   * band, the event on it in its colour, and how many times
    * on the right. One time axis under the rows; then a line for each group
    * of people the rows leave out, with their names. Inside the kit's
    * Figure: the words are the caller's.
@@ -48,15 +45,15 @@
 
   let { rows, extent, countLabel, notes, color }: Props = $props()
   const tooltipAction = useTooltipAction()
-  const ticks = $derived(timeTicks(extent))
   let width = $state(0)
+  /** As many labels as fit, one per 56 px at most: a phone's narrow axis gets fewer. */
+  const ticks = $derived(timeTicks(extent, width > 0 ? Math.max(2, Math.floor(width / 56)) : 7))
   const ROW_H = 12
 
-  /** The colours a canvas cannot read itself: `color` resolved through CSS (a token or a hex), and the warning token. */
-  function colours(canvas: HTMLCanvasElement) {
+  /** The colour a canvas cannot read itself: `color` resolved through CSS (a token or a hex). */
+  function eventColour(canvas: HTMLCanvasElement) {
     canvas.style.color = color
-    const css = getComputedStyle(canvas)
-    return { event: css.color, warning: css.getPropertyValue('--c-warning').trim() }
+    return getComputedStyle(canvas).color
   }
 
   function paint(row: PersonRow, w: number) {
@@ -64,20 +61,16 @@
       if (w <= 0 || extent <= 0) return
       const ctx = laneContext(canvas, w, ROW_H)
       if (!ctx) return
-      const ink = colours(canvas)
       const X = (ms: number) => (ms / extent) * w
       if (row.recording) {
         ctx.fillStyle = BAND
         ctx.fillRect(X(row.recording.start), 0, Math.max(1, X(row.recording.end) - X(row.recording.start)), ROW_H)
       }
-      ctx.fillStyle = ink.event
+      ctx.fillStyle = eventColour(canvas)
       for (let i = 0; i < row.spans.length; i += 2) {
         const a = X(row.spans[i])
         ctx.fillRect(a, 0, Math.max(2, X(row.spans[i + 1]) - a), ROW_H)
       }
-      if (!row.warnings) return
-      ctx.fillStyle = ink.warning
-      for (const t of row.warnings) ctx.fillRect(X(t) - 1, 0, 3, ROW_H)
     }
   }
 </script>
@@ -100,7 +93,7 @@
   {#each notes.filter(n => n.text !== '') as note, i (i)}
     {@const line = `${note.label} ${note.text}`}
     <p class="note" use:tooltipAction={{ content: line, whenClipped: true }}>
-      <span class="label" class:warn={note.warn}>{note.label}</span>
+      <span class="label">{note.label}</span>
       {note.text}
     </p>
   {/each}
@@ -153,9 +146,6 @@
   .label {
     font-weight: 600;
     color: var(--c-black);
-  }
-  .label.warn {
-    color: var(--c-warning);
   }
   @container library (max-width: 640px) {
     .rows {

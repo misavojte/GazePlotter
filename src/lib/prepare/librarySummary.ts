@@ -19,5 +19,5 @@ export function librarySummary(engine: DataEngine, library: Library): string {
   void engine.capabilityVersion
   const evidence = engine.evidence
   if (!evidence) return ''
-  return classifiedBy(classificationSources(evidence, meta.classification, engine.recordingCapabilities), engine.classifyProgress !== null)
+  return classifiedBy(classificationSources(evidence, engine.gazeSources, meta.classification, engine.recordingCapabilities), engine.classifyProgress !== null)
 }

@@ -15,6 +15,7 @@ import type {
   ColumnDescriptor,
   EntryDescriptor,
   Evidence,
+  GazeFrame,
   GivenSource,
   ImportRecord,
   PassthroughColumn,
@@ -206,6 +207,9 @@ function u32(bytes: ArrayBuffer, d: EntryDescriptor, name: string): Uint32Array 
   return c instanceof Uint32Array ? c : null
 }
 
+/** A recording's gaze frame as written; a file whose recordings say none does not tell where its gaze came from. */
+const readFrame = (frame: unknown): GazeFrame => (frame === 'screen' || frame === 'picture' ? frame : 'unknown')
+
 /** Rebuilds the evidence from `workspace.json` and the file's entries. */
 export async function readEvidence(
   json: EvidenceJson,
@@ -213,7 +217,7 @@ export async function readEvidence(
 ): Promise<{ evidence: Evidence; report: EvidenceReport }> {
   assertLittleEndian()
   const evidence = emptyEvidence()
-  evidence.recordings = json.recordings
+  evidence.recordings = json.recordings.map(r => ({ ...r, frame: readFrame(r.frame) }))
   evidence.unitSets = json.unitSets
   evidence.importRecords = json.importRecords
   evidence.givenSources = json.givenSources

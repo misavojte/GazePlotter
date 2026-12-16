@@ -110,7 +110,7 @@ function denseInput(settings: Partial<ScanpathPlotSettings> = {}, over: Partial<
   return input({
     data: dataOf(DENSE, Float64Array.of(0, DENSE[130].start - 10, DENSE[130].start - 10, Infinity)),
     dataEnd: DENSE_END,
-    medium: PICTURE.shown(0, NONE),
+    medium: PICTURE.shown(0, NONE, null),
     ...over,
   }, settings)
 }

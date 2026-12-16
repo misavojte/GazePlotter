@@ -15,4 +15,7 @@ export type IntervalsTask = { kind: 'intervals'; draft: IntervalsDraft; place: S
 export type EventLibraryUi = LibraryUi<NamedItem, NamedCommand | ColourCommand | EventChannelCommand, EventTask, KitOutcome, number, EventLibraryData>
 
 /** What the Participants or Stimuli library shows; Stimuli's own task attaches several files. */
-export type AxisLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, AttachTask, KitOutcome, number, AxisLibraryData>
+export type AxisLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, AttachTask, KitOutcome, number, AxisLibraryData, AxisScreen>
+
+/** The Stimuli library's own screen: the screen the gaze was measured on. */
+export type AxisScreen = 'screen'

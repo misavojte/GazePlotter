@@ -250,7 +250,7 @@ const visibilityOnHits = memoOnHits<AoiVisibility>()
  */
 export function aoiVisibility(resolved: ResolvedAoiSlots, medium: number): AoiVisibility {
   const { hits, stimulusId, itemToSlot, aoiLookup } = resolved
-  const shown = resolved.media.shown(medium, NONE)
+  const shown = resolved.media.shown(medium, NONE, null)
   // The video's end reads its file's length, which a measurement may fill in without a recount.
   const key = `${stimulusId}|${medium}|${shown?.lengthUs}|${[...aoiLookup.keys()].join(',')}`
   return visibilityOnHits(hits, stimulusId, key, () => {
@@ -334,7 +334,7 @@ export function partlyShownSlots(resolved: ResolvedAoiSlots, participantIds: rea
     const medium = cells.mediumOf(stimulusId, pid)
     if (seen.has(medium)) continue
     seen.add(medium)
-    const shown = media.shown(medium, NONE)
+    const shown = media.shown(medium, NONE, null)
     if (!shown?.timed) continue
     const { spans, unknown } = aoiVisibility(resolved, medium)
     const { ms, offsets } = spans

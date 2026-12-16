@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SampleBuffers, readSamples, type PackedSamples, type SampleColumn } from '$lib/data/evidence/samples'
+import { SampleBuffers, hasSampleColumn, readSamples, type PackedSamples, type SampleColumn } from '$lib/data/evidence/samples'
 import { evidenceEntries, readEvidence } from '$lib/data/evidence/container'
 import type { DataType } from '$lib/data/types'
 import type { SampleRecord } from '$lib/data/evidence/types'
@@ -87,9 +87,14 @@ describe('encoded samples', () => {
       const words = new Uint32Array(buffers.column(name).buffer, 0, rows)
       for (let i = 0; i < rows; i++) words[i] = i < words32.length ? words32[(i + name.length) % words32.length] : next()
     }
-    const expected = { timeUs: bits(buffers.timeUs.subarray(0, rows)), columns: F32.map(name => bits(buffers.column(name).subarray(0, rows))) }
+    const bitsOf = new Map(F32.map(name => [name, bits(buffers.column(name).subarray(0, rows))]))
+    const expected = { timeUs: bits(buffers.timeUs.subarray(0, rows)), columns: [...bitsOf.values()] }
     const record: SampleRecord = { recording: 0, importRecord: null, ...(await buffers.pack(300, DISPLAY)) }
-    const read = await readSamples(record, F32)
+    // Too few rows to hold one valid eye position: the eye columns are blank, so not kept.
+    const held = F32.filter(name => hasSampleColumn(record, name))
+    expect(held.length).toBe(rows > 2 ? F32.length : 6)
+    expected.columns = held.map(name => bitsOf.get(name) ?? [])
+    const read = await readSamples(record, held)
     expect(bits(read.timeUs)).toEqual(expected.timeUs)
     read.columns.forEach((column, i) => expect(bits(column)).toEqual(expected.columns[i]))
   })

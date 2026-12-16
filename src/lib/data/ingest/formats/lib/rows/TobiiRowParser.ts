@@ -573,7 +573,7 @@ export class TobiiRowParser extends RowParser {
     this.declareAois()
     const missing = this.sampleColumns.missingGeometry
     if (this.samplesRead && missing.length > 0) {
-      this.sink.addWarning(`The gaze samples were read without ${listNames(missing, missing.length)}, so they have no visual angle and GazePlotter cannot classify them.`)
+      this.sink.addWarning(`The gaze samples were read without ${listNames(missing, missing.length)}, so the file does not give their visual angle: type the screen's size and the viewing distance on the Screen page of Stimuli to classify them.`)
     }
     this.reportLanes()
   }
@@ -592,7 +592,7 @@ export class TobiiRowParser extends RowParser {
     this.participantName = participantBytes.length ? this.eventTextDecoder.decode(participantBytes) : this.recordingName
     const origin = this.getRecordingTimestampMicros()
     this.originUs = Number.isFinite(origin) ? origin : 0
-    this.recording = this.sink.beginRecording(this.participantName, this.recordingName, this.originUs)
+    this.recording = this.sink.beginRecording(this.participantName, this.recordingName, this.originUs, 'screen')
   }
 
   /** Closes what the open recording still holds: its units and section, its pages, its samples, its frame lanes. */
@@ -873,7 +873,7 @@ export class TobiiRowParser extends RowParser {
 
   /** The lane as a recording of the participant on the same clock, showing its name in the paired sections. */
   private writeLane(lane: FrameLane): void {
-    const recording = this.sink.beginRecording(this.participantName, `${this.recordingName}, ${lane.name}`, this.originUs)
+    const recording = this.sink.beginRecording(this.participantName, `${this.recordingName}, ${lane.name}`, this.originUs, 'picture')
     const units = lane.units
     const hits = this.unitHits
     let from = 0
@@ -1016,7 +1016,7 @@ export class TobiiRowParser extends RowParser {
     const sx = this.scaleX.value()
     const sy = this.scaleY.value()
     if (!(sx > 0 && sy > 0)) {
-      this.sink.addWarning(`The gaze points in mm and in px of recording ${this.recordingName} are not one scale apart, so its gaze samples have no visual angle and GazePlotter cannot classify them.`)
+      this.sink.addWarning(`The gaze points in mm and in px of recording ${this.recordingName} are not one scale apart (the screen's resolution may have changed during it), so its screen is not known from the file: type it on the Screen page of Stimuli to classify it; the eye positions the file holds are used with it.`)
       return null
     }
     return { corners: [0, 0, 0, width * sx, 0, 0, 0, height * sy, 0], widthPx: width, heightPx: height }

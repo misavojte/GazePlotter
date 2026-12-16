@@ -60,7 +60,7 @@ Compares **where** two participants looked, ignoring order. Needs fixation coord
 
 1 means identical maps, 0 means no common area. This is SIM, or histogram intersection (Swain & Ballard, 1991; Bylinskii et al., 2019), as in GazeAlytics (Chen et al., 2023).
 
-1. **Radius R (0 = Auto)**: Kernel radius, as on the Fixation Heatmap. A larger radius raises every value, so report it.
+1. **Radius R (0 = Auto)**: Kernel radius, as on the Fixation Heatmap. A larger radius raises every value, so report it. With Auto, the codebook of a metric export gives the radius used, per stimulus where it differs.
 
 A participant with no located fixation in the time range has no value: their whole row and column stay empty, diagonal included.
 

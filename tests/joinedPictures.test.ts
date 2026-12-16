@@ -48,7 +48,7 @@ describe('a joined stimulus', () => {
     expect(stimulusMedium(engine, 1)?.name).toBe('wide.png')
     // The second row's own medium is still in the tables.
     const media = engine.metadata?.media
-    expect(media && media.shown(media.mediumAt(1, SHARED), media.mappingAt(1, SHARED))?.name).toBe('small.png')
+    expect(media && media.shown(media.mediumAt(1, SHARED), media.mappingAt(1, SHARED), null)?.name).toBe('small.png')
   })
 
   it('a row without media reads the lead\'s; a lead without media gives none', () => {
@@ -106,7 +106,7 @@ describe('a joined stimulus', () => {
     const outcome = stimuli.apply({ kind: 'media', changes: [{ stimulus: 0, participant: null, file: read('shared.png') }] })
     expect(outcome).toEqual({ ok: true, undoLabel: 'Attach picture to S0' })
     expect(stimuli.apply({ kind: 'media', changes: [{ stimulus: 0, participant: null, file: read('next.png') }] })).toEqual({ ok: true, undoLabel: 'Replace picture of S0' })
-    expect(stimuli.apply({ kind: 'placement', stimulus: 0, region: { x: 5, y: 5, width: 800, height: 600 } })).toEqual({ ok: true, undoLabel: 'Placement of S0' })
+    expect(stimuli.apply({ kind: 'placement', stimuli: [0], placement: { fit: 'custom', rect: { x: 5, y: 5, width: 800, height: 600 } } })).toEqual({ ok: true, undoLabel: 'Placement of S0' })
     expect(stimuli.apply({ kind: 'media', changes: [{ stimulus: 0, participant: null, file: null }] })).toEqual({ ok: true, undoLabel: 'Remove picture from S0' })
     expect(engine.metadata?.media.isEmpty).toBe(false)
   })

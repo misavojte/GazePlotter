@@ -10,6 +10,7 @@ export const varjoFormat = defineRowFormat({
   ids: ['varjo'],
   displayName: 'Varjo',
   software: 'Varjo',
+  frame: 'unknown',
   brings: [],
   detect: probe =>
     probe.slice.includes('Time') && probe.slice.includes('Actor Label')

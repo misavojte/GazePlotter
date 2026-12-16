@@ -108,7 +108,7 @@ describe('workspace media round trip', () => {
     expect(formOf(media)).toEqual({
       mediaFiles: [['scene.png', 'image/png', null]],
       media: [[1, -1, 0, 0, 1920, 1080, null, null]],
-      mappings: [[1, -1, 100, 50, 960, 540]],
+      mappings: [[1, -1, 100, 50, 960, 540, 'custom']],
     })
     expect(media.mediumAt(0, SHARED)).toBe(NONE)
     expect(await bytesOf(result.mediaBlobs?.[0])).toEqual(bytes)
@@ -125,12 +125,12 @@ describe('workspace media round trip', () => {
     expect(formOf(placed)).toEqual({
       mediaFiles: [['screen.mp4', 'video/mp4', null]],
       media: [[0, -1, 0, 1_500_000, 1280, 720, null, 'assumed']],
-      mappings: [[0, -1, 10, 20, 640, 360]],
+      mappings: [[0, -1, 10, 20, 640, 360, 'custom']],
     })
     // No placement, no start: its own pixels at the gaze origin, from the start.
     const bare = await open(video)
     expect(formOf(bare).mappings).toBeUndefined()
-    expect(bare.shown(0, NONE)).toMatchObject({ region: { x: 0, y: 0, width: 1280, height: 720 }, startUs: 0, timed: true, frameSource: 'assumed' })
+    expect(bare.shown(0, NONE, null)).toMatchObject({ region: { x: 0, y: 0, width: 1280, height: 720 }, startUs: 0, timed: true, frameSource: 'assumed' })
   }, 20000)
 
   it('opens a version 6 workspace.json with its media rows and no bytes', async () => {
@@ -140,7 +140,7 @@ describe('workspace media round trip', () => {
     expect(formOf(engine.metadata.media)).toEqual({
       mediaFiles: [['scene.png', 'image/png', null]],
       media: [[0, -1, 0, 0, 1920, 1080, null, null]],
-      mappings: [[0, -1, 100, 50, 960, 540]],
+      mappings: [[0, -1, 100, 50, 960, 540, 'custom']],
     })
   })
 
