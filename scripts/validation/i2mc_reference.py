@@ -2,7 +2,7 @@
 # a black box behind a pipe, for scripts/validation/i2mc-reference.ts and
 # i2mc-rates.ts. Nothing is written to disk.
 #
-# Per recording, stdin carries one JSON line with the sample count `n` and the
+# Per stretch of a recording on one screen, stdin carries one JSON line with the sample count `n` and the
 # reference's options, then 5 * n little-endian float64: the times (ms), then
 # the left eye's x and y, then the right eye's (px, NaN where lost). stdout
 # answers one JSON line: the fixations' first and last sample indices and

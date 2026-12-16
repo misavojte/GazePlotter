@@ -13,10 +13,12 @@
 // Exit code 0: every fixation matched and every sample agrees; 1:
 // differences; 2: not checked (the sentence says why).
 import { basename } from 'node:path'
-import { I2MC_DEFAULTS, I2mcBuffers, runI2mc, sameI2mcParams } from '$lib/data/eyeMovements/i2mc/i2mc'
+import { I2MC_DEFAULTS, I2mcBuffers, runI2mc } from '$lib/data/eyeMovements/i2mc/i2mc'
+import type { GazeInput } from '$lib/data/eyeMovements/gaze'
 import type { I2mcParams } from '$lib/data/eyeMovements/i2mc/types'
 import { parseClassifier, wordsOf } from '$lib/data/eyeMovements/methods'
-import { addTable, agreementOf, indexSpans, median, newTable, pythonArgument, recordingCount, recordingInputs, Reference, referenceOptions, sampleAt, sampleTable, spansOf } from './gaze'
+import { sameValue } from '$lib/data/fields'
+import { addTable, agreementOf, indexSpans, median, newTable, pythonArgument, recordingCount, recordingInputs, Reference, referenceOptions, type ReferenceFixations, sampleAt, sampleTable, spansOf } from './gaze'
 import { argumentsOf, heading, line, loadEngine, share, spread, stop } from './lib'
 
 const valuesLine = (params: I2mcParams) => wordsOf({ method: 'i2mc', params })
@@ -55,50 +57,63 @@ const pooled = newTable()
 const self = newTable()
 const refusals = new Map<string, number>()
 
-for await (const input of recordingInputs(engine)) {
-  rates.add(input.nominalHz)
-  const options = referenceOptions(input, params)
-  const theirs = await reference.classify(input, options)
-  if (typeof theirs === 'string') {
+for await (const inputs of recordingInputs(engine)) {
+  // Each stretch on its own screen by itself, as GazePlotter classifies it; a recording counts when the reference takes all of them.
+  const stretches: { input: GazeInput; options: Record<string, unknown>; theirs: ReferenceFixations }[] = []
+  let refused: string | null = null
+  for (const input of inputs) {
+    rates.add(input.nominalHz)
+    const options = referenceOptions(input, params)
+    const theirs = await reference.classify(input, options)
+    if (typeof theirs === 'string') {
+      refused = theirs
+      break
+    }
+    stretches.push({ input, options, theirs })
+  }
+  if (refused !== null) {
     totals.refused++
-    refusals.set(theirs, (refusals.get(theirs) ?? 0) + 1)
+    refusals.set(refused, (refusals.get(refused) ?? 0) + 1)
     continue
   }
-  const ours = runI2mc(input, params, buffers).fixations
   totals.recordings++
-  totals.ours += ours.count
-  totals.theirs += theirs.count
-  const intervalMs = 1000 / input.nominalHz
-  // Each of the reference's fixations found among ours: first and last sample within one sample.
-  let j = 0
-  for (let r = 0; r < theirs.count; r++) {
-    const first = theirs.first[r]
-    const last = theirs.last[r]
-    const ourFirst = (k: number) => sampleAt(input.timeUs, ours.startUs[k])
-    const ourLast = (k: number) => sampleAt(input.timeUs, ours.endUs[k]) - 1
-    while (j < ours.count && ourLast(j) < first - 1) j++
-    for (let k = j; k < ours.count && ourFirst(k) <= last + 1; k++) {
-      const ds = ourFirst(k) - first
-      const de = ourLast(k) - last
-      if (Math.abs(ds) <= 1 && Math.abs(de) <= 1) {
-        totals.matched++
-        if (ds === 0 && de === 0) totals.exact++
-        startDiff.push(Math.abs(ds) * intervalMs)
-        endDiff.push(Math.abs(de) * intervalMs)
-        shifts.startLater += ds > 0 ? 1 : 0
-        shifts.startEarlier += ds < 0 ? 1 : 0
-        shifts.endLater += de > 0 ? 1 : 0
-        shifts.endEarlier += de < 0 ? 1 : 0
-        positionPx.push(Math.hypot(ours.x[k] - theirs.x[r], ours.y[k] - theirs.y[r]))
-        break
+  const table = newTable()
+  for (const { input, options, theirs } of stretches) {
+    const ours = runI2mc(input, params, buffers).fixations
+    totals.ours += ours.count
+    totals.theirs += theirs.count
+    const intervalMs = 1000 / input.nominalHz
+    // Each of the reference's fixations found among ours: first and last sample within one sample.
+    let j = 0
+    for (let r = 0; r < theirs.count; r++) {
+      const first = theirs.first[r]
+      const last = theirs.last[r]
+      const ourFirst = (k: number) => sampleAt(input.timeUs, ours.startUs[k])
+      const ourLast = (k: number) => sampleAt(input.timeUs, ours.endUs[k]) - 1
+      while (j < ours.count && ourLast(j) < first - 1) j++
+      for (let k = j; k < ours.count && ourFirst(k) <= last + 1; k++) {
+        const ds = ourFirst(k) - first
+        const de = ourLast(k) - last
+        if (Math.abs(ds) <= 1 && Math.abs(de) <= 1) {
+          totals.matched++
+          if (ds === 0 && de === 0) totals.exact++
+          startDiff.push(Math.abs(ds) * intervalMs)
+          endDiff.push(Math.abs(de) * intervalMs)
+          shifts.startLater += ds > 0 ? 1 : 0
+          shifts.startEarlier += ds < 0 ? 1 : 0
+          shifts.endLater += de > 0 ? 1 : 0
+          shifts.endEarlier += de < 0 ? 1 : 0
+          positionPx.push(Math.hypot(ours.x[k] - theirs.x[r], ours.y[k] - theirs.y[r]))
+          break
+        }
       }
     }
+    const theirSpans = indexSpans(input, theirs.first, theirs.last, theirs.count)
+    // The reference against itself: its two-means clustering starts from random points.
+    const again = await reference.classify(input, options)
+    if (typeof again !== 'string') addTable(self, sampleTable([input], theirSpans, indexSpans(input, again.first, again.last, again.count)))
+    addTable(table, sampleTable([input], spansOf(ours), theirSpans))
   }
-  const theirSpans = indexSpans(input, theirs.first, theirs.last, theirs.count)
-  // The reference against itself: its two-means clustering starts from random points.
-  const again = await reference.classify(input, options)
-  if (typeof again !== 'string') addTable(self, sampleTable(input, theirSpans, indexSpans(input, again.first, again.last, again.count)))
-  const table = sampleTable(input, spansOf(ours), theirSpans)
   addTable(pooled, table)
   const kappa = agreementOf(table).kappa
   if (kappa !== null) kappas.push(kappa)
@@ -109,7 +124,7 @@ line('Recordings', `${totals.recordings} of ${total} at ${[...rates].sort((a, b)
 for (const [why, n] of refusals) line('Refused by the reference', `${n}: ${why}`)
 line(
   'Values',
-  sameI2mcParams(params, I2MC_DEFAULTS)
+  sameValue(params, I2MC_DEFAULTS)
     ? "the authors' (Hessels et al. 2017 Table 1, the reference's filter and edge steps), merge at 0.7 degrees and 40 ms on both sides"
     : `other than the authors': ${valuesLine(params)}`
 )

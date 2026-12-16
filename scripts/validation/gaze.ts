@@ -5,9 +5,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { COUNT_FIELDS, kappaOf, sectionCounts, type FixationSpans } from '$lib/data/eyeMovements/compare'
-import { BREAK_US, eyeValid, gazeInput, type GazeEye, type GazeInput } from '$lib/data/eyeMovements/gaze'
-import { hasGeometry } from '$lib/data/evidence/samples'
+import { BREAK_US, eyeValid, gazeInputs, type GazeEye, type GazeInput } from '$lib/data/eyeMovements/gaze'
 import type { I2mcParams } from '$lib/data/eyeMovements/i2mc/types'
+import { lostSamples } from '$lib/data/eyeMovements/runner'
 import { stop } from './lib'
 
 /** `--python <path>` taken out of the arguments: the interpreter that has the reference installed, or null. */
@@ -20,23 +20,17 @@ export function pythonArgument(): string | null {
   return path
 }
 
-/** Every recording's gaze with visual angle, one at a time, in recording order. */
-export async function* recordingInputs(engine: DataEngine): AsyncGenerator<GazeInput> {
-  const evidence = engine.evidence
-  if (!evidence) stop('the study holds no recordings.')
-  for (const record of evidence.samples) if (hasGeometry(record)) yield await gazeInput(record)
+/**
+ * Every recording's gaze with visual angle, one at a time, in recording
+ * order: one input per stretch on its own screen geometry, as the
+ * classifiers take them.
+ */
+export async function* recordingInputs(engine: DataEngine): AsyncGenerator<GazeInput[]> {
+  for (const source of engine.gazeSources) if (source.stretches) yield await gazeInputs(source)
 }
 
 /** The number of recordings with gaze samples and visual angle. */
-export function recordingCount(engine: DataEngine): number {
-  return (engine.evidence?.samples ?? []).filter(record => hasGeometry(record)).length
-}
-
-/** Per sample, 1 where neither eye was found. */
-export function lostOf(input: GazeInput): Uint8Array {
-  const { timeUs, left, right } = input
-  return Uint8Array.from(timeUs, (_, i) => ((left && eyeValid(left, i)) || (right && eyeValid(right, i)) ? 0 : 1))
-}
+export const recordingCount = (engine: DataEngine): number => engine.gazeSources.filter(source => source.stretches).length
 
 // ── Slower rates from the native samples ──
 
@@ -108,13 +102,14 @@ export const spansOf = (f: { count: number; startUs: Float64Array; endUs: Float6
 
 /**
  * The sample table of two classifications over every sample of `on` (a
- * recording's native samples): `COUNT_FIELDS` sums as `sectionCounts` gives
- * them, the recording one section.
+ * recording's stretches, or one of them): `COUNT_FIELDS` sums as
+ * `sectionCounts` gives them, all of `on` one section.
  */
-export function sampleTable(on: GazeInput, a: FixationSpans, b: FixationSpans): Float64Array {
-  const { timeUs } = on
+export function sampleTable(on: readonly GazeInput[], a: FixationSpans, b: FixationSpans): Float64Array {
+  const samples = lostSamples(on)
+  const { timeUs } = samples
   const whole = [{ stimulus: 0, startUs: timeUs[0] - 1, endUs: timeUs[timeUs.length - 1] + 1 }]
-  return sectionCounts(whole, a, b, { timeUs, lost: lostOf(on) })
+  return sectionCounts(whole, a, b, samples)
 }
 
 /** Share of samples given the same class, and kappa, of a table. */
@@ -149,7 +144,7 @@ interface ReferenceAnswer {
   error?: string
 }
 
-/** The reference's fixations of one recording: first and last sample indices, positions in px. */
+/** The reference's fixations of one stretch: first and last sample indices, positions in px. */
 export interface ReferenceFixations {
   count: number
   first: Uint32Array
@@ -185,9 +180,9 @@ function geometry(input: GazeInput): { widthMm: number; heightMm: number; distan
 }
 
 /**
- * The reference's options for GazePlotter's parameters on this recording.
+ * The reference's options for GazePlotter's parameters on this stretch of a recording.
  * Its merge distance is in px at one viewing distance: GazePlotter's angle
- * at the recording's mean eye distance.
+ * at the stretch's mean eye distance.
  */
 export function referenceOptions(input: GazeInput, params: I2mcParams): Record<string, unknown> {
   // The reference has no switch for these steps: values without them cannot be compared.
@@ -220,7 +215,7 @@ export function referenceOptions(input: GazeInput, params: I2mcParams): Record<s
   }
 }
 
-/** The reference running in `python`, one recording at a time over its stdin. */
+/** The reference running in `python`, one stretch of a recording at a time over its stdin. */
 export class Reference {
   private readonly child: ChildProcessWithoutNullStreams
   private buffered = ''
@@ -245,7 +240,7 @@ export class Reference {
     this.child.on('error', () => stop(`${python} could not be started; give a Python with I2MC 2.2.8 installed.`))
   }
 
-  /** The reference's fixations of one recording, or why it gave none. */
+  /** The reference's fixations of one stretch, or why it gave none. */
   async classify(input: GazeInput, options: Record<string, unknown>): Promise<ReferenceFixations | string> {
     const n = input.timeUs.length
     const t0 = input.timeUs[0]

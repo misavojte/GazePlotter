@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { installMotionProbe } from './motionProbe.mjs'
+import { installMotionProbe, type Box, type Input } from './motionProbe.mjs'
 
 /**
  * Zoom check: every plot of a board at a ladder of board zooms, measured from
@@ -55,24 +55,6 @@ const MAX_GAP = 0.18
 
 const OUT = 'node_modules/.zoom.noindex'
 
-interface Box { left: number; top: number; width: number; height: number }
-interface Look {
-  zoom: number
-  frame: Box
-  tiles: { name: string; selected: boolean; tile: Box; header: Box }[]
-}
-interface Recording { settled: boolean }
-interface ZoomProbe {
-  record(options?: { inputs?: unknown[]; load?: boolean }): Promise<Recording>
-  look(): Look
-  loaded: Promise<Recording>
-}
-declare global {
-  interface Window {
-    __motion: ZoomProbe
-  }
-}
-
 interface Shot { tile: number; name: string; zoom: number; png: Buffer; width: number; height: number }
 interface Measure {
   name: string
@@ -94,7 +76,7 @@ async function studyIdle(page: Page) {
 }
 
 const look = (page: Page) => page.evaluate(() => window.__motion.look())
-const settle = (page: Page, inputs: unknown[]) => page.evaluate(i => window.__motion.record({ inputs: i }), inputs)
+const settle = (page: Page, inputs: Input[]) => page.evaluate(i => window.__motion.record({ inputs: i }), inputs)
 
 /** Wheel steps until the board stands at `zoom` (or at its least zoom). */
 async function zoomTo(page: Page, zoom: number): Promise<number> {

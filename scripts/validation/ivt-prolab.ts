@@ -16,7 +16,6 @@ import { readdir, stat } from 'node:fs/promises'
 import { SampleBuffers } from '$lib/data/evidence/samples'
 import type { SampleDisplay } from '$lib/data/evidence/types'
 import { IvtBuffers, runIvt } from '$lib/data/eyeMovements/ivt/ivt'
-import { sameIvtParams } from '$lib/data/eyeMovements/ivt/params'
 import type { IvtParams } from '$lib/data/eyeMovements/ivt/types'
 import {
   EYES_NOT_FOUND,
@@ -24,6 +23,7 @@ import {
   SACCADE,
   UNCLASSIFIED,
 } from '$lib/data/eyeMovements/gaze'
+import { sameValue } from '$lib/data/fields'
 import { readDatabase } from '$lib/data/ingest/formats/tobiiProject/database'
 import { ivtParamsOfFilter } from '$lib/data/ingest/formats/tobiiProject/filter'
 import { CHECKED_VERSIONS } from '$lib/data/ingest/formats/tobiiProject/project'
@@ -316,7 +316,7 @@ for (const dir of cacheDirs
       skipped.unreadFilter++
       continue
     }
-    if (!sameIvtParams(made.params, params)) {
+    if (!sameValue(made.params, params)) {
       skipped.otherFilter++
       continue
     }

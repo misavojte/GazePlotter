@@ -74,7 +74,7 @@ export async function classifyAll(
 }
 
 /** Per sample, 1 where none of the recording's eyes was found. */
-function lostSamples(inputs: readonly GazeInput[]): LostSamples {
+export function lostSamples(inputs: readonly GazeInput[]): LostSamples {
   const lost = inputs.map(({ timeUs, left, right }) => Uint8Array.from(timeUs, (_, i) => ((left && eyeValid(left, i)) || (right && eyeValid(right, i)) ? 0 : 1)))
   return { timeUs: concat(inputs.map(input => input.timeUs)), lost: concat(lost) }
 }

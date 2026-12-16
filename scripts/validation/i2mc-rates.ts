@@ -16,11 +16,11 @@
 // counts and agreement figures are printed: no name, key or sample value.
 // Exit code 0: figures printed; 2: not checked.
 import { basename } from 'node:path'
-import { I2MC_DEFAULTS, i2mcAuthorsAt, I2mcBuffers, runI2mc } from '$lib/data/eyeMovements/i2mc/i2mc'
-import { IVT_PRESETS, IvtBuffers, ivtRefusal, runIvt } from '$lib/data/eyeMovements/ivt/ivt'
+import { I2MC_DEFAULTS, i2mcAuthorsAt } from '$lib/data/eyeMovements/i2mc/i2mc'
+import { IVT_PRESETS, ivtRefusal } from '$lib/data/eyeMovements/ivt/ivt'
 import { shortestWindowMs } from '$lib/data/eyeMovements/ivt/refusals'
 import type { IvtParams } from '$lib/data/eyeMovements/ivt/types'
-import { wordsOf } from '$lib/data/eyeMovements/methods'
+import { ClassifyBuffers, runClassifier, wordsOf } from '$lib/data/eyeMovements/methods'
 import type { GazeInput } from '$lib/data/eyeMovements/gaze'
 import {
   addTable,
@@ -93,8 +93,8 @@ const tally = (): Tally => ({ i2mcKappa: [], ivtKappa: [], fixations: [], meanMs
 const nativeTally = tally()
 const tallies = new Map(RATES.map(rate => [rate.hz, tally()]))
 
-const i2mcBuffers = new I2mcBuffers()
-const ivtBuffers = new IvtBuffers()
+const I2MC_AUTHORS = { method: 'i2mc', params: I2MC_DEFAULTS } as const
+const buffers = new ClassifyBuffers()
 const reference = python ? new Reference(python) : null
 const meanMs = (f: { count: number; startUs: Float64Array; endUs: Float64Array }) => {
   let sum = 0
@@ -104,34 +104,42 @@ const meanMs = (f: { count: number; startUs: Float64Array; endUs: Float64Array }
 const kappaOf = (table: Float64Array) => agreementOf(table).kappa
 
 let recordings = 0
-for await (const input of recordingInputs(engine)) {
+for await (const inputs of recordingInputs(engine)) {
   recordings++
-  const i2mcNative = runI2mc(input, I2MC_DEFAULTS, i2mcBuffers).fixations
+  const i2mcNative = runClassifier(I2MC_AUTHORS, inputs, buffers).fixations
   const i2mcSpans = spansOf(i2mcNative)
-  const ivtSpans = spansOf(runIvt(input, ivtAt(native), ivtBuffers).fixations)
+  const ivtSpans = spansOf(runClassifier({ method: 'ivt', params: ivtAt(native) }, inputs, buffers).fixations)
   nativeTally.fixations.push(i2mcNative.count)
   nativeTally.meanMs.push(meanMs(i2mcNative))
   for (const rate of RATES) {
     const t = tallies.get(rate.hz) ?? stop('a rate without a tally.')
-    const slow = rate.make(input)
+    const slow = inputs.map(rate.make)
     // The authors' values resolve to their suggestion for the slower rate.
-    const ours = runI2mc(slow, I2MC_DEFAULTS, i2mcBuffers).fixations
+    const ours = runClassifier(I2MC_AUTHORS, slow, buffers).fixations
     t.fixations.push(ours.count)
     t.meanMs.push(meanMs(ours))
-    const table = sampleTable(input, i2mcSpans, spansOf(ours))
+    const table = sampleTable(inputs, i2mcSpans, spansOf(ours))
     addTable(t.i2mcTable, table)
     const k = kappaOf(table)
     if (k !== null) t.i2mcKappa.push(k)
-    const ivt = kappaOf(sampleTable(input, ivtSpans, spansOf(runIvt(slow, ivtAt(rate.hz), ivtBuffers).fixations)))
+    const ivt = kappaOf(sampleTable(inputs, ivtSpans, spansOf(runClassifier({ method: 'ivt', params: ivtAt(rate.hz) }, slow, buffers).fixations)))
     if (ivt !== null) t.ivtKappa.push(ivt)
     if (!reference) continue
-    const theirs = await reference.classify(slow, referenceOptions(slow, i2mcAuthorsAt(rate.hz)))
-    if (typeof theirs === 'string') {
+    // GazePlotter and the reference at the slower rate, on its own samples, stretch by stretch.
+    const both = newTable()
+    let refused = false
+    for (const input of slow) {
+      const theirs = await reference.classify(input, referenceOptions(input, i2mcAuthorsAt(rate.hz)))
+      if (typeof theirs === 'string') {
+        refused = true
+        break
+      }
+      addTable(both, sampleTable([input], spansOf(ours), indexSpans(input, theirs.first, theirs.last, theirs.count)))
+    }
+    if (refused) {
       t.referenceRefused++
       continue
     }
-    // GazePlotter and the reference at the slower rate, on its own samples.
-    const both = sampleTable(slow, spansOf(ours), indexSpans(slow, theirs.first, theirs.last, theirs.count))
     addTable(t.referenceTable, both)
     const r = kappaOf(both)
     if (r !== null) t.referenceKappa.push(r)

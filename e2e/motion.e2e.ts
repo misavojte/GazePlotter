@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { installMotionProbe } from './motionProbe.mjs'
+import { installMotionProbe, type Box, type Frame, type Input, type Look, type Recording, type RecordOptions, type Row } from './motionProbe.mjs'
 
 /**
  * Motion check: what the board paints, frame by frame, while it zooms, pans,
@@ -80,32 +80,8 @@ const EDGE_ROOM = 40
 
 const RESULTS = 'node_modules/.motion.noindex/results'
 
-type Row = number[]
-interface Frame { t: number; z: number; busy: boolean; tiles: Row[] }
-interface Recording { names: string[]; frames: Frame[]; inputFrames: number; settled: boolean }
-type Input =
-  | { type: 'wheel'; x: number; y: number; dx?: number; dy?: number; ctrl?: boolean }
-  | { type: 'pointerdown' | 'pointermove' | 'pointerup'; x: number; y: number; target?: string }
-  | null
-interface Box { left: number; top: number; width: number; height: number }
-interface Look {
-  zoom: number
-  x: number
-  y: number
-  frame: Box
-  ratio: number
-  tiles: { name: string; selected: boolean; tile: Box; header: Box }[]
-}
-interface RecordOptions { inputs?: Input[]; ink?: boolean; load?: boolean; maxSettleMs?: number }
-interface MotionProbe {
-  record(options?: RecordOptions): Promise<Recording>
-  look(): Look
-  dispatch(input: Input): void
-  loaded: Promise<Recording>
-}
 declare global {
   interface Window {
-    __motion: MotionProbe
     __savedWorkspace?: Blob
     showSaveFilePicker?: unknown
   }
