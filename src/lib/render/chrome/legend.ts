@@ -2,9 +2,8 @@
 // slim gradient bar with its two end values beside it.
 //
 // The categorical key wraps without a jump. Its items stand in rows of uniform columns, as many
-// columns as the width at decide holds. Its box's height is a continuous function of the width
-// (frame.ts, legendHeightAt): the height of the layout, each drop in rows run as a short ramp
-// (LEGEND_RAMP_SLOPE) after the width where it happens.
+// columns as the width at decide holds. Its box is as tall as the rows that show (frame.ts,
+// legendHeightAt).
 //
 // Only whole items show. A key taller than its room shows the rows that fit whole and ends its
 // flow with a count, "+8 more", in the cell after the last item shown (items give way until the
@@ -51,7 +50,9 @@ const SWATCH_SIZE = 10
 const TEXT_PAD = 5
 const ITEM_SPACING = 12
 const ROW_PAD = 5
-const ROW_STEP = Math.max(SWATCH_SIZE, TEXT_SIZE) + ROW_PAD
+/** A row's height, and the step from one to the next. */
+const ROW_HEIGHT = Math.max(SWATCH_SIZE, TEXT_SIZE)
+const ROW_STEP = ROW_HEIGHT + ROW_PAD
 /** Groups sit GROUP_GAP apart, the rows inside by ROW_PAD. */
 const GROUP_GAP = 12
 const GROUP_EXTRA = GROUP_GAP - ROW_PAD
@@ -127,9 +128,14 @@ function rowsAt(spec: LegendSpec, columns: number): number {
   return rows
 }
 
-/** Height of the rows with the first's line box above and the last's below. */
-function heightOf(spec: LegendSpec, rows: number, pad: number): number {
-  return rows > 0 ? rows * ROW_STEP - ROW_PAD + (groupCount(spec) - 1) * GROUP_EXTRA + pad : 0
+/** Top of each row's swatches in a layout, content px, with the first's line box above. */
+function rowTops(spec: LegendSpec, columns: number, over: number): Float64Array {
+  const top = new Float64Array(rowsAt(spec, columns))
+  let row = 0
+  for (let g = 0; g < groupCount(spec); g++) {
+    for (let i = 0; i < groupSize(spec, g); i += columns) top[row] = over + row++ * ROW_STEP + g * GROUP_EXTRA
+  }
+  return top
 }
 
 /** Measures the key once per spec: column width, gutter and the height against width. */
@@ -148,18 +154,16 @@ function measure(spec: LegendSpec, text: Typesetter): Measured {
   const baseline = SWATCH_SIZE / 2 + (capHeight(text, FACE.REGULAR) * TEXT_SIZE) / 2
   const over = Math.max(ascent(text, FACE.REGULAR) * TEXT_SIZE - baseline, 0)
   const under = Math.max(baseline + descent(text, FACE.REGULAR) * TEXT_SIZE - SWATCH_SIZE, 0)
-  const pad = over + under
+  const heights = (columns: number) => rowTops(spec, columns, over).map(top => top + ROW_HEIGHT + under)
   const at: number[] = []
-  const after: number[] = []
+  const rows = [heights(1)]
   for (let k = 2; k <= widest; k++) {
-    const was = rowsAt(spec, k - 1)
-    const now = rowsAt(spec, k)
-    if (now < was) {
+    if (rowsAt(spec, k) < rowsAt(spec, k - 1)) {
       at.push(gutter + k * column - ITEM_SPACING)
-      after.push(heightOf(spec, now, pad))
+      rows.push(heights(k))
     }
   }
-  const band: LegendBand = { height: heightOf(spec, rowsAt(spec, 1), pad), dropAt: Float64Array.from(at), after: Float64Array.from(after) }
+  const band: LegendBand = { height: rows[0].at(-1) ?? 0, dropAt: Float64Array.from(at), rows }
   const result = { band, gutter, column, widest, over, under, flows: new Map<number, Flow>() }
   measured.set(spec, result)
   return result
@@ -169,19 +173,14 @@ function measure(spec: LegendSpec, text: Typesetter): Measured {
 function flowOf(spec: LegendSpec, m: Measured, columns: number): Flow {
   const known = m.flows.get(columns)
   if (known) return known
-  const rows = rowsAt(spec, columns)
-  const first = new Uint32Array(rows + 1)
-  const top = new Float64Array(rows)
+  const top = rowTops(spec, columns, m.over)
+  const first = new Uint32Array(top.length + 1)
   let row = 0
   for (let g = 0; g < groupCount(spec); g++) {
     const size = groupSize(spec, g)
-    for (let i = 0; i < size; i += columns) {
-      first[row] = spec.groups[g] + i
-      top[row] = m.over + row * ROW_STEP + g * GROUP_EXTRA
-      row++
-    }
+    for (let i = 0; i < size; i += columns) first[row++] = spec.groups[g] + i
   }
-  first[rows] = spec.labels.length
+  first[top.length] = spec.labels.length
   const flow = { first, top }
   m.flows.set(columns, flow)
   return flow
@@ -190,7 +189,7 @@ function flowOf(spec: LegendSpec, m: Measured, columns: number): Flow {
 /** Rows whose labels' line boxes end within `room`, content px. */
 function rowsWithin(flow: Flow, m: Measured, room: number): number {
   let rows = 0
-  while (rows < flow.top.length && flow.top[rows] + SWATCH_SIZE + m.under <= room + ROOM_SLACK) rows++
+  while (rows < flow.top.length && flow.top[rows] + ROW_HEIGHT + m.under <= room + ROOM_SLACK) rows++
   return rows
 }
 
@@ -451,6 +450,7 @@ export function decideColorbar(spec: ColorbarSpec, text: Typesetter): ColorbarBa
     above: bar && spec.above !== null,
     bar,
     title: spec.title === '' ? 0 : text.measure(withoutQualifiers(spec.title), FACE.REGULAR) * TEXT_SIZE,
+    titleWhole: spec.title === '' ? 0 : text.measure(spec.title, FACE.REGULAR) * TEXT_SIZE,
   }
 }
 

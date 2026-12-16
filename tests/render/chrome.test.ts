@@ -23,7 +23,7 @@ import {
 } from '$lib/render/chrome/playback'
 import {
   BARE_FRAME, BOX, CHANNEL, declareFrame, FADE, fitFrame, frameBoxes, giveWay, insideBox, KIT_BOX, KIT_CHANNEL, legendHeightAt,
-  NAME_STRIDES, placeFrame, boxValue, SIDE_SHARE, type FrameLayout,
+  NAME_STRIDES, namedItems, nameStride, placeFrame, boxValue, SIDE_SHARE, type FrameLayout,
 } from '$lib/render/chrome/frame'
 import { emitRing, hitChrome, overlayTimeCursor, type ChromeTarget, type PlotHit } from '$lib/render/chrome/hover'
 import {
@@ -427,8 +427,12 @@ describe('chrome: the rules', () => {
     const fades = new Float32Array(FADE_CHANNELS)
     for (let w = 120; w <= 1600; w += 0.25) {
       const d = decideLegend(spec, steppedSize(w), text, fades, FADE.LEGEND)
-      const h = legendHeightAt(d.band, steppedSize(w) - 2 * PAD_SIDE)
+      const h = legendHeightAt(d.band, steppedSize(w) - 2 * PAD_SIDE, Infinity)
       expect(h, `at ${w}`).toBeCloseTo(rowsAt(d.columns), 9)
+      // In less room it is as tall as the rows that show, and never a part of a row.
+      const cut = legendHeightAt(d.band, steppedSize(w) - 2 * PAD_SIDE, h - 1)
+      expect((h - cut - 17) % 7, `at ${w}`).toBeCloseTo(0, 9)
+      expect(decideLegend(spec, steppedSize(w), text, fades, FADE.LEGEND, cut).rows).toBe(decideLegend(spec, steppedSize(w), text, fades, FADE.LEGEND, h - 1).rows)
     }
   })
 
@@ -663,7 +667,7 @@ describe('chrome: the frame under zoom', () => {
 describe('chrome: titles', () => {
   it('shows a title without its qualifiers where the whole one does not fit', () => {
     const title = 'Fixation duration share / % (R = 75; N = 13)'
-    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, bar: true, title: 30 }
+    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, bar: true, title: titleRun(text, 'Count'), titleWhole: titleRun(text, 'Count') }
     const layout: FrameLayout = { ...BARE_FRAME, colorbar, titles: { bottom: title, left: title, colorbar: 'Count' } }
     const at = (w: number, h: number) => {
       const fades = new Float32Array(FADE_CHANNELS)
@@ -693,6 +697,24 @@ describe('chrome: names', () => {
     expect(NAME_STRIDES).toContain(dense.stride)
     expect(fades[FADE.Y]).toBe(1)
     expect(dense.key).not.toBe(roomy.key)
+  })
+
+  it('names the last item at every stride, the one before it giving way only where the two touch, and a finer stride only adds', () => {
+    expect(namedItems(31, 4, 5, 14)).toEqual([0, 4, 8, 12, 16, 20, 24, 30])
+    expect(namedItems(32, 4, 5, 14)).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 31])
+    expect(namedItems(3, 0, 5, 14)).toEqual([])
+    for (let n = 1; n <= 80; n++) {
+      let before: number[] = []
+      for (let pitch = 0.5; pitch <= 16; pitch += 0.25) {
+        const items = namedItems(n, nameStride(pitch, 14), pitch, 14)
+        // An axis shorter than a line holds one name alone.
+        if ((n - 1) * pitch >= 14) expect(items[0]).toBe(0)
+        expect(items[items.length - 1]).toBe(n - 1)
+        expect(items).toEqual(expect.arrayContaining(before))
+        for (let i = 1; i < items.length; i++) expect((items[i] - items[i - 1]) * pitch).toBeGreaterThanOrEqual(14)
+        before = items
+      }
+    }
   })
 
   it('reserves at most NAME_MAX for a name and a share of the plot', () => {

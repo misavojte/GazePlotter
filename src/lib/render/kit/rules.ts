@@ -8,7 +8,7 @@ import {
   ABUT_LIMIT, PLACE_FORBIDDEN, PLACE_SLOPE_LIMIT, PLACE_SWEEP_STEP,
   type CheckKit, type CheckKitOptions, type Decision, type KitRule, type KitViolation, type PlotKit,
 } from '../kit'
-import { contentScaleAt, DECIDE_STEP, steppedSize } from '../placement'
+import { contentScaleAt, DECIDE_STEP, decideSize } from '../placement'
 import { paint } from '../paint/painter'
 import type { Raster } from '../render'
 import {
@@ -52,8 +52,9 @@ const INK_CHANNEL = 224 / 255
 /** Ink over less than this share of the area is a placeholder's sign alone: no centre to judge. */
 const SIGN_INK = 0.05
 
-function frameFor<I, D extends Decision, H, S>(kit: PlotKit<I, D, H, S>, input: I, text: Typesetter, width: number, height: number, contentScale: number): D {
-  return kit.decide(input, { width: steppedSize(width / contentScale), height: steppedSize(height / contentScale), text })
+/** The decision for a plot of a size in content pixels at zoom 1, on the board at a zoom. */
+function frameFor<I, D extends Decision, H, S>(kit: PlotKit<I, D, H, S>, input: I, text: Typesetter, width: number, height: number, zoom = 1): D {
+  return kit.decide(input, { ...decideSize(width, height, zoom), text })
 }
 
 /** Spacing of Float32 values next to x. */
@@ -70,7 +71,7 @@ function sameBytes(a: ArrayBufferView, b: ArrayBufferView): boolean {
   return true
 }
 
-/** One sweep: a size (device pixels) and content scale per step. */
+/** One sweep: per step a size (device pixels), the content scale, and what decide is given: the size at zoom 1 (content pixels) and the zoom. */
 interface Sweep {
   name: string
   steps: number
@@ -89,12 +90,12 @@ function sweeps(options: CheckKitOptions | undefined): Sweep[] {
       out.push({
         name: `width ${w - span / 2} to ${w + span / 2} at ${h}, content scale ${cs}`,
         steps,
-        at(k, o) { o[0] = w - span / 2 + k * PLACE_SWEEP_STEP; o[1] = h; o[2] = cs },
+        at(k, o) { o[0] = w - span / 2 + k * PLACE_SWEEP_STEP; o[1] = h; o[2] = cs; o[3] = o[0] / cs; o[4] = h / cs; o[5] = 1 },
       })
       out.push({
         name: `height ${h - span / 2} to ${h + span / 2} at ${w}, content scale ${cs}`,
         steps,
-        at(k, o) { o[0] = w; o[1] = h - span / 2 + k * PLACE_SWEEP_STEP; o[2] = cs },
+        at(k, o) { o[0] = w; o[1] = h - span / 2 + k * PLACE_SWEEP_STEP; o[2] = cs; o[3] = w / cs; o[4] = o[1] / cs; o[5] = 1 },
       })
       // Board zoom: the plot is w by h device pixels at zoom 1 and pixel ratio cs. The zoom step
       // moves the longer side by one sweep step.
@@ -110,6 +111,9 @@ function sweeps(options: CheckKitOptions | undefined): Sweep[] {
             o[0] = w * z
             o[1] = h * z
             o[2] = contentScaleAt(z) * cs
+            o[3] = w / cs
+            o[4] = h / cs
+            o[5] = z
           },
         })
       }
@@ -228,8 +232,8 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
   }
 
   // decide-deterministic
-  const decision = frameFor(kit, input, text, medW, medH, medCs)
-  const again = frameFor(kit, input, text, medW, medH, medCs)
+  const decision = frameFor(kit, input, text, medW / medCs, medH / medCs)
+  const again = frameFor(kit, input, text, medW / medCs, medH / medCs)
   if (decision.emitKey !== again.emitKey) report('decide-deterministic', `emitKey "${decision.emitKey}" then "${again.emitKey}"`)
   if (!sameBytes(decision.fades, again.fades)) report('decide-deterministic', 'fade targets differ between two calls')
   for (let c = 0; c < decision.fades.length; c++) {
@@ -295,22 +299,21 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
   // place-continuous over the sweeps. decide runs again whenever the stepped size changes, as on
   // the board; a new decision may move a box (the board morphs it), so a step is judged against
   // the last one only under one decision.
-  const at = new Float64Array(3)
+  const at = new Float64Array(6)
   const cur = new Float32Array(BOX_VALUES)
-  // Per box value over one sweep: the last value, changes, first and last step of a change, range
-  // and largest magnitude.
+  // Per box value over one sweep: the last value, changes, first and last step of a change, the way
+  // travelled under one decision and the largest magnitude.
   const p1 = new Float64Array(BOX_VALUES)
   const changes = new Int32Array(BOX_VALUES)
   const firstChange = new Int32Array(BOX_VALUES)
   const lastChange = new Int32Array(BOX_VALUES)
-  const lo = new Float64Array(BOX_VALUES)
-  const hi = new Float64Array(BOX_VALUES)
+  const path = new Float64Array(BOX_VALUES)
+  const most = new Float64Array(BOX_VALUES)
   const describe = (v: number) => `box ${v >> 2} ${['x', 'y', 'width', 'height'][v & 3]}`
   for (const sweep of sweeps(options)) {
     sweep.at(0, at)
-    let decided = frameFor(kit, input, text, at[0], at[1], at[2])
-    let steppedW = steppedSize(at[0] / at[2])
-    let steppedH = steppedSize(at[1] / at[2])
+    let decided = frameFor(kit, input, text, at[3], at[4], at[5])
+    let stepped = decideSize(at[3], at[4], at[5])
     let lastW = at[0]
     let lastH = at[1]
     let jumped = false
@@ -319,16 +322,14 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
     changes.fill(0)
     firstChange.fill(-1)
     lastChange.fill(-1)
-    lo.fill(Infinity)
-    hi.fill(-Infinity)
+    path.fill(0)
+    most.fill(0)
     for (let k = 0; k <= sweep.steps; k++) {
       sweep.at(k, at)
-      const sw = steppedSize(at[0] / at[2])
-      const sh = steppedSize(at[1] / at[2])
-      if (sw !== steppedW || sh !== steppedH) {
-        steppedW = sw
-        steppedH = sh
-        decided = frameFor(kit, input, text, at[0], at[1], at[2])
+      const next = decideSize(at[3], at[4], at[5])
+      if (next.width !== stepped.width || next.height !== stepped.height) {
+        stepped = next
+        decided = frameFor(kit, input, text, at[3], at[4], at[5])
         p1.fill(NaN)
       }
       cur.fill(NaN)
@@ -345,12 +346,12 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
           p1[v] = NaN
           continue
         }
-        if (value < lo[v]) lo[v] = value
-        if (value > hi[v]) hi[v] = value
+        most[v] = Math.max(most[v], Math.abs(value))
         if (!Number.isNaN(before)) {
           const move = Math.abs(value - before)
           if (move !== 0) {
             changes[v]++
+            path[v] += move
             if (firstChange[v] < 0) firstChange[v] = k
             lastChange[v] = k
           }
@@ -370,7 +371,7 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
       if (firstChange[v] < 0) continue
       // Distinct values while it moves, against what a continuous function would take there.
       const span = lastChange[v] - firstChange[v] + 2
-      const expected = Math.min(span, (hi[v] - lo[v]) / float32Ulp(Math.max(Math.abs(lo[v]), Math.abs(hi[v]))))
+      const expected = Math.min(span, path[v] / float32Ulp(most[v]))
       if (expected >= DISTINCT_MIN && changes[v] + 1 < DISTINCT_SHARE * expected) {
         report('place-continuous', `${sweep.name}: ${describe(v)} takes ${changes[v] + 1} values where a continuous value takes about ${Math.round(expected)}: a staircase of some grid`)
         break
@@ -384,8 +385,7 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
   let bad = 0
   for (let k = 0; k <= STILL_STEPS; k++) {
     const zoom = STILL_ZOOM_MIN + (k * (1 - STILL_ZOOM_MIN)) / STILL_STEPS
-    const cs = contentScaleAt(zoom) * medCs
-    const { scene, placement } = plotStill(kit, input, text, (medW * zoom) / cs, (medH * zoom) / cs, cs)
+    const { scene, placement } = plotStill(kit, input, text, medW / medCs, medH / medCs, medCs, undefined, zoom)
     const width = Math.ceil(placement.width)
     const height = Math.ceil(placement.height)
     const target: Raster = { width, height, data: new Float32Array(width * height * 4) }

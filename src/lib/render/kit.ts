@@ -36,13 +36,13 @@ export interface Decision {
 }
 
 export interface DecideFrame {
-  /** Plot size in content pixels, stepped down to a multiple of DECIDE_STEP. */
+  /** Plot size in content pixels, stepped down: a multiple of DECIDE_STEP at zoom 1, times the zoom's step (placement.ts, decideSize). */
   readonly width: number
   readonly height: number
   readonly text: Typesetter
   /**
-   * The plot's size in content pixels at zoom 1 (its size in board units), stepped like width and
-   * height. Absent where nothing zooms out (an export, a still): then the size above. The fit guard
+   * The plot's size in content pixels at zoom 1 (its size in board units), stepped to
+   * DECIDE_STEP. Absent where nothing zooms out (an export, a still): then the size above. The fit guard
    * reads it to tell a plot too small for its tile from one that is only zoomed out.
    */
   readonly atZoomOne?: { readonly width: number; readonly height: number }
@@ -149,7 +149,7 @@ export interface Still {
  * `width` and `height` are content pixels; the placement is `width * scale` by `height * scale`
  * device pixels at content scale `scale`, at the origin.
  */
-export type PlotStill = <I, D extends Decision, H, S>(kit: PlotKit<I, D, H, S>, input: I, text: Typesetter, width: number, height: number, scale: number, state?: S) => Still
+export type PlotStill = <I, D extends Decision, H, S>(kit: PlotKit<I, D, H, S>, input: I, text: Typesetter, width: number, height: number, scale: number, state?: S, zoom?: number) => Still
 
 /**
  * Ticks per data unit for a scale whose marks extend over `extent` data units: the largest power

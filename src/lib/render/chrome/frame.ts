@@ -2,13 +2,13 @@
 // kit. decide fills a FrameLayout (measured widths, which bands exist); place calls placeFrame.
 //
 //   PAD_TOP
-//   TOP           header for column names, upright or turned 45 degrees, min(layout.top, NAMES_SHARE of the height)
+//   TOP           header for column names, upright or turned, at most SIDE_SHARE of the height
 //   LEFT | DATA   LEFT holds row names or tick labels and the turned title, layout.left, a gap
 //                 before the data; DATA is what is left, fitted to an aspect or capped in height.
 //                 X_AXIS and Y_AXIS share DATA's rectangle. LEFT and the labels reaching past
 //                 DATA's sides take at most SIDE_SHARE of the width together.
 //   BOTTOM        tick labels, column names and the title, under DATA and as wide; column names
-//                 there take at most NAMES_SHARE of the height
+//                 there take at most SIDE_SHARE of the height
 //   COLORBAR      the slim gradient bar, centred under DATA with its two values beside it
 //   LEGEND        the categorical key, as wide as the plot less its sides
 //   PAD_BOTTOM
@@ -110,7 +110,7 @@ export const FADE = {
 export const COLUMN_FORM = { TURNED: 0, ONE: 1, TWO: 2, STEEP: 3 } as const
 
 /** The header's depth of column names in a form, the widest name and stack given, the title's room left out. */
-function headerDepth(form: number, name: number): number {
+export function headerDepth(form: number, name: number): number {
   if (form === COLUMN_FORM.TURNED) return TICK_LABEL_GAP + (name + TEXT_SIZE) * Math.SQRT1_2
   if (form === COLUMN_FORM.STEEP) return TICK_LABEL_GAP + name
   return TICK_LABEL_GAP + TEXT_SIZE + (form === COLUMN_FORM.TWO ? NAME_PITCH : 0)
@@ -124,31 +124,32 @@ export function rowNeed(form: number): number {
 /** The least pitch of rows whose names stand on two lines: the stack and half a line apart. */
 const ROW_STACK = 2.5 * NAME_PITCH
 
-/** The least pitch of columns at which each name in a form has its room, the widest name and stack given. */
-export function columnNeed(form: number, name: number, stack: number): number {
+/** The least pitch of columns at which each name in a form has its room: a line's along or across the column, read level its neighbours' clearance (`spacing`) and a pad. */
+export function columnNeed(form: number, spacing: number): number {
   if (form === COLUMN_FORM.TURNED) return NAME_PITCH * Math.SQRT2
   if (form === COLUMN_FORM.STEEP) return NAME_PITCH
-  return (form === COLUMN_FORM.ONE ? name : stack) + COLUMN_PAD
+  return spacing + COLUMN_PAD
 }
 
 /**
- * A names band at a cut (content px; 0 for none, its title gone with its names) with its title in the corner or not, its
- * column names in `form` (COLUMN_FORM): the widest name and stack, the header's depth and the turned
- * names' reach past DATA's right at that cut. As wide as every name at the cut, whatever the stride,
- * so a change of stride moves nothing.
+ * A names band at a cut (content px; 0 for none), its title in the corner or not (`stub`) and gone
+ * with its names unless it stands alone (`titled`), in `form` (COLUMN_FORM): the widest name, the
+ * clearance level names need, the header's depth and the turned names' reach past DATA's right at that
+ * cut. As wide as every name at the cut, whatever the stride, so a change of stride moves nothing.
  */
-export function namesAt(b: NamesBand, cut: number, stub: boolean, form = b.form): NamesBand {
+export function namesAt(b: NamesBand, cut: number, stub: boolean, form = b.form, titled = cut > 0): NamesBand {
   const named = cut > 0
   const drawn = named ? b.drawn(cut) : null
-  const name = drawn === null ? 0 : Math.min(b.whole, cut, drawn.widest)
-  const stack = drawn === null ? 0 : Math.min(b.wholeStack, cut, drawn.stackWidest)
+  const name = drawn === null ? 0 : Math.min(b.whole, cut, b.side === 'left' && form === COLUMN_FORM.TWO ? drawn.stackWidest : drawn.widest)
   return {
     ...b,
     cut,
     stub,
+    titled,
     form,
     name,
-    stack,
+    spacing: drawn === null ? 0 : form === COLUMN_FORM.ONE ? drawn.oneApart : drawn.twoApart,
+    seat: name,
     depth: named ? headerDepth(form, name) : 0,
     spill: named && form === COLUMN_FORM.TURNED && b.side !== 'left' ? Math.max(name * Math.SQRT1_2 - NAME_PITCH / 2, 0) : 0,
   }
@@ -157,31 +158,24 @@ export function namesAt(b: NamesBand, cut: number, stub: boolean, form = b.form)
 /** A names axis title's room: its gap and line, or nothing for none. */
 const titleRoomOf = (b: NamesBand): number => (b.title > 0 ? AXIS_TITLE_GAP + TITLE_LINE : 0)
 
-/** layout.left for row names: the names and the turned title beside them, or the names alone under a stub head as wide as both; none at a cut of 0. */
+/** layout.left for row names: the names and the turned title beside them, or the names alone under a stub head as wide as both, or the turned title alone, its baseline as far from DATA as a name's; none without a title or names. */
 export function rowsRoom(b: NamesBand): number {
-  if (b.cut === 0) return 0
-  const name = b.form === COLUMN_FORM.TWO ? b.stack : b.name
-  return b.stub ? Math.max(name, b.title) : name + titleRoomOf(b)
+  if (b.cut === 0) return b.titled ? TEXT_SIZE : 0
+  return b.stub ? Math.max(b.name, b.title) : b.name + titleRoomOf(b)
 }
 
-/** layout.top or layout.bottom for column names: the header and the title's line; none at a cut of 0. */
+/** layout.top or layout.bottom for column names: the header and the title's line; at a cut of 0 the line of a title that stands over DATA alone. */
 export function columnsRoom(b: NamesBand): number {
-  return b.cut === 0 ? 0 : b.depth + titleRoomOf(b)
+  if (b.cut === 0 && b.titled && b.side === 'top') return STUB_LINE
+  if (b.cut === 0 || b.title === 0) return b.depth
+  if (b.side === 'bottom') return b.depth + titleRoomOf(b)
+  return Math.max(b.depth, headerDepth(b.form, b.seat) + AXIS_TITLE_GAP + TEXT_SIZE)
 }
 
 /** The most of the width the left band and the labels reaching past DATA's sides take together: past it they shrink by one factor. */
 export const SIDE_SHARE = 0.45
-/**
- * A share of its own side of the plot a names band never passes: a band of column names on top or at
- * the bottom of the height; over an aspect-held DATA, the row names of the width too (namesFit).
- */
-export const NAMES_SHARE = 0.36
 /** Over an aspect-held DATA the colour bar's band (its gap included) stands only on a plot at least COLORBAR_FROM times its height. */
 export const COLORBAR_FROM = 4
-/** Over an aspect-held DATA the names come in on a plot at least NAMES_FROM times the colour bar's band and their titles. */
-const NAMES_FROM = 3
-/** The growth past the colour bar's coming before the names come in. */
-export const STAGE_STEP = 1.1
 /** The most of the plot's height the categorical legend takes. */
 export const LEGEND_SHARE = 1 / 3
 /** LEFT reaches this far above and below DATA, content px, so the first and last row's name keeps its ascenders. */
@@ -219,13 +213,27 @@ export function nameStride(pitch: number, need: number): number {
   return NAME_STRIDES[NAME_STRIDES.length - 1]
 }
 
+/**
+ * The items named at a stride: every stride-th and always the last, so both ends of an axis read as
+ * what they are. A name nearer the last than its need (content px, `pitch` apart) gives way to it.
+ */
+export function namedItems(count: number, stride: number, pitch: number, need: number): number[] {
+  const items: number[] = []
+  if (stride === 0 || count === 0) return items
+  const last = count - 1
+  for (let i = 0; i < last; i += stride) if (last - i >= stride || (last - i) * pitch >= need) items.push(i)
+  items.push(last)
+  return items
+}
+
 /** The categorical legend's height against its width, from legend.ts (decideLegend). Content px. */
 export interface LegendBand {
   /** Height when every group is one column; in a fitted frame (fitFrame), the height that stands. */
   readonly height: number
-  /** Widths where a column more lowers the row count, ascending, and the height from each on. */
+  /** Widths where a column more lowers the row count, ascending. */
   readonly dropAt: Float64Array
-  readonly after: Float64Array
+  /** The height of each count of whole rows, ascending: of the one-column layout, then of the layout from each dropAt on. */
+  readonly rows: readonly Float64Array[]
 }
 
 /** The gradient band, from legend.ts (decideColorbar). Content px. */
@@ -240,50 +248,61 @@ export interface ColorbarBand {
   readonly above: boolean
   /** False for a title alone: the band is its line. */
   readonly bar: boolean
-  /** Width of its title without qualifiers: in a plot of fixed aspect the band stands only where that fits. */
+  /**
+   * Width of its title without qualifiers: in a plot of fixed aspect the band stands only where that
+   * fits. In a fitted frame (fitFrame), of the title that stands.
+   */
   readonly title: number
+  /** Width of its title whole. */
+  readonly titleWhole: number
 }
 
-/** Names beside DATA, from names.ts (namesBand). Content px. */
+/** The band's height without its gap, content px. */
+function keyBand(cb: ColorbarBand): number {
+  return cb.bar ? COLORBAR_BAND : COLORBAR_TITLE_LINE
+}
+
+/** A band's names as drawn at a cut, content px. A cut ends on a whole word, so a name may be well short of it. */
 export interface DrawnNames {
   readonly widths: Float64Array
   readonly widest: number
+  /** The widest line of the names on two lines. */
   readonly stackWidest: number
+  /** The spacing of centres at which level names on one line, and on two, keep clear of their neighbours and of the plot's edge. */
+  readonly oneApart: number
+  readonly twoApart: number
 }
 
+/** Names beside DATA, from names.ts (namesBand). Content px. */
 export interface NamesBand {
   readonly side: 'left' | 'top' | 'bottom'
   /** Each name's width at its whole run, in order. */
   readonly widths: Float64Array
   /** The shortest cut at which every name reads apart from the others (names.ts, cutAll). */
   readonly apart: number
-  /** The finest stride the band names at (1 for any); the frame raises it for a lone band (fitBands). */
-  readonly minStride: number
-  /** Whether some name runs past the band's longest run (namesBand), so even the whole run cuts it. */
-  readonly clipped: boolean
-  /** The widest name at its whole run, on one line and on two (each name parted at the word that evens its lines). */
+  /** Width of the ellipsis a cut name ends in or runs about: the part of the cut that tells nothing. */
+  readonly ellipsis: number
+  /** The widest name at its whole run. */
   readonly whole: number
-  readonly wholeStack: number
-  /**
-   * The names as drawn at a cut: each one's width, the widest, and the widest line on two lines. A
-   * cut ends on a whole word, so a name drawn may be well short of the cut, and the band takes the
-   * room of what it draws.
-   */
+  /** The names at a cut: the band takes the room of what it draws. */
   readonly drawn: (cut: number) => DrawnNames
   /**
-   * The run the names are cut to, content px; 0 for none, the axis's title gone with them. A kit's band starts at
-   * NAME_MAX (the whole run); over an aspect-held DATA the frame picks it (namesFit).
+   * The run the names are cut to, content px; 0 for none. A kit's band starts at
+   * NAME_MAX (the whole run); over an aspect-held DATA the frame picks it (bestFrame).
    */
   readonly cut: number
   /**
    * Row names under a column header on top: their title stands upright in the corner the header
    * leaves, over the names, as a table's stub head; else turned at LEFT's outer edge. Column names
-   * none of which stand beside that stub head: their title stands on its line, over DATA (headLine).
+   * none of which stand beside that stub head: their title stands on its line, over DATA.
    */
   readonly stub: boolean
-  /** The widest name shown, at the cut that stands (0 for none), on one line and on two. */
+  /** Whether the axis's title stands: with its names, or alone, so the reader has both directions wherever one axis is named. */
+  readonly titled: boolean
+  /** The widest line of the names in their form, at the cut that stands (0 for none). */
   readonly name: number
-  readonly stack: number
+  /** The spacing of centres at which level column names keep clear of their neighbours (DrawnNames). */
+  readonly spacing: number
   /** The narrowest spacing of two names as a share of DATA's length along them (1 / count when even). */
   readonly share: number
   /** Column names' form (COLUMN_FORM). A kit's band is turned; fitFrame sets the form that stands. */
@@ -294,7 +313,30 @@ export interface NamesBand {
   readonly spill: number
   /** Length of the axis's title. */
   readonly title: number
+  /** The run of names a column header's title stands over: the longest of those under it, or the widest of all (titleSeat). */
+  readonly seat: number
 }
+
+/**
+ * The run of names the header's title stands over at a DATA width: the longest name shown within
+ * the title's own width and an em beside it, so a long name elsewhere does not lift the title. In
+ * steps of a line, so it moves seldom; a wider DATA spreads the names and only lowers it. Over names
+ * read level, the widest.
+ */
+function titleSeat(b: NamesBand, dw: number): number {
+  if (b.form !== COLUMN_FORM.STEEP || b.cut === 0 || b.title === 0) return b.name
+  const n = b.widths.length
+  const pitch = dw * b.share
+  const need = needOf(b)
+  const drawn = b.drawn(b.cut).widths
+  const reach = b.title / 2 + TEXT_SIZE + NAME_PITCH / 2
+  let most = 0
+  for (const i of namedItems(n, nameStride(pitch, need), pitch, need)) if (Math.abs((i + 0.5) / n - 0.5) * dw < reach) most = Math.max(most, drawn[i])
+  return Math.min(Math.ceil((most + TITLE_CLEAR) / NAME_PITCH) * NAME_PITCH, b.name)
+}
+
+/** The least clearance of the title over the names it stands over, beside its own gap: half a line. */
+const TITLE_CLEAR = TEXT_SIZE / 2
 
 /** What place needs to know, filled by decide from the input alone. Lengths in content px. */
 export interface FrameLayout {
@@ -323,6 +365,9 @@ export interface FrameLayout {
    */
   readonly stretchWide: number
   readonly stretchTall: number
+  /** The least DATA at which the texts in the cells fit; 0 for none. */
+  readonly textWidth: number
+  readonly textHeight: number
   /**
    * DATA's width and height stop growing at these shares of the plot's width and height, centred in
    * its room; 0 for no cap. A share, so the frame weighing other sizes (fitBands) reads the cap the
@@ -352,14 +397,14 @@ export interface FrameTitles {
 
 /** A layout with nothing but the pads: the start of a kit's own. */
 export const BARE_FRAME: FrameLayout = {
-  left: 0, leftTitle: 0, top: 0, bottom: 0, spillLeft: 0, spillRight: 0, aspect: 0, stretchWide: 1, stretchTall: 1, maxDataWidth: 0, maxDataHeight: 0, minDataWidth: 0, minDataHeight: 0,
+  left: 0, leftTitle: 0, top: 0, bottom: 0, spillLeft: 0, spillRight: 0, aspect: 0, stretchWide: 1, stretchTall: 1, textWidth: 0, textHeight: 0, maxDataWidth: 0, maxDataHeight: 0, minDataWidth: 0, minDataHeight: 0,
   rows: null, columns: null, colorbar: null, legend: null, titles: { bottom: '', left: '', colorbar: '' },
 }
 
 /**
  * The room of each title at a size, content px, from the frame's boxes there: the bottom axis's,
  * centred on DATA, as wide as twice its centre's distance to the nearer side pad; the colour bar's,
- * centred on the plot, its width within the side pads; the turned left title from the top pad down to the legend, or to
+ * its width within the side pads; the turned left title from the top pad down to the legend, or to
  * the bottom pad.
  */
 export function titleRooms(f: FrameLayout, boxes: Float32Array, width: number, height: number): FrameRooms {
@@ -384,10 +429,12 @@ export function colorbarShift(cb: ColorbarBand): number {
   return (low - high) / 2
 }
 
-/** Height of the categorical legend at a width, content px: the height of the column count that fits there. */
-export function legendHeightAt(band: LegendBand, width: number): number {
-  let h = band.height
-  for (let i = 0; i < band.dropAt.length && band.dropAt[i] <= width; i++) h = band.after[i]
+/** Height of the categorical legend at a width, content px: the rows of the column count that fits there, as many as stand whole in `room`. */
+export function legendHeightAt(band: LegendBand, width: number, room: number): number {
+  let at = 0
+  while (at < band.dropAt.length && band.dropAt[at] <= width) at++
+  let h = 0
+  for (const rows of band.rows[at]) if (rows <= room) h = rows
   return h
 }
 
@@ -430,12 +477,12 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   const share = sides > SIDE_SHARE * width ? (SIDE_SHARE * width) / sides : 1
   const leftW = leftWhole * share
   const rightW = f.spillRight * cs * share
-  // The vertical bands: TOP and a BOTTOM of column names under NAMES_SHARE of the height, the
+  // The vertical bands: TOP and a BOTTOM of column names under SIDE_SHARE of the height, the
   // colour bar with its gap, the legend's rows under LEGEND_SHARE with its gap.
   const cols = f.columns
   const topH = Math.min(f.top * cs, SIDE_SHARE * height)
   const bottomH = cols !== null && cols.side === 'bottom' ? Math.min(f.bottom * cs, SIDE_SHARE * height) : f.bottom * cs
-  const colorbarH = f.colorbar === null ? 0 : (f.colorbar.bar ? COLORBAR_BAND : COLORBAR_TITLE_LINE) * cs + gap
+  const colorbarH = f.colorbar === null ? 0 : keyBand(f.colorbar) * cs + gap
   const legendH = f.legend === null ? 0 : Math.min(f.legend.height * cs, LEGEND_SHARE * height)
   const belowH = bottomH + colorbarH + (f.legend === null ? 0 : legendH + gap)
 
@@ -453,11 +500,10 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   const colW = cols !== null && cols.widths.length > 0 ? dw / cols.widths.length : 0
   const rightInk = Math.max(rightW - Math.max(colW - NAME_PITCH * cs, 0) / 2, 0)
   // Names over an aspect-held DATA may stand short of the room held for them, or a little past it
-  // (namesFit): the group is centred between the two, INK_SHARE of the way to what is drawn and
+  // (bestFrame): the group is centred between the two, INK_SHARE of the way to what is drawn and
   // within OFF_MOST of the side, so a longer cut's coming slides it little and it stands close to
   // the centre before.
-  const named = f.aspect > 0 && f.rows !== null && f.rows.cut > 0
-  const inkW = named && f.rows !== null ? rowsRoom(f.rows) * cs + nameGap : leftW
+  const inkW = f.aspect > 0 && f.rows !== null && f.rows.titled ? rowsRoom(f.rows) * cs + nameGap : leftW
   const inkT = f.aspect > 0 && cols !== null && cols.side === 'top' && cols.cut > 0 ? columnsRoom(cols) * cs : topH
   const dx = (width - dw + towardInk(leftW, inkW, width) - rightInk) / 2
   const dy = (height - dh + towardInk(topH, inkT, height) - belowH) / 2
@@ -498,10 +544,15 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
     // the box placed so the title drawn COLORBAR_TITLE_BELOW under it stands on that line.
     setBox(boxes, BOX.COLORBAR, (width - dw) / 2, bandTop + (COLORBAR_TITLE_LINE / 2 - COLORBAR_TITLE_BELOW) * cs, dw, 0)
   } else {
-    // The bar is always its share of DATA, the group of values and bar centred on the plot, so on
-    // the ink as a whole: its title's room is the plot's width, whatever bands stand beside DATA.
+    // The bar is always its share of DATA, the group of values and bar centred on the plot; under an
+    // aspect-held DATA with names, centred under DATA. A title longer than DATA ends with it and runs
+    // under the row names; longer than both, it is centred under them, and never leaves the plot.
+    const named = f.aspect > 0 && (f.rows !== null || cols !== null)
+    const title = cb.title * cs
     const bar = COLORBAR_SHARE * dw
-    setBox(boxes, BOX.COLORBAR, (width - bar) / 2 + colorbarShift(cb) * cs, bandTop + COLORBAR_BAR_TOP * cs, bar, COLORBAR_BAR * cs)
+    const under = !named ? width / 2 : title <= dw ? dx + dw / 2 : title <= dx + dw - leftX ? dx + dw - title / 2 : (leftX + dx + dw) / 2
+    const mid = Math.max(Math.min(under, width - side - title / 2), side + title / 2)
+    setBox(boxes, BOX.COLORBAR, mid - bar / 2 + colorbarShift(cb) * cs, bandTop + COLORBAR_BAR_TOP * cs, bar, COLORBAR_BAR * cs)
   }
   const legendTop = below + bottomH + colorbarH + gap
   if (f.legend === null) {
@@ -512,7 +563,7 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
 
   // The left title's start stays above the legend, or the bottom pad, and its far end under the top pad:
   // centred while it fits, it moves down or up; longer than that room, it starts above the bands.
-  const run = Math.max(f.leftTitle, f.rows === null || f.rows.stub || f.rows.cut === 0 ? 0 : f.rows.title) * cs
+  const run = Math.max(f.leftTitle, f.rows === null || f.rows.stub || !f.rows.titled ? 0 : f.rows.title) * cs
   const start = f.legend === null ? floor : Math.min(legendTop, floor)
   const centre = dy + dh / 2
   const at = Math.min(Math.max(centre + run / 2, padTop + run), start)
@@ -522,25 +573,13 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
 /**
  * The frame that stands at a size (content px, decide's stepped size): `f` with the bands that do
  * not fit dropped whole and column names in the form that stands (fitBands; over an aspect-held
- * DATA the names cut to their room, namesFit). Between two sizes the board morphs the boxes.
+ * DATA the names and the key of the best score, bestFrame). Between two sizes the board morphs the boxes.
  */
 export function fitFrame(f: FrameLayout, width: number, height: number): FrameLayout {
   const fit = fitBands(f, width, height)
   const cols = fit.columns
-  if (f.aspect > 0 || cols === null || cols.name === 0 || (cols.side === 'top' ? fit.top : fit.bottom) === 0) return headLine(fit)
+  if (f.aspect > 0 || cols === null || cols.name === 0 || (cols.side === 'top' ? fit.top : fit.bottom) === 0) return fit
   return columnForm(fit, cols, () => cols.cut, width, height)
-}
-
-/**
- * `l` with a nameless column header's title on the row title's line where that line stands (the
- * row names' stub head over DATA): the two titles read as the table's head, the columns' direction
- * named before their names come.
- */
-function headLine(l: FrameLayout): FrameLayout {
-  const r = l.rows
-  const c = l.columns
-  if (r === null || c === null || !r.stub || r.cut === 0 || c.cut > 0 || c.side !== 'top' || l.top === 0) return l
-  return { ...l, columns: { ...c, stub: true } }
 }
 
 /** The column header's form ladder, from the most room to the least: upright on one line, on two, turned 45 degrees, steep at 90. */
@@ -581,7 +620,7 @@ function columnForm(f: FrameLayout, cols: NamesBand, cutOf: (form: number) => nu
     if (form === COLUMN_FORM.TURNED && cut < cols.whole) continue
     const l = inForm(form, cut)
     const c = l.columns
-    if (c === null || nameStride(across(l) * cols.share, columnNeed(form, c.name, c.stack)) > 1 || squeezed(l, width, height)) continue
+    if (c === null || nameStride(across(l) * cols.share, needOf(c)) > 1 || squeezed(l, width, height)) continue
     if (form !== COLUMN_FORM.TURNED || across(l) >= TURNED_KEEP * steepShown) return l
   }
   return inForm(COLUMN_FORM.STEEP, Math.max(steepCut, 0))
@@ -591,10 +630,10 @@ function columnForm(f: FrameLayout, cols: NamesBand, cutOf: (form: number) => nu
  * `f` with the bands that do not fit at a size dropped whole, each judged with the bands of names at
  * their names' reserve. Under DATA's least height the legend goes first, then the colour bar, BOTTOM
  * and TOP, the outermost first; under its least width LEFT and the labels reaching past DATA's sides
- * go together. Over an aspect-held DATA the colour bar stands instead on a plot at least
- * COLORBAR_FROM times its band, and the names bands stand as namesFit places them, never without the
- * colour bar: the picture reads as one, its key first. The legend takes the height of the layout
- * decideLegend chooses at this width.
+ * go together. Over an aspect-held DATA with names the key and the names stand as bestFrame weighs
+ * them; without names the colour bar stands on a plot at least COLORBAR_FROM times its band, the axis
+ * bands never without it. The legend takes the height of the rows decideLegend shows at this width, so
+ * DATA has what the rows left out would take.
  */
 function fitBands(f: FrameLayout, width: number, height: number): FrameLayout {
   const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
@@ -603,32 +642,20 @@ function fitBands(f: FrameLayout, width: number, height: number): FrameLayout {
     placeFrame({ frame: layout }, width, height, 1, boxes, channels)
     return boxValue(boxes, BOX.DATA, k)
   }
-  let fit = f.legend === null ? f : { ...f, legend: { height: legendHeightAt(f.legend, width - 2 * PAD_SIDE), dropAt: NO_DROPS, after: NO_DROPS } }
+  const legendH = f.legend === null ? 0 : legendHeightAt(f.legend, width - 2 * PAD_SIDE, LEGEND_SHARE * height)
   const cb = f.colorbar
-  const keyed = keyHeight(cb)
+  // The key's title stands whole wherever the plot is wide enough for it, so growth never takes a word of it.
+  const titled = cb !== null && cb.titleWhole <= width - 2 * PAD_SIDE ? { ...cb, title: cb.titleWhole } : cb
+  let fit = { ...f, colorbar: titled, legend: legendH > 0 ? { height: legendH, dropAt: NO_DROPS, rows: [] } : null }
+  if (f.aspect > 0 && (f.rows !== null || f.columns !== null)) return shownRows(bestFrame(fit, width, height), width, height)
   // In a plot of fixed aspect the key stands with its unit only: where its title fits, never bare.
-  const keyFits = cb !== null && cb.title <= width - 2 * PAD_SIDE
-  if (f.aspect > 0 && cb !== null && (height < COLORBAR_FROM * keyed || !keyFits)) fit = { ...fit, colorbar: null }
+  if (f.aspect > 0 && cb !== null && (height < COLORBAR_FROM * keyHeight(cb) || cb.title > width - 2 * PAD_SIDE)) fit = { ...fit, colorbar: null }
   const least = f.minDataHeight
   if (least > 0 && fit.legend !== null && data(fit, 3) < least) fit = { ...fit, legend: null }
   if (f.aspect === 0 && least > 0 && fit.colorbar !== null && data(fit, 3) < least) fit = { ...fit, colorbar: null }
   const bare = { ...fit, top: 0, bottom: 0, left: 0, leftTitle: 0, spillLeft: 0, spillRight: 0 }
   if (f.aspect > 0) {
-    if (fit.rows !== null || fit.columns !== null) {
-      // The key comes in first, then the names with their axes' titles: the colour bar and the titles
-      // take at most 1 / NAMES_FROM of the plot together, or less where the cells keep TITLED_CELL
-      // a row under them.
-      const titles = AXIS_TITLE_GAP + TITLE_LINE
-      const count = (fit.rows ?? fit.columns)?.widths.length ?? 1
-      // Two to four names come in with the key or after it; more come in a step after it (it stands
-      // at a plot STAGE_STEP smaller), so the two never make one morph.
-      const few = count <= UPRIGHT_MOST
-      const nameless = { ...bare, rows: noNames(fit.rows), columns: noNames(fit.columns), stretchWide: 1, stretchTall: 1 }
-      const keyedOk = f.colorbar === null || (fit.colorbar !== null && (few || height >= STAGE_STEP * COLORBAR_FROM * keyed))
-      const titled = keyedOk && width >= NAMES_FROM * titles && (height >= NAMES_FROM * (keyed + titles) || data(nameless, 3) - titles >= TITLED_CELL * count)
-      return shownRows(namesFit(fit, width, height, titled, fit.colorbar === null ? keyed : 0), width, height)
-    }
-    if (f.colorbar !== null && fit.colorbar === null) return bare
+    if (cb !== null && fit.colorbar === null) return bare
     // Without names the axis bands stand whole, or go together under DATA's least size.
     return data(fit, 2) >= f.minDataWidth && data(fit, 3) >= least && !squeezed(fit, width, height) ? fit : bare
   }
@@ -639,222 +666,251 @@ function fitBands(f: FrameLayout, width: number, height: number): FrameLayout {
 }
 
 const NO_DROPS = new Float64Array(0)
-/** The least row pitch (content px) under the axis titles and the key at which the names come in, whatever the share they take. */
-const TITLED_CELL = 24
-/** The growth of a side over which DATA stretches its way from square, once that side's names stand whole. */
-const STRETCH_SPAN = 1.5
-/** The halvings that find the size from which a layout holds (firstFrom). */
-const SIDE_HALVINGS = 10
-/** The most of the height a steep header takes: less than the rows' NAMES_SHARE, which spell the same names out level. */
-const HEADER_SHARE = 0.29
-/** The most of their side the cells give up in the step a name lengthens; the rest they leave it ahead (runAhead). */
-const CELLS_GIVE = 0.04
 /** How far from the room held for the names to the names as drawn the group is centred (placeFrame), 0 to 1. */
 const INK_SHARE = 0.6
 /** The most the group stands off the centre of what is drawn, a share of the plot's side. */
 const OFF_MOST = 0.009
-/** The upright header forms, the best read first. */
-const UPRIGHT_FORMS = [COLUMN_FORM.ONE, COLUMN_FORM.TWO]
-/** How much wider for its row than DATA's stretch an upright header may leave a column, its height taken from the rows. */
-const UPRIGHT_OVER = 1.125
 /** The least share of the width a steep header leaves the cells that turned names keep them. */
 const TURNED_KEEP = 0.9
-/** The line over DATA the row title takes as a stub head where no column names stand (content px). */
+/** What an axis told in full is worth, in the logarithm of the cells' side: a share 1 - exp(-WORTH) of it. The unit of the weights below. */
+const WORTH = 0.35
+/** What the key is worth, what the names are without it, and what the values in the cells add to the names. */
+const KEY_WORTH = 0.9
+const UNKEYED_READ = 0.75
+const VALUES_WORTH = 0.1
+/** What both axis titles add to it, alone or with names: the reader knows which way the matrix reads. */
+const TITLES_WORTH = 0.8
+/** How a band's telling falls with the share of its names shown, and with the part of each that stands (powers). */
+const SHOWN_POWER = 0.1
+const CUT_POWER = 1.2
+/** The run of a name that tells it from the others, content px: what is cut after it takes nothing from the score. */
+const NAME_READ = 80
+/** What names read along their column, and row names on two lines, tell of the same names on one level line. */
+const STEEP_READ = 0.85
+const FOLDED_READ = 0.95
+/** The most of their size the cells lend for whole row names, and for longer names once every cell tells its value. */
+const LEND = 0.09
+const LEND_TOLD = 0.14
+/** The least part of their bare area the cells of a small matrix keep as its labels come. */
+const FEW_KEPT = 0.6
+/** The most rows whose names may stand on two lines. */
+const FOLDED_MOST = 4
+/** How much longer than the next a name is to be cut alone (cutsOf). */
+const OUTLIER = 1.15
+/** How far short of the names' coming the cells start to draw in, in the score. */
+const YIELD_FROM = 0.05
+/** The line of titles over DATA where no column names stand (content px). */
 const STUB_LINE = TICK_LABEL_GAP + TEXT_SIZE
-/** The cell (content px) the names take their whole run beside, once the cells hold it: room past it goes to the names first. */
-const ROOMY_CELL = 18
-/** The most columns that take an upright header only: two to four names turned read as a header forced. */
-const UPRIGHT_MOST = 4
-/** The line (content px) two to four names stand at where they run longer still: shorter ones are never cut. */
-const FEW_LINE = 80
-/** The least share of their unnamed size the cells keep as two to four names come in. */
-const FEW_KEEP = 0.9
+
+/** The least pitch at which each of a band's names has its room. */
+function needOf(b: NamesBand): number {
+  return b.side === 'left' ? rowNeed(b.form) : columnNeed(b.form, b.spacing)
+}
 
 /**
- * The names bands over an aspect-held DATA at a size: `f` with the bands that stand, or with none
- * where none do or may yet (`titled`). `keyAhead` is the height a key still to come will take: the
- * cells never stretch into it.
- *
- * The rules, in order of rank:
- * 1. A band reads its own side: row names the width, column names the height (upright ones their
- *    column's width too). It takes room from that side only.
- * 2. Growth only adds: a name, a longer cut or a finer stride that stood stays. The one exception is
- *    a 45 degree header, which a plot grown in height alone may turn steep.
- * 3. The plot's shape sets the cells' shape, before any name stands.
- * 4. One AOI, one string: two axes that cut the same names cut them alike, and every cut reads as
- *    its own AOI.
+ * How much of a band's names a reader is told at a pitch, 0 to 1: the share of them shown, times the
+ * geometric mean of the part of each that stands (of its first NAME_READ), so one name cut to nothing
+ * weighs on them all. 0 where they have no room: level names over columns, and names on two lines,
+ * stand all or not at all.
  */
-function namesFit(f: FrameLayout, width: number, height: number, titled = true, keyAhead = 0): FrameLayout {
-  const rows = f.rows
-  const cols = f.columns
+function toldOf(b: NamesBand, pitch: number): number {
+  const steep = b.side !== 'left' && b.form === COLUMN_FORM.STEEP
+  const thins = steep || (b.side === 'left' && b.form === COLUMN_FORM.ONE)
+  const need = needOf(b)
+  const stride = nameStride(pitch, need)
+  if (stride * pitch < need || (stride > 1 && !thins)) return 0
+  const n = b.widths.length
+  const drawn = b.drawn(b.cut).widths
+  let log = 0
+  for (let i = 0; i < n; i++) {
+    if (b.cut >= b.whole || drawn[i] >= b.widths[i] - 0.01) continue
+    log += Math.max(CUT_POWER * Math.log(Math.min(Math.max(drawn[i] - b.ellipsis, 0) / Math.min(b.widths[i], NAME_READ), 1)), LEAST_PART)
+  }
+  const read = steep ? STEEP_READ : thins || b.side !== 'left' ? 1 : FOLDED_READ
+  return Math.pow(namedItems(n, stride, pitch, need).length / n, SHOWN_POWER) * Math.exp(log / n) * read
+}
+/** The logarithm of the least part a cut name counts for. */
+const LEAST_PART = Math.log(1e-3)
+
+/**
+ * The cuts a band's names may stand at, ascending: from the shortest, doubling, to the whole run; for
+ * row names also each that leaves all whole but the few far longer than the rest.
+ */
+function cutsOf(b: NamesBand): number[] {
+  const cuts = [Math.floor(leastCut(b))]
+  // Whole where that is at most half as much again as the next: few cuts, each worth its step.
+  for (let at = cuts[0]; at < b.whole; cuts.push(at)) at = 2.5 * at <= b.whole ? 2 * at : Math.ceil(b.whole)
+  if (b.side === 'left') {
+    const sorted = Float64Array.from(b.widths).sort()
+    for (let i = sorted.length - 1; i > 0.6 * sorted.length; i--) {
+      const at = Math.ceil(sorted[i - 1])
+      if (sorted[i] > OUTLIER * sorted[i - 1] && at > cuts[0]) cuts.push(at)
+    }
+  }
+  return cuts.sort((a, b) => a - b)
+}
+
+/**
+ * The frame of an aspect-held DATA with names at a size: of every set of labels that can stand there
+ * (the key or none; each axis unnamed, or named at each cut and form), the one of the highest score
+ *
+ *   ln(w / W) + ln(h / H)  +  key  +  WORTH * read * (rows + columns + VALUES_WORTH * values)
+ *
+ * w and h are what the names leave of the sides W and H; rows and columns how much each axis tells
+ * (toldOf); values both of them where the cells hold their texts; read 1 beside the key. Cells and
+ * labels are weighed as ratios, so the same choice stands at every scale, and the score is one
+ * function of the size: what stands follows from the size alone, with no memory.
+ *
+ * What a band tells is read beside the other axis's names at one fixed length (the columns' least, the
+ * rows' whole), so names that come on one axis take none from the other. Room the cells cannot use
+ * then goes to longer names, and shortly before names come the cells draw in halfway to the size they
+ * will leave.
+ *
+ * Kept outside the score: two axes of the same names cut them alike; level column names stand beside
+ * whole row names only; a matrix of so few cells that they stop growing (maxDataWidth and
+ * maxDataHeight) names both axes at once, whole, in the margin its cells leave.
+ */
+function bestFrame(f: FrameLayout, width: number, height: number): FrameLayout {
   const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
   const channels = new Float32Array(KIT_CHANNEL)
-  const data = (l: FrameLayout, k: 2 | 3): number => {
+  const place = (l: FrameLayout): [number, number] => {
     placeFrame({ frame: l }, width, height, 1, boxes, channels)
-    return boxValue(boxes, BOX.DATA, k)
+    return [boxValue(boxes, BOX.DATA, 2), boxValue(boxes, BOX.DATA, 3)]
   }
-  const spillRight = Math.max(f.spillRight - (cols?.spill ?? 0), 0)
-  const bare: FrameLayout = {
-    ...f,
-    rows: noNames(rows),
-    columns: noNames(cols),
-    left: rows === null ? f.left : 0,
-    top: cols !== null && cols.side === 'top' ? 0 : f.top,
-    bottom: cols !== null && cols.side === 'bottom' ? 0 : f.bottom,
-    spillRight,
-    stretchWide: 1,
-    stretchTall: 1,
-  }
-  const open = { ...bare, aspect: 0, maxDataWidth: 0, maxDataHeight: 0 }
-  const freeW = data(open, 2)
-  const freeH = data(open, 3)
-  const rowCount = (rows ?? cols)?.widths.length ?? 0
-  const colCount = (cols ?? rows)?.widths.length ?? 0
-  const few = rowCount <= UPRIGHT_MOST
-  const stub = rows !== null && cols !== null && cols.side === 'top' && rows.title > 0
-  // Five names and more under a header on top: each band comes in where its least cut takes at most
-  // BAND_FROM of its side (rowsFrom, headerFrom).
-  const staged = rows !== null && cols !== null && cols.side === 'top' && !few
+  const { rows, columns: cols } = f
+  const top = cols !== null && cols.side === 'top'
+  const stub = rows !== null && top && rows.title > 0
+  const few = f.maxDataWidth > 0 && f.maxDataWidth < 1 && f.maxDataHeight > 0 && f.maxDataHeight < 1
 
-  // The row names' room.
-  const rowTitle = rows === null || stub ? 0 : titleRoomOf(rows)
-  const rowsFreeAt = (w: number) => Math.min(Math.max(Math.min(NAMES_SHARE * w, freeW + w - width - f.minDataWidth), freeW + w - width - ROOMY_CELL * colCount), SIDE_SHARE * w - TICK_LABEL_GAP) - rowTitle
-  const rowsFree = rowsFreeAt(width)
-  // The column names' room along a steep header.
-  const colTitle = cols === null ? 0 : titleRoomOf(cols) + TICK_LABEL_GAP
-  const colsFreeAt = (h: number) => Math.min(Math.max(Math.min(HEADER_SHARE * h, freeH + h - height - f.minDataHeight), freeH + h - height - ROOMY_CELL * rowCount), SIDE_SHARE * h) - colTitle
-  const colsFree = colsFreeAt(height)
-  const rowsIn = staged ? rowsFrom(rows) : 0
-  const colsIn = staged ? headerFrom(cols, f.colorbar) : 0
-  // The longest run of row names: from their coming they lengthen by no more than the width grows and the cells give.
-  const rowsHeld = (w: number) => (rows !== null && staged ? Math.min(rowsFreeAt(w), leastCut(rows) + Math.max(w - rowsIn, 0) + CELLS_GIVE * w) : rowsFreeAt(w))
+  const namesIn = (b: NamesBand, form: number, head: boolean): NamesBand[] => (few ? [Math.ceil(b.whole)] : cutsOf(b)).map(cut => namesAt(b, cut, head, form))
+  const lined = rows === null ? [] : namesIn(rows, COLUMN_FORM.ONE, stub)
+  const folds = rows !== null && rows.widths.length <= FOLDED_MOST && rows.drawn(Math.ceil(rows.whole)).stackWidest < rows.whole
+  // An axis without names keeps its title: the columns' over DATA, the rows' turned beside it.
+  const titleOf = (b: NamesBand, head: boolean): NamesBand => namesAt(b, 0, head, b.form, true)
+  const titles = rows !== null && cols !== null && stub && cols.title > 0 ? { rows: titleOf(rows, false), columns: titleOf(cols, true) } : null
+  const rowOptions = folds ? [...lined, namesAt(rows, Math.ceil(rows.whole), stub, COLUMN_FORM.TWO)] : lined
+  const steep = cols === null || few ? [] : namesIn(cols, COLUMN_FORM.STEEP, cols.stub)
+  const colOptions = cols === null ? [] : [...steep, ...[COLUMN_FORM.ONE, COLUMN_FORM.TWO].map(form => namesAt(cols, Math.ceil(cols.whole), cols.stub, form))]
+  const same = sameNames(rows, cols)
+  const alike = (r: NamesBand | null, c: NamesBand | null): boolean => !same || r === null || c === null || r.cut === c.cut || r.cut >= r.whole || c.cut >= c.whole
 
-  const layout = (rb: NamesBand | null, left: number, cb: NamesBand | null, deep: number, wide: number, tall: number): FrameLayout => ({
-    ...bare,
-    rows: rb,
-    columns: cb,
-    left: rb === null ? bare.left : left,
-    top: cb !== null && cb.side === 'top' ? deep : bare.top,
-    bottom: cb !== null && cb.side === 'bottom' ? deep : bare.bottom,
-    spillRight: spillRight + (cb?.spill ?? 0),
-    stretchWide: wide,
-    stretchTall: tall,
-  })
-  const none = (wide: number, tall: number): FrameLayout => ({ ...bare, stretchWide: wide, stretchTall: tall })
-
-  if (few) {
-    // Two to four names stand on both axes or on neither, upright: on one line where both axes hold
-    // them whole, else on two. Only a line longer than FEW_LINE is ever cut.
-    const fit = (form: number, wide: number, tall: number): FrameLayout => {
-      const cb = cols === null ? null : namesAt(cols, Math.ceil(cols.whole), cols.stub, form)
-      const rb = rows === null ? null : namesAt(rows, lineCut(rows, rowsFree, form), stub, form)
-      return layout(rb, rb === null ? 0 : rowsRoom(rb), cb, cb === null ? 0 : columnsRoom(cb), wide, tall)
-    }
-    const pitch = (l: FrameLayout) => (cols === null ? Infinity : data(l, 2) * cols.share - COLUMN_PAD)
-    const flat = fit(COLUMN_FORM.TWO, 1, 1)
-    // Each way from the side at which that way's names went whole on two lines.
-    const cap = (share: number, side: number, free: number) => (share > 0 ? Math.min(share * side, free) : free)
-    const wide = stretchAt(f.stretchWide, grownPast(width, w => (rows === null || rowsFreeAt(w) >= rows.wholeStack)
-      && (cols === null || cap(f.maxDataWidth, w, freeW + w - width - flat.left - TICK_LABEL_GAP) * cols.share >= columnNeed(COLUMN_FORM.TWO, cols.whole, cols.wholeStack))))
-    const tall = stretchAt(f.stretchTall, grownPast(height, h => rows === null || cap(f.maxDataHeight, h, freeH + h - height - flat.top - flat.bottom) * rows.share >= ROW_STACK))
-    const holds = (b: NamesBand | null, line: number) => b === null || line >= Math.min(b.wholeStack, FEW_LINE)
-    const unnamed = none(wide, tall)
-    const two = fit(COLUMN_FORM.TWO, wide, tall)
-    const line1 = fit(COLUMN_FORM.ONE, wide, tall)
-    const level = (rows === null || rowsFree >= rows.whole) && (cols === null || pitch(line1) >= cols.whole)
-    // They come once every line stands and the cells keep FEW_KEEP of their size beside them.
-    const stands = titled && holds(rows, rowsFree) && holds(cols, pitch(two)) && ([2, 3] as const).every(k => data(level ? line1 : two, k) >= FEW_KEEP * data(unnamed, k))
-    if (!stands) return unnamed
-    if (level) return line1
-    return two.columns === null ? two : { ...two, columns: namesAt(two.columns, lineCut(two.columns, pitch(two), COLUMN_FORM.TWO), two.columns.stub, COLUMN_FORM.TWO) }
-  }
-
-  // A plot drawn wider gets wider cells, as its width grows past the one the row names stand whole in,
-  // whether they stand yet or not; one drawn taller gets taller cells at once.
-  const wide = stretchAt(f.stretchWide, rows === null ? STRETCH_SPAN : grownPast(width, w => rowsFreeAt(w) >= rows.whole))
-  // They stretch only into what their bands' names, whole, would leave them (`deep`: the header's
-  // height), so a band that comes or goes whole takes nothing back.
-  const wholeLeft = rows === null ? 0 : rowsRoom(namesAt(rows, Math.ceil(rows.whole), stub, COLUMN_FORM.ONE)) + TICK_LABEL_GAP
-  const wholeDeep = cols === null ? 0 : columnsRoom(namesAt(cols, Math.ceil(cols.whole), cols.stub, COLUMN_FORM.STEEP))
-  const spread = (l: FrameLayout, deep = wholeDeep, across = Infinity): FrameLayout => ({
-    ...l,
-    stretchWide: Math.min(wide, Math.max(Math.min(freeW - wholeLeft, across) / data(l, 2), 1)),
-    stretchTall: Math.min(f.stretchTall, Math.max((freeH - deep - keyAhead) / data(l, 3), 1)),
-  })
-  if (!titled) return spread(bare)
-
-  const rowsOn = rows !== null && rowsFree >= leastCut(rows) && width >= rowsIn
-  const colsOn = cols !== null && colsFree >= leastCut(cols) && height >= colsIn
-  // A band as it stands in a form, at the longest cut its side holds (longestCut), and the size the
-  // cells leave it: they make way for the next cut ahead of it (runAhead). Every test of a band reads
-  // its own side alone and only eases as that side grows: a plot that grows either way never takes a
-  // name back, and one zoomed at a fixed shape never flickers as its sides step in turn. One AOI, one
-  // string: bands that cut the same names take the shorter cut of the two.
-  const one = staged && sameNames(rows, cols)
-  const stand = (b: NamesBand, form: number): { band: NamesBand; size: number } => {
-    const across = b.side === 'left'
-    const [side, held, peer] = across ? [width, rowsHeld, colsFree] : [height, colsFreeAt, rowsHeld(width)]
-    const at = (cut: number) => namesAt(b, cut, across ? stub : b.stub, form)
-    const own = longestCut(b, held(side))
-    const band = at(one && own < b.whole ? Math.min(own, longestCut(b, peer)) : own)
-    return { band, size: (across ? rowsRoom : columnsRoom)(at(own)) + runAhead(b, own, side, held) }
-  }
-
-  // Upright names, the best read, wherever each column holds its name whole, under the same test of
-  // the header's share at the height they take themselves: a wide plot names its columns long before
-  // it is tall enough for a steep header.
-  if (cols !== null && (rows === null || rowsOn)) {
-    for (const form of UPRIGHT_FORMS) {
-      const c = namesAt(cols, Math.ceil(cols.whole), cols.stub, form)
-      const deep = columnsRoom(c)
-      if (c.depth > colsFree + TICK_LABEL_GAP || (staged && deep > BAND_FROM * (height - headerPads(f.colorbar)))) continue
-      const r = rows === null ? null : stand(rows, COLUMN_FORM.ONE)
-      const fit = spread(layout(r?.band ?? null, r?.size ?? 0, c, deep, 1, 1), deep)
-      // The header takes its height from the rows alone: the columns keep the width they had without it.
-      const before = data(spread(layout(r?.band ?? null, r?.size ?? 0, noNames(cols), 0, 1, 1)), 2)
-      const l = { ...fit, stretchWide: fit.stretchWide * Math.min(Math.max(before / data(fit, 2), 1), UPRIGHT_OVER) }
-      if (data(l, 2) * cols.share >= columnNeed(form, c.name, c.stack) && !squeezed(l, width, height)) return l
+  const layoutOf = (colorbar: ColorbarBand | null, r: NamesBand | null, c: NamesBand | null): FrameLayout => {
+    // Beside the names of one axis the other's title stands, so both directions are named.
+    const left = r ?? (c !== null && titles !== null ? titles.rows : noNames(rows))
+    const head = c ?? (r !== null && titles !== null ? titles.columns : noNames(cols))
+    const header = head === null ? 0 : columnsRoom(head)
+    return {
+      ...f, colorbar, rows: left, columns: head,
+      left: left === null ? f.left : rowsRoom(left),
+      top: top ? header : f.top,
+      bottom: cols !== null && !top ? header : f.bottom,
+      spillRight: Math.max(f.spillRight - (cols?.spill ?? 0), 0),
     }
   }
 
-  if (!rowsOn && !colsOn) return spread(bare)
-  if (rows !== null && cols !== null && !(rowsOn && colsOn)) {
-    // A band alone stands as it will when the other comes in, so that coming thins
-    // nothing: at the stride it has where the plot, grown on both sides, brings the other.
-    const grow = 1.001 + Math.max(rowsIn / width - 1, colsIn / height - 1, 0)
-    const over = rowsOn
-      ? (b: NamesBand, left: number): FrameLayout => ({ ...layout(b, left, bare.columns, 0, 1, 1), top: stub ? STUB_LINE : bare.top })
-      : (b: NamesBand, deep: number): FrameLayout => layout(bare.rows, 0, b, deep, 1, 1)
-    const s = rowsOn
-      ? stand(rows, COLUMN_FORM.ONE)
-      : stand(cols, COLUMN_FORM.STEEP)
-    const l = spread(over(s.band, s.size))
-    const [sr, sc] = grow > 1.001 ? strides(namesFit(f, width * grow, height * grow), width * grow, height * grow) : strides(l, width, height)
-    return spread(over({ ...s.band, minStride: Math.max(rowsOn ? sr : sc, 1) }, s.size))
+  const key = f.colorbar !== null && f.colorbar.title <= width - 2 * PAD_SIDE ? f.colorbar : null
+
+  // Each side with no band on it, and what the names leave of both. Cells at their largest leave a
+  // margin: what stands in it costs them nothing.
+  const cost = (l: FrameLayout): [number, number] => place(few ? { ...l, aspect: 0 } : { ...l, aspect: 0, maxDataWidth: 0, maxDataHeight: 0 })
+  const [sideW, sideH] = cost(layoutOf(null, null, null))
+  const keyScore = WORTH * KEY_WORTH + Math.log(Math.max(cost(layoutOf(key, null, null))[1] / sideH, 1e-6))
+  const [bareW, bareH] = place(layoutOf(key, null, null))
+
+  const rowsTold = new Map(rowOptions.map(r => [r, toldOf(r, place(layoutOf(key, r, steep[0] ?? null))[1] * r.share)]))
+  const besideRows = rowOptions.length === 0 ? sideW : cost(layoutOf(null, rowOptions[rowOptions.length - 1], null))[0]
+  const colsTold = new Map(colOptions.map(c => [c, toldOf(c, Math.min(besideRows, sideH * f.stretchWide * f.aspect) * c.share)]))
+
+  const best: Scored = { score: -Infinity, layout: f }
+  const withRows: Scored = { ...best }
+  const withColumns: Scored = { ...best }
+  const pairs = [null, ...rowOptions].flatMap(r => [null, ...colOptions].map((c): [NamesBand | null, NamesBand | null] => [r, c]))
+  if (titles !== null) pairs.push([titles.rows, titles.columns])
+  for (const [r, option] of pairs) {
+    const named = r !== null || option !== null
+    if (!alike(r, option)) continue
+    if (r !== null && option !== null && option.cut > 0 && option.form !== COLUMN_FORM.STEEP && r.cut < r.whole) continue
+    if (few && rows !== null && cols !== null && (r === null) !== (option === null)) continue
+    const tellR = r === null ? 0 : rowsTold.get(r) ?? 0
+    const tellC = option === null ? 0 : colsTold.get(option) ?? 0
+    if ((r !== null && r.cut > 0 && tellR === 0) || (option !== null && option.cut > 0 && tellC === 0)) continue
+    const c = option === null ? null : { ...option, seat: titleSeat(option, place(layoutOf(key, r, option))[0]) }
+    const shown = layoutOf(key, r, c)
+    if (named && squeezed(shown, width, height)) continue
+    const [dw, dh] = place(shown)
+    if (!levelFits(c, dw) || (few && named && dw * dh < FEW_KEPT * bareW * bareH)) continue
+    const bands = layoutOf(null, r, c)
+    const [w, h] = cost({ ...bands, top: top && c === null ? 0 : bands.top, left: rows !== null && r === null ? 0 : bands.left })
+    if (w <= 0 || h <= 0) continue
+    const told = tellR + tellC + (holdsTexts(f, dw, dh) ? VALUES_WORTH * tellR * tellC : 0) + (named && titles !== null ? TITLES_WORTH : 0)
+    for (const keyed of key === null ? [false] : [false, true]) {
+      const score = Math.log(w / sideW) + Math.log(h / sideH) + (keyed ? keyScore : 0) + WORTH * (keyed || f.colorbar === null ? 1 : UNKEYED_READ) * told
+      for (const kept of [best, ...(tellR > 0 ? [withRows] : []), ...(tellC > 0 ? [withColumns] : [])]) {
+        if (score <= kept.score) continue
+        kept.score = score
+        kept.layout = layoutOf(keyed ? key : null, r, c)
+      }
+    }
   }
 
-  if (cols === null) {
-    if (rows === null) return spread(bare)
-    const over = (b: NamesBand, left: number) => layout(b, left, null, 0, 1, 1)
-    const r = stand(rows, COLUMN_FORM.ONE)
-    return spread(over(r.band, r.size))
+  // The longest of `options` that costs the cells of `from` no more than it may.
+  const longest = (from: FrameLayout, options: readonly FrameLayout[], lend: (l: FrameLayout, w: number, h: number) => number): FrameLayout => {
+    const [dw, dh] = place(from)
+    let out = from
+    for (const l of options) {
+      const [w, h] = place(l)
+      const kept = 1 - lend(l, w, h)
+      if (w >= dw * kept - 0.5 && h >= dh * kept - 0.5 && levelFits(l.columns, w) && !squeezed(l, width, height)) out = l
+    }
+    return out
   }
-  const r = rows === null ? null : stand(rows, COLUMN_FORM.ONE)
-  const rb = r?.band ?? null
-  const left = r?.size ?? 0
-  const c = stand(cols, COLUMN_FORM.STEEP)
-  const square = layout(rb, left, c.band, c.size, 1, 1)
-  // Turned 45 degrees where every name has its line and the overhang leaves the cells TURNED_KEEP of
-  // their width; under a steep header they stretch across only as far as that turn would keep it.
-  const across = data(square, 2)
-  const turned = namesAt(cols, Math.ceil(cols.whole), cols.stub, COLUMN_FORM.TURNED)
-  if (turned.depth <= colsFree + TICK_LABEL_GAP) {
-    const turn = layout(rb, left, turned, columnsRoom(turned), 1, 1)
-    const l = spread(turn, columnsRoom(turned))
-    if (data(l, 2) * cols.share >= columnNeed(COLUMN_FORM.TURNED, turned.name, turned.stack) && !squeezed(l, width, height)
-      && data(turn, 2) >= TURNED_KEEP * across) return l
+  let l = best.layout
+  const r = l.rows
+  if (r !== null && r.cut > 0) {
+    const longer = lined.filter(o => (r.form === COLUMN_FORM.ONE ? o.cut > r.cut : o.cut >= o.whole) && alike(o, l.columns?.cut === 0 ? null : l.columns))
+    l = longest(l, longer.map(o => ({ ...l, rows: o, left: rowsRoom(o) })), (at, w, h) => {
+      if (r.form !== COLUMN_FORM.ONE || at.rows === null || at.rows.cut < at.rows.whole) return 0
+      return at.columns !== null && at.columns.cut > 0 && holdsTexts(f, w, h) ? LEND_TOLD : LEND
+    })
   }
-  return spread(square, wholeDeep, (freeW - left - TICK_LABEL_GAP - turned.spill) / TURNED_KEEP)
+  const c = l.columns
+  if (c !== null && c.cut > 0 && c.form === COLUMN_FORM.STEEP) {
+    const [dw, dh] = place(l)
+    const beside = l.rows !== null && l.rows.cut > 0 ? l.rows : null
+    const told = beside !== null && beside.cut >= beside.whole && holdsTexts(f, dw, dh)
+    const longer = steep.filter(o => o.cut > c.cut && alike(beside, o)).map(o => ({ ...o, seat: titleSeat(o, dw) }))
+    l = longest(l, longer.map(o => ({ ...l, columns: o, top: top ? columnsRoom(o) : l.top, bottom: top ? l.bottom : columnsRoom(o) })), () => (told ? LEND_TOLD : 0))
+  }
+
+  if (few) return l
+  // A side of DATA drawn in, up to halfway, to the same side beside the names about to come; 0 where none are.
+  const drawnIn = (side: 0 | 1, rival: Scored): number => {
+    const near = 1 - (best.score - rival.score) / YIELD_FROM
+    const from = place(l)[side]
+    const to = place(rival.layout)[side]
+    return near > 0 && to < from ? from - ((from - to) * near) / 2 : 0
+  }
+  const dw = l.rows !== null && l.rows.cut === 0 ? drawnIn(0, withRows) : 0
+  if (dw > 0) l = { ...l, maxDataWidth: dw / width }
+  const dh = l.columns !== null && l.columns.cut === 0 ? drawnIn(1, withColumns) : 0
+  if (dh > 0) l = { ...l, maxDataHeight: dh / height }
+  return l
+}
+
+/** A frame and its score (bestFrame). */
+interface Scored {
+  score: number
+  layout: FrameLayout
+}
+
+/** Whether a DATA of this size holds the texts of a kit's cells. */
+function holdsTexts(f: FrameLayout, dw: number, dh: number): boolean {
+  return f.textWidth > 0 && dw >= f.textWidth && dh >= f.textHeight
+}
+
+/** Whether column names read level have their room over a DATA this wide; others thin out instead. */
+function levelFits(c: NamesBand | null, dw: number): boolean {
+  return c === null || c.cut === 0 || c.form === COLUMN_FORM.STEEP || dw * c.share >= columnNeed(c.form, c.spacing)
 }
 
 /** `b` with none of its names, its title gone with them. */
@@ -868,70 +924,6 @@ function towardInk(room: number, ink: number, side: number): number {
   return ink + Math.max(Math.min(lag, 2 * OFF_MOST * side), -2 * OFF_MOST * side)
 }
 
-/** The cut after `cut`: double it, or whole where that is less than double again. Few cuts, each worth its step. */
-function nextCut(b: NamesBand, cut: number): number {
-  return 4 * cut <= b.whole ? 2 * cut : Math.ceil(b.whole)
-}
-
-/** The longest cut of a band's names in `room`, from its least cut on. */
-function longestCut(b: NamesBand, room: number): number {
-  if (room >= b.whole) return Math.ceil(b.whole)
-  let cut = Math.floor(leastCut(b))
-  while (nextCut(b, cut) <= Math.min(room, b.whole)) cut = nextCut(b, cut)
-  return cut
-}
-
-/**
- * The run the cells leave a band past its `cut`, on the way to the next one, but for what they give
- * in that step (CELLS_GIVE): all its side grows by, as late as that is enough. The cells stand still
- * and the longer names come into their place.
- */
-function runAhead(b: NamesBand, cut: number, side: number, held: (side: number) => number): number {
-  const next = nextCut(b, cut)
-  const last = side + next - cut - CELLS_GIVE * side
-  const holds = (v: number) => held(v) >= Math.min(next, b.whole)
-  return cut >= b.whole || last <= side || !holds(last) ? 0 : last - firstFrom(side, last, holds)
-}
-
-/** The cut of two to four names in a form on a line: whole where it holds them, else the line. */
-function lineCut(b: NamesBand, line: number, form: number): number {
-  return line >= (form === COLUMN_FORM.TWO ? b.wholeStack : b.whole) ? Math.ceil(b.whole) : Math.floor(line)
-}
-
-/** How many times the least side at which `whole` holds a side is, from 0 (not here) to STRETCH_SPAN; `whole` holds from some side on. */
-function grownPast(side: number, whole: (side: number) => boolean): number {
-  if (!whole(side)) return 0
-  if (whole(side / STRETCH_SPAN)) return STRETCH_SPAN
-  return side / firstFrom(side / STRETCH_SPAN, side, whole)
-}
-
-/** The least value between `lo`, where `holds` is not met, and `hi`, where it is and stays met. */
-function firstFrom(lo: number, hi: number, holds: (v: number) => boolean): number {
-  for (let i = 0; i < SIDE_HALVINGS; i++) {
-    const m = (lo + hi) / 2
-    if (holds(m)) hi = m
-    else lo = m
-  }
-  return hi
-}
-
-/** DATA's stretch one way where that side is `past` times the side its names went whole at: 1 there, `most` from STRETCH_SPAN on. */
-function stretchAt(most: number, past: number): number {
-  return 1 + (most - 1) * Math.min(Math.max((past - 1) / (STRETCH_SPAN - 1), 0), 1)
-}
-
-/** The stride of the row names and of the column names in a layout at a size (0 for a band without names). */
-function strides(l: FrameLayout, width: number, height: number): [number, number] {
-  const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
-  placeFrame({ frame: l }, width, height, 1, boxes, new Float32Array(KIT_CHANNEL))
-  const r = l.rows
-  const c = l.columns
-  return [
-    r === null || r.cut === 0 ? 0 : Math.max(nameStride(boxValue(boxes, BOX.DATA, 3) * r.share, rowNeed(r.form)), r.minStride),
-    c === null || c.cut === 0 ? 0 : Math.max(nameStride(boxValue(boxes, BOX.DATA, 2) * c.share, columnNeed(c.form, c.name, c.stack)), c.minStride),
-  ]
-}
-
 /**
  * `l` with its row names as wide as the names its stride shows: the group is centred on what is
  * drawn, and DATA keeps the size its bands' rooms leave it.
@@ -939,35 +931,20 @@ function strides(l: FrameLayout, width: number, height: number): [number, number
 function shownRows(l: FrameLayout, width: number, height: number): FrameLayout {
   const r = l.rows
   if (r === null || r.cut === 0 || r.form === COLUMN_FORM.TWO) return l
-  const k = Math.max(strides(l, width, height)[0], 1)
+  const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
+  placeFrame({ frame: l }, width, height, 1, boxes, new Float32Array(KIT_CHANNEL))
+  const down = boxValue(boxes, BOX.DATA, 3) * r.share
+  const need = needOf(r)
   const drawn = r.drawn(r.cut).widths
   let widest = 0
-  for (let i = 0; i < drawn.length; i += k) widest = Math.max(widest, drawn[i])
+  for (const i of namedItems(drawn.length, nameStride(down, need), down, need)) widest = Math.max(widest, drawn[i])
   return { ...l, rows: { ...r, name: Math.min(widest, r.name) } }
-}
-
-/** The width from which row names stand: their least cut, on one line under their title, takes BAND_FROM of it within the side pads. */
-function rowsFrom(r: NamesBand): number {
-  return (rowsRoom(namesAt(r, leastCut(r), true, COLUMN_FORM.ONE)) + TICK_LABEL_GAP) / BAND_FROM + 2 * PAD_SIDE
 }
 
 /** The height the gradient band takes with its gap to the data, 0 without one. */
 function keyHeight(cb: ColorbarBand | null): number {
-  return cb === null ? 0 : (cb.bar ? COLORBAR_BAND : COLORBAR_TITLE_LINE) + LEGEND_GAP
+  return cb === null ? 0 : keyBand(cb) + LEGEND_GAP
 }
-
-/** The height from which a steep column header stands: its least cut takes BAND_FROM of what the cells and it may have. */
-function headerFrom(c: NamesBand, cb: ColorbarBand | null): number {
-  return columnsRoom(namesAt(c, leastCut(c), false, COLUMN_FORM.STEEP)) / BAND_FROM + headerPads(cb)
-}
-
-/** The height the cells and their header never have: the top and bottom pads and the key. */
-function headerPads(cb: ColorbarBand | null): number {
-  return PAD_TOP + PAD_BOTTOM + keyHeight(cb)
-}
-
-/** The most of its side a names band takes where it comes in. */
-const BAND_FROM = 0.25
 
 /** Whether two bands name the same items, in order (a square matrix's rows and columns). */
 function sameNames(a: NamesBand | null, b: NamesBand | null): boolean {
@@ -1022,7 +999,7 @@ export function giveWay(whole: FrameLayout, fit: FrameLayout, fades: Float32Arra
   }
 }
 
-/** Whether placeFrame would shrink a band at this size: the sides past SIDE_SHARE of the width, column names past NAMES_SHARE of the height. */
+/** Whether placeFrame would shrink a band at this size: the sides past SIDE_SHARE of the width, column names past it of the height. */
 function squeezed(f: FrameLayout, width: number, height: number): boolean {
   const left = Math.max(f.left > 0 ? f.left + TICK_LABEL_GAP : 0, f.spillLeft)
   const cols = f.columns

@@ -7,7 +7,7 @@ import { createSceneBuilder } from '../build/builder'
 import type { Typesetter } from '../font'
 import type { Decision, DecideFrame, PlotKit } from '../kit'
 import {
-  FADE_MS, FADE_STRIDE, MORPH_MS, PARKED, adoptScene, contentScaleAt, createPlacement, fadeValue, fadesRunning,
+  FADE_MS, FADE_STRIDE, MORPH_MS, PARKED, adoptScene, contentScaleAt, createPlacement, decideSize, fadeValue, fadesRunning,
   settleFades, setFadeTarget, steppedSize, type ImagePixels, type PlotPlacement,
 } from '../placement'
 import {
@@ -425,8 +425,7 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
       plot.dirty = 0
       return
     }
-    const stepWidth = steppedSize(plot.width * zoom / scale)
-    const stepHeight = steppedSize(plot.height * zoom / scale)
+    const { width: stepWidth, height: stepHeight } = decideSize(plot.width, plot.height, zoom)
     const inputNew = (plot.dirty & DIRTY_INPUT) !== 0
     const hadScene = plot.scene
     // A new decision of the same input morphs from what the old one shows at this size; a new

@@ -96,6 +96,19 @@ export interface PlotPlacement {
   images: (ImagePixels | null)[]
 }
 
+/** Steps of the zoom per doubling of a plot's content size: each is about 1% of the plot. */
+const ZOOM_RUNGS = 64
+
+/**
+ * The size decide receives on the board for a plot of a size at zoom 1: that size stepped, times the
+ * zoom's step. Both sides follow one step, so a zoom never changes the plot's shape under a decision,
+ * and a resize steps the side that is drawn alone. Never above the size shown.
+ */
+export function decideSize(width: number, height: number, zoom: number): { width: number; height: number } {
+  const scale = Math.pow(2, Math.floor(Math.log2(zoom / contentScaleAt(zoom)) * ZOOM_RUNGS + 1e-9) / ZOOM_RUNGS)
+  return { width: steppedSize(width) * scale, height: steppedSize(height) * scale }
+}
+
 /** Content scale of the board at a zoom: content shrinks slower than the tile below zoom 1 and stops at 0.5. */
 export function contentScaleAt(zoom: number): number {
   return Math.pow(Math.min(Math.max(zoom, 0.5), 1), 0.26)

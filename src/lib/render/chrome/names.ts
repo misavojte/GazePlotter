@@ -1,11 +1,13 @@
 // Category axes: one name per row (left) or column (top or bottom). A name is an identity, never
-// a position: where the names cannot all stand, every k-th one does (k from NAME_STRIDES), each with
+// a position: where the names cannot all stand, every k-th one does (k from NAME_STRIDES) and always
+// the last, the one before it giving way where the two would touch (namedItems), each with
 // a tick at its own row or column, so every name shown points at exactly its item and the rest can
 // be told from their neighbours and named in the tooltip. A name longer than its band's cut
 // (NamesBand.cut, at most NAME_MAX) is cut with an ellipsis, measured once per input and cut; the
 // band is as wide as the longest name shown, whatever the stride, so a change of stride moves
-// nothing. A cut name still reads as its one label (cutAll). Under its least cut the band goes,
-// its title with it: a title over no names reads as names that failed to show.
+// nothing. A cut name still reads as its one label (cutAll). Under its least cut the band's names
+// go; its title stays only beside the other axis's names, so a reader of one axis always has both
+// directions, and goes too where no name stands on either.
 //
 //   left      names flush right in LEFT, against the gap before the data; the title turned at LEFT's
 //             outer edge, or upright over the names in the corner a column header leaves (a table's
@@ -24,9 +26,8 @@ import type { Typesetter } from '../font'
 import { BOX_STRIDE, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '../scene'
 import type { PlotPlacement } from '../placement'
 import { emitTitleText, titleRun } from './axes'
-import { BOX, CHANNEL, COLUMN_FORM, NAME_EDGE, columnNeed, columnsRoom, nameStride, namesAt, rowNeed, rowsRoom, type NamesBand } from './frame'
-import { FACE, INK, NAME_MAX, NAME_PITCH, TEXT_SIZE, TICK_LABEL_GAP, TICK_LENGTH, capHeight } from './tokens'
-
+import { BOX, CHANNEL, COLUMN_FORM, NAME_EDGE, columnNeed, columnsRoom, headerDepth, namedItems, nameStride, namesAt, rowNeed, rowsRoom, type NamesBand } from './frame'
+import { AXIS_TITLE_GAP, FACE, INK, NAME_MAX, NAME_PITCH, PAD_SIDE, TEXT_SIZE, TICK_LABEL_GAP, TICK_LENGTH, capHeight } from './tokens'
 
 /** Fade channels a names axis takes: the names. */
 export const NAMES_CHANNELS = 1
@@ -50,8 +51,10 @@ export interface NamesSpec {
 }
 
 export interface NamesDecision {
-  /** Every stride-th item carries its name: 0, stride, 2 stride and on; 1 names them all; 0 none, the title alone. */
+  /** Every stride-th item carries its name, and the last; 1 names them all; 0 none, the title alone. */
   readonly stride: number
+  /** The items that carry their names, in order (frame.ts, namedItems). */
+  readonly items: readonly number[]
   /** The run the names are cut to, content px (NamesBand.cut). */
   readonly cut: number
   /**
@@ -61,6 +64,8 @@ export interface NamesDecision {
   readonly stub: boolean
   /** Column names' form (NamesBand.form, COLUMN_FORM). */
   readonly form: number
+  /** Height of the names a top header's title stands over, content px from DATA (NamesBand.seat). */
+  readonly seat: number
   readonly key: string
 }
 
@@ -72,6 +77,9 @@ interface Measured {
   /** Each name on two lines (one for a single word, or one no wider than the widest stack), and the widest line of them. */
   stacks: readonly (readonly string[])[]
   stackWidest: number
+  /** The spacing of centres level names need, on one line and on two (DrawnNames). */
+  oneApart: number
+  twoApart: number
   /** The narrowest spacing of two centres, unit. */
   spacing: number
 }
@@ -131,6 +139,19 @@ function stackOf(text: Typesetter, label: string, face: number, max: number): st
     }
   }
   return best
+}
+
+/**
+ * The spacing of evenly spaced centres at which names of these widths keep clear of each other: half
+ * of each of two neighbours. The first keeps to its own column, beside the corner's title; the last
+ * may reach the plot's side pad.
+ */
+function apartOf(widths: ArrayLike<number>): number {
+  const n = widths.length
+  if (n === 0) return 0
+  let most = Math.max(widths[0], widths[n - 1] - PAD_SIDE)
+  for (let i = 1; i < n; i++) most = Math.max(most, (widths[i - 1] + widths[i]) / 2)
+  return most
 }
 
 /**
@@ -234,10 +255,8 @@ function measure(spec: NamesSpec, text: Typesetter, run = NAME_MAX): Measured {
   if (spec.centers !== null) for (let i = 1; i < n; i++) spacing = Math.min(spacing, Math.abs(spec.centers[i] - spec.centers[i - 1]))
   // A short name stays on one line: parted, it reads as two names.
   const parted = spec.labels.map((label, i) => (label.length < WRAP_FROM ? [shown[i]] : stackOf(text, label, spec.face, at)))
-  let stackWidest = 0
-  for (const lines of parted) for (const line of lines) stackWidest = Math.max(stackWidest, text.measure(line, spec.face) * TEXT_SIZE)
-  // Every name of WRAP_FROM characters and more is parted, so names of one pattern break alike.
-  const result = { shown, widths, widest, stacks: parted, stackWidest, spacing }
+  const stackWidths = parted.map(lines => Math.max(...lines.map(line => text.measure(line, spec.face) * TEXT_SIZE)))
+  const result = { shown, widths, widest, stacks: parted, stackWidest: Math.max(0, ...stackWidths), oneApart: apartOf(widths), twoApart: apartOf(stackWidths), spacing }
   known.set(at, result)
   return result
 }
@@ -257,11 +276,11 @@ export function namesReserve(spec: NamesSpec, text: Typesetter): number {
  * layout.rows for left names, layout.columns for top or bottom names, at their reserve (NAME_MAX),
  * turned until fitFrame finds the upright form stands. `longest` is the longest run its names ever
  * take: NAME_MAX where the reserve is the room, Infinity where the frame gives names what the plot
- * has to spare (an aspect-held DATA, namesFit).
+ * has to spare (an aspect-held DATA, bestFrame).
  */
 export function namesBand(spec: NamesSpec, text: Typesetter, longest: number = NAME_MAX): NamesBand {
   const m = measure(spec, text, longest)
-  const whole: NamesBand = { side: spec.side, widths: m.widths, apart: distinctRun(spec, text, m.widest), minStride: 1, clipped: m.shown.some((name, i) => name !== spec.labels[i]), whole: m.widest, wholeStack: m.stackWidest, drawn: cut => measure(spec, text, cut), cut: NAME_MAX, stub: false, name: 0, stack: 0, share: m.spacing, form: spec.side === 'left' ? COLUMN_FORM.ONE : COLUMN_FORM.TURNED, depth: 0, spill: 0, title: titleRun(text, spec.title) }
+  const whole: NamesBand = { side: spec.side, widths: m.widths, apart: distinctRun(spec, text, m.widest), ellipsis: text.measure(ELLIPSIS, FACE.REGULAR) * TEXT_SIZE, whole: m.widest, drawn: cut => measure(spec, text, cut), cut: NAME_MAX, stub: false, titled: true, name: 0, spacing: 0, seat: 0, share: m.spacing, form: spec.side === 'left' ? COLUMN_FORM.ONE : COLUMN_FORM.TURNED, depth: 0, spill: 0, title: titleRun(text, spec.title) }
   return namesAt(whole, NAME_MAX, false)
 }
 
@@ -278,8 +297,8 @@ export function namesSpill(spec: NamesSpec, text: Typesetter): number {
  * the band (its cut, its turn, its stub head; none passed: the whole run, upright): every k-th, the
  * least k of NAME_STRIDES at which each name shown has its room (a line's pitch at the left, its
  * run and a pad upright, a line's pitch across 45 degrees turned), or none for a cut of 0.
- * Writes fades[fade0]: on while the band stands, its names with its title, or its title alone on the
- * head line (stub).
+ * Writes fades[fade0]: on while the band stands, its names with its title, or its title alone
+ * (titled).
  */
 export function decideNames(spec: NamesSpec, length: number, text: Typesetter, fades: Float32Array, fade0: number, band: NamesBand | null = null): NamesDecision {
   const n = spec.labels.length
@@ -289,10 +308,13 @@ export function decideNames(spec: NamesSpec, length: number, text: Typesetter, f
   const named = n > 0 && cut > 0
   const m = measure(spec, text, cut)
   const pitch = length * m.spacing
-  const need = spec.side === 'left' ? rowNeed(form) : columnNeed(form, m.widest, m.stackWidest)
-  const stride = named ? Math.max(nameStride(pitch, need), band?.minStride ?? 1) : 0
-  fades[fade0] = named || stub ? 1 : 0
-  return { stride, cut, stub, form, key: `names ${stride} ${stride > 0 ? cut : 0} ${form}${stub ? ' stub' : ''}` }
+  const need = spec.side === 'left' ? rowNeed(form) : columnNeed(form, form === COLUMN_FORM.ONE ? m.oneApart : m.twoApart)
+  const stride = named ? nameStride(pitch, need) : 0
+  const items = namedItems(n, stride, pitch, need)
+  const titled = named || (band?.titled ?? false)
+  fades[fade0] = titled ? 1 : 0
+  const seat = named ? headerDepth(form, band?.seat ?? (form === COLUMN_FORM.TWO ? m.stackWidest : m.widest)) : 0
+  return { stride, items, cut, stub, form, seat, key: `names ${stride} ${stride > 0 ? cut : 0} ${form} ${items.length}${spec.side === 'top' && named ? ` seat${Math.round(seat)}` : ''}${stub ? ' stub' : titled && !named ? ' title' : ''}` }
 }
 
 
@@ -308,7 +330,7 @@ export function emitNames(b: SceneBuilder, spec: NamesSpec, d: NamesDecision, in
   const ticks = d.stride > 1
   b.begin(left ? ROLE.AXIS_Y : ROLE.AXIS_X)
   b.fade(PLACE_CHANNELS + fade0)
-  for (let i = 0; d.stride > 0 && i < n; i += d.stride) {
+  for (const i of d.items) {
     const c = centre(spec, i)
     b.begin(ROLE.TICK_LABEL, i + 1)
     if (left) {
@@ -341,7 +363,7 @@ export function emitNames(b: SceneBuilder, spec: NamesSpec, d: NamesDecision, in
     }
     b.end()
   }
-  emitSideTitle(b, spec.side, spec.title, d.stub)
+  emitSideTitle(b, spec.side, spec.title, d.stub, d.seat)
   b.end()
 }
 
@@ -351,7 +373,7 @@ export function emitNames(b: SceneBuilder, spec: NamesSpec, d: NamesDecision, in
  * names; under BOTTOM; over TOP, or with no column names on the row title's line, centred over
  * DATA (stub). Leaves the builder plain.
  */
-function emitSideTitle(b: SceneBuilder, side: NamesSpec['side'], title: string, stub: boolean): void {
+function emitSideTitle(b: SceneBuilder, side: NamesSpec['side'], title: string, stub: boolean, seat: number): void {
   if (title === '') return b.plain()
   if (side === 'left' && !stub) return emitTitleText(b, side, title)
   if (side === 'bottom') return emitTitleText(b, side, title)
@@ -360,7 +382,7 @@ function emitSideTitle(b: SceneBuilder, side: NamesSpec['side'], title: string, 
   b.clip(BOX.PLOT, true)
   if (side === 'left') b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.LEFT, 1, 0, 0, NAME_EDGE - TICK_LABEL_GAP, INK.SCALE, 1)
   else if (stub) b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.TOP, 0.5, 1, 0, -TICK_LABEL_GAP, INK.SCALE, 0.5)
-  else b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.TOP, 0.5, 0, 0, cap, INK.SCALE, 0.5)
+  else b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.TOP, 0.5, 1, 0, -seat - AXIS_TITLE_GAP, INK.SCALE, 0.5)
   b.plain()
   b.end()
 }
@@ -397,7 +419,7 @@ export function nameAt(spec: NamesSpec, d: NamesDecision, placement: PlotPlaceme
     const u = (y - boxes[l + 1] - edge) / h
     let best = -1
     let gap = Infinity
-    for (let i = 0; i < n; i += d.stride) {
+    for (const i of d.items) {
       const g = Math.abs(centre(spec, i) - u)
       if (g < gap) {
         gap = g
@@ -415,7 +437,7 @@ export function nameAt(spec: NamesSpec, d: NamesDecision, placement: PlotPlaceme
   const top = spec.side === 'top'
   const cap = capHeight(text, spec.face) * TEXT_SIZE * cs
   const rows = d.form === COLUMN_FORM.TWO ? 2 : 1
-  for (let i = 0; i < n; i += d.stride) {
+  for (const i of d.items) {
     const ax = boxes[o] + centre(spec, i) * boxes[o + 2]
     const ay = top ? boxes[o + 1] - TICK_LABEL_GAP * cs : boxes[o + 1] + boxes[o + 3] + (TICK_LABEL_GAP * cs + cap)
     if (d.form === COLUMN_FORM.TWO) {

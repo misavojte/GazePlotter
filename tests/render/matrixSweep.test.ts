@@ -24,13 +24,13 @@ import { DEFAULT_GRID_CONFIG } from '$lib/workspace/grid/const'
 import { createGridItem } from '$lib/workspace/grid/itemFactory'
 import type { AllGridTypes } from '$lib/workspace/grid/types'
 import { plotStill } from '$lib/render/kit/still'
-import { contentScaleAt, steppedSize } from '$lib/render/placement'
+import { decideSize } from '$lib/render/placement'
 import { paint, toRgba8 } from '$lib/render/paint/painter'
 import { encodePng } from '$lib/render/paint/png'
 import type { Raster } from '$lib/render/render'
 import { BOX_STRIDE } from '$lib/render/scene'
 import { createTypesetter, openFont } from '$lib/render/text/font'
-import { BOX, fitFrame, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
+import { BOX, FADE, fitFrame, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
 import { isRefusal } from '$lib/render/chrome/placeholder'
 import { load } from '../../src/cli/load'
 import { OPTIONS, type Values } from '../../src/cli/options'
@@ -100,6 +100,9 @@ interface Frame {
   split: boolean
   /** The drawn length of the row names and of the column names, content px (shownRun). */
   shown: [number, number]
+  read: number
+  /** A band of names stands cut. */
+  clipped: boolean
 }
 
 interface SweepResult {
@@ -131,8 +134,16 @@ interface SweepResult {
   spillFrames: number
   shareMin: number
   shareMedian: number
+  /** How much of the names' whole run stands on average, both axes, 0 to 1. */
+  read: number
+  unkeyed: number
+  half: number
+  nameless: number
+  clipped: number
   offMax: number
   offAt: string
+  dip: number
+  dipAt: string
 }
 
 function quietValues(): Values {
@@ -203,6 +214,11 @@ function shownRun(b: FrameLayout['rows']): number {
   return b === null || b.cut === 0 ? 0 : b.drawn(b.cut).widths.reduce((sum, w) => sum + w, 0)
 }
 
+/** The share of a band's names, whole, that stands. */
+function readShare(b: FrameLayout['rows']): number {
+  return b === null ? 0 : shownRun(b) / b.widths.reduce((sum, w) => sum + w, 0)
+}
+
 /** Whether one AOI stands under two cut strings: both bands cut the same names, at cuts that draw them differently. */
 function isSplit(f: FrameLayout): boolean {
   const r = f.rows
@@ -215,12 +231,10 @@ function isSplit(f: FrameLayout): boolean {
 
 /** The plot at board zoom `zoom` of a plot area width by height CSS px, painted at pixel ratio `ratio` with `pad` device px around it. */
 function still(view: PlotView, width: number, height: number, zoom: number, ratio: number, pad: number) {
-  const cs = contentScaleAt(zoom) * ratio
-  const w = (width * zoom * ratio) / cs
-  const h = (height * zoom * ratio) / cs
   const kit = view.kit
-  const decision = kit.decide(view.input, { width: steppedSize(w), height: steppedSize(h), text })
-  const { scene, placement } = plotStill(kit, view.input, text, w, h, cs)
+  const size = decideSize(width, height, zoom)
+  const decision = kit.decide(view.input, { ...size, text })
+  const { scene, placement } = plotStill(kit, view.input, text, width, height, ratio, undefined, zoom)
   placement.x = pad
   placement.y = pad
   const W = Math.ceil(placement.width) + 2 * pad
@@ -228,8 +242,8 @@ function still(view: PlotView, width: number, height: number, zoom: number, rati
   const raster: Raster = QUICK ? { width: 0, height: 0, data: new Float32Array(0) } : { width: W, height: H, data: new Float32Array(W * H * 4) }
   if (!QUICK) paint(scene, placement, font, raster)
   const fades = Array.from(decision.fades).join('')
-  const fit = 'frame' in decision ? fitFrame(decision.frame as FrameLayout, steppedSize(w), steppedSize(h)) : null
-  return { raster, placement, key: `${decision.emitKey}|${fades}`, split: fit !== null && isSplit(fit), shown: [shownRun(fit?.rows ?? null), shownRun(fit?.columns ?? null)] as [number, number] }
+  const fit = 'frame' in decision ? fitFrame(decision.frame as FrameLayout, size.width, size.height) : null
+  return { raster, placement, key: `${decision.emitKey}|${fades}`, split: fit !== null && isSplit(fit), shown: [shownRun(fit?.rows ?? null), shownRun(fit?.columns ?? null)] as [number, number], read: (readShare(fit?.rows ?? null) + readShare(fit?.columns ?? null)) / 2, clipped: [fit?.rows, fit?.columns].some(b => b && b.cut > 0 && b.cut < b.whole) }
 }
 
 function boxShare(boxes: Float32Array, box: number, pw: number, ph: number): [number, number, number, number] {
@@ -238,7 +252,7 @@ function boxShare(boxes: Float32Array, box: number, pw: number, ph: number): [nu
 }
 
 function measureFrame(view: PlotView, width: number, height: number, zoom: number): Frame {
-  const { raster, placement, key, split, shown } = still(view, width, height, zoom, 1, SPILL_PAD)
+  const { raster, placement, key, split, shown, read, clipped } = still(view, width, height, zoom, 1, SPILL_PAD)
   const pw = placement.width
   const ph = placement.height
   const cellsBox = view.kit === matrixSceneKit ? CELLS : BOX.DATA
@@ -281,7 +295,7 @@ function measureFrame(view: PlotView, width: number, height: number, zoom: numbe
     y1 = Math.max(y1, Math.ceil(SPILL_PAD + (cells[1] + cells[3]) * ph) - 1)
   }
   const off = x1 < 0 ? 0 : Math.max(Math.abs((x0 + x1 + 1) / 2 - (left + right) / 2) / pw, Math.abs((y0 + y1 + 1) / 2 - (top + bottom) / 2) / ph)
-  return { zoom, width: pw, height: ph, key, cells, bar: side, spill, off, split, shown }
+  return { zoom, width: pw, height: ph, key, cells, bar: side, spill, off, split, shown, read, clipped }
 }
 
 /** The ladder rank of a column form (0 upright one line, 1 two lines, 2 turned, 3 steep). */
@@ -292,13 +306,15 @@ function reversal(p: Frame, f: Frame): string {
   const parts = (key: string) => key.split('|')
   const names = (part: string) => {
     const w = part.split(' ')
-    return { stride: Number(w[1]), cut: Number(w[2]), form: Number(w[3]) }
+    return { stride: Number(w[1]), cut: Number(w[2]), form: Number(w[3]), count: Number(w[4]) }
   }
   const a = parts(p.key)
   const b = parts(f.key)
   if (a.length < 5 || b.length < 5) return ''
   const out: string[] = []
   if (p.bar !== 'none' && f.bar === 'none') out.push('legend gone')
+  if (f.bar !== 'none' && a[5]?.[FADE.TITLE_COLORBAR] === '1' && b[5]?.[FADE.TITLE_COLORBAR] === '0') out.push('legend words')
+  if (a[4]?.endsWith(' line') && b[4]?.endsWith(' under')) out.push('legend stacked')
   if (Number(b[0]) < Number(a[0])) out.push(`values ${a[0]}>${b[0]}`)
   if (Number(b[1]) < Number(a[1])) out.push(`gutter ${a[1]}>${b[1]}`)
   for (const [i, side] of [[3, 'rows'], [4, 'cols']] as const) {
@@ -306,6 +322,7 @@ function reversal(p: Frame, f: Frame): string {
     const y = names(b[i])
     if (x.stride > 0 && y.stride === 0) out.push(`${side} gone`)
     if (x.stride > 0 && y.stride > x.stride) out.push(`${side} stride ${x.stride}>${y.stride}`)
+    if (y.stride > 0 && y.stride === x.stride && y.count < x.count) out.push(`${side} names ${x.count}>${y.count}`)
     if (x.stride > 0 && y.stride > 0 && x.form === y.form && f.shown[i - 3] < p.shown[i - 3] - 1) out.push(`${side} cut ${x.cut}>${y.cut}`)
     if (side === 'cols' && x.stride > 0 && y.stride > 0 && LADDER[y.form] > LADDER[x.form]) out.push(`header ${x.form}>${y.form}`)
   }
@@ -420,9 +437,40 @@ function summarise(it: Item, size: Size, sweep: string, frames: Frame[], label: 
     spillFrames,
     shareMin: round(shares[0] ?? 0),
     shareMedian: round(shares[Math.floor(shares.length / 2)] ?? 0),
+    read: round(frames.reduce((sum, f) => sum + f.read, 0) / frames.length),
+    // Shares of the steps whose colour has neither a scale nor values, that name one axis alone, and none.
+    unkeyed: round(frames.filter(f => f.bar === 'none' && f.key.startsWith('0|')).length / frames.length),
+    half: round(frames.filter(f => (f.shown[0] > 0) !== (f.shown[1] > 0)).length / frames.length),
+    nameless: round(frames.filter(f => f.shown[0] === 0 && f.shown[1] === 0).length / frames.length),
+    clipped: round(frames.filter(f => f.clipped).length / frames.length),
     offMax: round(offMax),
     offAt,
+    ...dipOf(frames, label),
   }
+}
+
+/** Growth a person makes in one go: a loss of size won back within it reads as a hiccup. */
+const SOON = 1.15
+
+/** The most the cells' share of the tile falls between two sizes SOON apart that both hold more, and where. */
+function dipOf(frames: Frame[], label: (f: Frame) => string): { dip: number; dipAt: string } {
+  const last = frames[frames.length - 1]
+  const at = (f: Frame) => (f.zoom !== last.zoom || frames[0].zoom !== last.zoom ? f.zoom : frames[0].width !== last.width ? f.width : f.height)
+  const share = frames.map(f => f.cells[2] * f.cells[3])
+  let dip = 0
+  let dipAt = ''
+  for (let i = 0; i < frames.length; i++) {
+    let before = share[i]
+    let after = share[i]
+    for (let j = i - 1; j >= 0 && at(frames[i]) / at(frames[j]) <= SOON; j--) before = Math.max(before, share[j])
+    for (let j = i + 1; j < frames.length && at(frames[j]) / at(frames[i]) <= SOON; j++) after = Math.max(after, share[j])
+    const d = Math.min(before, after) - share[i]
+    if (d > dip) {
+      dip = d
+      dipAt = label(frames[i])
+    }
+  }
+  return { dip: round(dip), dipAt }
 }
 
 const notes: string[] = []
@@ -737,9 +785,7 @@ describe.skipIf(process.env.MATRIX_DEBUG === undefined)('matrix debug', () => {
         const [tile] = sizesOf(it.item)
         const [sw, sh] = shape.split('x').map(Number)
         for (const zoom of zooms.split(',').map(Number)) {
-          const cs = contentScaleAt(zoom)
-          const w = steppedSize((tile.width * sw * zoom) / cs)
-          const h = steppedSize((tile.height * sh * zoom) / cs)
+          const { width: w, height: h } = decideSize(tile.width * sw, tile.height * sh, zoom)
           const d = it.view.kit.decide(it.view.input, { width: w, height: h, text })
           if (isRefusal(d)) { log(zoom, 'refused'); continue }
           const layout = 'frame' in d ? (d.frame as FrameLayout) : null

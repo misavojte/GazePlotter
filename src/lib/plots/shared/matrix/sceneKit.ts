@@ -25,7 +25,7 @@ import { toFixedMinus } from '$lib/shared/format'
 import type { Typesetter } from '$lib/render/font'
 import type { DecideFrame, Decision, HitProbe } from '$lib/render/kit'
 import { BOX_LIMIT, BOX_STRIDE, FADE_CHANNELS, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, KIT_BOX, placeFrame, STAGE_STEP, type FrameLayout } from '$lib/render/chrome/frame'
+import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, KIT_BOX, placeFrame, type FrameLayout } from '$lib/render/chrome/frame'
 import { hitChrome, unitIn, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideColorbar, emitColorbar, emitHeatRamp, heatPosition, heatScale, type ColorbarSpec, type HeatScale } from '$lib/render/chrome/legend'
 import { alignLeft, decideNames, emitNames, namesBand, namesReserve, type NamesDecision, type NamesSpec } from '$lib/render/chrome/names'
@@ -136,7 +136,7 @@ const UNIT_CLASSES = 4
  * How far a square matrix's cells part from square, a factor (frame's stretch): a wide plot widens
  * them, a tall one heightens them, so the matrix fills its room and a column's name has the width.
  */
-const STRETCH = 2
+const STRETCH = 2.5
 
 /** The most a `fit` cell is wider than high. */
 const FIT_ELONGATION = 4
@@ -406,6 +406,8 @@ function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | 
     minDataHeight: prep.minCell * R,
     maxDataWidth: CELL_WIDE * C,
     maxDataHeight: CELL_TALL * R,
+    textWidth: prep.valueCells.length === 0 ? 0 : C * (m.valueEm * 10 + 6),
+    textHeight: R * 15,
     stretchWide: square ? STRETCH : 1,
     stretchTall: square ? STRETCH : 1,
   }
@@ -421,12 +423,10 @@ function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | 
   const fit = prep.fit
   if (fit !== null) fitGuard(fades, frame, fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, prep.minCell * C, prep.minCell * R))
 
-  // Texts in the cells, whole or absent, only under names on both axes (a value means nothing
-  // without its pair), and a stage after them (both stand at a plot STAGE_STEP smaller), so the
-  // names and the values never make one morph: the exact cell of this decision is at least the stepped one.
+  // Texts in the cells, whole or absent, wherever they fit under names on both axes: a value means
+  // nothing without its pair.
   const size = VALUE_SIZES.find(([sz, pad]) => cw >= m.valueEm * sz + pad && ch >= 1.5 * sz)
-  const before = fitFrame(layout, frame.width / STAGE_STEP, frame.height / STAGE_STEP)
-  const named = rowNames.stride > 0 && colNames.stride > 0 && (before.rows?.cut ?? 0) > 0 && (before.columns?.cut ?? 0) > 0
+  const named = rowNames.stride > 0 && colNames.stride > 0
   const valueSize = prep.valueCells.length === 0 || size === undefined || !named ? 0 : size[0]
   const cell = Math.min(cw, ch)
   const bare = frameBoxes({ ...layout, rows: null, columns: null, colorbar: null, left: 0, top: 0, bottom: 0, spillRight: 0 }, frame.width, frame.height)

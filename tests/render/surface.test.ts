@@ -3,7 +3,7 @@ import { createSurface } from '../../src/lib/render/board/surface'
 import { createClock } from '../../src/lib/render/board/clock'
 import type { Font, GlyphRun, Typesetter } from '../../src/lib/render/font'
 import type { Decision, PlotKit } from '../../src/lib/render/kit'
-import { contentScaleAt, DECIDE_STEP, FADE_MS, FADE_STRIDE, type PlotPlacement } from '../../src/lib/render/placement'
+import { contentScaleAt, decideSize, DECIDE_STEP, FADE_MS, FADE_STRIDE, type PlotPlacement } from '../../src/lib/render/placement'
 import { FADE_CHANNELS, PLACE_CHANNELS, ROLE, type Scene } from '../../src/lib/render/scene'
 import type { Backend, BackendStats, ImageSource, Schedule, SurfaceOptions } from '../../src/lib/render/surface'
 
@@ -357,7 +357,20 @@ describe('surface', () => {
     surface.setCamera(0, 0, 1.02)
     clock.run()
     expect(k.decide).toBe(2)
-    expect(k.widths[1]).toBe(408)
+    expect(k.widths[1]).toBe(decideSize(400, 300, 1.02).width)
+  })
+
+  it('keeps the shape of a plot in what decide is given at every zoom, and steps only the side that is drawn', () => {
+    const ratio = 400 / 304
+    for (let zoom = 0.25; zoom <= 1.5; zoom += 0.003) {
+      const size = decideSize(405, 309, zoom)
+      const content = zoom / contentScaleAt(zoom)
+      expect(size.width / size.height).toBeCloseTo(ratio, 9)
+      expect(size.width).toBeLessThanOrEqual(405 * content)
+      expect(size.width).toBeGreaterThan(400 * content * 0.989)
+      expect(decideSize(485, 309, zoom).height).toBe(size.height)
+    }
+    expect(decideSize(400, 304, 1)).toEqual({ width: 400, height: 304 })
   })
 
   it('emits and sets scenes only on a new input or emitKey; state, time, domain and opacity do less', () => {

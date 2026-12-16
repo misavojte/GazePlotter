@@ -21,10 +21,10 @@ import {
   SEMANTIC_STRIDE, SEM_ROLE, headKind, type Scene,
 } from '$lib/render/scene'
 import { createTypesetter, openFont } from '$lib/render/text/font'
-import { BOX, CHANNEL, FADE } from '$lib/render/chrome/frame'
+import { BOX, boxValue, CHANNEL, COLUMN_FORM, FADE, fitFrame, frameBoxes } from '$lib/render/chrome/frame'
 import { NO_CURSOR } from '$lib/render/chrome/hover'
 import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
-import { capHeight, FACE, NAME_MAX, parseCssColor, TEXT_SIZE, TICK_LABEL_GAP } from '$lib/render/chrome/tokens'
+import { capHeight, FACE, NAME_MAX, PAD_SIDE, parseCssColor, TEXT_SIZE, TICK_LABEL_GAP } from '$lib/render/chrome/tokens'
 import { isRefusal } from '$lib/render/chrome/placeholder'
 
 const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
@@ -501,15 +501,118 @@ describe('matrix kit: colours, hits and highlights', () => {
     expect(texts).not.toContain('1')
   })
 
-  it('keeps the axis titles where the names give way, and shortens names before they go', () => {
-    const input = transitions(80)
-    // Cells under their least with names beside them: the names go, the titles stay.
-    const tight = drawn(matrixSceneKit.decide(input, { width: 440, height: 440, text }))
-    expect(tight.colNames.stride).toBe(0)
-    expect(tight.rowNames.stride).toBe(0)
-    const texts = runTexts(plotStill(matrixSceneKit, input, text, 440, 440, 1).scene)
+  it('keeps both axis titles and the key on a plot too small for names', () => {
+    const input = transitions(31)
+    for (let width = 220; width <= 300; width += 10) {
+      const f = fitFrame(drawn(matrixSceneKit.decide(input, { width, height: width, text })).frame, width, width)
+      expect(f, `at ${width}`).toMatchObject({ rows: { cut: 0, titled: true }, columns: { cut: 0, titled: true }, colorbar: { bar: true } })
+    }
+    const texts = runTexts(plotStill(matrixSceneKit, input, text, 240, 240, 1).scene)
     expect(texts).toContain(input.xAxisTitle)
     expect(texts).toContain(input.yAxisTitle)
+  })
+
+  it('names both directions wherever the names of one axis stand', () => {
+    const input = transitions(10)
+    let alone = 0
+    for (let width = 200; width <= 900; width += 20) {
+      for (let height = 200; height <= 900; height += 20) {
+        const d = matrixSceneKit.decide(input, { width, height, text })
+        if (isRefusal(d)) continue
+        const f = fitFrame(d.frame, width, height)
+        const rows = (f.rows?.cut ?? 0) > 0
+        const cols = (f.columns?.cut ?? 0) > 0
+        if (rows === cols) continue
+        alone++
+        expect([width, height, f.rows?.titled, f.columns?.titled]).toEqual([width, height, true, true])
+      }
+    }
+    expect(alone).toBeGreaterThan(0)
+  })
+
+  /** The decision and its fitted frame at a size, with DATA's size in content px. */
+  const fitted = (input: MatrixInput, width: number, height: number) => {
+    const d = drawn(matrixSceneKit.decide(input, { width, height, text }))
+    const frame = fitFrame(d.frame, width, height)
+    const boxes = frameBoxes(frame, width, height)
+    return { d, frame, w: boxValue(boxes, BOX.DATA, 2), h: boxValue(boxes, BOX.DATA, 3) }
+  }
+
+  it('takes back no name, no key and no word of its title as a matrix grows in its shape', () => {
+    for (const n of [4, 8, 14, 31]) {
+      const input = transitions(n)
+      let before = [0, 0, 0, 0]
+      for (let width = 160; width <= 1200; width *= 1.01) {
+        const { frame } = fitted(input, width, width * 0.96)
+        const now = [frame.rows?.cut ?? 0, frame.columns?.cut ?? 0, frame.colorbar === null ? 0 : 1, frame.colorbar?.title ?? 0]
+        for (let k = 0; k < now.length; k++) expect(now[k], `${n} AOIs at ${Math.round(width)}, part ${k}`).toBeGreaterThanOrEqual(before[k])
+        before = now
+      }
+      expect(Math.min(...before), `${n} AOIs`).toBeGreaterThan(0)
+    }
+  })
+
+  it('writes values only where both axes are named', () => {
+    const input = transitions(8)
+    let valued = 0
+    for (let width = 200; width <= 1000; width += 20) {
+      for (let height = 200; height <= 1000; height += 40) {
+        const d = matrixSceneKit.decide(input, { width, height, text })
+        if (isRefusal(d) || d.valueSize === 0) continue
+        valued++
+        expect(Math.min(d.rowNames.stride, d.colNames.stride), `${width}x${height}`).toBeGreaterThan(0)
+      }
+    }
+    expect(valued).toBeGreaterThan(0)
+  })
+
+  it('draws the cells in before row names come, so they shrink by less at once', () => {
+    const input = transitions(31)
+    let last = fitted(input, 200, 600)
+    for (let width = 201; width <= 900; width++) {
+      const now = fitted(input, width, 600)
+      if ((now.frame.rows?.cut ?? 0) > 0) {
+        expect(last.frame.maxDataWidth).toBeGreaterThan(0)
+        expect(last.w).toBeLessThan(width - 1 - 2 * PAD_SIDE - 1)
+        return
+      }
+      last = now
+    }
+    expect.unreachable('row names never came')
+  })
+
+  it('seats the column title over the names under it, not over a longer one far from it', () => {
+    const short = Array.from({ length: 16 }, (_, i) => `Area ${i + 1}`)
+    const seat = (labels: string[]) => {
+      const { frame } = fitted({ ...transitions(16), labels }, 900, 900)
+      expect(frame.columns?.form).toBe(COLUMN_FORM.STEEP)
+      return frame.columns?.seat ?? 0
+    }
+    const near = seat(short.map((name, i) => (i === 8 ? 'Navigation and search' : name)))
+    const far = seat(short.map((name, i) => (i === 15 ? 'Navigation and search' : name)))
+    expect(far).toBeLessThan(near)
+    expect(far).toBeGreaterThanOrEqual(text.measure('Area 10', FACE.REGULAR) * TEXT_SIZE)
+  })
+
+  it('stands the key alike for a short and a long metric name, at every size', () => {
+    const named = (title: string) => ({ ...transitions(12), legendTitle: title })
+    for (let width = 200; width <= 1200; width += 20) {
+      const [short, long] = ['Transitions / count', 'Transition relative frequency / %'].map(title => fitted(named(title), width, width * 0.9))
+      expect(long.frame.colorbar === null, `at ${width}`).toBe(short.frame.colorbar === null)
+      expect([long.w, long.h], `at ${width}`).toEqual([short.w, short.h])
+    }
+  })
+
+  it('keeps a key of a title alone inside the sheet, under the matrix', () => {
+    const input = correlationInput(correlation(6, 30), true)
+    let keyed = 0
+    for (let width = 200; width <= 900; width += 10) {
+      const { frame } = fitted(input, width, width * 0.7)
+      if (frame.colorbar === null) continue
+      keyed++
+      expect(frame.colorbar).toMatchObject({ bar: false })
+    }
+    expect(keyed).toBeGreaterThan(0)
   })
 })
 
