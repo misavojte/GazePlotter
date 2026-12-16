@@ -5,7 +5,7 @@
   import { cubicOut } from 'svelte/easing'
   import { onMount } from 'svelte'
   import { amountLine, type LoadingProgress } from './loadingProgress'
-  import { splash } from './splash.svelte'
+  import { useSplash } from './splash.svelte'
   import { ease, ms, reducedMotion } from '$lib/shared/motion'
   import { getGazePlotterSession } from '$lib/session'
 
@@ -17,6 +17,7 @@
   let { progress }: Props = $props()
 
   const { ingest } = getGazePlotterSession()
+  const splash = useSplash()
 
   // What GazePlotter is, one line at a time while it loads. The first is
   // pre-rendered: what a first visit (and a crawler) reads.

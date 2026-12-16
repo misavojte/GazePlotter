@@ -19,7 +19,7 @@
   import { announceVersionOnce } from './versionNotice'
   import { cachedLoader } from './cachedLoader'
   import { registerServiceWorker } from './serviceWorker'
-  import { splash } from '$lib/workspace/splash.svelte'
+  import { useSplash } from '$lib/workspace/splash.svelte'
 
   // Versioned by content (vite.config.ts), so the stored copy never goes stale.
   const demoUrl = `${base}/data/demo.gazeplotter?v=${__DEMO_HASH__}`
@@ -108,7 +108,7 @@
     const session = gazePlotterRef?.getSession()
     if (dataUrl || demoAnnounced || !session) return
     if (session.ingest.status !== 'ready' || session.ingest.isUserDataset) return
-    if (session.engine.classifyProgress !== null || splash.up) return
+    if (session.engine.classifyProgress !== null || useSplash(session).up) return
     demoAnnounced = true
     session.toastState.addInfo(
       `This is demo data. Drop your own files anywhere, or ${withShortcut('choose them', 'open')}.`
