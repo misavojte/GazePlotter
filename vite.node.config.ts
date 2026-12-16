@@ -1,7 +1,7 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
-import pkg from './package.json'
+import pkg from './package.json' with { type: 'json' }
 
 // The `gazeplotter` command. svelte-package leaves runes to the consumer's
 // bundler; Node has none, so the CLI is built here with runes compiled.
