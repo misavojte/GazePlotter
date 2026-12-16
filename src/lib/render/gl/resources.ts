@@ -196,11 +196,6 @@ export class GpuResources {
     return texture
   }
 
-  /** Records the size of a texture specified by texImage2D. */
-  setTextureBytes(texture: WebGLTexture, bytes: number): void {
-    if (this.textures.has(texture)) this.textures.set(texture, bytes)
-  }
-
   deleteTexture(texture: WebGLTexture): void {
     if (!this.textures.delete(texture)) return
     this.gl.deleteTexture(texture)

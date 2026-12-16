@@ -4,17 +4,7 @@ import type { SpanRows, ValueSpanRows } from '$lib/render/kit'
 import {
   SPAN_CUM_STEP, SPAN_ROW_STRIDE, SPAN_VALUE_ENTRY, SPAN_WEIGHT_STEPS, spanStyleBits, spanWeight,
 } from '$lib/render/scene'
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { seeded } from '../helpers/random'
 
 /** A looks table from lists of (slot, y0, y1); the parts of a look share its time equally. */
 function looksTable(looks: [number, number, number][][], slotCount: number): { styles: Float32Array; styleCount: number; slotCount: number } {
@@ -49,7 +39,7 @@ function stylesTable(): { styles: Float32Array; styleCount: number; slotCount: n
 }
 
 function randomRows(seed: number, rowCount: number, perRow: number, ticksPerUnit = 16): SpanRows {
-  const r = rng(seed)
+  const r = seeded(seed)
   const { styles, styleCount, slotCount } = stylesTable()
   const rowStart = new Uint32Array(rowCount + 1)
   const start: number[] = []
@@ -271,7 +261,7 @@ describe('packSpans', () => {
 
 describe('packValueSpans', () => {
   it('stores values per segment and double-float sums of value * time, finite time and all time', () => {
-    const r = rng(5)
+    const r = seeded(5)
     const n = 200
     const start = new Float64Array(n)
     const end = new Float64Array(n)

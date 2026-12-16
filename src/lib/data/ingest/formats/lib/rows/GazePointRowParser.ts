@@ -4,46 +4,16 @@ import { bytesEqual, encodeString } from '$lib/data/ingest/utils/byteUtils'
 type InvalidRun = { start: number; end: number; stimulusBytes: Uint8Array | null }
 
 /**
- * GazePointRowParser streams raw GazePoint CSV rows into
- * structured fixation and blink events.
- *
- * Features:
- * - Ignores FPOGV validity flags entirely.
- * - Classifies events by FPOGD (fixation duration) and BKID/BKDUR (blink ID/duration).
- * - Flexible header mapping using RegExp, accommodating common variants.
- * - Fixation lifecycle:
- *   • Starts on any row with FPOGD > 0, provided it represents a new or extended segment.
- *   • Ends when FPOGD stops increasing, or when fixation ID or media stimulus changes.
- *   • Prevents re‑starting an already emitted segment (identical ID and non‑increasing duration).
- * - Blink lifecycle:
- *   • Buffers rows with BKID > 0 (using BKDUR to compute start/end).
- *   • Terminates on first BKID == 0, marking end timestamp, emits on subsequent row.
- *
- * ⚠️ Blink alignment is approximate: start/end use row timestamps and duration fields,
- * not per‑sample interpolation—exact frame‑accurate blink timing is not guaranteed.
- *
- * TODO: Improve tioming with duration info in the future
- *
- * Usage:
- *  const des = new GazePointRowParser(header, fileName);
- *  for (const row of rows) {
- *    const evt = des.deserialize(row);
- *    if (evt) handle(evt);
- *  }
- *  const last = des.finalize(); if (last) handle(last);
+ * GazePoint CSV: one row per gaze sample, read into fixations and blinks.
+ * - A fixation starts on a row with FPOGD above 0 and ends when FPOGD stops
+ *   growing or the fixation id or the stimulus changes; an emitted one (same
+ *   id, duration not longer) never starts again.
+ * - A blink takes the rows with BKID above 0, its start from BKDUR, and is
+ *   emitted on the row after the first BKID of 0. Its start and end are row
+ *   times, so its timing is approximate.
+ * - Rows with FPOGV 0 (lost track) become "Invalid" segments.
  */
 export class GazePointRowParser extends RowParser {
-  private idx = {
-    time: -1,
-    start: -1,
-    fixDur: -1,
-    blinkId: -1,
-    blinkDur: -1,
-    aoi: -1,
-    stim: -1,
-    id: -1,
-    valid: -1,
-  }
   private state: 'Idle' | 'Fixation' = 'Idle'
   private currentFix = {
     fixIDBytes: null as Uint8Array | null,
@@ -83,34 +53,15 @@ export class GazePointRowParser extends RowParser {
     encoding: 'utf-8' | 'utf-16le' | 'utf-16be' = 'utf-8'
   ) {
     super(columnDelimiter, encoding)
-    const find = (pat: RegExp) => header.findIndex(h => pat.test(h))
-    this.idx.time = find(/^TIME/) >= 0 ? find(/^TIME/) : header.indexOf('TIME')
-    this.idx.start = header.indexOf('FPOGS')
-    this.idx.fixDur = header.indexOf('FPOGD')
-    this.idx.blinkId = header.indexOf('BKID')
-    this.idx.blinkDur = header.indexOf('BKDUR')
-    this.idx.aoi = header.indexOf('AOI')
-    this.idx.stim = header.indexOf('MEDIA_NAME')
-    this.idx.id = header.indexOf('FPOGID')
-    // FPOGV is GazePoint's point-of-gaze validity flag (1 = valid, 0 = lost
-    // track). Optional: when the column is absent (e.g. older exports), all
-    // samples are treated as valid and behaviour is unchanged.
-    this.idx.valid = header.indexOf('FPOGV')
     this.participantBytes = encodeString(fileName.split('_')[0], this.encoding)
     this.fixationNameBytes = encodeString('Fixation', this.encoding)
     this.blinkNameBytes = encodeString('Blink', this.encoding)
     this.invalidNameBytes = encodeString('Invalid', this.encoding)
 
+    // In the order of the packed columns above.
     this.setupColumns([
-      this.idx.time,
-      this.idx.start,
-      this.idx.fixDur,
-      this.idx.blinkId,
-      this.idx.blinkDur,
-      this.idx.aoi,
-      this.idx.stim,
-      this.idx.id,
-      this.idx.valid,
+      header.findIndex(h => h.startsWith('TIME')),
+      ...['FPOGS', 'FPOGD', 'BKID', 'BKDUR', 'AOI', 'MEDIA_NAME', 'FPOGID', 'FPOGV'].map(name => header.indexOf(name)),
     ])
   }
 
@@ -134,8 +85,9 @@ export class GazePointRowParser extends RowParser {
     // 0) Validity (FPOGV): lost-track samples are not valid gaze, so they must
     // not be folded into fixations. Reclassify each contiguous FPOGV=0 run as a
     // distinct "Invalid" segment instead of silently inflating fixation counts/
-    // durations. No-op when the column is absent (idx.valid === -1).
-    if (this.idx.valid !== -1 && this.getNumber(this.pValid) === 0) {
+    // durations. Without the column (older exports) every sample is valid: its
+    // cell reads as no number.
+    if (this.getNumber(this.pValid) === 0) {
       if (this.state === 'Fixation') {
         this.emitFixation()
         this.state = 'Idle'

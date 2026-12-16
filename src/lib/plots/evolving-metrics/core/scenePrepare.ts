@@ -15,6 +15,7 @@ import { FACE } from '$lib/render/chrome/tokens'
 import type { NamesSpec } from '$lib/render/chrome/names'
 import { heatScale, type HeatScale } from '$lib/render/chrome/legend'
 import type { EvolvingMetricsInput } from './view'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 /**
  * The overlay's lattice bounds: time columns over the timeline and value rows over the value axis.
@@ -93,14 +94,9 @@ export interface Heat extends HeatScale {
   readonly field: ValueSpanField
 }
 
-const seriesMemo = new WeakMap<object, Series>()
-const heatMemo = new WeakMap<object, Heat>()
-
 /** The windows of every participant as parallel arrays; memoised by the transformer's result. */
-export function seriesOf(input: EvolvingMetricsInput): Series {
-  const data = input.data
-  const known = seriesMemo.get(data)
-  if (known) return known
+export const seriesOf = (input: EvolvingMetricsInput): Series => seriesOfData(input.data)
+const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
   const n = data.participants.length
   let total = 0
   for (const p of data.participants) total += p.windows.length
@@ -158,9 +154,8 @@ export function seriesOf(input: EvolvingMetricsInput): Series {
     vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
     names: { side: 'left', labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
   }
-  seriesMemo.set(data, series)
   return series
-}
+})
 
 /** The index of the window of row p that holds t (start inclusive, end exclusive), or -1. */
 export function windowAt(s: Series, p: number, t: number): number {
@@ -180,17 +175,14 @@ export function windowAt(s: Series, p: number, t: number): number {
  * A pixel shows the time-weighted mean of the values under it through the scale, over the inactive
  * colour where no window is. Memoised by the input (the colour scale is a setting).
  */
-export function heatOf(input: EvolvingMetricsInput): Heat {
-  const known = heatMemo.get(input)
-  if (known) return known
+export const heatOf = memoByRef((input: EvolvingMetricsInput): Heat => {
   const s = seriesOf(input)
   const value = new Float64Array(s.value.length)
   for (let k = 0; k < value.length; k++) value[k] = Number.isFinite(s.value[k]) ? s.value[k] : NaN
   const field = packValueSpans({ rowStart: s.rowStart, start: s.start, end: s.end, value, base: s.tBase, ticksPerUnit: s.tTicks })
   const heat: Heat = { ...heatScale(resolveScale(input.settings.colorScale, 'ylorrd'), input.data.yAxisLabel, s.valueMin, 0, s.valueMax), field }
-  heatMemo.set(input, heat)
   return heat
-}
+})
 
 // ---------------------------------------------------------------------------------------------
 // The overlay, in data space: a cols x rows lattice over the timeline and the value axis
@@ -213,7 +205,7 @@ export interface Overlay {
 }
 
 /** Per transformer result, the lattices built most recently (a zoom back and forth reuses them). */
-const overlayMemo = new WeakMap<object, Map<string, Overlay>>()
+const latticesOf = memoByRef((_data: EvolvingMetricsInput['data']) => new Map<string, Overlay>())
 const OVERLAY_MEMO_SIZE = 4
 /** Scratch for countLines' per-cell line stamps, reused across lattices. */
 let stampScratch = new Int32Array(0)
@@ -335,8 +327,7 @@ function bandLines(s: Series, p25: Float32Array, p75: Float32Array): { xs: Float
 /** The overlay's density, band and mean on a lattice (overlayLattice); memoised per input and lattice. */
 export function cohortOf(input: EvolvingMetricsInput, { cols, rows }: Lattice): Overlay {
   const key = `${cols}x${rows}`
-  let byLattice = overlayMemo.get(input.data)
-  if (!byLattice) overlayMemo.set(input.data, (byLattice = new Map()))
+  const byLattice = latticesOf(input.data)
   const known = byLattice.get(key)
   if (known) {
     // Most recent last, so the oldest is evicted first.

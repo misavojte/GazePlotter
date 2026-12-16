@@ -1,4 +1,3 @@
-import type { Component } from 'svelte'
 import type { LucideIconComponent } from '$lib/shared/icon'
 import type { Position, Alignment } from '$lib/shared/placement/types'
 
@@ -46,38 +45,14 @@ export interface MenuSubMenuItem extends MenuActionItem {
   children: MenuItem[]
   /** Width of the flyout in px; MENU_WIDTH when unset. */
   childrenWidth?: number
-  component?: never
-  componentProps?: never
-  componentHeight?: never
-  componentWidth?: never
 }
 
-/** What a flyout component gets besides its own `componentProps`. */
-export interface MenuComponentBridgeProps {
-  close: () => void
-}
-
-export interface MenuComponentItem extends MenuActionItem {
-  children?: never
-  childrenWidth?: never
-  component: Component<Record<string, unknown>>
-  componentProps?: Record<string, unknown>
-  componentHeight?: number
-  componentWidth?: number
-}
-
-export type MenuInteractiveItem =
-  | MenuActionItem
-  | MenuSubMenuItem
-  | MenuComponentItem
-
-export type MenuFlyoutItem = MenuSubMenuItem | MenuComponentItem
+export type MenuInteractiveItem = MenuActionItem | MenuSubMenuItem
 
 export type MenuItem = MenuDividerItem | MenuInteractiveItem
 
 export interface ContextMenuOptions {
   items?: MenuItem[]
-  content?: string
   anchor?: HTMLElement
   position?: Position
   verticalAlign?: Alignment
@@ -116,8 +91,6 @@ export interface ContextMenuOptions {
 export interface OpenContextMenu {
   /** The menu entries rendered for actionable items. */
   items?: MenuItem[]
-  /** Optional custom markup content. */
-  content?: string
   /** Absolute X position in the viewport. */
   x: number
   /** Absolute Y position in the viewport: the menu's top edge, or its bottom edge when it `rises`. */
@@ -145,35 +118,6 @@ export function isMenuDivider(item: MenuItem): item is MenuDividerItem {
   return item.isDivider === true
 }
 
-function isMenuSubMenuItem(item: MenuItem): item is MenuSubMenuItem {
+export function isMenuFlyoutItem(item: MenuItem): item is MenuSubMenuItem {
   return 'children' in item && Array.isArray(item.children)
 }
-
-export function isMenuComponentItem(
-  item: MenuItem
-): item is MenuComponentItem {
-  return 'component' in item && item.component !== undefined
-}
-
-export function isMenuFlyoutItem(
-  item: MenuItem
-): item is MenuFlyoutItem {
-  return isMenuSubMenuItem(item) || isMenuComponentItem(item)
-}
-
-type MenuComponentItemDefinition<
-  TComponentProps extends Record<string, unknown>,
-> = Omit<MenuComponentItem, 'component' | 'componentProps' | 'label'> & {
-  label: string
-  component: Component<TComponentProps & MenuComponentBridgeProps>
-  componentProps?: TComponentProps
-}
-
-export function createMenuComponentItem<
-  TComponentProps extends Record<string, unknown> = Record<string, never>,
->(
-  item: MenuComponentItemDefinition<TComponentProps>
-): MenuComponentItemDefinition<TComponentProps> {
-  return item
-}
-

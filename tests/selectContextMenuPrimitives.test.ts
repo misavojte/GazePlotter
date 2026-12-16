@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Component } from 'svelte'
 import {
   highlightMenuItem,
   isOwnedContextMenuState,
@@ -9,11 +8,7 @@ import { ContextMenuState } from '../src/lib/context-menu/contextMenuState.svelt
 
 const contextMenuState = new ContextMenuState()
 import {
-  createMenuComponentItem,
-  isMenuComponentItem,
-  isMenuFlyoutItem,
   type MenuActionItem,
-  type MenuComponentBridgeProps,
   type MenuItem,
 } from '../src/lib/context-menu/types'
 import {
@@ -25,9 +20,6 @@ import {
   typedSelectOption,
   type SelectOption,
 } from '../src/lib/shared/components/select'
-
-const mockComponent =
-  {} as unknown as Component<Record<string, unknown> & MenuComponentBridgeProps>
 
 describe('select and context-menu primitives', () => {
   beforeEach(() => {
@@ -62,23 +54,6 @@ describe('select and context-menu primitives', () => {
     expect(getSelectLabel('second', options)).toBe('Second')
     expect(getSelectLabel('missing', options)).toBe('First')
     expect(getSelectLabel(undefined, [])).toBe('')
-  })
-
-  it('keeps menu component items on the flyout path', () => {
-    const componentItem = createMenuComponentItem<Record<string, unknown>>({
-      label: 'Custom',
-      value: 'custom',
-      component: mockComponent,
-      componentProps: { tone: 'compact' },
-    })
-    const flyoutItem = {
-      label: 'Submenu',
-      children: [] satisfies MenuItem[],
-    }
-
-    expect(isMenuComponentItem(componentItem)).toBe(true)
-    expect(isMenuFlyoutItem(componentItem)).toBe(true)
-    expect(isMenuFlyoutItem(flyoutItem)).toBe(true)
   })
 
   it('tracks menu ownership, highlighting, and close-on-action semantics', () => {

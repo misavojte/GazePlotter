@@ -7,15 +7,14 @@ import type { DistributionResult, DistributionViewMeta } from './types'
 
 /**
  * The per-plot vocabulary the shared figure cannot know: what a category slot
- * IS (the tooltip's first-row key), how to make the figure fit, what to say
- * when the axis is empty, and how a screen reader names it.
+ * IS (the tooltip's first-row key), how to make the figure fit, and what to
+ * say when the axis is empty.
  */
 export interface DistributionDisclosures {
   itemTooltipKey: string
   cannotFitHints: string[]
   /** The card shown when the category axis has no slots on this stimulus. */
   emptyPlaceholder: PlotPlaceholderContent
-  ariaLabel: string
 }
 
 export type DistributionView = PlotView<BeeswarmInput, DistributionViewMeta>

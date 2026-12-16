@@ -7,8 +7,7 @@ import type { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 
 /**
  * Tasks, the drawing mode and the state of the AOI page's counting rule.
- * Pure: the screens render what these return, and the tests drive them on
- * the fixture.
+ * Pure: the screens render what these return.
  *
  * One rule decides when the library asks (R-ask): a change with no
  * destination happens in place, with Undo (name, colour, counting rule,

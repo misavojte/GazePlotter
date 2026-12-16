@@ -19,6 +19,7 @@ import { RIDGELINE_CONTENT_FILL, RIDGELINE_SCALE, STREAM_SYMMETRY_FACTOR, Y_AXIS
 import type { AoiStreamPlotResult } from '../types'
 import { calculateIdealStripHeight, computeMTop } from './ridgeline'
 import type { AoiStreamInput } from './view'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 export type Alignment = 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
 
@@ -100,8 +101,6 @@ export interface Heat extends HeatScale {
   readonly cells: Float32Array
 }
 
-const cache = new WeakMap<AoiStreamInput, Prepared>()
-
 export function alignmentOf(input: AoiStreamInput): Alignment {
   return input.settings.alignment ?? 'stream'
 }
@@ -130,9 +129,7 @@ export function resolveHeatRange(colorValueRange: [number, number], scaleMax: nu
 
 const finite = (v: number) => (Number.isFinite(v) ? v : 0)
 
-export function prepare(input: AoiStreamInput): Prepared {
-  const known = cache.get(input)
-  if (known) return known
+export const prepare = memoByRef((input: AoiStreamInput): Prepared => {
   const { data, settings } = input
   const alignment = alignmentOf(input)
   const n = data.series.length
@@ -263,9 +260,8 @@ export function prepare(input: AoiStreamInput): Prepared {
     fit: cannotFitPlaceholder('height', rows ? ['Join some AOIs in Prepare'] : []),
     minDataHeight: n === 0 ? 0 : rows ? n * MIN_SERIES_ROW_HEIGHT : MIN_STREAM_HEIGHT,
   }
-  cache.set(input, prepared)
   return prepared
-}
+})
 
 /** The relief: the covering ridge's colour this far toward white (desaturateToWhite(color, 0.3)). */
 const RELIEF_WASH = 0.3

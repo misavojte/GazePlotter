@@ -15,6 +15,7 @@ import { ladderRung } from '$lib/render/placement'
 import { cssPalette } from '$lib/render/chrome/tokens'
 import type { CategoryDistribution } from '../types'
 import type { BeeswarmInput } from './input'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 /**
  * Every dot is this radius, for every dataset and every row: the cells derive from it, so a
@@ -57,8 +58,6 @@ export interface PreparedSwarm {
   readonly packs: Map<string, Packing>
 }
 
-const prepared = new WeakMap<BeeswarmInput, PreparedSwarm>()
-
 function valuesOf(item: CategoryDistribution): readonly number[] {
   return item.individualValues ?? []
 }
@@ -71,9 +70,7 @@ function ticksFor(span: number): number {
   return t
 }
 
-export function prepareSwarm(input: BeeswarmInput): PreparedSwarm {
-  const known = prepared.get(input)
-  if (known) return known
+export const prepareSwarm = memoByRef((input: BeeswarmInput): PreparedSwarm => {
   const data = input.data
   const n = data.length
   const lo = input.timeline.minValue
@@ -104,9 +101,8 @@ export function prepareSwarm(input: BeeswarmInput): PreparedSwarm {
     rows: n, rowStart, drawn, ratio, colors, ids, hasId, labels: data.map(d => d.label),
     lo, hi, span, ticksPerUnit: ticksFor(span), packs: new Map(),
   }
-  prepared.set(input, result)
   return result
-}
+})
 
 /**
  * The slot a value takes inside its cell: a stride near the golden

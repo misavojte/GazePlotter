@@ -42,17 +42,6 @@ export const bytesEqual = (a: Uint8Array, b: Uint8Array | null): boolean => {
   return true
 }
 
-export const startsWithBytes = (
-  value: Uint8Array,
-  prefix: Uint8Array
-): boolean => {
-  if (prefix.length === 0 || value.length < prefix.length) return false
-  for (let i = 0; i < prefix.length; i++) {
-    if (value[i] !== prefix[i]) return false
-  }
-  return true
-}
-
 export const endsWithBytes = (
   value: Uint8Array,
   suffix: Uint8Array
@@ -106,32 +95,6 @@ export const splitByDelimiterBytes = (
   }
   if (start <= value.length) rows.push(value.subarray(start))
   return rows
-}
-
-export const stripBom = (
-  bytes: Uint8Array,
-  encoding: TextEncoding
-): Uint8Array => {
-  if (!bytes.length) return bytes
-  if (encoding === 'utf-8') {
-    if (
-      bytes.length >= 3 &&
-      bytes[0] === 0xef &&
-      bytes[1] === 0xbb &&
-      bytes[2] === 0xbf
-    ) {
-      return bytes.subarray(3)
-    }
-  } else if (encoding === 'utf-16le') {
-    if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
-      return bytes.subarray(2)
-    }
-  } else if (encoding === 'utf-16be') {
-    if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-      return bytes.subarray(2)
-    }
-  }
-  return bytes
 }
 
 export const splitAoiColumn = (

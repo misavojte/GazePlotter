@@ -466,11 +466,6 @@ export class DataEngine {
     } while (run !== this.classifyRun)
   }
 
-  /** Per recording, its capability bits (`$lib/data/capabilities`). Non-reactive: read `capabilityVersion` to follow it. */
-  get recordingCapabilities(): Uint8Array {
-    return this.recordingBits
-  }
-
   /** Takes the AOI decisions and the media in: rebuilds what changed in the hit index. */
   private refreshHits() {
     const meta = this.metadata

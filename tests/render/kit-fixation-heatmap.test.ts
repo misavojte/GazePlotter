@@ -4,11 +4,8 @@
  * overlay and the tint, placeholders, and stills through the engine's still path.
  */
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
 import { migrateColorList } from '$lib/color/scale'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { encodeScene } from '$lib/render/build/codec'
 import { render } from '$lib/render/kit/render'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
@@ -18,13 +15,11 @@ import type { HitProbe } from '$lib/render/kit'
 import { overlayPlacement, PARKED, type ImagePixels, type PlotPlacement } from '$lib/render/placement'
 import { createSceneBuilder } from '$lib/render/build/builder'
 import {
-  BOX_STRIDE, FIELD_STRIDE, GRID_COLS, GRID_ROWS, HEAD, MARK, MARK_I_STRIDE, PALETTE_STRIDE, RAMP_FLAGS, RAMP_SHARED,
-  RAMP_STRIDE, ROLE, SEM_ID, SEM_MARKS, SEM_ROLE, SEMANTIC_STRIDE, headKind, type Scene,
+  FIELD_STRIDE, GRID_COLS, GRID_ROWS, MARK, PALETTE_STRIDE, RAMP_FLAGS, RAMP_SHARED, RAMP_STRIDE, ROLE, SEM_ID, SEM_MARKS,
+  SEM_ROLE, SEMANTIC_STRIDE, type Scene,
 } from '$lib/render/scene'
 import { CHROME_COLOR_COUNT } from '$lib/render/chrome/tokens'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX, FADE } from '$lib/render/chrome/frame'
-import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
 import { NO_CURSOR, type PlotState } from '$lib/render/chrome/hover'
 import {
   BOX_DESK, fixationHeatmapSceneKit as kit, NOTES_REGION,
@@ -35,29 +30,9 @@ import type { FixationHeatmapPlotSettings } from '$lib/plots/fixation-heatmap/ty
 import { cellCentreOf } from '$lib/metrics/core/fixationDensity'
 import { makeTestEngine } from '../helpers/testEngine'
 import { mediaTable, type TestMedium } from '../helpers/media'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set KIT_STILLS to a folder to keep the PNGs. */
-const STILLS = process.env.KIT_STILLS
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error('expected a value')
-  return value
-}
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
+import { boxOf, decodePng, drawStill, font, marksOf, pixel, required, text, WHITE } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 // ---------------------------------------------------------------------------------------------
 // Inputs: two participants, and a dense study
@@ -115,7 +90,7 @@ const DENSE_MEDIA: TestMedium = { stimulus: 1, width: 1280, height: 720 }
 
 /** 24 participants with long names, 40 fixations each around five hot spots, some off the media. */
 function dense(over: Partial<FixationHeatmapPlotSettings> = {}, media: TestMedium | null = DENSE_MEDIA): FixationHeatmapInput {
-  const r = rng(11)
+  const r = seeded(11)
   const spots = [[260, 200], [640, 360], [1010, 240], [420, 560], [900, 600]]
   const people: Fix[][] = []
   const names: string[] = []
@@ -146,7 +121,7 @@ const stateOf = (cell: number, playback: State['playback']): State => ({
 const parked = (input: FixationHeatmapInput, hover = -1): State => stateOf(hover, { ...PARKED_PLAYBACK, trail: input.trailLength })
 const at = (input: FixationHeatmapInput, time: number, trail = 0, hover = -1): State => stateOf(hover, { time, trail, playing: true })
 
-const hit = (input: FixationHeatmapInput, d: FixationHeatmapDecision | Refusal, probe: HitProbe) => must(kit.hit)(input, d, probe)
+const hit = (input: FixationHeatmapInput, d: FixationHeatmapDecision | Refusal, probe: HitProbe) => required(kit.hit)(input, d, probe)
 /** The cell and participants of a hit on the map, null for anything else. */
 function cellHit(input: FixationHeatmapInput, d: FixationHeatmapDecision, probe: HitProbe) {
   const h = hit(input, d, probe)
@@ -162,24 +137,13 @@ const decideAt = (input: FixationHeatmapInput, width: number, height: number) =>
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-function boxOf(p: PlotPlacement, b: number) {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
 /** Device px of a gaze point in a placement. */
 function deviceAt(input: FixationHeatmapInput, p: PlotPlacement, wx: number, wy: number) {
-  const data = must(input.data)
+  const data = required(input.data)
   const r = data.radius
   const world = data.clip ?? { x: data.extent.x - r, y: data.extent.y - r, width: data.extent.width + 2 * r, height: data.extent.height + 2 * r }
   const b = boxOf(p, BOX.DATA)
   return { x: b.x + ((wx - world.x) / world.width) * b.w, y: b.y + ((wy - world.y) / world.height) * b.h }
-}
-
-function marksOf(scene: Scene, kind: number): number {
-  let n = 0
-  for (let m = 0; m < scene.markCount; m++) if (headKind(scene.markI[m * MARK_I_STRIDE + HEAD]) === kind) n++
-  return n
 }
 
 /** Marks of the semantic entry with a role and id, -1 without one. */
@@ -197,33 +161,6 @@ function regionIds(scene: Scene): number[] {
   return ids
 }
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let pos = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (pos < png.length) {
-    const length = view.getUint32(pos)
-    const type = String.fromCharCode(...png.subarray(pos + 4, pos + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(pos + 8)
-      height = view.getUint32(pos + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(pos + 8, pos + 8 + length))
-    pos += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-function pixel(img: ReturnType<typeof decodePng>, x: number, y: number): number[] {
-  const o = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(o, o + 4))
-}
-
 /** A stimulus picture: a soft two-way gradient, so the map's colours read against it. */
 function picture(width: number, height: number): ImagePixels {
   const data = new Uint8Array(width * height * 4)
@@ -239,19 +176,12 @@ function picture(width: number, height: number): ImagePixels {
   return { width, height, data }
 }
 
-async function still(name: string, input: FixationHeatmapInput, width: number, height: number, state: State, scale = 2) {
+/** A still with a picture in the medium's place. */
+function still(name: string, input: FixationHeatmapInput, width: number, height: number, state: State, scale = 2) {
   const s = plotStill(kit, input, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  if (s.overlay) expect(validateScene(s.overlay)).toEqual([])
   const m = input.medium
   if (m && s.placement.images.length > 0) s.placement.images[0] = picture(m.width, m.height)
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement, scene: s.scene, overlay: s.overlay }
+  return drawStill(`${kit.name}-${name}`, s, width, height, scale)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -276,14 +206,14 @@ describe('fixation heatmap kit: the rules', { timeout: 60000 }, () => {
 describe('fixation heatmap kit: marks against the input', () => {
   it('draws one smooth field of every grid cell, the picture, and a halo and a dot per fixation', () => {
     for (const input of [small({ showFixations: true }), dense()]) {
-      const data = must(input.data)
+      const data = required(input.data)
       const s = plotStill(kit, input, text, 720, 480, 1, parked(input))
       // The map's field: cols x rows over the parked grid (the colour bar has its own).
       const fields = s.scene.fields.length / FIELD_STRIDE
       const grids: number[][] = []
       for (let f = 0; f < fields; f++) grids.push([s.scene.fields[f * FIELD_STRIDE + GRID_COLS], s.scene.fields[f * FIELD_STRIDE + GRID_ROWS]])
       expect(grids).toContainEqual([data.grid.cols, data.grid.rows])
-      const block = must(s.scene.blocks.find(b => b.length === data.grid.cols * data.grid.rows))
+      const block = required(s.scene.blocks.find(b => b.length === data.grid.cols * data.grid.rows))
       // Covered cells keep their value; every empty cell is at or below 0 (the ramp's below entry).
       let covered = 0
       for (let c = 0; c < data.values.length; c++) {
@@ -293,10 +223,10 @@ describe('fixation heatmap kit: marks against the input', () => {
         } else expect(block[c]).toBeLessThanOrEqual(0)
       }
       expect(covered).toBeGreaterThan(0)
-      expect(marksOf(s.scene, MARK.IMAGE)).toBe(1)
+      expect(marksOf(s.scene, MARK.IMAGE).length).toBe(1)
       // The stimulus is the first image slot of both scenes, which the host fills.
       expect(s.scene.images.length / 2).toBe(1)
-      expect(must(s.overlay).images.length / 2).toBe(1)
+      expect(required(s.overlay).images.length / 2).toBe(1)
       expect(entryMarks(s.scene, ROLE.ANNOTATION, 2)).toBe(2 * data.xs.length)
     }
   })
@@ -349,7 +279,7 @@ describe('fixation heatmap kit: marks against the input', () => {
     const s = plotStill(kit, input, text, 720, 480, 1, parked(input))
     expect(regionIds(s.scene)).toContain(NOTES_REGION)
     const bar = boxOf(s.placement, BOX.COLORBAR)
-    const answer = must(hit(input, decideAt(input, 720, 480), { scene: s.scene, placement: s.placement, text, x: bar.x + bar.w / 2, y: bar.y + bar.h + 12 }))
+    const answer = required(hit(input, decideAt(input, 720, 480), { scene: s.scene, placement: s.placement, text, x: bar.x + bar.w / 2, y: bar.y + bar.h + 12 }))
     expect(answer.target.kind).toBe('notes')
     expect(answer.rows[0]).toEqual({ key: 'Note', value: input.notes[0] })
   })
@@ -368,7 +298,7 @@ describe('fixation heatmap kit: hit', () => {
     s.placement.time = time
     s.placement.trail = trail
     const d = decideAt(input, 496, 448)
-    const data = must(input.data)
+    const data = required(input.data)
     const g = data.grid
     const clip = data.clip
     const expected = new Map(recorded.map(([cell, rows]) => [cell, rows.map(([key, value]) => ({ key, value }))]))
@@ -449,14 +379,14 @@ describe('fixation heatmap kit: hit', () => {
     const s = plotStill(kit, input, text, 500, 450, 1)
     const d = decideAt(input, 496, 448)
     const p = deviceAt(input, s.placement, 105, 102)
-    const answer = must(cellHit(input, d, { scene: s.scene, placement: s.placement, text, x: p.x, y: p.y }))
+    const answer = required(cellHit(input, d, { scene: s.scene, placement: s.placement, text, x: p.x, y: p.y }))
     expect(answer.participants).toEqual([0, 1])
     expect(answer.rows.find(r => r.key === 'Participants')?.value).toBe('2 of 2')
     // Hovering publishes those participants; an empty cell publishes nothing.
     expect(hit(input, d, { scene: s.scene, placement: s.placement, text, x: p.x, y: p.y })?.cursor).toEqual({ participants: [0, 1] })
     const empty = deviceAt(input, s.placement, 395, 5)
     expect(hit(input, d, { scene: s.scene, placement: s.placement, text, x: empty.x, y: empty.y })?.cursor).toBeUndefined()
-    const c = cellCentreOf(must(input.data).grid, answer.cell)
+    const c = cellCentreOf(required(input.data).grid, answer.cell)
     const corner = deviceAt(input, s.placement, c.x + 30, c.y + 30)
     expect(answer.x).toBeCloseTo(corner.x, 3)
     expect(answer.y).toBeCloseTo(corner.y, 3)
@@ -470,8 +400,8 @@ describe('fixation heatmap kit: playback, tint and placeholders', () => {
   it('draws the moment in the overlay and clears the parked map by tint', () => {
     const input = small({ showFixations: true })
     const s = plotStill(kit, input, text, 720, 480, 1, at(input, 400))
-    const overlay = must(s.overlay)
-    expect(marksOf(overlay, MARK.FIELD)).toBe(1)
+    const overlay = required(s.overlay)
+    expect(marksOf(overlay, MARK.FIELD).length).toBe(1)
     // The frame at 400 ms holds 4 fixations: a halo and a dot each.
     expect(entryMarks(overlay, ROLE.ANNOTATION, 2)).toBe(8)
     expect(new TextDecoder().decode(overlay.strings)).toContain('400')
@@ -483,13 +413,13 @@ describe('fixation heatmap kit: playback, tint and placeholders', () => {
     // Parked, nothing is cleared and the overlay draws no map.
     const rest = plotStill(kit, input, text, 720, 480, 1, parked(input))
     expect(alpha(rest.placement.palette, P_MAP + 1023)).toBeGreaterThan(0)
-    expect(marksOf(must(rest.overlay), MARK.FIELD)).toBe(0)
+    expect(marksOf(required(rest.overlay), MARK.FIELD).length).toBe(0)
   })
 
   it('colours a moment\'s map against the live domain of the parked map and its bar', () => {
     const input = dense()
     const s = plotStill(kit, input, text, 720, 480, 1, at(input, 4000, 2000))
-    const overlay = must(s.overlay)
+    const overlay = required(s.overlay)
     // The map's ramp is the first of both scenes, and the overlay's takes the main scene's domain.
     expect(overlay.ramps[RAMP_FLAGS] & RAMP_SHARED).toBe(RAMP_SHARED)
     expect(s.scene.ramps[RAMP_STRIDE + RAMP_FLAGS] & RAMP_SHARED).toBe(0)
@@ -502,7 +432,7 @@ describe('fixation heatmap kit: playback, tint and placeholders', () => {
   it('writes the moment\'s title with glyphs the font holds', () => {
     const input = dense()
     const b = createSceneBuilder(text)
-    must(kit.overlay)(input, decideAt(input, 720, 480), at(input, 4000, 2000), b)
+    required(kit.overlay)(input, decideAt(input, 720, 480), at(input, 4000, 2000), b)
     expect(b.missing).toEqual([])
     expect(new TextDecoder().decode(b.finish().strings)).toContain('∈')
   })
@@ -511,7 +441,7 @@ describe('fixation heatmap kit: playback, tint and placeholders', () => {
     const input = small()
     const s = plotStill(kit, input, text, 720, 480, 1, parked(input, 40))
     // The dashed ring: every other piece of 64.
-    expect(marksOf(must(s.overlay), MARK.LINE)).toBe(32)
+    expect(marksOf(required(s.overlay), MARK.LINE).length).toBe(32)
   })
 
   it('shows the data placeholder when there is nothing to draw', () => {
@@ -566,7 +496,7 @@ describe('fixation heatmap kit: stills', () => {
     await still('dense-stepped-720x480', stepped, 720, 480, parked(stepped))
     // Fixations off the media are drawn beside it on the desk.
     const shot = await still('dense-dots-900x480', input, 900, 480, parked(input))
-    const data = must(input.data)
+    const data = required(input.data)
     let off = 0
     for (let k = 0; k < data.xs.length; k++) {
       if (data.xs[k] <= 1290) continue
@@ -585,7 +515,7 @@ describe('fixation heatmap kit: stills', () => {
     let hottest = 0
     for (let c = 1; c < data.values.length; c++) if (data.values[c] > data.values[hottest]) hottest = c
     const hover = await still('dense-hover-720x480', input, 720, 480, parked(input, hottest))
-    expect(marksOf(must(hover.overlay), MARK.LINE)).toBe(32)
+    expect(marksOf(required(hover.overlay), MARK.LINE).length).toBe(32)
     // The fit placeholder tints the whole sheet: nothing live shows through.
     const fit = small()
     const tinted = await still('fit-placeholder-120x48', fit, 120, 48, parked(fit))

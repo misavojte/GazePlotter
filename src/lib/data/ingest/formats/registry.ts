@@ -25,7 +25,6 @@
 import type {
   ArchiveFormatDefinition,
   ArchiveFormatInput,
-  EnrichmentFormatDefinition,
   StreamFormatDefinition,
   WorkspaceFormatDefinition,
 } from '../kernel/format'
@@ -47,7 +46,6 @@ import { beGazeFolderFormat } from './begazeFolder/format'
 import { tobiiProjectFormat } from './tobiiProject/format'
 import { workspaceJsonFormat } from './workspaceJson'
 import { workspaceZipFormat } from './workspaceZip'
-import { csvEventFormat } from './csvEvent'
 import type { CapabilityDef, CapabilityKey, CapabilityRemedy } from '$lib/data/capabilities'
 
 export const STREAM_FORMATS: readonly StreamFormatDefinition[] = [
@@ -78,26 +76,6 @@ export const WORKSPACE_FORMATS: readonly WorkspaceFormatDefinition[] = [
   workspaceJsonFormat,
   workspaceZipFormat,
 ]
-
-/**
- * Event-file formats, claimed during the main-thread upload partition and
- * consumed AFTER the dataset exists (never by the worker job). Checked
- * BEFORE stream detection — an event file must not fall through to a
- * gaze format. Order within the list follows the usual specificity rule.
- */
-export const ENRICHMENT_FORMATS: readonly EnrichmentFormatDefinition[] = [
-  csvEventFormat,
-]
-
-/** First enrichment format claiming the probe, or null. */
-export function detectEnrichmentFormat(
-  probe: SourceProbe
-): EnrichmentFormatDefinition | null {
-  for (const def of ENRICHMENT_FORMATS) {
-    if (def.detect(probe)) return def
-  }
-  return null
-}
 
 /** The registry handed to `IngestJob` in production. */
 export const FORMAT_REGISTRY: FormatRegistry = {

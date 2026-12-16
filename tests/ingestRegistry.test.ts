@@ -13,11 +13,10 @@
 import { describe, expect, test } from 'vitest'
 import { probeFromText } from '$lib/data/ingest/kernel/source'
 import {
-  ENRICHMENT_FORMATS,
   STREAM_FORMATS,
-  detectEnrichmentFormat,
   detectTypeId,
 } from '$lib/data/ingest/formats/registry'
+import { detectCsvEventHeader } from '$lib/data/ingest/formats/csvEvent'
 
 const detect = (slice: string) => detectTypeId(probeFromText(slice))
 
@@ -50,41 +49,32 @@ describe('registry shape', () => {
       expect(order.indexOf(vendor)).toBeLessThan(varjo)
     }
   })
-
-  test('enrichment ids are unique and disjoint from stream type ids', () => {
-    const enrichmentIds = ENRICHMENT_FORMATS.map(def => def.id)
-    expect(new Set(enrichmentIds).size).toBe(enrichmentIds.length)
-    const streamIds = new Set(STREAM_FORMATS.flatMap(def => def.ids))
-    for (const id of enrichmentIds) {
-      expect(streamIds.has(id)).toBe(false)
-    }
-  })
 })
 
-describe('enrichment detection (pre-stream partition)', () => {
-  test('csv event header is claimed by csv-event, never by a gaze format', () => {
+describe('event file detection (pre-stream partition)', () => {
+  test('csv event header is claimed as an event file, never by a gaze format', () => {
     const slice = `stimulus,participant,eventName,start,duration
 Map_A,P1,Click,100,0`
     const probe = probeFromText(slice, { fileName: 'events.csv' })
-    expect(detectEnrichmentFormat(probe)?.id).toBe('csv-event')
+    expect(detectCsvEventHeader(probe.headerRow)).toBe(true)
     // The stream sniffs must not claim it either (no Time/Participant set).
     expect(detectTypeId(probe)).toBe('unknown')
   })
 
   test('vendor AOI files are no event format: XML and Tobii AOI json are left to the AOI file readers', () => {
-    expect(detectEnrichmentFormat(probeFromText('<ArrayOfDynamicAOI/>', { fileName: 'aois.xml' }))).toBeNull()
+    expect(detectCsvEventHeader(probeFromText('<ArrayOfDynamicAOI/>', { fileName: 'aois.xml' }).headerRow)).toBe(false)
     const tobii = probeFromText(JSON.stringify({ Aois: { A1: { KeyFrames: { 0: {} } } } }), { fileName: 'aois.json' })
-    expect(detectEnrichmentFormat(tobii)).toBeNull()
+    expect(detectCsvEventHeader(tobii.headerRow)).toBe(false)
     const other = probeFromText(JSON.stringify({ version: 4, data: {} }), { fileName: 'workspace.json' })
-    expect(detectEnrichmentFormat(other)).toBeNull()
+    expect(detectCsvEventHeader(other.headerRow)).toBe(false)
   })
 
-  test('gaze csv files are not claimed by any enrichment format', () => {
+  test('gaze csv files are not claimed as event files', () => {
     const probe = probeFromText(
       'Time,Participant,Stimulus,AOI\n0,P1,Map_A,Region_1',
       { fileName: 'gaze.csv' }
     )
-    expect(detectEnrichmentFormat(probe)).toBeNull()
+    expect(detectCsvEventHeader(probe.headerRow)).toBe(false)
   })
 })
 

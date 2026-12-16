@@ -10,6 +10,5 @@ export const TALL_ITEM_HEIGHT = 43
 export const DIVIDER_HEIGHT = 9 // 1px line + 4px margin top + 4px margin bottom
 export const HEADING_HEIGHT = 28
 export const SEARCH_HEIGHT = 41
-export const DEFAULT_COMPONENT_HEIGHT = 120
 
 export const MENU_SELECTOR = 'div.menu[role="menu"]'

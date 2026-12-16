@@ -36,7 +36,6 @@ export const stimulusComparisonDefinition = defineDistributionPlot<'stimulusComp
             message: 'No lasting events to show on this stimulus.',
             steps: ['Pick another stimulus or event selection in Stimuli'],
           },
-          ariaLabel: 'Event comparison',
         }
       : {
           itemTooltipKey: 'Stimulus',
@@ -45,7 +44,6 @@ export const stimulusComparisonDefinition = defineDistributionPlot<'stimulusComp
             message: 'No stimuli to show.',
             steps: ['Pick another selection in Stimuli'],
           },
-          ariaLabel: 'Stimulus comparison',
         },
   // Columns carry no colour of their own: one neutral fill, the order is the message.
   axis: (engine, settings) => columnAxis(engine, settings, PLOT_GREY[500]),

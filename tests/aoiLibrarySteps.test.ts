@@ -195,7 +195,7 @@ describe('Move an outline', () => {
     const before = data.outlines(video, 'Popup')
     const outline = before[0]
     expect(timedKeys(outline)).toBeGreaterThan(1)
-    expect(said(data, { kind: 'moveOutline', aoi: 'Popup', stimulus: video, part: 0, to: 'Sign', color: null })).toBe('shown: Move')
+    expect(said(data, { kind: 'moveOutline', aoi: 'Popup', stimulus: video, part: 0, to: 'Sign' })).toBe('shown: Move')
     expect(data.outlines(video, 'Popup')).toEqual(before.slice(1))
     expect(data.outlines(video, 'Sign')).toEqual([outline])
     expect(data.outlines(video, 'Sign')[0]).toBe(outline)
@@ -211,8 +211,8 @@ describe('Move an outline', () => {
     const outline = data.outlines(0, 'Cart button')[0]
     const logo = data.outlines(0, 'Logo').length
     expect(leavesWith(cart, data.outlines(0, 'Cart button').length)).toBe(true)
-    expect(data.preview({ kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo', color: null })).toMatchObject({ ok: true, focus: { screen: { kind: 'aoi', name: 'Logo' }, stimulus: 0, selected: logo } })
-    expect(said(data, { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo', color: null })).toBe('shown: Move')
+    expect(data.preview({ kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo' })).toMatchObject({ ok: true, focus: { screen: { kind: 'aoi', name: 'Logo' }, stimulus: 0, selected: logo } })
+    expect(said(data, { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo' })).toBe('shown: Move')
     expect(data.outlines(0, 'Logo')).toHaveLength(logo + 1)
     expect(data.outlines(0, 'Logo').at(-1)).toBe(outline)
     expect(data.outlines(0, 'Cart button')).toEqual([])
@@ -226,24 +226,26 @@ describe('Move an outline', () => {
 
   it('refuses its own AOI, no name and a taken name', () => {
     const data = createFixture()
-    const move = (to: string) => said(data, { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to, color: null })
+    const move = (to: string) => said(data, { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to })
     expect(move('cart BUTTON')).toBe('refused: Outline 1 is in Cart button already.')
     expect(move(' ')).toBe(`refused: ${REFUSE.noName}`)
     expect(data.history.undoHead()).toBe(null)
   })
 })
 
-describe('commands on the fixture: preview equals the result', () => {
+describe('commands on the study: preview equals the result', () => {
   const commands: LibraryCommand[] = [
     { kind: 'deleteAoi', aoi: 'Product A' },
     { kind: 'join', ids: [row(fresh, 'Header banner')], into: row(fresh, 'Logo') },
-    { kind: 'movePart', part: 'logo', from: 'Logo', to: 'logo', color: null },
-    { kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo Shelf 11', color: null },
+    { kind: 'movePart', part: 'logo', from: 'Logo', to: 'logo' },
+    { kind: 'movePart', part: 'logo', from: 'Logo', to: 'Brand' },
+    { kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo Shelf 11' },
     { kind: 'setCountBy', aoi: 'Product A', countBy: 'outline' },
     { kind: 'copyOutline', aoi: 'Product A', from: 0, part: 0, to: [] },
+    { kind: 'copyOutline', aoi: 'Cart button', from: 0, part: 0, to: [1, 2] },
     { kind: 'copyOutline', aoi: 'Popup', from: FIXTURE_IDS.VIDEO, part: 0, to: [] },
-    { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo', color: null },
-    { kind: 'moveOutline', aoi: 'Popup', stimulus: FIXTURE_IDS.VIDEO, part: 0, to: 'Sign', color: null },
+    { kind: 'moveOutline', aoi: 'Cart button', stimulus: 0, part: 0, to: 'Logo' },
+    { kind: 'moveOutline', aoi: 'Popup', stimulus: FIXTURE_IDS.VIDEO, part: 0, to: 'Sign' },
     { kind: 'reorder', ids: [row(fresh, 'Header banner'), row(fresh, 'Logo')] },
     { kind: 'rename-names', find: 'Price *', to: 'Product *' },
   ]
@@ -269,8 +271,8 @@ describe('commands on the fixture: preview equals the result', () => {
     const cases: [PlanCommand, string][] = [
       [{ kind: 'deleteAoi', aoi: 'Product A' }, 'Product A deleted.'],
       [{ kind: 'join', aois: ['Header banner'], into: 'Logo' }, 'Header banner joined into Logo.'],
-      [{ kind: 'movePart', part: 'logo', from: 'Logo', to: 'Brand', color: null }, 'Moved logo to Brand.'],
-      [{ kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo 11', color: null }, 'Logo 11 created on Shelf 11.'],
+      [{ kind: 'movePart', part: 'logo', from: 'Logo', to: 'Brand' }, 'Moved logo to Brand.'],
+      [{ kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo 11' }, 'Logo 11 created on Shelf 11.'],
       [{ kind: 'copyOutline', aoi: 'Product A', from: 0, part: 0, to: [1, 2] }, 'Outline 1 copied to 2 stimuli.'],
       [{ kind: 'rename-names', find: 'Price *', to: '*' }, '8 AOIs renamed.'],
       [{ kind: 'rename-names', find: 'Price *', to: 'Product *' }, '8 AOIs renamed into 8.'],
@@ -304,7 +306,8 @@ describe('commands on the fixture: preview equals the result', () => {
   it('imported names the AOI is made from sum to its study fixations', () => {
     const data = createFixture()
     const rows = data.parts('Logo')
-    expect(rows.map(r => r.name).sort()).toEqual(['Logo', 'Logo_1', 'logo'])
+    // 30 people look once at the logo on each stimulus a name is on: 'Logo' on 10 shelves, the intro, the video and Shelf 29.
+    expect(Object.fromEntries(rows.map(r => [r.name, r.fixations]))).toEqual({ Logo: 13 * 30, logo: 10 * 30, Logo_1: 7 * 30 })
     expect(rows.reduce((n, r) => n + r.fixations, 0)).toBe(data.numbers(null).aois.get('Logo')?.fixations)
   })
 
@@ -315,7 +318,7 @@ describe('commands on the fixture: preview equals the result', () => {
       const color = data.newColor()
       expect(PALETTE.some(p => p.color === color)).toBe(true)
       expect(uses(color)).toBe(Math.min(...PALETTE.map(p => uses(p.color))))
-      data.apply({ kind: 'create', name: `New ${i}`, stimulus: 0, part: stillTrack(rect), color: null })
+      data.apply({ kind: 'create', name: `New ${i}`, stimulus: 0, part: stillTrack(rect) })
       expect(aoiNamed(data.items(), `New ${i}`).color).toBe(color)
     }
   })
@@ -375,7 +378,7 @@ describe('no gaze X and Y (ledger 14x)', () => {
     expect(blind?.hasGazePositions).toBe(false)
     expect(canOutline(blind ?? null)).toBe(false)
     expect(canOutline(data.stimuli().find(s => s.id === 0) ?? null)).toBe(true)
-    expect(data.numbers(FIXTURE_IDS.NO_GAZE).aois.get('Logo')?.fixations ?? 0).toBeGreaterThan(0)
+    expect(data.numbers(FIXTURE_IDS.NO_GAZE).aois.get('Logo')?.fixations).toBe(30)
     expect(data.fixations(FIXTURE_IDS.NO_GAZE).count).toBe(0)
   })
 
@@ -687,7 +690,7 @@ describe('the library speaks through the app Toaster, rarely (ledger 14y)', () =
     const { ui } = mount(10)
     const place = new StepPlace()
     ui.start({ kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo 11', suggested: 'Logo 11', place })
-    const command: LibraryCommand = { kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo 11', color: null }
+    const command: LibraryCommand = { kind: 'separate', aoi: 'Logo', stimulus: 10, name: 'Logo 11' }
     expect(ui.taskCommand).toEqual(command)
     const preview = ui.data.preview(command)
     if (!preview.ok) throw new Error('refused')

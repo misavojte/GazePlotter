@@ -1,13 +1,9 @@
-import {
-  buildDiagonalLineMask,
-  buildHorizontalLineMask,
-  buildVerticalLineMask,
-} from '$lib/metrics/core/rqa'
+import { buildLineMask } from '$lib/metrics/core/rqa'
 import type { RecurrenceHighlight, RecurrenceMasking } from '../types'
 
 /**
  * Build a full NxN highlight mask from a recurrence matrix. Plot-only: composes
- * the line-mask primitives from `$lib/metrics/core/rqa` according to the plot's
+ * the line masks of `$lib/metrics/core/rqa` according to the plot's
  * highlight / masking enums. Returns null when highlight is 'none'.
  */
 export function buildHighlightMask(
@@ -22,20 +18,10 @@ export function buildHighlightMask(
   const showLower = masking !== 'diagonalLower'
   const mask = new Uint8Array(N * N)
 
-  let lowerSrc: Uint8Array
-  let upperSrc: Uint8Array
-
-  if (highlight === 'diagonal') {
-    const dMask = buildDiagonalLineMask(matrix, N, minLineLength)
-    lowerSrc = dMask
-    upperSrc = dMask
-  } else if (highlight === 'horizontal') {
-    lowerSrc = buildHorizontalLineMask(matrix, N, minLineLength)
-    upperSrc = buildVerticalLineMask(matrix, N, minLineLength)
-  } else {
-    lowerSrc = buildVerticalLineMask(matrix, N, minLineLength)
-    upperSrc = buildHorizontalLineMask(matrix, N, minLineLength)
-  }
+  const lines = (direction: 'diagonal' | 'horizontal' | 'vertical') => buildLineMask(matrix, N, minLineLength, direction)
+  // The lower triangle is drawn mirrored, so its horizontal lines are the matrix's vertical ones.
+  const lowerSrc = lines(highlight)
+  const upperSrc = highlight === 'diagonal' ? lowerSrc : lines(highlight === 'horizontal' ? 'vertical' : 'horizontal')
 
   if (showLower) {
     for (let i = 0; i < N; i++) {

@@ -32,7 +32,7 @@
   const chooseFiles = () => void ingest.openAndLoadFiles('files')
 
   const handleResetLayout = () => {
-    workspace.resetLayoutGuarded(ingest.loadedLayout, 'IndicatorEmpty')
+    if (ingest.loadedLayout) workspace.apply({ type: 'setLayoutState', layoutState: ingest.loadedLayout, source: 'workspace' })
   }
 </script>
 

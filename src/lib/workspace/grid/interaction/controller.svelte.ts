@@ -43,12 +43,6 @@ const towards = (direction: Direction, speed: number): number =>
 const edgeDirection = (at: number, low: number, high: number): Direction =>
   at >= high - EDGE ? 1 : at <= low + EDGE ? -1 : 0
 
-/** The layout a gesture acts in: where every plot stands, and how many columns the window shows. */
-export type InteractionLayout = {
-  readonly positions: GridItemPosition[]
-  readonly columns: number
-}
-
 const sameRect = (a: GridInteractionRect, b: GridInteractionRect): boolean =>
   a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
@@ -64,7 +58,8 @@ export class GridInteractionController {
   // How far the pointer is from its press, in grid px.
   #travel = $state.raw<InteractionPoint>({ x: 0, y: 0 })
   #camera: () => InteractionCamera
-  #layout: () => InteractionLayout
+  /** Where every plot stands. */
+  #positions: () => GridItemPosition[]
   #config: GridConfig
   // The last pointer position (client px), replayed while auto-pan moves the
   // grid under a still pointer.
@@ -73,9 +68,9 @@ export class GridInteractionController {
   #speed = { x: 0, y: 0 }
   #frame: number | null = null
 
-  constructor(camera: () => InteractionCamera, layout: () => InteractionLayout, config: GridConfig) {
+  constructor(camera: () => InteractionCamera, positions: () => GridItemPosition[], config: GridConfig) {
     this.#camera = camera
-    this.#layout = layout
+    this.#positions = positions
     this.#config = config
   }
 
@@ -85,9 +80,8 @@ export class GridInteractionController {
     const previews = this.previewRects
     const aside = new Map<number, GridInteractionRect>()
     if (previews.length === 0) return aside
-    const { positions, columns } = this.#layout()
-    const landed = withPreviews(positions, previews)
-    for (const { itemId, settings } of resolveItemPositionCollisions(previews.map(p => p.id), landed, columns)) {
+    const landed = withPreviews(this.#positions(), previews)
+    for (const { itemId, settings } of resolveItemPositionCollisions(previews.map(p => p.id), landed)) {
       const at = landed.find(position => position.id === itemId)
       if (at) aside.set(itemId, { ...at, ...settings })
     }

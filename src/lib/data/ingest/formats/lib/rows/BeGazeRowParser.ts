@@ -24,9 +24,6 @@ const count = (n: number) => n.toLocaleString('en-US')
  * that eye is kept, and both eyes' fixation counts are reported.
  */
 export class BeGazeRowParser extends RowParser {
-  readonly cX: number
-  readonly cY: number
-
   private readonly pStart = 0
   private readonly pEnd = 1
   private readonly pStimulus = 2
@@ -85,9 +82,7 @@ export class BeGazeRowParser extends RowParser {
       'Category',
       'AOI Name',
     ])
-    this.cX = findColumn(header, 'Fixation Position X [px]')
-    this.cY = findColumn(header, 'Fixation Position Y [px]')
-    this.setupColumns([...required, this.cX, this.cY, findColumn(header, 'Eye L/R')])
+    this.setupColumns([...required, findColumn(header, 'Fixation Position X [px]'), findColumn(header, 'Fixation Position Y [px]'), findColumn(header, 'Eye L/R')])
   }
 
   protected override deserializeFromBytes(): void {
@@ -133,8 +128,8 @@ export class BeGazeRowParser extends RowParser {
       stimulusBytes,
       participantBytes,
       aoi,
-      this.getCoordinate(this.cX, this.pX),
-      this.getCoordinate(this.cY, this.pY)
+      this.getNumber(this.pX),
+      this.getNumber(this.pY)
     )
   }
 

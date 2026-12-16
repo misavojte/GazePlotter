@@ -6,7 +6,7 @@ import {
   runProjected,
   runIndividualsAllSlots,
   participantScope,
-  runRaw,
+  runSingleWindow,
   runScanGroup,
   runWindowedGroup,
   type ProjectedResult,
@@ -141,7 +141,7 @@ export function queryGroup(instance: MetricInstance, group: GroupScope): MetricR
     // participants; the mean vector's extreme is not the mean of their extremes.
     const perParticipant = group.ranges.participantIds.map((_, index) =>
       projectLeaf(recipe, projection, group.engine, group.stimulusId, aoiNames,
-        runRaw(recipe, instance, participantScope(group, index)), slots)
+        runSingleWindow(recipe, instance, participantScope(group, index)), slots)
     )
     return {
       shape: projectionOutputShape(projection),

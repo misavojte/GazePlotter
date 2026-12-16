@@ -107,8 +107,5 @@ export function recipeSupports(
   const ruledOutBy = leafRuledOutBy(recipe.params, leaf.kind, params)
   if (ruledOutBy) return `Projection "${leaf.kind}" does not apply to "${recipe.id}" with "${ruledOutBy.label}" on.`
 
-  const authorReason = recipe.rejects?.(projection)
-  if (authorReason) return authorReason
-
   return true
 }

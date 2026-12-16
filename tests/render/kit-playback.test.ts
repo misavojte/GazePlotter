@@ -2,27 +2,16 @@
 // that plays: the kit rules, the rail in covered time, the regions of the key, the rail, a join and
 // the note, the trail's start, the fade of a strip too small, and stills parked and playing.
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
-import { render } from '$lib/render/kit/render'
-import { BOX_STRIDE } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { parseCssColor } from '$lib/render/chrome/tokens'
 import {
   clockTime, clockTrail, onTrailEdge, PARKED_PLAYBACK, PLAYBACK_BOX, playbackKit, playbackTimeAt, railCovered, railTime,
   type PlaybackInput, type PlaybackState,
 } from '$lib/render/chrome/playback'
 import { GRID_ITEM_FOOT_HEIGHT } from '$lib/workspace/grid/const'
+import { boxOf, drawStill, pixel, text } from '../helpers/plotStills'
 
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-/** Set KIT_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.KIT_STILLS
 const BOARD = [0.945, 0.949, 0.96, 1] as const
 
 const ONE_SPAN = Float64Array.of(0, 8000)
@@ -31,11 +20,6 @@ const RAIL = Float64Array.of(0, 2000, 3000, 5000, 6000, 8000)
 
 function input(over: Partial<PlaybackInput> = {}): PlaybackInput {
   return { rail: ONE_SPAN, event: 'Task', enabled: true, note: null, ...over }
-}
-
-function boxOf(boxes: Float32Array, b: number) {
-  const o = b * BOX_STRIDE
-  return { x: boxes[o], y: boxes[o + 1], w: boxes[o + 2], h: boxes[o + 3] }
 }
 
 function decide(i: PlaybackInput, width: number, height = GRID_ITEM_FOOT_HEIGHT) {
@@ -47,34 +31,8 @@ function hitAt(i: PlaybackInput, width: number, state: PlaybackState, x: number,
   return playbackKit.hit?.(i, decide(i, width), { scene: s.scene, placement: s.placement, text, x, y }) ?? null
 }
 
-function pixel(png: Uint8Array, x: number, y: number): number[] {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') width = view.getUint32(at + 8)
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const o = Math.floor(y) * (width * 4 + 1) + 1 + Math.floor(x) * 4
-  return Array.from(raw.subarray(o, o + 3))
-}
-
-async function still(name: string, i: PlaybackInput, width: number, scale: number, state: PlaybackState) {
-  const s = plotStill(playbackKit, i, text, width, GRID_ITEM_FOOT_HEIGHT, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height: GRID_ITEM_FOOT_HEIGHT, scale, font, background: BOARD, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `playback-${name}.png`), png)
-  }
-  return { png, placement: s.placement }
-}
+const still = (name: string, i: PlaybackInput, width: number, scale: number, state: PlaybackState) =>
+  drawStill(`playback-${name}`, plotStill(playbackKit, i, text, width, GRID_ITEM_FOOT_HEIGHT, scale, state), width, GRID_ITEM_FOOT_HEIGHT, scale, BOARD)
 
 describe('playback kit', () => {
   it('keeps the kit rules, with one span, a rail of spans and a note', () => {
@@ -99,8 +57,8 @@ describe('playback kit', () => {
   it('names the key, a join and the time under the rail', () => {
     const i = input({ rail: RAIL })
     const s = plotStill(playbackKit, i, text, 480, GRID_ITEM_FOOT_HEIGHT, 1, PARKED_PLAYBACK)
-    const track = boxOf(s.placement.boxes, PLAYBACK_BOX.TRACK)
-    const key = boxOf(s.placement.boxes, PLAYBACK_BOX.KEY)
+    const track = boxOf(s.placement, PLAYBACK_BOX.TRACK)
+    const key = boxOf(s.placement, PLAYBACK_BOX.KEY)
     const cy = GRID_ITEM_FOOT_HEIGHT / 2
     expect(hitAt(i, 480, PARKED_PLAYBACK, key.x + key.w / 2, cy)?.target).toEqual({ kind: 'play' })
     const joinHit = hitAt(i, 480, PARKED_PLAYBACK, track.x + track.w / 3 + 2, cy)
@@ -122,7 +80,7 @@ describe('playback kit', () => {
     const s = plotStill(playbackKit, i, text, 480, GRID_ITEM_FOOT_HEIGHT, 1, playing)
     // The surface's setTime writes the clock into the placement; a still leaves it parked.
     const placement = { ...s.placement, time: playing.time ?? 0, trail: playing.trail }
-    const track = boxOf(placement.boxes, PLAYBACK_BOX.TRACK)
+    const track = boxOf(placement, PLAYBACK_BOX.TRACK)
     const edge = track.x + track.w / 2
     const cy = GRID_ITEM_FOOT_HEIGHT / 2
     expect(onTrailEdge(placement, ONE_SPAN, edge, cy)).toBe(true)
@@ -136,8 +94,8 @@ describe('playback kit', () => {
     const note = 'The video could not be opened, the plot shows the recording without it'
     const i = input({ note, enabled: false })
     const s = plotStill(playbackKit, i, text, 480, GRID_ITEM_FOOT_HEIGHT, 1, PARKED_PLAYBACK)
-    const box = boxOf(s.placement.boxes, PLAYBACK_BOX.NOTE)
-    const track = boxOf(s.placement.boxes, PLAYBACK_BOX.TRACK)
+    const box = boxOf(s.placement, PLAYBACK_BOX.NOTE)
+    const track = boxOf(s.placement, PLAYBACK_BOX.TRACK)
     expect(box.w).toBeGreaterThan(0)
     expect(box.x).toBeGreaterThan(track.x + track.w)
     expect(box.w).toBeLessThanOrEqual(240)
@@ -160,14 +118,14 @@ describe('playback kit', () => {
     const bytes = Array.from(accent.subarray(0, 3), v => Math.round(v * 255))
     const parked = await still('parked', input({ rail: RAIL }), 480, 2, PARKED_PLAYBACK)
     const live = await still('playing', input({ rail: RAIL }), 480, 2, { time: 4000, playing: true, trail: 0 })
-    const track = boxOf(live.placement.boxes, PLAYBACK_BOX.TRACK)
+    const track = boxOf(live.placement, PLAYBACK_BOX.TRACK)
     const cy = live.placement.boxes[3] / 2
-    const quarter = pixel(live.png, track.x + track.w / 4, cy)
+    const quarter = pixel(live.img, track.x + track.w / 4, cy)
     for (let k = 0; k < 3; k++) expect(Math.abs(quarter[k] - bytes[k])).toBeLessThanOrEqual(3)
-    const plain = pixel(parked.png, track.x + track.w / 4, cy)
+    const plain = pixel(parked.img, track.x + track.w / 4, cy)
     expect(Math.abs(plain[2] - bytes[2]) + Math.abs(plain[0] - bytes[0])).toBeGreaterThan(40)
     // The glyph stands in the key, the time at the right end.
-    const key = boxOf(live.placement.boxes, PLAYBACK_BOX.KEY)
-    expect(pixel(live.png, key.x + key.w / 2 - 6, cy)[0]).toBeLessThan(140)
+    const key = boxOf(live.placement, PLAYBACK_BOX.KEY)
+    expect(pixel(live.img, key.x + key.w / 2 - 6, cy)[0]).toBeLessThan(140)
   })
 })

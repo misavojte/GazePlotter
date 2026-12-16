@@ -13,19 +13,6 @@ const overlaps = (a: Rect, b: Rect) =>
 
 const shiftDistance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
-export function rectanglesOverlap(
-  x1: number,
-  y1: number,
-  w1: number,
-  h1: number,
-  x2: number,
-  y2: number,
-  w2: number,
-  h2: number
-): boolean {
-  return overlaps({ x: x1, y: y1, w: w1, h: h1 }, { x: x2, y: y2, w: w2, h: h2 })
-}
-
 export function isAreaAvailable(
   x: number,
   y: number,
@@ -160,8 +147,7 @@ function cascadeInDirection(
  */
 export function resolveItemPositionCollisions(
   priorityItemIds: number | number[],
-  positions: GridItemPosition[],
-  _availableColumns?: number
+  positions: GridItemPosition[]
 ): Array<{ itemId: number; settings: GridItemLayoutUpdate }> {
   const priorityIds = new Set(Array.isArray(priorityItemIds) ? priorityItemIds : [priorityItemIds])
   const sim = new Map(positions.map(p => [p.id, { ...p }]))

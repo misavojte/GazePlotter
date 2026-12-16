@@ -2,19 +2,12 @@
 // against the input, every cell's hit, the overlay's guides and stills through the engine's
 // still path.
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
 import { createSceneBuilder } from '$lib/render/build/builder'
-import { render } from '$lib/render/kit/render'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { drawn } from './refusal'
 import { BOX_STRIDE, FIELD_STRIDE, GRID_COLS, GRID_ROWS, HEAD, MARK, MARK_I_STRIDE, ROLE, SEM_ROLE, SEMANTIC_STRIDE, headKind } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX } from '$lib/render/chrome/frame'
-import { parseCssColor } from '$lib/render/chrome/tokens'
 import { cellTimes, MASKED_PAIR, recurrenceCellCounts, recurrenceSceneKit, type RecurrencePair, type RecurrenceState } from '$lib/plots/recurrence/core/sceneKit'
 import { NO_CURSOR, type CursorRead } from '$lib/render/chrome/hover'
 import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
@@ -22,28 +15,13 @@ import { buildHighlightMask } from '$lib/plots/recurrence/core/highlightMask'
 import type { RecurrenceInput } from '$lib/plots/recurrence/core/view'
 import { RECURRENCE_LAYOUT } from '$lib/plots/recurrence/const'
 import type { RecurrenceData, RecurrencePlotSettings } from '$lib/plots/recurrence/types'
+import { cssBytes, near, pixel, stillOf, text } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set KIT_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.KIT_STILLS
 const PID = 7
 /** A plot state with no highlights and parked playback: the recurrence plot reads hover and cursor only. */
 const stateOf = (hover: RecurrencePair | null, cursor: CursorRead = NO_CURSOR): RecurrenceState => ({ hover, highlights: [], cursor, playback: PARKED_PLAYBACK })
 const NO_STATE: RecurrenceState = stateOf(null)
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 const AOI_COLORS = ['#e6194b', '#3cb44b', '#f58231', '#911eb4']
 
@@ -52,7 +30,7 @@ const AOI_COLORS = ['#e6194b', '#3cb44b', '#f58231', '#911eb4']
  * lie within a radius, so the matrix is symmetric with diagonal lines and blocks, as real data.
  */
 function synthetic(n: number, seed: number, options: { aoi?: boolean; durations?: boolean; joins?: number[] } = {}): RecurrenceData {
-  const r = rng(seed)
+  const r = seeded(seed)
   const xs = new Float64Array(n)
   const ys = new Float64Array(n)
   const durs = new Float64Array(n)
@@ -116,56 +94,7 @@ function input(
 // Stills
 // ---------------------------------------------------------------------------------------------
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
-function cssBytes(css: string): number[] {
-  const out = new Float32Array(4)
-  parseCssColor(css, out, 0)
-  return Array.from(out, v => Math.round(v * 255))
-}
-
-function near(actual: number[], expected: number[], tolerance: number): void {
-  for (let k = 0; k < 3; k++) expect(Math.abs(actual[k] - expected[k]), `channel ${k} of ${actual} against ${expected}`).toBeLessThanOrEqual(tolerance)
-}
-
-async function still(name: string, i: RecurrenceInput, width: number, height: number, scale: number, state: RecurrenceState = NO_STATE) {
-  const s = plotStill(recurrenceSceneKit, i, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement, scene: s.scene }
-}
+const still = stillOf(recurrenceSceneKit, NO_STATE)
 
 /** Device px of the centre of cell (row i, col j), 0-based, in a placement. */
 function cellCentre(boxes: Float32Array, n: number, row: number, col: number): [number, number] {
@@ -423,7 +352,7 @@ describe('recurrence kit: stills', () => {
   it('keeps every isolated recurrent pair visible in a matrix far denser than its pixels', async () => {
     // 2000 fixations over about 150 device px: some 13 cells per pixel. Each pair stands alone.
     const n = 2000
-    const r = rng(17)
+    const r = seeded(17)
     const matrix = new Uint8Array(n * n)
     const pairs: [number, number][] = []
     while (pairs.length < 60) {

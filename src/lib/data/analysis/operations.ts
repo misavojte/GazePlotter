@@ -86,7 +86,7 @@ interface Verb {
 }
 
 /** Selection ids plots still point at, per axis: a new selection never takes one. */
-export type Reserved = Parameters<typeof applyAnalysis>[2]
+export type Reserved = Partial<Record<Axis, number[]>>
 
 /** The lines of a text of operations: blank lines and `#` comments left out. */
 export const operationLines = (text: string): string[] =>
@@ -219,9 +219,9 @@ const selectionLine = (axis: string, name: string, members: string[]) =>
  * `normal`. A line is done whole or not at all: with any part not applied the
  * study stays as it was, so its history replays to what it holds.
  */
-function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string, reserved?: Reserved): Applied {
+function done(data: DataType, input: AnalysisInput, said: (after: DataType) => string, normal: string): Applied {
   try {
-    const applied = applyAnalysis(data, input, reserved)
+    const applied = applyAnalysis(data, input)
     if (applied.unmatched.length > 0) return { data, unmatched: applied.unmatched, said: '', normal: '' }
     return { data: applied.data, unmatched: [], said: said(applied.data), normal }
   } catch (error) {

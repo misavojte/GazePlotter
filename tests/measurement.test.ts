@@ -8,14 +8,12 @@ import { describe, it, expect } from 'vitest'
 import '../src/lib/metrics/init'
 import {
   soundReductions,
-  reducesAcrossParticipants,
   distributionStatistics,
   supportedMatrixReducers,
   effectiveReduction,
   reduceFinite,
   reductionLabel,
   contractReductions,
-  contractDistributionStats,
   getMetric,
   type MeasurementClass,
   type PlotMetricContract,
@@ -34,12 +32,6 @@ describe('soundReductions (cross-participant, by class)', () => {
     for (const c of ALL_CLASSES) {
       if (c !== 'extensive') expect(soundReductions(c)).not.toContain('sum')
     }
-  })
-  it('reducesAcrossParticipants is false only for relational', () => {
-    expect(reducesAcrossParticipants('relational')).toBe(false)
-    expect(reducesAcrossParticipants('extensive')).toBe(true)
-    expect(reducesAcrossParticipants('intensive')).toBe(true)
-    expect(reducesAcrossParticipants('proportion')).toBe(true)
   })
 })
 
@@ -119,19 +111,14 @@ describe('contract gating (plot capability ∩ metric class)', () => {
   const distributionContract: PlotMetricContract = { outputShape: 'aoi-vector', windowing: 'forbidden', crossParticipant: 'distribution' }
   const seriesContract: PlotMetricContract = { outputShape: 'scalar', windowing: 'required', crossParticipant: 'per-participant' }
 
-  it('a reduce-mode plot offers the metric sound reductions; no distribution stats', () => {
+  it('a reduce-mode plot offers the metric sound reductions', () => {
     expect(contractReductions(reduceContract, getMetric('absoluteTime')!.meta)).toEqual(['mean', 'sum'])
     expect(contractReductions(reduceContract, getMetric('relativeTime')!.meta)).toEqual(['mean'])
-    expect(contractDistributionStats(reduceContract, getMetric('absoluteTime')!.meta)).toEqual([])
   })
-  it('a distribution-mode plot offers distribution stats (incl. median); no reduction control', () => {
+  it('a distribution-mode plot offers no reduction control', () => {
     expect(contractReductions(distributionContract, getMetric('absoluteTime')!.meta)).toEqual([])
-    expect(contractDistributionStats(distributionContract, getMetric('absoluteTime')!.meta)).toContain('median')
-    // proportion metrics render a single bar — no distribution overlay offered.
-    expect(contractDistributionStats(distributionContract, getMetric('fixated')!.meta)).toEqual([])
   })
-  it('a per-participant plot offers neither (no cross-participant treatment)', () => {
+  it('a per-participant plot offers no reduction control', () => {
     expect(contractReductions(seriesContract, getMetric('absoluteTime')!.meta)).toEqual([])
-    expect(contractDistributionStats(seriesContract, getMetric('absoluteTime')!.meta)).toEqual([])
   })
 })

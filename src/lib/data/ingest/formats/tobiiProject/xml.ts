@@ -113,13 +113,6 @@ export const isNil = (element: XmlElement): boolean => element.attributes.get('n
 /** The trimmed text at `path`, refused when missing. */
 export const textAt = (element: XmlElement, path: string, what: string): string => at(element, path, what).text.trim()
 
-/** The text at `path`, or null when the element is missing or nil. */
-export function optionalTextAt(element: XmlElement, path: string): string | null {
-  let current: XmlElement | null = element
-  for (const name of path.split('/')) current = current && child(current, name)
-  return current === null || isNil(current) ? null : current.text.trim()
-}
-
 /** A whole number as text, refused otherwise or beyond 2^53. */
 export function wholeText(text: string, what: string): number {
   const n = Number(text)

@@ -12,6 +12,7 @@ import {
 } from '../../src/lib/render/scene'
 import { openSpans, paint, SpanRow, toRgba8 } from '../../src/lib/render/paint/painter'
 import { encodePng } from '../../src/lib/render/paint/png'
+import { seeded } from '../helpers/random'
 
 // ---------------------------------------------------------------------------------------------
 // Fixtures: scenes, placements and a font built by hand from the layouts in scene.ts and font.ts.
@@ -149,18 +150,6 @@ function centroid(r: Raster): { x: number, y: number, sum: number } {
 function pixel(r: Raster, x: number, y: number): number[] {
   const i = (y * r.width + x) * 4
   return Array.from(r.data.subarray(i, i + 4))
-}
-
-/** A seeded generator (mulberry32). */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 // Span fields -----------------------------------------------------------------------------------

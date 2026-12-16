@@ -97,12 +97,6 @@ export function ownMedium(media: MediaTable, cells: CellView, stimulus: number, 
   return at ? media.mediumAt(at.row, at.recording) : NONE
 }
 
-/** Whether the stimulus shows each participant's own video: any participant recorded on it has a screen of their own. */
-export function hasOwnScreens(media: MediaTable, cells: CellView, participants: ArrayLike<number>, stimulus: number): boolean {
-  for (let i = 0; i < participants.length; i++) if (ownMedium(media, cells, stimulus, participants[i]) !== NONE) return true
-  return false
-}
-
 /** Whether a person placed an outline against its video: any key drawn by hand or checked after viewing. */
 const placedByHand = (t: Track): boolean => t.source.some(s => s === SOURCE_DRAWN || s === SOURCE_ACCEPTED_VIEWED)
 

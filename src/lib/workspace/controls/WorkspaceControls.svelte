@@ -1,15 +1,19 @@
 <script lang="ts">
+  import Grid2x2Plus from 'lucide-svelte/icons/grid-2x2-plus'
+  import Redo2 from 'lucide-svelte/icons/redo-2'
+  import Settings2 from 'lucide-svelte/icons/settings-2'
+  import Undo2 from 'lucide-svelte/icons/undo-2'
   import X from 'lucide-svelte/icons/x'
+  import type { MenuItem } from '$lib/context-menu'
   import { getGazePlotterSession } from '$lib/session'
   import { addablePlots, addPlot } from './addPlot'
   import { responsive } from '../responsive.svelte'
   import type { Camera } from '$lib/shared/camera/camera.svelte'
 
-  import { createEditPlotControl, createToolControls } from './config'
+  import { ADD_MENU_MAX_HEIGHT, ADD_MENU_WIDTH, addVisualizationItems } from './config'
   import ControlButton from './ControlButton.svelte'
-  import { shortcutLabel } from '../keys'
+  import { shortcutLabel, withShortcut } from '../keys'
   import { zoomToSelection } from '../camera'
-  import type { ControlAction } from './config'
 
   /**
    * The workspace's own controls: adding a plot, history, zoom. One set in
@@ -33,53 +37,40 @@
   const isValidData = $derived(engine.hasValidData)
   const inactive = $derived(isProcessing || !isValidData)
 
-  const visualizations = $derived(addablePlots(engine))
-
-  const tools = $derived.by(() => {
-    const byId = Object.fromEntries(
-      createToolControls({
-        undoLabel: workspace.router.undoLabel,
-        redoLabel: workspace.router.redoLabel,
-        canUndo: workspace.router.canUndo,
-        canRedo: workspace.router.canRedo,
-        isProcessing,
-        isValidData,
-        inheritsSelection: grid.selectedItem !== null,
-        visualizations,
-        onUndo: () => workspace.router.undo(),
-        onRedo: () => workspace.router.redo(),
-        onAddVisualization: vizType => addPlot(session, vizType),
-      }).map(control => [control.id, control])
-    )
-    return {
-      add: byId['add-visualization'],
-      history: [byId['undo'], byId['redo']],
-    }
-  })
+  // A disabled control says why. Loading gates every one of them alike: it replaces
+  // the grid and its history, so there is nothing to undo into.
+  const undoLabel = $derived(workspace.router.undoLabel ?? (workspace.router.canUndo ? 'Undo' : 'Nothing to undo'))
+  const redoLabel = $derived(workspace.router.redoLabel ?? (workspace.router.canRedo ? 'Redo' : 'Nothing to redo'))
+  const addLabel = $derived(
+    !isValidData
+      ? 'Add plot (load data first)'
+      : grid.selectedItem !== null
+        ? "Add plot (with the selected plot's stimulus and participants)"
+        : 'Add plot'
+  )
+  const addItems = $derived(addVisualizationItems(addablePlots(engine), vizType => addPlot(session, vizType)))
 
   // Mobile: a selected plot whose settings sheet is closed gets a floating
   // Edit / Deselect pair (desktop opens the pane on selection instead).
   const showPlotControls = $derived(
     responsive.isMobile && grid.selectedItemId !== null && grid.paneOpenId === null
   )
-  const editControl = $derived(
-    createEditPlotControl(() => {
-      if (grid.selectedItemId !== null) grid.openPane(grid.selectedItemId)
-    })
-  )
+  const edit = () => {
+    if (grid.selectedItemId !== null) grid.openPane(grid.selectedItemId)
+  }
 
   const zoomPercent = $derived(`${Math.round(camera.zoom * 100)}%`)
-  const zoomActions = $derived<ControlAction[]>([
-    { label: 'Zoom in', aside: shortcutLabel('zoom-in'), disabled: !camera.canZoomIn, run: () => camera.in() },
-    { label: 'Zoom out', aside: shortcutLabel('zoom-out'), disabled: !camera.canZoomOut, run: () => camera.out() },
-    { label: 'Zoom to fit', aside: shortcutLabel('zoom-fit'), run: () => camera.fit() },
+  const zoomItems = $derived<MenuItem[]>([
+    { label: 'Zoom in', aside: shortcutLabel('zoom-in'), disabled: !camera.canZoomIn, onAction: () => camera.in() },
+    { label: 'Zoom out', aside: shortcutLabel('zoom-out'), disabled: !camera.canZoomOut, onAction: () => camera.out() },
+    { label: 'Zoom to fit', aside: shortcutLabel('zoom-fit'), onAction: () => camera.fit() },
     {
       label: 'Zoom to selection',
       aside: shortcutLabel('zoom-selection'),
       disabled: grid.selectedCount === 0,
-      run: () => zoomToSelection(grid, camera),
+      onAction: () => zoomToSelection(grid, camera),
     },
-    { label: 'Zoom to 100%', aside: shortcutLabel('zoom-reset'), run: () => camera.reset() },
+    { label: 'Zoom to 100%', aside: shortcutLabel('zoom-reset'), onAction: () => camera.reset() },
   ])
 
   const isMobile = $derived(responsive.isMobile)
@@ -99,47 +90,40 @@
       <!-- Mobile, a plot selected with its sheet closed: the strip swaps to
            the two actions that matter then. -->
       <div class="group">
-        <ControlButton
-          label={editControl.label}
-          icon={editControl.icon}
-          actions={editControl.actions}
-          {side}
-          showLabel
-        />
-        <ControlButton
-          label="Deselect"
-          icon={X}
-          actions={[{ label: 'Deselect', run: () => grid.clearSelection() }]}
-          {side}
-          showLabel
-        />
+        <ControlButton label="Edit plot settings" icon={Settings2} onclick={edit} {side} showLabel />
+        <ControlButton label="Deselect" icon={X} onclick={() => grid.clearSelection()} {side} showLabel />
       </div>
     {:else}
       <div class="group">
         {#if !historyOnly}
           <ControlButton
-            label={tools.add.label}
-            icon={tools.add.icon}
-            actions={tools.add.actions}
-            disabled={tools.add.disabled}
-            search={tools.add.search}
-            menuWidth={tools.add.menuWidth}
-            menuMaxHeight={tools.add.menuMaxHeight}
+            label={addLabel}
+            icon={Grid2x2Plus}
+            items={addItems}
+            disabled={inactive}
+            search="Search visualizations"
+            menuWidth={ADD_MENU_WIDTH}
+            menuMaxHeight={ADD_MENU_MAX_HEIGHT}
             caption={vertical || isMobile ? undefined : 'Add plot'}
             filled={!vertical && !isMobile}
             {side}
           />
           <span class="divider" aria-hidden="true"></span>
         {/if}
-        {#each tools.history as control (control.id)}
-          <ControlButton
-            label={control.label}
-            icon={control.icon}
-            actions={control.actions}
-            disabled={control.disabled}
-            {side}
-          />
-        {/each}
+        <ControlButton
+          label={workspace.router.canUndo ? withShortcut(undoLabel, 'undo') : undoLabel}
+          icon={Undo2}
+          onclick={() => workspace.router.undo()}
+          disabled={isProcessing || !workspace.router.canUndo}
+          {side}
+        />
+        <ControlButton
+          label={workspace.router.canRedo ? withShortcut(redoLabel, 'redo') : redoLabel}
+          icon={Redo2}
+          onclick={() => workspace.router.redo()}
+          disabled={isProcessing || !workspace.router.canRedo}
+          {side}
+        />
       </div>
 
       {#if !historyOnly}
@@ -149,7 +133,7 @@
         <ControlButton
           label="Zoom"
           text={zoomPercent}
-          actions={zoomActions}
+          items={zoomItems}
           disabled={inactive}
           menuWidth={240}
           {side}

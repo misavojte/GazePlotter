@@ -83,9 +83,3 @@ export const liveView = (table: PartTable) => ({
   parts: Array.from({ length: table.partIds }, (_, p) => (table.isPart(p) ? [p, table.partKind[p], table.partName[p], table.partItem[p]] : null)).filter(p => p !== null),
 })
 
-/** Nested segment form of an engine's current dataset. */
-export function engineNestedSegments(engine: DataEngine): number[][][][] {
-  const data = engine.toDataType()
-  if (!data) throw new Error('no dataset')
-  return nestedSegments(data)
-}

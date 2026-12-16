@@ -4,7 +4,7 @@ import type { GazeFrame } from '$lib/data/evidence/types'
  * `src/lib/data/ingest/formats/` for every implementation.
  *
  * A format is a self-contained module that (1) recognizes its files from a
- * `SourceProbe` and (2) reads them into the `DatasetSink`. There are four
+ * `SourceProbe` and (2) reads them into the `DatasetSink`. There are three
  * kinds, distinguished by what they consume and produce:
  *
  *  - 'stream'     sequential text data, read file-by-file into the shared
@@ -16,15 +16,13 @@ import type { GazeFrame } from '$lib/data/evidence/types'
  *                 experiment folder).
  *  - 'workspace'  a single self-describing file that IS the whole result
  *                 (saved GazePlotter workspace JSON).
- *  - 'enrichment' event files that annotate a dataset rather than carry
- *                 gaze data. Claimed at detection like every other kind,
- *                 but parsed AFTER the dataset exists (their names resolve
- *                 against dictionaries that segments produce), on the main
- *                 thread — the job never sees them.
+ *
+ * Event files are no kind of their own: the upload partition claims them by
+ * header, and the job never sees them (`formats/csvEvent.ts`).
  */
 import type { IngestContext } from './context'
 import type { IngestResult, ReadFile, ScreenRead } from './result'
-import type { DatasetSink, EventContribution } from './sink'
+import type { DatasetSink } from './sink'
 import type { OpenedSource, SourceProbe } from './source'
 import type { ParseSettings } from '../types'
 import type { Answer, IngestQuestion } from './question'
@@ -152,23 +150,6 @@ export interface WorkspaceFormatDefinition {
   matchesContent?(file: Blob): Promise<boolean>
   /** A workspace file is the whole result — no sink involved. */
   read(file: Blob, ctx: IngestContext): Promise<IngestResult>
-}
-
-/**
- * Event files claimed at detection, consumed post-load: self-contained
- * text to events parses, resolved later through the shared event currency.
- */
-export type EnrichmentFormatDefinition = {
-  kind: 'enrichment'
-  id: string
-  displayName: string
-  /** Content sniff against the probe. Cheap and side-effect free, like
-      stream detection; enrichment runs BEFORE stream detection. */
-  detect(probe: SourceProbe): boolean
-  parse(text: string): {
-    contributions: EventContribution[]
-    warnings: string[]
-  }
 }
 
 export function resolveColumnDelimiter(

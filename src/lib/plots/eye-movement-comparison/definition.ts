@@ -37,7 +37,6 @@ export const eyeMovementComparisonDefinition = defineDistributionPlot<
       message: 'No eye-movement types to show on this stimulus.',
       steps: ['Pick another Stimulus or a selection in Eye movements'],
     },
-    ariaLabel: 'Eye-movement type comparison',
   }),
   // Canonical `categoryGroups` order, the vectors' index order, so each group
   // keeps its slot; narrowed by the plot's type selection, as the scarf is.

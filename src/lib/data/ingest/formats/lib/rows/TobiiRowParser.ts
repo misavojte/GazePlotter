@@ -11,15 +11,22 @@ import {
   bytesEqual,
   encodeString,
   endsWithBytes,
-  splitByDelimiterBytes,
-  startsWithBytes,
-  stripBom,
   trimEndSpaces,
 } from '$lib/data/ingest/utils/byteUtils'
 import { countText, listNames } from '$lib/shared/format'
 
 const EMPTY_KEY = -1
 const AOI_HIT_PREFIX = 'AOI hit ['
+
+/** The AOI block's columns and the bracket text of each ('' when not an AOI column). */
+function aoiColumnsOf(header: readonly string[]): { start: number; end: number; texts: string[] } | null {
+  const isAoi = (column: string) => column.startsWith(AOI_HIT_PREFIX)
+  const start = header.findIndex(isAoi)
+  if (start === -1) return null
+  const end = header.findLastIndex(isAoi)
+  const texts = header.slice(start, end + 1).map(c => (isAoi(c) ? c.slice(AOI_HIT_PREFIX.length).replace(/]$/, '') : ''))
+  return { start, end, texts }
+}
 /** Separator between the media and the AOI name in an AOI hit header. */
 const AOI_MEDIA_SEPARATOR = ' - '
 const EYE_TRACKER_SENSOR = 'Eye Tracker'
@@ -372,18 +379,13 @@ export class TobiiRowParser extends RowParser {
   private readonly eyeTrackerSensorBytes: Uint8Array
   private readonly urlStartBytes: Uint8Array
   private readonly urlEndBytes: Uint8Array
-  private readonly aoiHitPrefixBytes: Uint8Array
-  private readonly aoiHitSuffixBytes: Uint8Array
-
-  static readonly TYPE = 'tobii'
 
   constructor(
     header: string[],
     private readonly config: TobiiParsingConfig,
     private readonly sink: DatasetSink,
     columnDelimiter: string,
-    encoding: 'utf-8' | 'utf-16le' | 'utf-16be' = 'utf-8',
-    headerBytes?: Uint8Array
+    encoding: 'utf-8' | 'utf-16le' | 'utf-16be' = 'utf-8'
   ) {
     super(columnDelimiter, encoding)
     this.internCategory = sink.internCategory
@@ -391,8 +393,6 @@ export class TobiiRowParser extends RowParser {
     this.eyeTrackerSensorBytes = encodeString(EYE_TRACKER_SENSOR, this.encoding)
     this.urlStartBytes = encodeString('URLStart', this.encoding)
     this.urlEndBytes = encodeString('URLEnd', this.encoding)
-    this.aoiHitPrefixBytes = encodeString(AOI_HIT_PREFIX, this.encoding)
-    this.aoiHitSuffixBytes = encodeString(']', this.encoding)
     this.validBytes = encodeString('Valid', this.encoding)
     this.cRecordingTimestamp = this.findColumnByNameOrUnit(header, 'Recording timestamp')
     this.recordingTimestampScaleToMicros = this.detectMicrosecondScale(
@@ -417,10 +417,10 @@ export class TobiiRowParser extends RowParser {
       this.cStimulus,
       header.indexOf('Participant name'),
       header.indexOf('Recording name'),
-      categoryUnmapped !== -1 ? categoryUnmapped : (this.findColumnByPrefix(header, 'Mapped eye movement type') ?? -1),
+      categoryUnmapped !== -1 ? categoryUnmapped : header.findIndex(h => h.startsWith('Mapped eye movement type')),
       this.cEvent,
       this.cEventValue,
-      indexUnmapped !== -1 ? indexUnmapped : (this.findColumnByPrefix(header, 'Mapped eye movement type index') ?? -1),
+      indexUnmapped !== -1 ? indexUnmapped : header.findIndex(h => h.startsWith('Mapped eye movement type index')),
       this.cSensor,
       this.hasLegacyMappedFixation ? legacyX : -1,
       this.hasLegacyMappedFixation ? legacyY : -1,
@@ -473,7 +473,7 @@ export class TobiiRowParser extends RowParser {
     this.setupColumns(baseColumns)
     this.eventTextDecoder = new TextDecoder(encoding)
 
-    const aoiInfo = this.constructAoiInfoFromBytes(headerBytes ?? encodeString(header.join(this.delim), this.encoding))
+    const aoiInfo = aoiColumnsOf(header)
     if (aoiInfo) {
       const count = aoiInfo.texts.length
       this.aoiResolved = new Uint8Array(count)
@@ -1117,29 +1117,6 @@ export class TobiiRowParser extends RowParser {
     }
   }
 
-  /** The AOI block's columns and the decoded bracket text of each ('' when not an AOI column). */
-  private constructAoiInfoFromBytes(headerBytes: Uint8Array): { start: number; end: number; texts: string[] } | null {
-    const normalized = stripBom(headerBytes, this.encoding)
-    const delimiterBytes = encodeString(this.delim, this.encoding)
-    const columns = splitByDelimiterBytes(normalized, delimiterBytes)
-    let startIndex = -1
-    let endIndex = -1
-    const textsByIndex = new Map<number, string>()
-    for (let i = 0; i < columns.length; i++) {
-      const column = columns[i]
-      if (!startsWithBytes(column, this.aoiHitPrefixBytes)) continue
-      if (startIndex === -1) startIndex = i
-      endIndex = i
-      let inner = column.subarray(this.aoiHitPrefixBytes.length)
-      if (endsWithBytes(inner, this.aoiHitSuffixBytes)) inner = inner.subarray(0, inner.length - this.aoiHitSuffixBytes.length)
-      textsByIndex.set(i, this.eventTextDecoder.decode(inner))
-    }
-    if (startIndex === -1) return null
-    const texts: string[] = []
-    for (let i = startIndex; i <= endIndex; i++) texts.push(textsByIndex.get(i) ?? '')
-    return { start: startIndex, end: endIndex, texts }
-  }
-
   /* ── Event extraction ───────────────────────────────────────────── */
   /**
    * Event-row handler: receives the (non-empty) Event bytes of a row. System
@@ -1170,11 +1147,6 @@ export class TobiiRowParser extends RowParser {
     hash ^= bytes.length
     hash = Math.imul(hash, 16777619)
     return hash >>> 0
-  }
-
-  private findColumnByPrefix(header: string[], prefix: string): number | null {
-    for (let i = 0; i < header.length; i++) if (header[i].startsWith(prefix)) return i
-    return null
   }
 
   /** The row's recording timestamp in microseconds, whatever unit the file labels (`[μs]` or `[ms]`). */

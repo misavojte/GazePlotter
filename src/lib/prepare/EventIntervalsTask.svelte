@@ -51,7 +51,7 @@
   /** A pair's errors, the first three in words. */
   function errorLines(preview: IntervalDraftPreview): string[] {
     const lines = preview.errors.slice(0, 3).map(error => {
-      const where = `${error.participant} on ${error.stimulus} at ${formatSecondsAt(error.timeMs / 1000)}`
+      const where = `${error.participant} on ${error.stimulus} ${formatSecondsAt(error.timeMs / 1000)}`
       return error.kind === 'double-start'
         ? `${error.startChannel} starts again before it ends, ${where}.`
         : error.kind === 'orphan-end'

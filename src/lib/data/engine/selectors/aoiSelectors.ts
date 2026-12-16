@@ -82,31 +82,6 @@ export const getAoiSelections = (engine: DataEngine): StoredSelection<string>[] 
   engine.metadata?.aois.selections ?? []
 
 /**
- * Resolve a per-plot `aoiSelectionId` to the set of LOGICAL AOI ids to KEEP
- * for `stimulusId` — the selection's members present among this stimulus's
- * post-merge AOIs (matched by displayed name).
- * Returns `null` whenever the selection applies NO narrowing — "All"/unset/
- * unknown selection, or a selection covering every AOI — meaning no
- * filtering (the plot shows every AOI).
- * AOIs NOT in the returned set collapse to no-AOI in the compute-honest
- * mechanism.
- *
- * Thin view over {@link getAois}: base-vs-narrowed IDENTITY is the
- * no-narrowing signal (getAois returns the base list by reference for every
- * no-narrowing case), so the displayed-name matching lives in one place.
- */
-export const resolveAoiSelectionVisibleIds = (
-  engine: DataEngine,
-  stimulusId: number,
-  aoiSelectionId: AoiNarrowing | undefined
-): Set<number> | null => {
-  const base = getAois(engine, stimulusId)
-  const narrowed = getAois(engine, stimulusId, aoiSelectionId)
-  if (narrowed === base) return null
-  return new Set(narrowed.map(a => a.id))
-}
-
-/**
  * The base list kept to `names` (displayed). Covering every visible AOI → the
  * base itself (byte-identical, shared). Otherwise cached under a token of the
  * KEPT logical ids: it self-invalidates when names change, and two narrowings

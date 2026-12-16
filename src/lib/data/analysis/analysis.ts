@@ -62,21 +62,17 @@ export interface Analysis {
 }
 
 /**
- * What `applyAnalysis` reads: an Analysis with any field left out (the
- * `schema` too: it is taken to be this build's), so one written by hand
- * states only what it changes. A metric needs its
- * `baseId` alone: the id defaults to the base id, the label to the id. A field
- * left out keeps what the dataset has (its metric library, its selections).
+ * What `applyAnalysis` reads of an Analysis, any field left out to keep what
+ * the dataset has. A metric needs its `baseId` alone: the id defaults to the
+ * base id, the label to the id. Selections and the No AOI treatment are made
+ * by the operations.
  */
 export interface AnalysisInput {
   gazeplotter?: string
   schema?: typeof ANALYSIS_SCHEMA
   /** Conditions read out of names, such as `stimulus: "{task}_{difficulty}"`. */
   design?: StudyDesign
-  /** Event channel renames as a list; a list per stimulus key, as 1.11 wrote them, is read for `*` only. */
-  renames?: Partial<Omit<Analysis['renames'], 'events'>> & { events?: Rename[] | Record<string, Rename[]> }
-  selections?: Partial<Analysis['selections']>
-  noAoi?: Partial<Analysis['noAoi']>
+  renames?: Partial<Analysis['renames']>
   metrics?: (Partial<MetricInstance> & { baseId: string })[]
 }
 
@@ -162,16 +158,11 @@ export const partRows = (table: PartTable): Rows =>
     return [table.partName[p], table.isItem(item) ? table.itemName[item] : '']
   })
 
-/**
- * The renames a table holds. With `was`, the same rows as they came before an
- * Analysis was applied: a row that had another name then and has its name in
- * the file again is listed too (`from` and `to` alike), since an Analysis
- * replayed onto that input would otherwise leave the older name standing.
- */
-const renamesOf = (rows: Rows = [], was?: Rows): Rename[] =>
-  rows.flatMap((row, i) => {
+/** The renames a table holds. */
+const renamesOf = (rows: Rows = []): Rename[] =>
+  rows.flatMap(row => {
     const name = shown(row)
-    return row && name !== undefined && (name !== row[0] || (was?.[i] && shown(was[i]) !== row[0])) ? [{ from: row[0], to: name }] : []
+    return row && name !== undefined && name !== row[0] ? [{ from: row[0], to: name }] : []
   })
 
 /** The names of the items a selection's rows count for, each once. */
@@ -186,11 +177,6 @@ function withAoiIntents(data: DataType, intents: readonly AoiIntent[]): DataType
   return { ...data, aois, metricInstances, noAoiTreatment }
 }
 
-/** The intent that leaves exactly `groups` as the AOI groups. */
-function groupsIntent(data: DataType, groups: StoredSelection<string>[]): AoiIntent {
-  const kept = new Set(groups.map(g => g.id))
-  return { type: 'group.put', put: groups, remove: data.aois.groups.flatMap(g => (kept.has(g.id) ? [] : [g.id])) }
-}
 
 /** A selection of names keeps one the app left behind when its AOI was renamed away: not exported. */
 const nameMembers = (selections: readonly StoredSelection<string>[] = [], known: ReadonlySet<string | undefined>): Members[] =>
@@ -221,24 +207,18 @@ function stimulusKeys(stimuli: PartTable): (string | undefined)[] {
   })
 }
 
-/**
- * The Analysis of `data`. `base` is the dataset `data` was made from by
- * applying an Analysis (a workspace that came with names of its own): given
- * it, the export also undoes what of `base` is no longer so, and replayed
- * onto `base` gives `data` again.
- */
-export function exportAnalysis(data: DataType, base?: DataType): Analysis {
+/** The Analysis of `data`. */
+export function exportAnalysis(data: DataType): Analysis {
   // Each part is renamed to the item it counts for: parts of one name are one item.
-  const renamesOfTable = (key: LibraryKey) => renamesOf(partRows(data[key]), base ? partRows(base[key]) : undefined)
+  const renamesOfTable = (key: LibraryKey) => renamesOf(partRows(data[key]))
   const aois = (): Record<string, Rename[]> => {
     // No prototype: a stimulus may be named `constructor`.
     const out: Record<string, Rename[]> = Object.create(null)
     const keys = stimulusKeys(data.stimuli)
     const rows = fileRows(data.aois, data.evidence, data.stimuli.partIds).rows
-    const was = base ? fileRows(base.aois, base.evidence, base.stimuli.partIds).rows : undefined
     keys.forEach((name, id) => {
       if (!name) return
-      const renames = renamesOf(rows[id] ?? [], was?.[id])
+      const renames = renamesOf(rows[id])
       if (renames.length === 0) return
       const seen = new Set((out[name] ??= []).map(r => r.from))
       out[name].push(...renames.filter(r => !seen.has(r.from)))
@@ -269,8 +249,8 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
 }
 
 /**
- * Replays `analysis` onto `data`: renames by name in the file, then
- * selections by item name, then the No AOI treatment and the metric library.
+ * Replays `analysis` onto `data`: renames by name in the file, then the
+ * metric library and the design.
  * A rename says which item a part counts for: items the renames give one
  * name become one, as the app's Join makes them (the item that had the name,
  * else the first in order, takes the others in), and a part renamed apart
@@ -290,12 +270,7 @@ export function exportAnalysis(data: DataType, base?: DataType): Analysis {
  *
  * A field left out leaves the dataset as it is.
  */
-export function applyAnalysis(
-  data: DataType,
-  analysis: AnalysisInput,
-  /** Selection ids plots still point at, per axis: a new selection never takes one. */
-  reserved?: Partial<Record<'participants' | 'stimuli' | 'categories' | 'aois' | 'events', number[]>>
-): { data: DataType; unmatched: string[] } {
+export function applyAnalysis(data: DataType, analysis: AnalysisInput): { data: DataType; unmatched: string[] } {
   const unmatched: string[] = []
 
   /** Renames `rows` in place and returns the `from`s that named no row. */
@@ -461,14 +436,7 @@ export function applyAnalysis(
   renameLibrary('stimuli', renames.stimuli, 'stimulus', 'stimuli')
   renameLibrary('participants', renames.participants, 'participant', 'participants')
   renameLibrary('categories', renames.categories, 'eye-movement type', 'eye-movement types')
-  // Event channels are study-wide: a list per stimulus key is read for `*` only.
-  const events = renames.events
-  const eventList = events === undefined ? [] : Array.isArray(events) ? events : Object.entries(events).flatMap(([key, list]) => {
-    if (key === '*') return list
-    unmatched.push(`event channels are named across every stimulus: the renames in ${key} are not applied; write them for *`)
-    return []
-  })
-  renameLibrary('channels', eventList, 'event channel', 'event channels')
+  renameLibrary('channels', renames.events, 'event channel', 'event channels')
 
   /**
    * The stimulus rows a key names: those shown under that name; else the one
@@ -515,55 +483,6 @@ export function applyAnalysis(
   // Renamed vendor strings move their parts through the planner, as the app's commands do.
   next = withAoiIntents(next, relabelRows(next, view.parts, aoiRows.map(rows => rows.map(row => (row ? [row[0], writtenName(row[1] ?? '')] : row)))))
 
-  const idsByName = (table: PartTable, names: string[], where: string) =>
-    names.flatMap(name => {
-      // A name as it is, else a pattern, as everywhere a name is asked for.
-      const order = Array.from(table.order)
-      const exact = order.filter(id => nameKey(table.itemName[id]) === nameKey(name))
-      const ids = exact.length > 0 ? exact : order.filter(id => matcher(name)(table.itemName[id]))
-      if (ids.length === 0) unmatched.push(`${where} ${name}`)
-      return ids
-    })
-  const selections = analysis.selections ?? {}
-  // Two selections may share a name, as the app allows: which is meant matters
-  // only to whoever asks by that name, and is theirs to report.
-  const once = (list: Members[], _axis: string) => list
-  /**
-   * The id of each selection: the one it had, by name, so that a plot showing
-   * a selection keeps showing it when another is removed; a new one takes an
-   * id past every id it had and every id a plot still points at (`reserved`),
-   * as the app's dialogs do: a removed selection's id is never handed on.
-   * Two of one name take theirs in order.
-   */
-  const selectionIds = (had: readonly { id: number; name: string }[] = [], axis: keyof NonNullable<typeof reserved>) => {
-    const left = [...had]
-    let last = Math.max(0, ...had.map(s => s.id), ...(reserved?.[axis] ?? []))
-    return (name: string) => {
-      const at = left.findIndex(s => nameKey(s.name) === nameKey(name))
-      return at < 0 ? ++last : left.splice(at, 1)[0].id
-    }
-  }
-  const entitySelections = (table: PartTable, list: Members[], axis: 'participants' | 'stimuli' | 'categories', what: string, had?: readonly { id: number; name: string }[]): StoredSelection<number>[] => {
-    const idOf = selectionIds(had, axis)
-    return once(list, axis).map(s => ({
-      id: idOf(s.name),
-      name: s.name,
-      members: idsByName(table, s.members, `selection ${s.name}: no ${what}`),
-    }))
-  }
-  /** AOIs and event channels are selected by name, across stimuli. */
-  const nameSelections = (known: ReadonlySet<string | undefined>, list: Members[], axis: 'aois' | 'events', what: string, had?: readonly { id: number; name: string }[]): StoredSelection<string>[] => {
-    const idOf = selectionIds(had, axis)
-    return once(list, axis).map(s => {
-      const names = s.members.flatMap(name => {
-        const found = known.has(name) ? [name] : [...known].filter((k): k is string => k !== undefined && matcher(name)(k))
-        if (found.length === 0) unmatched.push(`selection ${s.name}: no ${what} ${name}`)
-        return found
-      })
-      return { id: idOf(s.name), name: s.name, members: [...new Set(names)] }
-    })
-  }
-
   // Through the one constructor, so an entry gets resolved params and a
   // default projection. The words that wrote it (parseMetric) already checked it.
   const ids = new Set<string>()
@@ -584,22 +503,6 @@ export function applyAnalysis(
   return {
     data: {
       ...next,
-      participantsSelections: selections.participants
-        ? entitySelections(next.participants, selections.participants, 'participants', 'participant', data.participantsSelections)
-        : next.participantsSelections,
-      stimuliSelections: selections.stimuli
-        ? entitySelections(next.stimuli, selections.stimuli, 'stimuli', 'stimulus', data.stimuliSelections)
-        : next.stimuliSelections,
-      categoriesSelections: selections.categories
-        ? entitySelections(next.categories, selections.categories, 'categories', 'eye-movement type', data.categoriesSelections)
-        : next.categoriesSelections,
-      aois: selections.aois
-        ? withAoiIntents(next, [groupsIntent(next, nameSelections(aoiNamesOf(next.aois), selections.aois, 'aois', 'AOI', data.aois.selections))]).aois
-        : next.aois,
-      eventsSelections: selections.events
-        ? nameSelections(itemNamesOf(next.channels), selections.events, 'events', 'event channel', data.eventsSelections)
-        : next.eventsSelections,
-      noAoiTreatment: { ...data.noAoiTreatment, ...analysis.noAoi },
       metricInstances: metrics,
       ...(analysis.design || data.design ? { design: { ...data.design, ...analysis.design } } : {}),
     },

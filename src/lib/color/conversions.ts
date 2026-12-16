@@ -16,10 +16,6 @@ export function colorToRgb(color: string): { r: number; g: number; b: number } {
   return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }
 }
 
-/** Channels packed little-endian into one int, as ImageData's Uint32 view reads them: alpha high, red low. */
-export const packRgba = (c: { r: number; g: number; b: number }, a = 0): number =>
-  ((a << 24) | (c.b << 16) | (c.g << 8) | c.r) >>> 0
-
 /**
  * Converts RGB components to hex string
  */

@@ -6,9 +6,6 @@ import { splitAoiColumn, encodeString } from '$lib/data/ingest/utils/byteUtils'
  * That means it has information about the start and end of each segment.
  */
 export class CsvSegmentedFromToRowParser extends RowParser {
-  cX: number
-  cY: number
-
   private readonly pFrom = 0
   private readonly pTo = 1
   private readonly pAoi = 2
@@ -32,23 +29,14 @@ export class CsvSegmentedFromToRowParser extends RowParser {
       'Participant',
       'Stimulus',
     ])
-    this.cX = this.findOptionalColumn(header, 'x')
-    this.cY = this.findOptionalColumn(header, 'y')
     this.pipeDelimiterBytes = encodeString('|', encoding)
 
-    this.setupColumns([...required, this.cX, this.cY])
+    this.setupColumns([...required, this.findOptionalColumn(header, 'x'), this.findOptionalColumn(header, 'y')])
   }
 
   /**
-   * Parses a single row from a CSV file into a SegmentRow object.
-   * This function checks the validity of required fields in the row. It does not store
-   * any data in memory beyond the scope of this function.
-   *
-   * Note: This parser assumes all constants represent fixations, which may be subject to change.
-   *
-   * @param {string[]} row - An array representing a single row from the CSV file.
-   *                         Expected to contain values for 'from', 'to', 'aoi', 'participant', and 'stimulus'.
-   * @returns {void}
+   * Emits the row as a fixation. A row without a finite From and To, a
+   * participant and a stimulus is left out.
    */
   protected override deserializeFromBytes(): void {
     const from = this.getNumber(this.pFrom)
@@ -76,8 +64,8 @@ export class CsvSegmentedFromToRowParser extends RowParser {
       stimulusBytes,
       participantBytes,
       aoi,
-      this.getCoordinate(this.cX, this.pX),
-      this.getCoordinate(this.cY, this.pY)
+      this.getNumber(this.pX),
+      this.getNumber(this.pY)
     )
   }
 }

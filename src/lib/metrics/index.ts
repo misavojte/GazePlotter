@@ -43,7 +43,6 @@ export {
 // ─── Capability algebra (measurement nature + cross-participant aggregation) ─
 export {
   soundReductions,
-  reducesAcrossParticipants,
   distributionStatistics,
   supportedMatrixReducers,
 } from './core/measurement'
@@ -71,7 +70,6 @@ export {
   metricLeafKindsInContract,
   datasetCanFeed,
   contractReductions,
-  contractDistributionStats,
   instanceNeeds,
 } from './filters'
 export type { PlotMetricContract } from './filters'

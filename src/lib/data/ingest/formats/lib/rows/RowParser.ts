@@ -41,13 +41,6 @@ export abstract class RowParser {
   /** Non-fatal issue reporting (surfaced as a toast after the upload). */
   onWarning: ((message: string) => void) | null = null
 
-  /**
-   * Declare an AOI the file defines on a stimulus (decoded names), so it
-   * exists with zero hits when no segment hits it. Cold path: a parser calls
-   * it once per declared AOI (Tobii: per AOI hit column, at finalize).
-   */
-  onDeclareAoi: ((stimulus: string, aoi: string) => void) | null = null
-
   protected readonly delim: string
   protected readonly encoding: TextEncoding
 
@@ -315,13 +308,4 @@ export abstract class RowParser {
     const result = sign * (value + fraction / fractionScale)
     return exponent === 0 ? result : result * Math.pow(10, exponentSign * exponent)
   }
-
-  /**
-   * One coordinate of the row's point from its packed column, NaN when the
-   * column is not configured (raw index -1) or the cell is not a number.
-   */
-  protected getCoordinate(column: number, packed: number): number {
-    return column === -1 ? Number.NaN : this.getNumber(packed)
-  }
 }
-

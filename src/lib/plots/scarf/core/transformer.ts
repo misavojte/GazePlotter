@@ -922,23 +922,3 @@ export function listedLegendGroups(data: Pick<ScarfData, 'legendData' | 'listed'
     return items.length === 0 ? [] : [{ title: group.title, items }]
   })
 }
-
-/**
- * Which styles are highlighted, by style index (the order of `items`). Null
- * when none of the highlights is drawn here (an AOI outside the plot's
- * selection): nothing dims then.
- */
-export function calculateHighlightMask(
-  highlights: readonly HighlightRef[],
-  items: readonly ScarfStyleItem[]
-): Uint8Array | null {
-  if (highlights.length === 0) return null
-  const mask = new Uint8Array(items.length)
-  let any = false
-  for (let i = 0; i < items.length; i++) {
-    if (!highlights.includes(items[i].identifier)) continue
-    mask[i] = 1
-    any = true
-  }
-  return any ? mask : null
-}

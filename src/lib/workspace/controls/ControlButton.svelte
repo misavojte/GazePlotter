@@ -6,7 +6,6 @@
     type MenuItem,
     useContextMenu,
   } from '$lib/context-menu'
-  import { toMenuItem, type ControlAction } from './config'
 
   const tooltipAction = useTooltipAction()
   const contextMenuAction = useContextMenuAction()
@@ -15,14 +14,14 @@
   interface Props {
     label: string
     icon?: LucideIconComponent
-    actions: ControlAction[]
+    /** What a click does; a button with `items` opens them as its menu instead. */
+    onclick?: () => void
+    items?: MenuItem[]
     disabled?: boolean
     /** Which side tooltips and menus open on (away from the frame edge). */
     side?: 'left' | 'right' | 'top' | 'bottom'
     /** Render the label as text beside the icon instead of a tooltip. */
     showLabel?: boolean
-    /** A toggle's state: on or off (unset for a plain button). */
-    pressed?: boolean
     /** A short visible name beside the icon; the tooltip keeps `label`. */
     caption?: string
     filled?: boolean
@@ -37,11 +36,11 @@
   let {
     label,
     icon: Icon,
-    actions = [],
+    onclick,
+    items,
     disabled = false,
     side = 'right',
     showLabel = false,
-    pressed,
     caption,
     filled = false,
     text,
@@ -49,21 +48,6 @@
     menuWidth,
     menuMaxHeight,
   }: Props = $props()
-
-  const menuItems = $derived.by((): MenuItem[] => actions.map(toMenuItem))
-
-  // Opens a menu for several entries, or one entry that is itself a submenu.
-  const hasMenu = $derived(
-    actions.length > 1 ||
-      (actions.length === 1 && (actions[0].children?.length ?? 0) > 0)
-  )
-
-  function handleClick() {
-    if (disabled) return
-    if (actions.length === 1 && actions[0].run && !actions[0].children?.length) {
-      actions[0].run()
-    }
-  }
 
   const isMenuVisible = $derived(contextMenuState.current !== null)
 </script>
@@ -74,10 +58,9 @@
   class:filled
   class:with-label={showLabel || caption !== undefined}
   class:with-text={text !== undefined}
-  onclick={handleClick}
+  {onclick}
   {disabled}
   aria-label={label}
-  aria-pressed={pressed}
   use:tooltipAction={{
     content: label,
     position: side,
@@ -87,7 +70,7 @@
     disabled: isMenuVisible || showLabel || caption === label,
   }}
   use:contextMenuAction={{
-    items: hasMenu ? menuItems : undefined,
+    items,
     position: side,
     horizontalAlign: side === 'top' ? 'center' : 'start',
     verticalAlign: side === 'top' ? 'end' : undefined,
@@ -95,7 +78,7 @@
     search,
     width: menuWidth,
     maxHeight: menuMaxHeight,
-    disabled: disabled || !hasMenu,
+    disabled: disabled || !items,
   }}
 >
   {#if text !== undefined}
@@ -142,12 +125,6 @@
 
   .control:active:not(:disabled) {
     background-color: var(--c-grey);
-  }
-
-  /* A toggle that is on holds the hover tint. */
-  .control[aria-pressed='true'] {
-    background-color: var(--c-well);
-    color: var(--c-black);
   }
 
   .control:disabled {

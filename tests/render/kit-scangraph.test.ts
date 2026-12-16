@@ -1,17 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
 import type { HitProbe } from '$lib/render/kit'
-import { render } from '$lib/render/kit/render'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { drawn, inPlaceholder, isPlaceholderEntry } from './refusal'
 import type { Refusal } from '$lib/render/chrome/placeholder'
 import { BOX_STRIDE, PALETTE_STRIDE, HEAD, MARK, MARK_I_STRIDE, ROLE, RUN_STRIDE, SEMANTIC_STRIDE, SEM_ID, SEM_ROLE, headKind, type Scene } from '$lib/render/scene'
 import type { PlotPlacement } from '$lib/render/placement'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX, FADE } from '$lib/render/chrome/frame'
 import {
   CH, LINK_ID, NAME_FADE0, nodeRadius, scangraphCounts, scangraphSceneKit, type ScangraphDecision, type ScangraphState,
@@ -21,24 +15,8 @@ import type { ScangraphInput } from '$lib/plots/scanpath-similarity/core/view'
 import type { ScangraphData, ScanpathSimilarityData, ScanpathSimilaritySettings } from '$lib/plots/scanpath-similarity/types'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { highlightRef } from '$lib/data/highlightRef'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set SCANGRAPH_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.SCANGRAPH_STILLS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { pixel, stillOf, text } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 const participant = (id: number) => highlightRef('participant', id)
 
@@ -75,7 +53,7 @@ const NAMES = ['Anna Novakova', 'Bohumil Svoboda (second session)', 'Cecilie Dvo
 
 /** 28 participants in three loose groups with long names, a seeded similarity matrix. */
 const denseSim: ScanpathSimilarityData = (() => {
-  const r = rng(11)
+  const r = seeded(11)
   const n = 28
   const group = (i: number) => i % 3
   const matrix = new Float64Array(n * n)
@@ -171,53 +149,13 @@ function nodeAt(p: PlotPlacement, units: readonly (readonly [number, number])[],
 // PNG helpers
 // ---------------------------------------------------------------------------------------------
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
 /** The driver's state, written out so the test does not lean on the host's constants. */
 function state(over: Partial<ScangraphState> = {}): ScangraphState {
   return { hover: null, highlights: [], cursor: { times: [], participants: [] }, playback: { time: null, playing: false, trail: 0 }, ...over }
 }
 const PARKED = state()
 
-async function still(name: string, input: ScangraphInput, width: number, height: number, state: ScangraphState = PARKED) {
-  const scale = 2
-  const s = plotStill(scangraphSceneKit, input, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}-${width}x${height}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement }
-}
+const still = stillOf(scangraphSceneKit, PARKED)
 
 /** Lines and discs of the plot, the placeholder's apart. */
 function countKinds(scene: Scene): { lines: number; discs: number } {
@@ -410,7 +348,7 @@ describe('scangraph kit: hit', () => {
         probes.push([(ax * 2 + bx) / 3, (ay * 2 + by) / 3], [(ax + bx) / 2 + 2, (ay + by) / 2])
       }
       const fixed = probes.length
-      const r = rng(5)
+      const r = seeded(5)
       for (let k = 0; k < 400; k++) probes.push([x0 + r() * w, y0 + r() * h])
       const codes: string[] = []
       for (const [x, y] of probes) {
@@ -522,7 +460,7 @@ describe('scangraph kit: stills', () => {
   it('renders the small and the dense graph at three sizes', async () => {
     for (const [w, h] of sizes) {
       for (const [name, input] of [['small', small()], ['dense', dense()]] as const) {
-        const { img, placement } = await still(name, input, w, h)
+        const { img, placement } = await still(`${name}-${w}x${h}`, input, w, h)
         // Every node centre is the node's blue, or the grey of an isolated node.
         const units = name === 'small' ? SMALL_UNITS : DENSE_UNITS
         for (let i = 0; i < units.length; i++) {
@@ -540,7 +478,7 @@ describe('scangraph kit: stills', () => {
     const clique = largestClique()
     const input = dense({ cliqueMembers: clique })
     for (const [w, h] of sizes) {
-      const { img, placement } = await still('emphasis', input, w, h, state({ hover: { kind: 'node', node: clique[1] }, highlights: [participant(100 + clique[0])] }))
+      const { img, placement } = await still(`emphasis-${w}x${h}`, input, w, h, 2, state({ hover: { kind: 'node', node: clique[1] }, highlights: [participant(100 + clique[0])] }))
       // A clique member is amber, the hovered one too: its halo lies under it.
       for (const k of [0, 1, 2]) {
         const p = pixel(img, ...nodeAt(placement, DENSE_UNITS, clique[k]))

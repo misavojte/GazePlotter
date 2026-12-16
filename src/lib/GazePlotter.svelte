@@ -18,7 +18,7 @@
     createWorkspaceActions,
     type WorkspaceActions,
   } from '$lib/workspace/actions.svelte'
-  import type { DataLoader } from '$lib/data/ingest'
+  import type { DataLoader } from '$lib/data/ingest/types'
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
   import { resolveWorkspaceShortcut } from '$lib/workspace/keys'
   import { allowFileDrag, unclaimedDrop } from '$lib/workspace/fileDrop.svelte'

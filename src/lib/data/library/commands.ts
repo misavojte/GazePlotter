@@ -1,9 +1,7 @@
 import { nameKey, writtenName } from '$lib/data/parts/table'
 import type { Hit } from '$lib/data/aois/reach'
 import type {
-  CountBy,
   Effect,
-  EffectRow,
   EffectSelection,
   Flow,
   FlowRow,
@@ -23,37 +21,14 @@ import type { StoredSelection } from '$lib/data/types'
 import { EDGE, outlineEditVerb, outlineName, REFUSE, takenWords, type NoticeStudy } from '$lib/data/library/words'
 import { applyChange, changeOf, isTimeBound, sameTrack } from '$lib/data/aois/outlines'
 import type { Track } from '$lib/data/hits/types'
+import type { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
 
 /**
- * What every LibraryData implementation shares about a command: whether it
- * can run, the verb Undo names, the object it touches
- * before and after, the stimuli it reaches and how names follow it, and the
- * one way an Effect is measured. The fixture and the engine both call these,
- * so a refusal reads the same on both, and both measure an Effect
- * by feeding the same builder with each fixation before and after.
+ * What the AOI library works out about a command before making it: whether
+ * it can run, the verb Undo names, the object it touches before and after,
+ * the stimuli it reaches and how names follow it; and how its Effect is
+ * measured.
  */
-
-/** What the words need to know about the study as it is before the command. */
-export interface Study {
-  aois: readonly LibraryAoi[]
-  stimuli: readonly LibraryStimulus[]
-  noAoi: { name: string; color: string }
-  /** The AOI's outlines on the stimulus, as stored. */
-  outlines: (stimulus: StimulusId, aoi: string) => readonly Track[]
-  /** The imported names the AOI gathers (any stimulus). */
-  partNames: (aoi: string) => readonly string[]
-  /** The AOI's outlines on a participant's own video of the stimulus. */
-  screenOutlines: (stimulus: StimulusId, participant: number, aoi: string) => readonly Track[]
-  /** The participants with a screen of their own on the stimulus. */
-  screensOf: (stimulus: StimulusId) => readonly number[]
-  /** Whether a participant's own screen on the stimulus plays a video this study holds. */
-  hasVideo: (stimulus: StimulusId, participant: number) => boolean
-  /** Of `to`, the participants a copy of outline `part` of the AOI on `from`'s video would change: those that have the same outline already do not gain it. */
-  peopleGains: (stimulus: StimulusId, aoi: string, from: number, part: number, to: readonly number[]) => readonly number[]
-  /** The AOIs with keys copied and not checked on a participant's own video of the stimulus. */
-  unchecked: (stimulus: StimulusId, participant: number) => readonly string[]
-}
-
 export interface Plan {
   /** The verb Undo and Redo name ("Delete undone."). */
   undoLabel: string
@@ -62,11 +37,10 @@ export interface Plan {
   after: Focus
   /** The AOI whose fixations the change moves, as it is named before and after; null when none. */
   subject: { before: string | null; after: string | null }
-  /** The stimuli whose fixations can move; empty when no fixation can move. */
+  /** The stimuli whose fixations the Effect reads; empty when it accounts for none. */
   reach: readonly StimulusId[]
   /** How a name before the change is named after it (null: the AOI is gone). */
   rename: (name: string) => string | null
-  countRule: { from: CountBy; to: CountBy } | null
   /**
    * The focus object of the account (the flow table): the AOI as named
    * before (null: it is new) and after (null: it is gone), and the AOI its
@@ -115,8 +89,8 @@ export function nameOwner(
 export const AOI_WORDS: NamedWords = { one: 'AOI', many: 'AOIs' }
 
 /**
- * The AOI rows' ids, shared by every LibraryData implementation: one per AOI
- * name for as long as the library is open, never saved. A rename carries
+ * The AOI rows' ids: one per AOI name for as long as the library is open,
+ * never saved. A rename carries
  * the id to the new name (an undo of it brings the old name back to it); a
  * join keeps the id of the AOI joined into; a name given up and taken again
  * by another AOI while both exist gets a fresh id. Ids stay unique.
@@ -202,49 +176,47 @@ const focus = (screen: FocusScreen, extra: Partial<Omit<Focus, 'screen'>> = {}):
 
 const aoiFocus = (name: string, extra: Partial<Omit<Focus, 'screen'>> = {}) => focus({ kind: 'aoi', name }, { flash: name, ...extra })
 
-function stimulusName(study: Study, id: StimulusId): string {
-  return study.stimuli.find(s => s.id === id)?.name ?? `Stimulus ${id}`
-}
+const stimulusName = (stimuli: readonly LibraryStimulus[], id: StimulusId): string => stimuli.find(s => s.id === id)?.name ?? `Stimulus ${id}`
 
-/**
- * Checks a command against the study and names what it does. Everything an
- * implementation needs beyond this is to make the change and to measure it.
- */
-export function planCommand(command: PlanCommand, study: Study): Planned {
+/** Checks a command against the study as the library reads it before the change, and names what it does. */
+export function planCommand(command: PlanCommand, library: AoiLibraryData): Planned {
+  const aois = library.items()
+  const outlines = (stimulus: StimulusId, aoi: string) => library.outlines(stimulus, aoi)
+  const ownerOf = (name: string, self: string | null) => nameOwner(aois, aoi => library.partNames(aoi), name, self)
   const refuse = (reason: string): Planned => ({ ok: false, reason })
-  const ok = (plan: Plan): Planned => ({ ok: true, plan })
-  const aoiOf = (name: string) => findAoiIn(study.aois, name)
-  const noMoves = { subject: { before: null, after: null }, reach: [], rename: keep, countRule: null, flow: null }
+  // What a command leaves out: it moves no fixation and renames nothing.
+  const ok = (plan: Pick<Plan, 'undoLabel' | 'before' | 'after'> & Partial<Plan>): Planned => ({
+    ok: true,
+    plan: { subject: { before: null, after: null }, reach: [], rename: keep, flow: null, ...plan },
+  })
+  /** The account of an AOI that keeps its name, and the AOI its fixations go to. */
+  const accountOf = (name: string, dest: string | null = null) => ({ subject: { before: name, after: name }, flow: { before: name, after: name, dest } })
+  const aoiOf = (name: string) => findAoiIn(aois, name)
 
   switch (command.kind) {
     case 'create': {
       const name = writtenName(command.name)
       if (name === '') return refuse(REFUSE.noName)
-      if (nameOwner(study.aois, study.partNames, name, null)) return refuse(takenWords(name))
+      if (ownerOf(name, null)) return refuse(takenWords(name))
       return ok({
         undoLabel: 'New AOI',
         before: focus({ kind: 'list' }),
         after: aoiFocus(name, { stimulus: command.stimulus, selected: 0 }),
         subject: { before: null, after: name },
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
         flow: { before: null, after: name, dest: null },
       })
     }
     case 'addOutline': {
       const aoi = aoiOf(command.aoi)
       if (!aoi) return refuse(REFUSE.noAoi(command.aoi))
-      const index = study.outlines(command.stimulus, aoi.name).length
+      const index = outlines(command.stimulus, aoi.name).length
       return ok({
         undoLabel: 'Add outline',
         before: aoiFocus(aoi.name, { stimulus: command.stimulus }),
         after: aoiFocus(aoi.name, { stimulus: command.stimulus, selected: index }),
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'editOutline': {
@@ -253,7 +225,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       const edit = command.edit
       const removed = edit.kind === 'remove'
       // Undo seeks where the edit was made (a moved keyframe: where it was), Redo where it lands, only when the outline is bound to time before or after it (timed keys or hidden spans): a still outline's edit seeks nowhere.
-      const track = study.outlines(command.stimulus, aoi.name).at(command.part)
+      const track = outlines(command.stimulus, aoi.name).at(command.part)
       const change = track && 'timeUs' in edit ? changeOf(track, edit) : null
       const timed = change !== null && track !== undefined && (isTimeBound(track) || isTimeBound(applyChange(track, change)))
       const after = timed && 'timeUs' in edit ? edit.timeUs : null
@@ -262,52 +234,43 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: outlineEditVerb(edit),
         before: aoiFocus(aoi.name, { stimulus: command.stimulus, selected: command.part, time: before }),
         after: aoiFocus(aoi.name, { stimulus: command.stimulus, selected: removed ? null : command.part, time: after }),
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'copyOutline': {
       const aoi = aoiOf(command.aoi)
       if (!aoi) return refuse(REFUSE.noAoi(command.aoi))
       if (command.to.length === 0) return refuse(REFUSE.noStimulus)
-      if (!study.outlines(command.from, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
+      if (!outlines(command.from, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
       if (command.to.includes(command.from)) return refuse(REFUSE.ownStimulus)
       // A tick always means a change: a target that has this outline already is never one.
-      const there = command.to.length - copyGains(study.outlines, command).length
+      const there = command.to.length - copyGains(outlines, command).length
       if (there > 0) return refuse(REFUSE.alreadyThere(there))
       return ok({
         undoLabel: 'Copy',
         before: aoiFocus(aoi.name, { stimulus: command.from, selected: command.part }),
         after: aoiFocus(aoi.name, { stimulus: command.from, selected: command.part }),
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: command.to,
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'moveOutline': {
       const aoi = aoiOf(command.aoi)
       if (!aoi) return refuse(REFUSE.noAoi(command.aoi))
-      if (!study.outlines(command.stimulus, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
+      if (!outlines(command.stimulus, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
       const name = writtenName(command.to)
       if (name === '') return refuse(REFUSE.noName)
       const target = aoiOf(name)
       if (target === aoi) return refuse(REFUSE.alreadyIn(outlineName(command.part), aoi.name))
-      if (!target && nameOwner(study.aois, study.partNames, name, null)) return refuse(takenWords(name))
+      if (!target && ownerOf(name, null)) return refuse(takenWords(name))
       const to = target?.name ?? name
       return ok({
         undoLabel: 'Move',
         before: aoiFocus(aoi.name, { stimulus: command.stimulus, selected: command.part }),
-        after: aoiFocus(to, { stimulus: command.stimulus, selected: target ? study.outlines(command.stimulus, target.name).length : 0 }),
-        subject: { before: aoi.name, after: aoi.name },
+        after: aoiFocus(to, { stimulus: command.stimulus, selected: target ? outlines(command.stimulus, target.name).length : 0 }),
+        ...accountOf(aoi.name, to),
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: to },
       })
     }
     case 'rename': {
@@ -316,16 +279,13 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       const to = writtenName(command.to)
       if (to === '') return refuse(REFUSE.noName)
       if (to === aoi.name) return refuse(REFUSE.sameName(to))
-      if (nameOwner(study.aois, study.partNames, to, aoi.name)) return refuse(takenWords(to))
+      if (ownerOf(to, aoi.name)) return refuse(takenWords(to))
       return ok({
         undoLabel: 'Rename',
         before: aoiFocus(aoi.name),
         after: aoiFocus(to),
         subject: { before: aoi.name, after: to },
-        reach: [],
         rename: name => (same(name, aoi.name) ? to : name),
-        countRule: null,
-        flow: null,
       })
     }
     case 'join': {
@@ -333,7 +293,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       if (command.keep && intoName === '') return refuse(REFUSE.noName)
       const into = aoiOf(intoName)
       // Only a join that keeps its AOIs may name a new AOI to count them.
-      if (!into && (!command.keep || nameOwner(study.aois, study.partNames, intoName, null))) return refuse(command.keep ? takenWords(intoName) : REFUSE.noAoi(command.into))
+      if (!into && (!command.keep || ownerOf(intoName, null))) return refuse(command.keep ? takenWords(intoName) : REFUSE.noAoi(command.into))
       const joining: LibraryAoi[] = []
       for (const name of command.aois) {
         const aoi = aoiOf(name)
@@ -343,7 +303,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       if (joining.length === 0) return refuse(REFUSE.joinItself(into?.name ?? intoName))
       const reach = [...new Set([...joining.flatMap(a => a.stimuli), ...(into?.stimuli ?? [])])].sort((a, b) => a - b)
       // The AOI that counts `aoi`, other than those the join changes.
-      const keeperOf = (aoi: LibraryAoi) => study.aois.find(c => c !== into && !joining.includes(c) && c.keeps.some(n => same(n, aoi.name)))
+      const keeperOf = (aoi: LibraryAoi) => aois.find(c => c !== into && !joining.includes(c) && c.keeps.some(n => same(n, aoi.name)))
       if (command.keep) {
         // One level only: a part counts no others, and the AOI that counts them is counted in none.
         const category = joining.find(a => a.keeps.length > 0)
@@ -359,8 +319,6 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
           after: aoiFocus(target),
           subject: { before: into?.name ?? null, after: target },
           reach,
-          rename: keep,
-          countRule: null,
           flow: { before: into?.name ?? null, after: target, dest: null },
         })
       }
@@ -372,7 +330,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       if (category && keptOne && keeper) return refuse(keptOne === into ? REFUSE.keepsOthers(category.name) : REFUSE.isKept(keptOne.name, keeper.name))
       // An AOI that counts some of the joined ones and the target but not all would gain or lose fixations: its numbers would change.
       const joined = [into, ...joining]
-      for (const c of study.aois) {
+      for (const c of aois) {
         if (joined.includes(c)) continue
         const counted = joined.filter(a => c.keeps.some(n => same(n, a.name)))
         if (counted.length > 0 && counted.length < joined.length) return refuse(REFUSE.isKept(counted[0].name, c.name))
@@ -386,8 +344,6 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
           after: aoiFocus(into.name),
           subject: { before: into.name, after: into.name },
           reach,
-          rename: keep,
-          countRule: null,
           flow: { before: aoi.name, after: null, dest: into.name },
         })
       }
@@ -396,11 +352,8 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Join',
         before: focus({ kind: 'list' }),
         after: aoiFocus(into.name),
-        subject: { before: into.name, after: into.name },
+        ...accountOf(into.name),
         reach,
-        rename: keep,
-        countRule: null,
-        flow: { before: into.name, after: into.name, dest: null },
       })
     }
     case 'unkeep': {
@@ -413,40 +366,34 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Own AOI',
         before: aoiFocus(aoi.name),
         after: aoiFocus(aoi.name),
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: part.stimuli,
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'copyToPeople': {
       const aoi = aoiOf(command.aoi)
       if (!aoi) return refuse(REFUSE.noAoi(command.aoi))
       if (command.to.length === 0) return refuse(REFUSE.noParticipant)
-      if (!study.screenOutlines(command.stimulus, command.from, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
+      if (!library.screenOutlines(command.stimulus, command.from, aoi.name)[command.part]) return refuse(REFUSE.noOutline(outlineName(command.part)))
       if (command.to.includes(command.from)) return refuse(REFUSE.ownParticipant)
-      const screens = study.screensOf(command.stimulus)
-      if (command.to.some(p => !screens.includes(p))) return refuse(REFUSE.noScreen)
-      if (study.peopleGains(command.stimulus, aoi.name, command.from, command.part, command.to).length < command.to.length) return refuse(REFUSE.alreadyThereFor(command.to.length))
+      const screens = library.screens(command.stimulus)
+      if (command.to.some(p => !screens.some(s => s.participant === p))) return refuse(REFUSE.noScreen)
+      if (library.peopleGains(command.stimulus, aoi.name, command.from, command.part, command.to).length < command.to.length) return refuse(REFUSE.alreadyThereFor(command.to.length))
       const at = aoiFocus(aoi.name, { stimulus: command.stimulus, participant: command.from, selected: command.part })
       return ok({
         undoLabel: 'Copy',
         before: at,
         after: at,
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'looksRight': {
-      if (study.unchecked(command.stimulus, command.participant).length === 0) return refuse(REFUSE.nothingUnchecked)
+      if (library.unchecked(command.stimulus, command.participant).length === 0) return refuse(REFUSE.nothingUnchecked)
       // A look needs something to look at.
-      if (!study.hasVideo(command.stimulus, command.participant)) return refuse(REFUSE.noVideoToCheck)
+      if (!library.screens(command.stimulus).some(s => s.participant === command.participant && s.video)) return refuse(REFUSE.noVideoToCheck)
       const at = focus({ kind: 'list' }, { stimulus: command.stimulus, participant: command.participant })
-      return ok({ undoLabel: 'Looks right', before: at, after: at, ...noMoves })
+      return ok({ undoLabel: 'Looks right', before: at, after: at })
     }
     case 'recolor': {
       const aoi = aoiOf(command.aoi)
@@ -456,11 +403,10 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Colour change',
         before: aoiFocus(aoi.name),
         after: aoiFocus(aoi.name),
-        ...noMoves,
       })
     }
     case 'reorder': {
-      const current = study.aois.map(a => a.name)
+      const current = aois.map(a => a.name)
       const names = command.names
       const listed = new Set(names.map(nameKey))
       if (names.length !== current.length || current.some(n => !listed.has(nameKey(n)))) return refuse(REFUSE.orderIncomplete)
@@ -471,7 +417,6 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         before: focus({ kind: 'list' }, { flash: moved }),
         after: focus({ kind: 'list' }, { flash: moved }),
         // A fixation counts in every AOI that covers it: the order moves none.
-        ...noMoves,
       })
     }
     case 'setCountBy': {
@@ -482,31 +427,24 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Counting switch',
         before: aoiFocus(aoi.name),
         after: aoiFocus(aoi.name),
-        subject: { before: aoi.name, after: aoi.name },
+        ...accountOf(aoi.name),
         reach: aoi.stimuli,
-        rename: keep,
-        countRule: { from: aoi.countBy, to: command.countBy },
-        flow: { before: aoi.name, after: aoi.name, dest: null },
       })
     }
     case 'separate': {
       const aoi = aoiOf(command.aoi)
       if (!aoi) return refuse(REFUSE.noAoi(command.aoi))
-      const where = stimulusName(study, command.stimulus)
+      const where = stimulusName(library.stimuli(), command.stimulus)
       if (!aoi.stimuli.includes(command.stimulus)) return refuse(REFUSE.notOn(aoi.name, where))
       const name = writtenName(command.name)
       if (name === '') return refuse(REFUSE.noName)
-      if (nameOwner(study.aois, study.partNames, name, null)) return refuse(takenWords(name))
-      const target = aoiOf(name)
+      if (ownerOf(name, null)) return refuse(takenWords(name))
       return ok({
         undoLabel: 'Own AOI',
         before: aoiFocus(aoi.name, { stimulus: command.stimulus }),
-        after: aoiFocus(target?.name ?? name, { stimulus: command.stimulus }),
-        subject: { before: aoi.name, after: aoi.name },
+        after: aoiFocus(name, { stimulus: command.stimulus }),
+        ...accountOf(aoi.name, name),
         reach: [command.stimulus],
-        rename: keep,
-        countRule: null,
-        flow: { before: aoi.name, after: aoi.name, dest: target?.name ?? name },
       })
     }
     case 'movePart': {
@@ -517,7 +455,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
       if (name === '') return refuse(REFUSE.noName)
       const target = aoiOf(name)
       if (from && target === from) return refuse(REFUSE.alreadyIn(command.part, from.name))
-      if (!target && nameOwner(study.aois, study.partNames, name, from?.name ?? null)) return refuse(takenWords(name))
+      if (!target && ownerOf(name, from?.name ?? null)) return refuse(takenWords(name))
       const to = target?.name ?? name
       if (!from) {
         const noAoi = focus({ kind: 'bucket', bucket: 'no-aoi' })
@@ -526,9 +464,7 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
           before: noAoi,
           after: aoiFocus(to),
           subject: { before: null, after: to },
-          reach: study.stimuli.map(s => s.id),
-          rename: keep,
-          countRule: null,
+          reach: library.stimuli().map(s => s.id),
           flow: { before: null, after: to, dest: null },
         })
       }
@@ -536,11 +472,8 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Move',
         before: aoiFocus(from.name),
         after: aoiFocus(from.name, { flash: to }),
-        subject: { before: from.name, after: from.name },
+        ...accountOf(from.name, to),
         reach: from.stimuli,
-        rename: keep,
-        countRule: null,
-        flow: { before: from.name, after: from.name, dest: to },
       })
     }
     case 'deleteAoi': {
@@ -553,12 +486,11 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         subject: { before: aoi.name, after: null },
         reach: aoi.stimuli,
         rename: name => (same(name, aoi.name) ? null : name),
-        countRule: null,
         flow: { before: aoi.name, after: null, dest: null },
       })
     }
     case 'rename-names': {
-      const result = renameByPattern(study.aois, command.find, command.to)
+      const result = renameByPattern(aois, command.find, command.to)
       if (result.moves.length === 0) {
         return refuse(result.problem ?? (namePattern(command.find) ? REFUSE.noMatch : REFUSE.noPattern))
       }
@@ -567,27 +499,23 @@ export function planCommand(command: PlanCommand, study: Study): Planned {
         undoLabel: 'Rename or join',
         before: focus({ kind: 'list' }),
         after: focus({ kind: 'list' }),
-        subject: { before: null, after: null },
-        reach: result.joined.length > 0 ? study.stimuli.map(s => s.id) : [],
         rename: name => map.get(nameKey(name)) ?? name,
-        countRule: null,
-        flow: null,
       })
     }
     case 'selection':
       if (!command.after.ok) return refuse(command.after.reason)
-      return ok({ undoLabel: command.undoLabel, before: focus({ kind: 'list' }), after: focus({ kind: 'list' }), ...noMoves })
+      return ok({ undoLabel: command.undoLabel, before: focus({ kind: 'list' }), after: focus({ kind: 'list' }) })
     case 'renameNoAoi': {
       const name = writtenName(command.name)
       if (name === '') return refuse(REFUSE.noName)
-      if (nameOwner(study.aois, study.partNames, name, null)) return refuse(takenWords(name))
-      const renamed = name !== study.noAoi.name
-      if (!renamed && command.color.toLowerCase() === study.noAoi.color.toLowerCase()) return refuse(REFUSE.unchanged(name))
+      if (ownerOf(name, null)) return refuse(takenWords(name))
+      const noAoi = library.noAoi()
+      const renamed = name !== noAoi.name
+      if (!renamed && command.color.toLowerCase() === noAoi.color.toLowerCase()) return refuse(REFUSE.unchanged(name))
       return ok({
         undoLabel: renamed ? 'Rename' : 'Colour change',
         before: focus({ kind: 'bucket', bucket: 'no-aoi' }),
         after: focus({ kind: 'bucket', bucket: 'no-aoi' }),
-        ...noMoves,
       })
     }
   }
@@ -608,10 +536,10 @@ export function copyGains(
 }
 
 /** What the notice table reads of the study before a command (names as they are, counts of a rename by name). */
-export function noticeStudyOf(study: Pick<Study, 'aois' | 'stimuli'>): NoticeStudy {
+export function noticeStudyOf(study: { aois: readonly LibraryAoi[]; stimuli: readonly LibraryStimulus[] }): NoticeStudy {
   return {
     aoiName: name => findAoiIn(study.aois, name)?.name ?? name,
-    stimulusName: id => study.stimuli.find(s => s.id === id)?.name ?? `Stimulus ${id}`,
+    stimulusName: id => stimulusName(study.stimuli, id),
     patternCounts: (find, to) => {
       const result = renameByPattern(study.aois, find, to)
       const results = new Set(result.moves.map(m => nameKey(m.to))).size
@@ -620,20 +548,15 @@ export function noticeStudyOf(study: Pick<Study, 'aois' | 'stimuli'>): NoticeStu
   }
 }
 
-interface Tally {
-  name: string
-  kind: EffectRow['kind']
-  before: number
-  after: number
-}
+/** Whether a fixation counts in the AOI `name` (null: in none). */
+const countsFor = (hit: Hit, name: string | null): boolean => name !== null && hit !== 'skip' && hit !== 'outside' && hit.some(n => same(n, name))
 
 /**
- * Measures an Effect: an implementation feeds every fixation on the
- * reached stimuli with where it counts before and after the change, and
- * the builder lists what moved. Selections are compared by member only.
+ * Measures an Effect: fed every fixation on the reached stimuli with where
+ * it counts before and after the change, it lists what moved. Selections
+ * are compared by member only.
  */
 export class EffectBuilder {
-  private readonly rows = new Map<string, Tally>()
   private readonly selections: EffectSelection[]
   private readonly gained: number[] = []
   private readonly lost: number[] = []
@@ -670,38 +593,9 @@ export class EffectBuilder {
     })
   }
 
-  private row(name: string, kind: EffectRow['kind']): Tally {
-    const key = `${kind}\u0000${nameKey(name)}`
-    let row = this.rows.get(key)
-    if (!row) {
-      row = { name, kind, before: 0, after: 0 }
-      this.rows.set(key, row)
-    }
-    return row
-  }
-
   add(stimulus: StimulusId, key: number, before: Hit, after: Hit): void {
-    if (before === 'skip' && after === 'skip') return
-    const { subject, rename } = this.plan
-    let inBefore = false
-    let inAfter = false
-    if (before === 'outside') this.row('Outside the stimulus', 'outside').before++
-    else if (before !== 'skip') {
-      if (before.length === 0) this.row(this.noAoiName, 'no-aoi').before++
-      for (const name of before) {
-        const to = rename(name)
-        this.row(to ?? name, 'aoi').before++
-        if (subject.before !== null && same(name, subject.before)) inBefore = true
-      }
-    }
-    if (after === 'outside') this.row('Outside the stimulus', 'outside').after++
-    else if (after !== 'skip') {
-      if (after.length === 0) this.row(this.noAoiName, 'no-aoi').after++
-      for (const name of after) {
-        this.row(name, 'aoi').after++
-        if (subject.after !== null && same(name, subject.after)) inAfter = true
-      }
-    }
+    const inBefore = countsFor(before, this.plan.subject.before)
+    const inAfter = countsFor(after, this.plan.subject.after)
     if (inAfter && !inBefore) this.gained.push(key)
     if (inBefore && !inAfter) this.lost.push(key)
     this.account(stimulus, before, after)
@@ -730,9 +624,8 @@ export class EffectBuilder {
     const flow = this.plan.flow
     if (!flow) return
     const { rename } = this.plan
-    const has = (hit: Hit, name: string | null) => name !== null && hit !== 'skip' && hit !== 'outside' && hit.some(n => same(n, name))
-    const inBefore = flow.before !== null && before !== 'skip' && before !== 'outside' && before.some(n => same(n, flow.before ?? ''))
-    const inAfter = has(after, flow.after)
+    const inBefore = countsFor(before, flow.before)
+    const inAfter = countsFor(after, flow.after)
     if (inBefore && !inAfter) {
       this.goesTotal++
       if (after === 'skip') {
@@ -764,7 +657,7 @@ export class EffectBuilder {
         let rows = 0
         for (const name of before) {
           const now = rename(name) ?? name
-          if (has(after, now)) this.flowRow(this.comes, 'also', now)
+          if (countsFor(after, now)) this.flowRow(this.comes, 'also', now)
           else this.flowRow(this.comes, 'aoi', now)
           rows++
         }
@@ -787,14 +680,10 @@ export class EffectBuilder {
   }
 
   finish(): Effect {
-    const rows = [...this.rows.values()].filter(r => r.before !== r.after).map(r => ({ name: r.name, kind: r.kind, before: r.before, after: r.after }))
     return {
-      reach: this.plan.reach,
-      rows,
       selections: this.selections,
       keys: { gained: this.gained, lost: this.lost },
       perStimulus: [...this.perStimulus].filter(([, n]) => n.before !== n.after).map(([stimulus, n]) => ({ stimulus, ...n })),
-      countRule: this.plan.countRule,
       flow: this.flow(),
     }
   }

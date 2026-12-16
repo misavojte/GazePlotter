@@ -239,32 +239,6 @@ export class WorkspaceCommandBus {
     return replayed
   }
 
-  /** Reset guarded by the precondition its callers cannot express in a command. */
-  resetLayoutGuarded(
-    initialLayoutState: GridItemSnapshot[] | null,
-    componentName: string
-  ): boolean {
-    if (!initialLayoutState) {
-      this.errorService.report({
-        origin: 'workspace',
-        severity: 'recoverable',
-        userMessage: 'The initial workspace layout is unavailable.',
-        cause: new Error(
-          'Cannot reset layout: no initial layout state provided'
-        ),
-        context: {
-          component: componentName,
-        },
-      })
-      return false
-    }
-    return this.apply({
-      type: 'setLayoutState',
-      layoutState: initialLayoutState,
-      source: 'workspace',
-    })
-  }
-
   addGridItem(
     vizType: PlotType,
     source: string,

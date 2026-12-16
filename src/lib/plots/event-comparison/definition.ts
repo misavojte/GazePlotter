@@ -45,7 +45,6 @@ export const eventComparisonDefinition = defineDistributionPlot<
       message: 'No events to show on this stimulus.',
       steps: ['Pick another Stimulus or a selection in Events'],
     },
-    ariaLabel: 'Event comparison',
   }),
   // Canonical `eventGroups` order, the vectors' index order, so each merge keeps
   // its slot; narrowed by the same name resolution as the scarf overlay.

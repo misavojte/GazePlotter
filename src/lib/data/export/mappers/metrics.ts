@@ -163,18 +163,19 @@ function slotKey(ref: SlotRef): string {
 }
 
 /**
- * Wide-format column id for a per-participant cell coordinate. The column
+ * Wide-format column id for a cell coordinate. The column
  * builder and the per-row scatter both derive ids through here, so a cell
  * always lands in the column reserved for its coordinate (or nowhere → empty).
  */
 function wideColId(
   metricId: string,
-  coord: { aoi?: SlotRef; fromAoi?: SlotRef; toAoi?: SlotRef }
+  coord: Pick<ExportCell, 'aoi' | 'fromAoi' | 'toAoi' | 'participantB'>
 ): string {
   if (coord.fromAoi && coord.toAoi) {
     return `${metricId}:${slotKey(coord.fromAoi)}>${slotKey(coord.toAoi)}`
   }
   if (coord.aoi) return `${metricId}:${slotKey(coord.aoi)}`
+  if (coord.participantB !== undefined) return `${metricId}:pair:${coord.participantB}`
   return metricId
 }
 
@@ -186,16 +187,6 @@ function vectorSlotRef(slotIndex: number, slots: AoiSlotInfo, aoiNames: readonly
   return { kind: 'name', name: aoiNames[slotIndex] ?? `Slot_${slotIndex}` }
 }
 
-/**
- * One flattened output cell of a per-participant metric result: a value plus
- * whichever coordinates its shape carries (window, AOI slot, matrix pair). This
- * is the SINGLE place that knows how each of the five per-participant shapes
- * unrolls into cells — both the long and wide writers consume it, so a new
- * shape is handled once. The group-level `participant-pair-matrix` diverges
- * between the two formats (upper-triangle pairs vs. full grid) and is walked
- * separately by each; a relational cell reuses this type only for its value +
- * `participantB` label.
- */
 /** The rows of a recording for one range: the whole range, or (rows per occurrence) its nth occurrence alone. */
 interface Slice {
   rangeIndex: number
@@ -208,12 +199,17 @@ interface SliceWindow {
   occurrence?: number
 }
 
+/**
+ * One output cell of a metric result: a value plus whichever coordinates its
+ * shape carries (window, AOI slot, matrix pair, participant pair).
+ */
 interface ExportCell {
   window?: { start: number; end: number }
   aoi?: SlotRef
   fromAoi?: SlotRef
   toAoi?: SlotRef
-  participantB?: string
+  /** The other participant of a pair, by id. */
+  participantB?: number
   value: number
 }
 
@@ -227,6 +223,7 @@ function providesAnyFixation(inst: MetricInstance): boolean {
   return getMetric(inst.baseId)?.meta.providesAnyFixation ?? false
 }
 
+/** A per-participant result as cells: the single place that knows how each of those five shapes unrolls. */
 function* resultCells(
   result: MetricResult,
   inst: MetricInstance,
@@ -595,8 +592,6 @@ export async function exportMetrics(
           return false
         })
   const refMissingMap = new Map<string, boolean>()
-  const dataRows: string[][] = []
-
   const relationalInstances = selectedInstances.filter(
     inst => projectionOutputShape(inst.projection) === 'participant-pair-matrix'
   )
@@ -604,7 +599,9 @@ export async function exportMetrics(
     inst => projectionOutputShape(inst.projection) !== 'participant-pair-matrix'
   )
   let count = 0
-  const total = options.stimulusIds.length * options.participantIds.length
+  // Deduplicated defensively: one row per recording.
+  const participantIds = [...new Set(options.participantIds)]
+  const total = options.stimulusIds.length * participantIds.length
 
   /** Each instance's result for one participant over a window, a missing reference noted. */
   const participantResults = (stimulusId: number, participantId: number, spans: Float64Array, instances: MetricInstance[]) => {
@@ -647,195 +644,103 @@ export async function exportMetrics(
     })
   }
 
-  if (options.format === 'long') {
-    const cols = longFormatMetricColumns(selectedInstances, options.factors?.names, sliceColumns)
-    const { header } = cols
-    // The stimulus's own columns: its name, then its factors.
-    const stimulusCells = (stimulusId: number) => [
-      getStimulus(engine, stimulusId).name,
-      ...(options.factors?.of(stimulusId) ?? []),
-    ]
+  /** One recording's row keys in a slice, and in the wide layout its values by column id. */
+  interface RecordingRow {
+    keys: string[]
+    values: Map<string, number>
+  }
+  let header: string[]
+  const dataRows: string[][] = []
+  const isLong = options.format === 'long'
+  const cols = longFormatMetricColumns(selectedInstances, options.factors?.names, sliceColumns)
+  // Wide rows wait as values by column id: an instance gets a column for a
+  // slot past the AOIs (No_AOI, Outside_Stimulus, Any_Fixation) only where
+  // some of its results carry that slot, so the columns follow the rows.
+  const carried = new Map<string, Set<SlotRef['kind']>>()
+  const wideRows: RecordingRow[] = []
 
-    // One row builder for every shape: the fixed key columns, then only the
-    // coordinate columns this export reserves, then the metric/unit/value tail.
-    const pushRow = (
-      participantId: number,
-      participantName: string,
-      stimulus: string[],
-      label: string,
-      unit: string,
-      cell: ExportCell
-    ) => {
-      const row = [participantId.toString(), participantName, ...stimulus]
-      if (cols.needWindow) {
-        row.push(
-          cell.window ? cell.window.start.toString() : '',
-          cell.window ? cell.window.end.toString() : ''
-        )
-      }
-      if (cols.needAoi) row.push(cell.aoi ? slotText(cell.aoi) : '')
-      if (cols.needMatrix) {
-        row.push(cell.fromAoi ? slotText(cell.fromAoi) : '', cell.toAoi ? slotText(cell.toAoi) : '')
-      }
-      if (cols.needParticipantB) row.push(cell.participantB ?? '')
-      row.push(label, unit, formatNumberForCsv(cell.value, decimalSeparator))
-      dataRows.push(row)
-    }
+  // Long: a row of its own, the fixed key columns, then only the coordinate
+  // columns this export reserves, then the metric/unit/value tail.
+  const putLong = (recording: RecordingRow, inst: MetricInstance, unit: string, cell: ExportCell) => {
+    const row = [...recording.keys]
+    if (cols.needWindow) row.push(cell.window?.start.toString() ?? '', cell.window?.end.toString() ?? '')
+    if (cols.needAoi) row.push(cell.aoi ? slotText(cell.aoi) : '')
+    if (cols.needMatrix) row.push(cell.fromAoi ? slotText(cell.fromAoi) : '', cell.toAoi ? slotText(cell.toAoi) : '')
+    if (cols.needParticipantB) row.push(cell.participantB === undefined ? '' : getParticipant(engine, cell.participantB).name)
+    row.push(resolvedLabels.get(inst.id) ?? inst.label, unit, formatNumberForCsv(cell.value, decimalSeparator))
+    dataRows.push(row)
+  }
+  // Wide: a value in the recording's row. A column with no cell on this
+  // stimulus (AOI absent here) stays empty. Wide forbids windowing, so no cell carries a window.
+  const putWide = (recording: RecordingRow, inst: MetricInstance, _unit: string, cell: ExportCell) => {
+    recording.values.set(wideColId(inst.id, cell), cell.value)
+    let kinds = carried.get(inst.id)
+    if (!kinds) carried.set(inst.id, (kinds = new Set()))
+    for (const ref of [cell.aoi, cell.fromAoi, cell.toAoi]) if (ref && ref.kind !== 'name') kinds.add(ref.kind)
+  }
+  const put = isLong ? putLong : putWide
 
-    for (const stimulusId of options.stimulusIds) {
-      const stimulusName = getStimulus(engine, stimulusId).name
-      const participantIds = recorded(stimulusId, options.participantIds)
-      const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.name)
-      const perParticipantHere = computableOn(perParticipantInstances, stimulusId)
-      const relationalHere = computableOn(relationalInstances, stimulusId)
-      const slices = slicesOf(stimulusId, participantIds)
+  for (const stimulusId of options.stimulusIds) {
+    const stimulusName = getStimulus(engine, stimulusId).name
+    const recordedIds = recorded(stimulusId, participantIds)
+    const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.name)
+    const perParticipantHere = computableOn(perParticipantInstances, stimulusId)
+    const relationalHere = computableOn(relationalInstances, stimulusId)
+    const slices = slicesOf(stimulusId, recordedIds).map(slice => ({ slice, rows: new Map<number, RecordingRow>() }))
 
-      // Per-participant metrics: each result flattens to cells via resultCells.
-      for (const participantId of participantIds) {
-        count++
-        const participantName = getParticipant(engine, participantId).name
+    for (const participantId of recordedIds) {
+      count++
+      const participantName = getParticipant(engine, participantId).name
 
-        await reportProgress(onProgress, count, total, `Computing metrics for ${participantName} · ${stimulusName}`)
+      await reportProgress(onProgress, count, total, `Computing metrics for ${participantName} · ${stimulusName}`)
 
-        for (const slice of slices) {
-          const window = windowOf(stimulusId, participantId, slice)
-          if (!window) continue
-          const keys = [...stimulusCells(stimulusId), ...sliceCells(slice, window), classifiedByOf(stimulusId, participantId)]
-          const instances = computableOver(perParticipantHere, stimulusId, slice)
-          for (const { inst, result } of participantResults(stimulusId, participantId, window.spans, instances)) {
-            const label = resolvedLabels.get(inst.id) ?? inst.label
-            for (const cell of resultCells(result, inst, aoiNames)) {
-              if (keepCell(cell)) pushRow(participantId, participantName, keys, label, result.unit, cell)
-            }
-          }
+      for (const { slice, rows } of slices) {
+        const window = windowOf(stimulusId, participantId, slice)
+        if (!window) continue
+        const recording: RecordingRow = {
+          keys: [
+            participantId.toString(),
+            participantName,
+            stimulusName,
+            ...(options.factors?.of(stimulusId) ?? []),
+            ...sliceCells(slice, window),
+            classifiedByOf(stimulusId, participantId),
+          ],
+          values: new Map(),
         }
-      }
-
-      // Relational metrics are group-level: the upper triangle of the
-      // participant×participant matrix, one row per unordered pair.
-      for (const slice of slices) {
-        for (const { inst, result } of pairMatrices(stimulusId, slice, participantIds, computableOver(relationalHere, stimulusId, slice))) {
-          const label = resolvedLabels.get(inst.id) ?? inst.label
-          const size = result.size
-          const names = result.participantIds.map(id => getParticipant(engine, id).name)
-
-          for (let i = 0; i < size; i++) {
-            // The row is participant A's: its range and occurrence cells.
-            const window = windowOf(stimulusId, result.participantIds[i], slice)
-            if (!window) continue
-            const keys = [...stimulusCells(stimulusId), ...sliceCells(slice, window), classifiedByOf(stimulusId, result.participantIds[i])]
-            for (let j = i + 1; j < size; j++) {
-              pushRow(result.participantIds[i], names[i], keys, label, result.unit, {
-                participantB: names[j],
-                value: result.matrix[i * size + j],
-              })
-            }
-          }
+        rows.set(participantId, recording)
+        if (!isLong) wideRows.push(recording)
+        const instances = computableOver(perParticipantHere, stimulusId, slice)
+        for (const { inst, result } of participantResults(stimulusId, participantId, window.spans, instances)) {
+          for (const cell of resultCells(result, inst, aoiNames)) if (keepCell(cell)) put(recording, inst, result.unit, cell)
         }
       }
     }
 
-    return buildResponse(generateCsvString(header, dataRows, options.csvOptions))
+    // Relational metrics are group-level, a participant×participant matrix:
+    // long takes its upper triangle, one row per unordered pair; wide is the
+    // grid itself, participant A's row with a column per participant B,
+    // verbatim from the result, the diagonal included.
+    for (const { slice, rows } of slices) {
+      for (const { inst, result } of pairMatrices(stimulusId, slice, recordedIds, computableOver(relationalHere, stimulusId, slice))) {
+        const { size, matrix, participantIds: ids } = result
+        for (let i = 0; i < size; i++) {
+          const recording = rows.get(ids[i])
+          if (!recording) continue
+          for (let j = isLong ? i + 1 : 0; j < size; j++) {
+            put(recording, inst, result.unit, { participantB: ids[j], value: matrix[i * size + j] })
+          }
+        }
+      }
+    }
+  }
+
+  if (isLong) {
+    header = cols.header
   } else {
-    // WIDE format
-    //
-    // A relational metric IS a matrix over participants, so its wide layout
-    // is the matrix grid: the row is participant A, one column per
-    // participant B (the layout the former standalone scanpath-similarity
-    // export produced). Values are emitted verbatim from the group result,
-    // including the diagonal.
-    const pairColId = (metricId: string, participantId: number) => `${metricId}:pair:${participantId}`
-
-    // Union of displayed AOI names across the selected stimuli, in first-seen
-    // order (stable, selection-order dependent). Computed ONCE.
-    const unionAoiNames: string[] = []
-    {
-      const seen = new Set<string>()
-      for (const stimulusId of options.stimulusIds) {
-        for (const aoi of getAois(engine, stimulusId, aoiSelectionId)) {
-          if (!seen.has(aoi.name)) {
-            seen.add(aoi.name)
-            unionAoiNames.push(aoi.name)
-          }
-        }
-      }
-    }
-
-    // Column axis for relational (participant-pair) metrics: the explicit
-    // participant selection (deduplicated defensively).
-    const unionParticipantIds = Array.from(new Set(options.participantIds))
-
-    // The rows first, as values by column id: an instance gets a column for
-    // a slot past the AOIs (No_AOI, Outside_Stimulus, Any_Fixation) only
-    // where some of its results carry that slot, so the columns follow them.
-    const carried = new Map<string, Set<SlotRef['kind']>>()
-    const wideRows: { keys: string[]; values: Map<string, number> }[] = []
-
-    for (const stimulusId of options.stimulusIds) {
-      const stimulusName = getStimulus(engine, stimulusId).name
-      const participantIds = recorded(stimulusId, options.participantIds)
-      const aoiNames = getAois(engine, stimulusId, aoiSelectionId).map(a => a.name)
-      const perParticipantHere = computableOn(perParticipantInstances, stimulusId)
-      const relationalHere = computableOn(relationalInstances, stimulusId)
-      const slices = slicesOf(stimulusId, participantIds)
-
-      // Relational results are group-level: computed ONCE per slice, then
-      // read per row. `indexByPid` avoids an indexOf per cell.
-      const relationalResults = slices.map(slice =>
-        pairMatrices(stimulusId, slice, participantIds, computableOver(relationalHere, stimulusId, slice)).map(({ inst, result }) => ({
-          metricId: inst.id,
-          matrix: result.matrix,
-          size: result.size,
-          indexByPid: new Map(result.participantIds.map((pid, idx) => [pid, idx])),
-        }))
-      )
-
-      for (const participantId of participantIds) {
-        count++
-        const participantName = getParticipant(engine, participantId).name
-
-        await reportProgress(onProgress, count, total, `Computing metrics for ${participantName} · ${stimulusName}`)
-
-        slices.forEach((slice, sliceIndex) => {
-          const window = windowOf(stimulusId, participantId, slice)
-          if (!window) return
-          // Each per-participant result's cells by column id. A union column
-          // with no cell this stimulus (AOI absent here) stays empty. Wide
-          // forbids windowing, so no result carries a window.
-          const values = new Map<string, number>()
-          const instances = computableOver(perParticipantHere, stimulusId, slice)
-          for (const { inst, result } of participantResults(stimulusId, participantId, window.spans, instances)) {
-            let kinds = carried.get(inst.id)
-            if (!kinds) carried.set(inst.id, (kinds = new Set()))
-            for (const cell of resultCells(result, inst, aoiNames)) {
-              if (!keepCell(cell)) continue
-              values.set(wideColId(inst.id, cell), cell.value)
-              for (const ref of [cell.aoi, cell.fromAoi, cell.toAoi]) if (ref && ref.kind !== 'name') kinds.add(ref.kind)
-            }
-          }
-          for (const rel of relationalResults[sliceIndex]) {
-            const idxA = rel.indexByPid.get(participantId)
-            if (idxA === undefined) continue
-            for (const pid of unionParticipantIds) {
-              const idxB = rel.indexByPid.get(pid)
-              if (idxB !== undefined) values.set(pairColId(rel.metricId, pid), rel.matrix[idxA * rel.size + idxB])
-            }
-          }
-
-          wideRows.push({
-            keys: [
-              participantId.toString(),
-              participantName,
-              stimulusName,
-              ...(options.factors?.of(stimulusId) ?? []),
-              ...sliceCells(slice, window),
-              classifiedByOf(stimulusId, participantId),
-            ],
-            values,
-          })
-        })
-      }
-    }
+    // The displayed AOI names across the selected stimuli, in first-seen order
+    // (stable, selection-order dependent).
+    const unionAoiNames = [...new Set(options.stimulusIds.flatMap(id => getAois(engine, id, aoiSelectionId).map(a => a.name)))]
 
     // Column identity is by AOI displayedName: same displayedName = the same
     // functional AOI, within a stimulus (the engine's `getAois` already merges
@@ -872,8 +777,8 @@ export async function exportMetrics(
           }
         }
       } else if (shape === 'participant-pair-matrix') {
-        for (const pid of unionParticipantIds) {
-          rawColumns.push({ id: pairColId(inst.id, pid), header: `${label}_${getParticipant(engine, pid).name}` })
+        for (const pid of participantIds) {
+          rawColumns.push({ id: wideColId(inst.id, { participantB: pid }), header: `${label}_${getParticipant(engine, pid).name}` })
         }
       }
     }
@@ -881,14 +786,14 @@ export async function exportMetrics(
     // Collision-proof header dedup: every suffixed candidate is re-checked
     // against ALL names already taken (including the fixed key columns), so a
     // base that itself ends in `_2` can never yield a duplicate header.
-    const wideHeader: string[] = [...KEY_COLUMNS, ...(options.factors?.names ?? []), ...sliceColumns, CLASSIFIED_BY_COLUMN]
-    const usedHeaders = new Set<string>(wideHeader)
+    header = [...KEY_COLUMNS, ...(options.factors?.names ?? []), ...sliceColumns, CLASSIFIED_BY_COLUMN]
+    const usedHeaders = new Set<string>(header)
     for (const col of rawColumns) {
       const base = sanitizeColumnName(col.header)
       let candidate = base
       for (let n = 2; usedHeaders.has(candidate); n++) candidate = `${base}_${n}`
       usedHeaders.add(candidate)
-      wideHeader.push(candidate)
+      header.push(candidate)
     }
 
     for (const row of wideRows) {
@@ -901,108 +806,105 @@ export async function exportMetrics(
       ])
     }
 
-    return buildResponse(generateCsvString(wideHeader, dataRows, options.csvOptions))
   }
+  const dataContent = generateCsvString(header, dataRows, options.csvOptions)
 
-  function buildResponse(dataContent: string) {
-    let codebookContent: string | null = null
-    if (includeCodebook) {
-      // Metric_ID joins a table row to its instance in the operations (metric <id> = ...).
-      const codebookHeader = [
-        'Metric',
-        'Metric_ID',
-        'Base_Metric',
-        'Base_Id',
-        'Unit',
-        'Measurement_Class',
-        'Parameters',
-        'Projection',
-        'Window',
-        'Output_Shape',
-        'Empty_When',
-        'Time_Range',
-        'AOIs',
-        'Participants',
-        'Stimuli',
-        'AOI_Missing',
-        'Precision',
-        'Classification',
-      ]
+  let codebookContent: string | null = null
+  if (includeCodebook) {
+    // Metric_ID joins a table row to its instance in the operations (metric <id> = ...).
+    const codebookHeader = [
+      'Metric',
+      'Metric_ID',
+      'Base_Metric',
+      'Base_Id',
+      'Unit',
+      'Measurement_Class',
+      'Parameters',
+      'Projection',
+      'Window',
+      'Output_Shape',
+      'Empty_When',
+      'Time_Range',
+      'AOIs',
+      'Participants',
+      'Stimuli',
+      'AOI_Missing',
+      'Precision',
+      'Classification',
+    ]
 
-      const participantNames = options.participantIds
-        .map(id => getParticipant(engine, id).name)
-        .join(', ')
-      const outside = (engine.bitsOver(options.stimulusIds) & bitOf('stimulusSize')) !== 0
-      const aoisUsed =
-        (options.aoiNames ? Array.from(options.aoiNames).join('; ') : 'All') +
-        (hideNoAoi ? (outside ? ' (No_AOI and Outside_Stimulus left out)' : ' (No_AOI left out)') : '')
-      const stimuliNames = options.stimulusIds
-        .map(id => getStimulus(engine, id).name)
-        .join(', ')
+    const participantNames = options.participantIds
+      .map(id => getParticipant(engine, id).name)
+      .join(', ')
+    const outside = (engine.bitsOver(options.stimulusIds) & bitOf('stimulusSize')) !== 0
+    const aoisUsed =
+      (options.aoiNames ? Array.from(options.aoiNames).join('; ') : 'All') +
+      (hideNoAoi ? (outside ? ' (No_AOI and Outside_Stimulus left out)' : ' (No_AOI left out)') : '')
+    const stimuliNames = options.stimulusIds
+      .map(id => getStimulus(engine, id).name)
+      .join(', ')
 
-      // One cell for every metric: the ranges, then the rules they bring.
-      const timeRangeStr = [
-        (options.ranges?.length ? options.ranges : [undefined]).map(rangeNotation).join('; '),
-        ...(ranges.some(takesEvery) ? [EVERY_OCCURRENCE_RULES] : []),
-        ...(perOccurrence ? [OCCURRENCE_ROW_RULES] : []),
-      ].join(' ')
-      // Why a metric's column is empty over the range taking every occurrence (recording rows).
-      const refused = (inst: MetricInstance) =>
-        perOccurrence ? null : ranges.map(range => refusesRange(getMetric(inst.baseId)?.meta ?? {}, range)).find(Boolean) ?? null
+    // One cell for every metric: the ranges, then the rules they bring.
+    const timeRangeStr = [
+      (options.ranges?.length ? options.ranges : [undefined]).map(rangeNotation).join('; '),
+      ...(ranges.some(takesEvery) ? [EVERY_OCCURRENCE_RULES] : []),
+      ...(perOccurrence ? [OCCURRENCE_ROW_RULES] : []),
+    ].join(' ')
+    // Why a metric's column is empty over the range taking every occurrence (recording rows).
+    const refused = (inst: MetricInstance) =>
+      perOccurrence ? null : ranges.map(range => refusesRange(getMetric(inst.baseId)?.meta ?? {}, range)).find(Boolean) ?? null
 
-      const cbRows: string[][] = []
+    const cbRows: string[][] = []
 
-      for (const inst of selectedInstances) {
-        const metric = getMetric(inst.baseId)
-        const deDupLabel = resolvedLabels.get(inst.id) ?? inst.label
-        const isRefMissing = refMissingMap.get(inst.id) === true
+    for (const inst of selectedInstances) {
+      const metric = getMetric(inst.baseId)
+      const deDupLabel = resolvedLabels.get(inst.id) ?? inst.label
+      const isRefMissing = refMissingMap.get(inst.id) === true
 
-        let windowStr = ''
-        if (inst.projection.kind === 'windowed') {
-          windowStr = windowLabel(inst.projection.window, metric?.meta.windowUnit ?? 'ms')
-        }
-
-
-        cbRows.push([
-          deDupLabel,
-          inst.id,
-          metric?.meta.label ?? '',
-          inst.baseId,
-          metric?.meta.unit ?? '',
-          metric?.meta.measurementClass ?? '',
-          // instanceReadout includes the summary statistic + reduction; params
-          // alone can't distinguish median/max/min in the codebook.
-          [...instanceReadout(inst), ...autoValues(engine, inst, options.stimulusIds)].join(', '),
-          formatProjectionReadout(inst) ?? '',
-          windowStr,
-          projectionOutputShape(inst.projection),
-          [emptyWhen(inst), ...(refused(inst) ? [refused(inst)] : [])].join(' '),
-          timeRangeStr,
-          aoisUsed,
-          participantNames,
-          stimuliNames,
-          isRefMissing.toString(),
-          // The rule of the CSV writer: what float32 storage holds.
-          '7 significant digits',
-          // The methods paragraph of the eye movements the metrics read, as the Classification page gives it, and what is not known of the gaze positions.
-          [sources?.methods, positionsText(engine, options.stimulusIds)].filter(Boolean).join(' '),
-        ])
+      let windowStr = ''
+      if (inst.projection.kind === 'windowed') {
+        windowStr = windowLabel(inst.projection.window, metric?.meta.windowUnit ?? 'ms')
       }
 
-      codebookContent = generateCsvString(codebookHeader, cbRows, options.csvOptions)
+      cbRows.push([
+        deDupLabel,
+        inst.id,
+        metric?.meta.label ?? '',
+        inst.baseId,
+        metric?.meta.unit ?? '',
+        metric?.meta.measurementClass ?? '',
+        // instanceReadout includes the summary statistic + reduction; params
+        // alone can't distinguish median/max/min in the codebook.
+        [...instanceReadout(inst), ...autoValues(engine, inst, options.stimulusIds)].join(', '),
+        formatProjectionReadout(inst) ?? '',
+        windowStr,
+        projectionOutputShape(inst.projection),
+        [emptyWhen(inst), ...(refused(inst) ? [refused(inst)] : [])].join(' '),
+        timeRangeStr,
+        aoisUsed,
+        participantNames,
+        stimuliNames,
+        isRefMissing.toString(),
+        // The rule of the CSV writer: what float32 storage holds.
+        '7 significant digits',
+        // The methods paragraph of the eye movements the metrics read, as the Classification page gives it, and what is not known of the gaze positions.
+        [sources?.methods, positionsText(engine, options.stimulusIds)].filter(Boolean).join(' '),
+      ])
     }
 
-    return {
-      dataContent,
-      codebookContent,
-      rows: dataRows.length,
-      metricCount: selectedInstances.length,
-      stimulusCount: options.stimulusIds.length,
-      refMissing: [...refMissingMap.keys()],
-      leftOut: [...leftOut.values()],
-      noFixation: [...noFixation.values()],
-      notComputed: [...notComputed.values()],
-    }
+    codebookContent = generateCsvString(codebookHeader, cbRows, options.csvOptions)
+  }
+
+  return {
+    dataContent,
+    codebookContent,
+    rows: dataRows.length,
+    metricCount: selectedInstances.length,
+    stimulusCount: options.stimulusIds.length,
+    refMissing: [...refMissingMap.keys()],
+    leftOut: [...leftOut.values()],
+    noFixation: [...noFixation.values()],
+    notComputed: [...notComputed.values()],
   }
 }
 

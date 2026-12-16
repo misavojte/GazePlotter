@@ -118,8 +118,7 @@ const contextMenuAction = (
     ownsMenu = true
     const computedZIndex = computeZIndex(state.anchor)
 
-    const hasContent = Boolean(options.content)
-    const baseSize = getMenuSize(options.items, hasContent, options)
+    const baseSize = getMenuSize(options.items, options)
     const menuSize =
       options.width !== undefined
         ? { ...baseSize, width: options.width }
@@ -135,7 +134,6 @@ const contextMenuAction = (
 
     menu.update({
       items: options.items,
-      content: options.content,
       x: left,
       y: rises ? bottom : top,
       rises,

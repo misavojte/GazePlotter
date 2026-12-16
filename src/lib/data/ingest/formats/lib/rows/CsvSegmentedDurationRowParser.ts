@@ -33,12 +33,6 @@ import {
  * // SMI Base,Anna,298.2,120,0,Map
  */
 export class CsvSegmentedDurationRowParser extends RowParser {
-  /** Optional spatial X coordinate column index */
-  cX: number
-
-  /** Optional spatial Y coordinate column index */
-  cY: number
-
   // Packed string columns
   private readonly pTimestamp = 0
   private readonly pDuration = 1
@@ -95,15 +89,13 @@ export class CsvSegmentedDurationRowParser extends RowParser {
       'stimulus',
       'eyemovementtype',
     ])
-    this.cX = this.findOptionalColumn(trimmedHeader, 'x')
-    this.cY = this.findOptionalColumn(trimmedHeader, 'y')
     this.pipeDelimiterBytes = encodeString('|', encoding)
     this.fixationDecoder = new TextDecoder(encoding)
     this.fixationByteLength = encodeString('fixation', encoding).length
     this.fixationNameBytes = encodeString('Fixation', encoding)
     this.saccadeNameBytes = encodeString('Saccade', encoding)
 
-    this.setupColumns([...required, this.cX, this.cY])
+    this.setupColumns([...required, this.findOptionalColumn(trimmedHeader, 'x'), this.findOptionalColumn(trimmedHeader, 'y')])
   }
 
   /**
@@ -186,8 +178,8 @@ export class CsvSegmentedDurationRowParser extends RowParser {
       stimulusBytes,
       participantBytes,
       aoi,
-      this.getCoordinate(this.cX, this.pX),
-      this.getCoordinate(this.cY, this.pY)
+      this.getNumber(this.pX),
+      this.getNumber(this.pY)
     )
   }
 

@@ -1,8 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
-import { migrateColorList, resolveScale, sampleRamp } from '$lib/color/scale'
 import {
   evolvingMetricsSceneKit as kit, type EvolvingMetricsDecision, type EvolvingMetricsState,
 } from '$lib/plots/evolving-metrics/core/sceneKit'
@@ -19,41 +15,18 @@ import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import type { Refusal } from '$lib/render/chrome/placeholder'
 import { drawn, refusalOf } from './refusal'
-import type { PlotPlacement } from '$lib/render/placement'
 import {
-  BOX_STRIDE, FIELD_BANDS, FIELD_FLAGS, FIELD_GRID, FIELD_KIND, FIELD_SPANS, FIELD_STRIDE, GRID_COLS, GRID_ROWS, HEAD, MARK,
-  MARK_F_STRIDE, MARK_I_STRIDE, P0, RAMP_FLAGS, RAMP_STEPPED, RAMP_STRIDE, ROLE, SEM_ROLE, SEMANTIC_STRIDE, SPANS_ROW_COUNT,
-  SPANS_VALUES, headKind, type Scene,
+  FIELD_BANDS, FIELD_FLAGS, FIELD_GRID, FIELD_KIND, FIELD_SPANS, FIELD_STRIDE, GRID_COLS, GRID_ROWS, MARK, MARK_F_STRIDE, P0,
+  RAMP_FLAGS, RAMP_STEPPED, RAMP_STRIDE, ROLE, SEM_ROLE, SEMANTIC_STRIDE, SPANS_ROW_COUNT, SPANS_VALUES, type Scene,
 } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX, FADE } from '$lib/render/chrome/frame'
 import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
 import { NO_CURSOR } from '$lib/render/chrome/hover'
-import { parseCssColor } from '$lib/render/chrome/tokens'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
+import { migrateColorList, resolveScale, sampleRamp } from '$lib/color/scale'
+import { boxOf, cssBytes, font, marksOf, pixel, required, stillOf, text, WHITE } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set EVOLVING_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.EVOLVING_STILLS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-function required<T>(value: T | null | undefined, what: string): T {
-  if (value === null || value === undefined) throw new Error(`${what} is missing`)
-  return value
-}
 const hitOf = required(kit.hit, 'the kit hit')
 const overlayOf = required(kit.overlay, 'the kit overlay')
 
@@ -89,7 +62,7 @@ function small(over: Partial<EvolvingMetricsResult> = {}): EvolvingMetricsResult
  * on random fixations. Built through the transformer's own span rules.
  */
 function dense(seed: number, rows = 28): EvolvingMetricsResult {
-  const r = rng(seed)
+  const r = seeded(seed)
   const participants: EvolvingMetricsParticipant[] = []
   const span = 60000
   let lo = Infinity
@@ -195,64 +168,7 @@ function decideAt(i: EvolvingMetricsInput, w: number, h: number): EvolvingMetric
   return drawn(decideAny(i, w, h))
 }
 
-function marksOf(scene: Scene, kind: number): number[] {
-  const out: number[] = []
-  for (let m = 0; m < scene.markCount; m++) if (headKind(scene.markI[m * MARK_I_STRIDE + HEAD]) === kind) out.push(m)
-  return out
-}
-
-function boxOf(p: PlotPlacement, b: number) {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
-function cssBytes(css: string): number[] {
-  const out = new Float32Array(4)
-  parseCssColor(css, out, 0)
-  return Array.from(out, v => Math.round(v * 255))
-}
-
-async function still(name: string, i: EvolvingMetricsInput, width: number, height: number, scale = 2, state: EvolvingMetricsState = NO_STATE) {
-  const s = plotStill(kit, i, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  if (s.overlay) expect(validateScene(s.overlay)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement, scene: s.scene }
-}
+const still = stillOf(kit, NO_STATE)
 
 // ---------------------------------------------------------------------------------------------
 

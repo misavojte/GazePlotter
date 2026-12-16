@@ -36,7 +36,6 @@ export const tobiiFormat = defineRowFormat({
       tobiiConfig(ctx.answer),
       ctx.sink,
       ctx.settings.columnDelimiter,
-      ctx.settings.encoding,
-      ctx.headerBytes
+      ctx.settings.encoding
     ),
 })

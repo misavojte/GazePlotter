@@ -55,7 +55,6 @@
     compact
     width={40}
     ariaLabel="Colour, {colorName(preview ?? color)}. Change"
-    placement="bottom"
     palette={swatches.map(s => s.color)}
     oninput={event => input(event.detail)}
     onescape={discard}

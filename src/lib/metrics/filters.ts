@@ -57,11 +57,6 @@ export function contractReductions(c: PlotMetricContract, meta: MetricMeta): Gro
   return c.crossParticipant === 'reduce' ? soundReductions(meta.measurementClass) : []
 }
 
-/** Likewise, the metric's set when the plot draws a distribution, else `[]`. */
-export function contractDistributionStats(c: PlotMetricContract, meta: MetricMeta): DistributionStat[] {
-  return c.crossParticipant === 'distribution' ? distributionStatistics(meta.measurementClass) : []
-}
-
 function contractLeafKinds(c: PlotMetricContract): LeafKind[] {
   const shapes: readonly OutputShape[] = Array.isArray(c.outputShape) ? c.outputShape : [c.outputShape]
   return (Object.keys(PROJECTION_LEAVES) as LeafKind[]).filter(k =>

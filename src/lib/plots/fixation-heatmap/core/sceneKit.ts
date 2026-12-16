@@ -33,6 +33,7 @@ import { buildHeatmapTooltipContent } from './tooltip'
 import type { FixationHeatmapInput } from './view'
 import { FIXATION_HEATMAP_COLORS as C, FIXATION_HEATMAP_LAYOUT as L } from '../const'
 import type { FixationHeatmapAccumulate, FixationHeatmapData, FixationHeatmapNormalization } from '../types'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 /**
  * The desk: the plot's width less its sides, from the top pad to the colour bar's title. The dots
@@ -100,8 +101,6 @@ interface Prepared {
   normalization: FixationHeatmapNormalization
 }
 
-const prepared = new WeakMap<FixationHeatmapInput, Prepared>()
-
 /** Gaze rect framed by the plot: the media, or the fixation extent with its kernel margin. */
 function worldOf(d: FixationHeatmapData): Rect {
   if (d.clip) return d.clip
@@ -127,9 +126,7 @@ function reachOf(d: FixationHeatmapData): Rect {
   return { x: x0 - r, y: y0 - r, width: x1 - x0 + 2 * r, height: y1 - y0 + 2 * r }
 }
 
-function prepare(input: FixationHeatmapInput): Prepared {
-  const known = prepared.get(input)
-  if (known) return known
+const prepare = memoByRef((input: FixationHeatmapInput): Prepared => {
   const s = input.settings
   const data = input.data
 
@@ -193,9 +190,8 @@ function prepare(input: FixationHeatmapInput): Prepared {
     accumulate: s.accumulate ?? 'duration',
     normalization: s.normalization ?? 'share',
   }
-  prepared.set(input, result)
   return result
-}
+})
 
 /** The ramp's colour at t, as the engine evaluates it (scene.ts, RAMPS). */
 function rampAt(stops: Float32Array, stepped: boolean, t: number, out: Float32Array): void {
@@ -215,16 +211,7 @@ function rampAt(stops: Float32Array, stepped: boolean, t: number, out: Float32Ar
 // Maps: the parked one's field, and playback frames with theirs
 // ---------------------------------------------------------------------------------------------
 
-const parkedFields = new WeakMap<FixationHeatmapData, Float32Array>()
-
-function parkedField(d: FixationHeatmapData): Float32Array {
-  let field = parkedFields.get(d)
-  if (!field) {
-    field = foldedField(d.values, d.reach, d.grid.cols, d.grid.rows)
-    parkedFields.set(d, field)
-  }
-  return field
-}
+const parkedField = memoByRef((d: FixationHeatmapData) => foldedField(d.values, d.reach, d.grid.cols, d.grid.rows))
 
 interface Shown {
   data: FixationHeatmapData
@@ -237,7 +224,7 @@ interface FrameCache {
   last: { start: number; end: number; accumulate: FixationHeatmapAccumulate; normalization: FixationHeatmapNormalization; shown: Shown } | null
 }
 
-const frameCaches = new WeakMap<FixationHeatmapData, FrameCache>()
+const frameCacheOf = memoByRef((_data: FixationHeatmapData): FrameCache => ({ scratch: createFrameScratch(), last: null }))
 
 /**
  * The map shown at a moment: the playhead `time` with everything up to `trail` ms before it
@@ -251,11 +238,7 @@ function shownAt(input: FixationHeatmapInput, p: Prepared, time: number | null, 
   if (time === null || input.playbackOff !== null) return { data: parked, field: parkedField(parked), window: null }
   const end = input.span.end > 0 ? Math.min(time, input.span.end) : time
   const window = { start: Math.max(input.span.start, time - trail), end }
-  let cache = frameCaches.get(parked)
-  if (!cache) {
-    cache = { scratch: createFrameScratch(), last: null }
-    frameCaches.set(parked, cache)
-  }
+  const cache = frameCacheOf(parked)
   const last = cache.last
   if (last && last.start === window.start && last.end === window.end && last.accumulate === p.accumulate && last.normalization === p.normalization) {
     return last.shown
@@ -278,20 +261,16 @@ interface CellIndex {
   info: { rows: TooltipRow[]; ids: number[] } | null
 }
 
-const cellIndexes = new WeakMap<FixationHeatmapData, CellIndex>()
+const cellIndexOf = memoByRef((d: FixationHeatmapData): CellIndex => ({
+  index: bucketFixations(d.xs, d.ys, d.xs.length, d.grid, d.radius),
+  out: new Uint32Array(d.xs.length),
+  sums: new Float64Array(d.participants.length),
+  cell: -1,
+  info: null,
+}))
 
 function cellInfo(d: FixationHeatmapData, cell: number, accumulate: FixationHeatmapAccumulate, normalization: FixationHeatmapNormalization): { rows: TooltipRow[]; ids: number[] } {
-  let buckets = cellIndexes.get(d)
-  if (!buckets) {
-    buckets = {
-      index: bucketFixations(d.xs, d.ys, d.xs.length, d.grid, d.radius),
-      out: new Uint32Array(d.xs.length),
-      sums: new Float64Array(d.participants.length),
-      cell: -1,
-      info: null,
-    }
-    cellIndexes.set(d, buckets)
-  }
+  const buckets = cellIndexOf(d)
   if (buckets.cell === cell && buckets.info) return buckets.info
   const { x: cx, y: cy } = cellCentreOf(d.grid, cell)
   const n = fixationsWithin(buckets.index, d.xs, d.ys, cx, cy, d.radius, buckets.out)

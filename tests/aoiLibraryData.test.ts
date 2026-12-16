@@ -196,7 +196,7 @@ describe('reading', () => {
     expect(library.parts('A')).toMatchObject([{ name: 'a-file', stimuli: 1, fixations: 2 }])
     const outcome = library.preview({ kind: 'deleteAoi', aoi: 'A' })
     if (!outcome.ok) throw new Error('refused')
-    expect(outcome.effect.rows).toContainEqual({ name: 'A', kind: 'aoi', before: 2, after: 0 })
+    expect(outcome.effect.flow?.goes).toEqual({ total: 2, rows: [{ kind: 'no-aoi', name: 'No AOI', fixations: 2 }], overlap: false })
   })
 })
 
@@ -286,9 +286,9 @@ describe('preview equals the result', () => {
     const done = library.apply(command)
     expect(preview).toEqual(done)
     if (!done.ok) throw new Error('refused')
-    expect(done.effect.rows).toContainEqual({ name: 'B', kind: 'aoi', before: 0, after: 1 })
+    expect(done.effect.perStimulus).toEqual([{ stimulus: 0, before: 0, after: 1 }])
     expect(done.effect.keys.gained).toHaveLength(1)
-    expect(done.effect.countRule).toEqual({ from: 'given', to: 'outline' })
+    expect(library.items().find(a => a.name === 'B')?.countBy).toBe('outline')
     expect(library.numbers(0).aois.get('B')?.fixations).toBe(1)
   })
 
@@ -296,12 +296,7 @@ describe('preview equals the result', () => {
     const { library } = setup()
     const outcome = library.preview({ kind: 'deleteAoi', aoi: 'A' })
     if (!outcome.ok) throw new Error('refused')
-    expect(outcome.effect.rows).toEqual(
-      expect.arrayContaining([
-        { name: 'A', kind: 'aoi', before: 1, after: 0 },
-        { name: 'No AOI', kind: 'no-aoi', before: 1, after: 2 },
-      ])
-    )
+    expect(outcome.effect.flow?.goes).toEqual({ total: 1, rows: [{ kind: 'no-aoi', name: 'No AOI', fixations: 1 }], overlap: false })
     expect(outcome.focus.screen).toEqual({ kind: 'list' })
   })
 })
@@ -311,7 +306,7 @@ describe('doing', () => {
     const { library } = setup()
     const before = library.version
     const color = library.newColor()
-    expect(run(library, { kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(40, 40, 20, 20)), color: null })).toBe('shown: New AOI')
+    expect(run(library, { kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(40, 40, 20, 20)) })).toBe('shown: New AOI')
     expect(library.version).toBeGreaterThan(before)
     expect(library.items().map(a => [a.name, a.color, a.countBy])).toEqual([
       ['A', '#ff0000', 'given'],
@@ -326,7 +321,7 @@ describe('doing', () => {
     expect(redone === null ? null : library.focusOf(redone)?.screen).toEqual({ kind: 'aoi', name: 'Logo' })
     expect(library.items().map(a => a.name)).toEqual(['A', 'B', 'Logo'])
     // A taken name is refused: the outline goes to that AOI by Add outline.
-    expect(run(library, { kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(0, 0, 5, 5)), color: null })).toBe('refused: Logo is taken.')
+    expect(run(library, { kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(0, 0, 5, 5)) })).toBe('refused: Logo is taken.')
     expect(library.outlines(0, 'Logo')).toHaveLength(1)
   })
 
@@ -366,7 +361,7 @@ describe('doing', () => {
     data.media = mediaTable([{ stimulus: 0, width: 100, height: 100 }, { stimulus: 1, width: 100, height: 100 }])
     // The second stimulus declares no AOI: nothing to add.
     const { library } = setup(data)
-    library.apply({ kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(0, 0, 20, 20)), color: null })
+    library.apply({ kind: 'create', name: 'Logo', stimulus: 0, part: stillTrack(box(0, 0, 20, 20)) })
     const moving = trackOf([key(0, box(0, 0, 10, 10)), key(1_000_000, box(50, 0, 10, 10))], [2_000_000, 3_000_000])
     library.apply(add('Logo', moving))
     expect(run(library, { kind: 'copyOutline', aoi: 'Logo', from: 0, part: 1, to: [1] })).toBe('Outline 2 copied to 1 stimulus.')
@@ -390,18 +385,18 @@ describe('doing', () => {
   it('moves one outline as it is, keyframes and hidden times too, to a new AOI or after the outlines of another; one undo step each', () => {
     const { library } = setup()
     const still = stillTrack(box(0, 0, 20, 20))
-    library.apply({ kind: 'create', name: 'Logo', stimulus: 0, part: still, color: null })
+    library.apply({ kind: 'create', name: 'Logo', stimulus: 0, part: still })
     const moving = trackOf([key(0, box(0, 0, 10, 10)), key(1_000_000, box(50, 0, 10, 10))], [2_000_000, 3_000_000])
     library.apply(add('Logo', moving))
-    expect(run(library, { kind: 'moveOutline', aoi: 'Logo', stimulus: 0, part: 1, to: 'Sign', color: null })).toBe('shown: Move')
+    expect(run(library, { kind: 'moveOutline', aoi: 'Logo', stimulus: 0, part: 1, to: 'Sign' })).toBe('shown: Move')
     expect(library.outlines(0, 'Logo').map(plain)).toEqual([plain(still)])
     expect(library.outlines(0, 'Sign').map(plain)).toEqual([plain(moving)])
     expect(library.items().find(a => a.name === 'Sign')?.countBy).toBe('outline')
     // Into an AOI that has outlines there: after them.
-    expect(run(library, { kind: 'moveOutline', aoi: 'Logo', stimulus: 0, part: 0, to: 'Sign', color: null })).toBe('shown: Move')
+    expect(run(library, { kind: 'moveOutline', aoi: 'Logo', stimulus: 0, part: 0, to: 'Sign' })).toBe('shown: Move')
     expect(library.outlines(0, 'Sign').map(plain)).toEqual([plain(moving), plain(still)])
     expect(library.outlines(0, 'Logo')).toEqual([])
-    expect(run(library, { kind: 'moveOutline', aoi: 'Sign', stimulus: 0, part: 0, to: 'sign', color: null })).toBe('refused: Outline 1 is in Sign already.')
+    expect(run(library, { kind: 'moveOutline', aoi: 'Sign', stimulus: 0, part: 0, to: 'sign' })).toBe('refused: Outline 1 is in Sign already.')
     library.history.undo()
     expect(library.outlines(0, 'Logo').map(plain)).toEqual([plain(still)])
     library.history.undo()
@@ -421,11 +416,11 @@ describe('doing', () => {
   it('moves an imported name into an AOI of its own, previewed first, as one undo step', () => {
     const { library } = setup(gathered())
     const color = library.newColor()
-    const preview = library.preview({ kind: 'movePart', part: 'logo', from: 'A', to: 'logo', color: null })
+    const preview = library.preview({ kind: 'movePart', part: 'logo', from: 'A', to: 'logo' })
     if (!preview.ok) throw new Error('refused')
     expect(preview.effect.keys.lost).toEqual([1])
     expect(library.numbers(0).aois.get('A')?.fixations).toBe(2)
-    expect(run(library, { kind: 'movePart', part: 'logo', from: 'A', to: 'logo', color: null })).toBe('Moved logo to logo.')
+    expect(run(library, { kind: 'movePart', part: 'logo', from: 'A', to: 'logo' })).toBe('Moved logo to logo.')
     // The new AOI sits right after the one it left.
     expect(library.items().map(a => [a.name, a.countBy])).toEqual([
       ['A', 'given'],
@@ -446,7 +441,7 @@ describe('doing', () => {
     library.apply({ kind: 'deleteAoi', aoi: 'A' })
     expect(library.parts(null)).toEqual([{ name: 'a-file', file: true, drawn: false, stimuli: 1, fixations: 1, outlines: 0 }])
     expect(library.numbers(null).noAoi.fixations).toBe(2)
-    expect(run(library, { kind: 'movePart', part: 'a-file', from: null, to: 'A', color: null })).toBe('Moved a-file to A.')
+    expect(run(library, { kind: 'movePart', part: 'a-file', from: null, to: 'A' })).toBe('Moved a-file to A.')
     expect(library.numbers(null).aois.get('A')?.fixations).toBe(1)
     expect(library.numbers(null).noAoi.fixations).toBe(1)
     expect(library.parts(null)).toEqual([])
@@ -454,10 +449,10 @@ describe('doing', () => {
 
   it('moves an imported name into another AOI; one already there is refused and records nothing', () => {
     const { library } = setup(gathered())
-    expect(run(library, { kind: 'movePart', part: 'logo', from: 'A', to: 'B', color: null })).toBe('Moved logo to B.')
+    expect(run(library, { kind: 'movePart', part: 'logo', from: 'A', to: 'B' })).toBe('Moved logo to B.')
     expect(library.numbers(0).aois.get('B')?.fixations).toBe(1)
     library.history.undo()
-    expect(run(library, { kind: 'movePart', part: 'a-file', from: 'A', to: 'A', color: null })).toBe('refused: a-file is in A already.')
+    expect(run(library, { kind: 'movePart', part: 'a-file', from: 'A', to: 'A' })).toBe('refused: a-file is in A already.')
     expect(library.history.redoHead() !== null).toBe(true)
   })
 
@@ -473,8 +468,8 @@ describe('doing', () => {
     expect(library.numbers(0).aois.get('B')?.fixations).toBe(1)
     library.history.undo()
     library.history.undo()
-    expect(run(library, { kind: 'separate', aoi: 'Head', stimulus: 0, name: 'Face', color: '#123456' })).toBe('Face created on Scene.')
-    expect(library.items().find(a => a.name === 'Face')?.color).toBe('#123456')
+    expect(run(library, { kind: 'separate', aoi: 'Head', stimulus: 0, name: 'Face' })).toBe('Face created on Scene.')
+    expect(library.items().find(a => a.name === 'Face')?.color).toBe(DEFAULT_AOI_COLORS[0])
     expect(library.fileNames('Face')).toEqual(new Map([[0, ['a-file']]]))
   })
 
@@ -541,7 +536,7 @@ describe('doing', () => {
   it('refuses every AOI change on a file that requires a newer GazePlotter', () => {
     const { library } = setup({ ...dataset(), flags: { features: ['x'], requires: ['x'] } })
     expect(run(library, { kind: 'recolor', aoi: 'A', color: '#000000' })).toBe(`refused: ${AOIS_READ_ONLY}`)
-    expect(run(library, { kind: 'movePart', part: 'a-file', from: 'A', to: 'a-file', color: null })).toBe(`refused: ${AOIS_READ_ONLY}`)
+    expect(run(library, { kind: 'movePart', part: 'a-file', from: 'A', to: 'a-file' })).toBe(`refused: ${AOIS_READ_ONLY}`)
     expect(library.items()[0].color).toBe('#ff0000')
   })
 })

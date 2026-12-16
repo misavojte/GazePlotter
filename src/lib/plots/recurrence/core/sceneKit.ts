@@ -27,6 +27,7 @@ import type { RecurrenceData, RecurrenceHighlight } from '../types'
 import { fixationAt, fixationMidpoint } from './collector'
 import { buildRecurrenceTooltipContent } from './tooltip'
 import type { RecurrenceInput } from './view'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 const L = RECURRENCE_LAYOUT
 
@@ -98,7 +99,6 @@ interface Prepared {
   maskedHit: RecurrenceHit
 }
 
-const prepared = new WeakMap<RecurrenceInput, Prepared>()
 const scratch = new Float32Array(4)
 
 function highlightColor(highlight: RecurrenceHighlight): string {
@@ -121,9 +121,7 @@ function writeStops(stops: Float32Array, c: number, rgba: Float32Array): void {
   stops[at + 3] = rgba[3] * FAINT_SHARE
 }
 
-function prepare(input: RecurrenceInput): Prepared | null {
-  const known = prepared.get(input)
-  if (known) return known
+const prepare = memoByRef((input: RecurrenceInput): Prepared | null => {
   const data = input.data
   if (data === null || data.fixationCount < 2) return null
   const n = data.fixationCount
@@ -197,9 +195,8 @@ function prepare(input: RecurrenceInput): Prepared | null {
   const iAxis: AxisSpec = { ...j, side: 'left', scale: SCALE_I, title: 'Fixation i' }
   const maskedHit: RecurrenceHit = Object.freeze({ target: MASKED_PAIR, rows: [], x: 0, y: 0, cursor: Object.freeze({ participants: [input.participant] }) })
   const result: Prepared = { data, n, values, stops, colorCount, recurrent, masked, maskDiagonal, maskLower, j, i: iAxis, ticksPerUnit, maskedHit }
-  prepared.set(input, result)
   return result
-}
+})
 
 /** The placeholder that replaces the plot, or null when it draws. */
 function placeholderOf(input: RecurrenceInput): PlotPlaceholderContent | null {

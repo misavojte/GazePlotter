@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** The width of the names rows carry themselves, unless told another. */
-  export const NAMES = 132
-</script>
-
 <script lang="ts" generics="R extends { id: number; name: string; colour?: string | null }">
   import type { Snippet } from 'svelte'
   import { useTooltipAction } from '$lib/tooltip'
@@ -14,9 +9,8 @@
    * row sits where its list row is and moves as the list scrolls (a wheel
    * here scrolls the list); Find narrows both sides alike. A head above the
    * rows reaches down to where the list's rows show; under the rows an
-   * optional strip (the stimuli's pictures) and the foot (an axis, a key),
-   * right under the last row, at the bottom only when the rows do not fit.
-   * Rows are never drawn under the strip or the foot. On a phone, or with
+   * optional strip (the stimuli's pictures), right under the last row, at
+   * the bottom only when the rows do not fit. Rows are never drawn under it. On a phone, or with
    * no list beside it (a task's preview), the rows carry their own names
    * and the whole view scrolls.
    */
@@ -27,24 +21,19 @@
     /** A row's drawing, given the lane's width. */
     lane: Snippet<[R, number]>
     head: Snippet
-    foot: Snippet
-    /** The foot's height, kept free at the bottom when the rows do not fit. */
-    footHeight: number
-    /** A strip between the rows and the foot. */
+    /** A strip under the rows. */
     under?: Snippet
     underHeight?: number
-    /** How far down the head and the rows in view reach, from the top: for a column lit over both. */
-    reach?: number
     onwheel?: (event: WheelEvent) => void
-    /** A row's height: the list's 32 px wherever a list stands beside it. */
-    rowHeight?: number
-    /** The width of the names the rows carry themselves (on a phone, or with no list beside them). */
-    nameWidth?: number
   }
 
-  let { listView, rows, lane, head, foot, footHeight, under, underHeight = 0, reach = $bindable(0), onwheel, rowHeight = 32, nameWidth = NAMES }: Props = $props()
+  let { listView, rows, lane, head, under, underHeight = 0, onwheel }: Props = $props()
   const tooltipAction = useTooltipAction()
 
+  /** A row's height, the list's. */
+  const ROW = 32
+  /** The width of the names the rows carry themselves (on a phone, or with no list beside them). */
+  const NAMES = 132
   /** The smallest head that still holds two lines (a name and its sub-line, or a column's name). */
   const HEAD_MIN = 44
   const GAP = 10
@@ -61,21 +50,18 @@
   let bodyWidth = $state(0)
   let bodyHeight = $state(0)
   const strip = $derived(under ? underHeight + GAP : 0)
-  const footTop = $derived(Math.max(0, Math.min(offset + shown.length * rowHeight + strip, bodyHeight - footHeight)))
-  const rowsHeight = $derived(narrow ? null : Math.max(0, footTop - strip))
-  const laneWidth = $derived(Math.max(0, bodyWidth - (narrow ? nameWidth : 0)))
-  $effect.pre(() => {
-    reach = headHeight + Math.max(0, Math.min(bodyHeight, offset + shown.length * rowHeight + strip, narrow ? Infinity : footTop))
-  })
+  const bottom = $derived(Math.max(0, Math.min(offset + shown.length * ROW + strip, bodyHeight)))
+  const rowsHeight = $derived(narrow ? null : Math.max(0, bottom - strip))
+  const laneWidth = $derived(Math.max(0, bodyWidth - (narrow ? NAMES : 0)))
 </script>
 
-<div class="aligned" class:narrow style:--names="{narrow ? nameWidth : 0}px" {@attach listView?.follow ?? noFollow}>
+<div class="aligned" class:narrow style:--names="{narrow ? NAMES : 0}px" {@attach listView?.follow ?? noFollow}>
   <div class="head" style:height="{headHeight}px" {onwheel}>{@render head()}</div>
   <div class="body" bind:clientWidth={bodyWidth} bind:clientHeight={bodyHeight} {onwheel}>
     <div class="clip" style:height={rowsHeight === null ? null : `${rowsHeight}px`}>
       <div class="rows" style:transform="translateY({offset}px)">
         {#each shown as row (row.id)}
-          <div class="row" style:height="{rowHeight}px">
+          <div class="row" style:height="{ROW}px">
             {#if narrow}
               <span class="name" use:tooltipAction={{ content: row.name, whenClipped: true }}>
                 {#if row.colour}<span class="swatch" style:background={row.colour}></span>{/if}{row.name}
@@ -86,8 +72,7 @@
         {/each}
       </div>
     </div>
-    {#if under}<div class="under" style:top={narrow ? null : `${footTop - underHeight}px`}>{@render under()}</div>{/if}
-    <div class="foot" style:top={narrow ? null : `${footTop}px`}>{@render foot()}</div>
+    {#if under}<div class="under" style:top={narrow ? null : `${bottom - underHeight}px`}>{@render under()}</div>{/if}
   </div>
 </div>
 
@@ -146,8 +131,7 @@
     min-width: 0;
     overflow: hidden;
   }
-  .under,
-  .foot {
+  .under {
     position: absolute;
     left: 0;
     right: 0;
@@ -163,11 +147,8 @@
   .narrow .lane {
     margin-right: 12px;
   }
-  .narrow .under,
-  .narrow .foot {
-    position: static;
-  }
   .narrow .under {
+    position: static;
     padding-top: 10px;
   }
 </style>

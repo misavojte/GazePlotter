@@ -1,11 +1,10 @@
 import type {
   MenuActionItem,
-  MenuComponentItem,
   MenuItem,
   MenuSubMenuItem,
 } from '$lib/context-menu'
 
-type SelectMenuItem = MenuActionItem | MenuSubMenuItem | MenuComponentItem
+type SelectMenuItem = MenuActionItem | MenuSubMenuItem
 
 export type SelectOption = SelectMenuItem & {
   label: string
@@ -58,9 +57,7 @@ export function createSelectMenuItems(
  * (Mixed, placeholder) Down starts at the first and Up at the last.
  */
 const pickable = (optionList: readonly SelectOption[]) =>
-  optionList.filter(
-    o => !o.disabled && !('children' in o) && !('component' in o && o.component)
-  )
+  optionList.filter(o => !o.disabled && !('children' in o))
 
 export function steppedSelectOption(
   optionList: readonly SelectOption[],

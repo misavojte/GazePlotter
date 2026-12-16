@@ -60,11 +60,6 @@ export function soundReductions(cls: MeasurementClass): GroupReduction[] {
   }
 }
 
-/** Whether a class is reduced across participants at all (vs group-level). */
-export function reducesAcrossParticipants(cls: MeasurementClass): boolean {
-  return cls !== 'relational'
-}
-
 // ─── Distribution display (axis C) ───────────────────────────────────────────
 
 /**

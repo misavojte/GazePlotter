@@ -20,6 +20,7 @@ import {
   type ShapeKind,
   type Track,
 } from '$lib/data/hits/types'
+import { seeded } from './helpers/random'
 
 // The AOI hit kernel (1.12.0, workspace v7, slice 6): which outline parts
 // each gaze unit hits, as time intervals. Every accepted variant has its own
@@ -197,18 +198,6 @@ function expectInside(part: Track, cases: [number, number, boolean][]): void {
       inside,
     })
   })
-}
-
-/** A seeded generator (mulberry32), for reproducible random cases. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 // A float32 angle within 1e-8 of pi/2 (mod 2 pi): its sine is exactly 1 in

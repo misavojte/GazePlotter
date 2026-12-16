@@ -141,17 +141,6 @@ export function renameByPattern<R extends { name: string }>(rows: readonly R[], 
   return out
 }
 
-/** The ids in `ids` checked against `items`: every item once, or null. */
-export function orderOf<I extends { id: number }>(items: readonly I[], ids: readonly number[]): I[] | null {
-  const byId = new Map(items.map(i => [i.id, i]))
-  const ordered = ids.flatMap(id => {
-    const item = byId.get(id)
-    return item ? [item] : []
-  })
-  if (ordered.length !== items.length || new Set(ids).size !== items.length) return null
-  return ordered
-}
-
 /**
  * A shared command planned on a table: the patch it makes, the names it
  * changes (the old name's `nameKey` to the new name, for what follows names:

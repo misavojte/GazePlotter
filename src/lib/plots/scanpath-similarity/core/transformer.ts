@@ -266,12 +266,11 @@ export function buildScangraphData(
  *  changes neither (a clique pick, a rename) gets the same array, which keys
  *  the cliques and the force layout, so neither recomputes per redraw; typing
  *  thresholds by hand does not pin a list and a layout per value typed. */
-const linksMemo = new WeakMap<object, Map<number, ScangraphData['links']>>()
+const linksByThreshold = memoByRef((_matrix: ScanpathSimilarityData['matrix']) => new Map<number, ScangraphData['links']>())
 
 function linksOf(simData: ScanpathSimilarityData, threshold: number): ScangraphData['links'] {
   const { size, matrix } = simData
-  let byThreshold = linksMemo.get(matrix)
-  if (!byThreshold) linksMemo.set(matrix, (byThreshold = new Map()))
+  const byThreshold = linksByThreshold(matrix)
   let links = byThreshold.get(threshold)
   if (links) return links
   links = []

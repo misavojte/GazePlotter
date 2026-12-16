@@ -13,6 +13,7 @@ import { chromeInks, cssPalette, FACE, type ChromeInks } from '$lib/render/chrom
 import { SCARF_LAYOUT } from '../const'
 import type { ScarfData, ScarfStyleItem } from '../types'
 import { listedLegendGroups } from './transformer'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 /** The thin band of a non-fixation inside the bar: centred, or on the seam when an event band hangs below. */
 const THIN = SCARF_LAYOUT.HEIGHT_NON_FIXATION_DEFAULT / SCARF_LAYOUT.HEIGHT_BAR_DEFAULT
@@ -63,8 +64,6 @@ export interface ScarfPrepared {
   readonly paletteSlots: number
   readonly paletteEvents: number
 }
-
-const prepared = new WeakMap<ScarfData, ScarfPrepared>()
 
 function legendOf(data: ScarfData): LegendSpec {
   const groups = listedLegendGroups(data)
@@ -179,9 +178,7 @@ export function paintedPieces(start: ArrayLike<number>, end: ArrayLike<number>, 
   return out
 }
 
-export function prepareScarf(data: ScarfData): ScarfPrepared {
-  const known = prepared.get(data)
-  if (known) return known
+export const prepareScarf = memoByRef((data: ScarfData): ScarfPrepared => {
   const gs = data.gazeSource
   const { reader, participantIds, stimulusId, isOrdinal, projOffsets, projPieces, categoryStyleIdxMap } = gs
   const { resolvedSlotBase, resolvedSliceStart, resolvedSliceStyles } = gs
@@ -349,6 +346,5 @@ export function prepareScarf(data: ScarfData): ScarfPrepared {
     eventStyles, eventColors, eventRefs, styleColors, legend,
     inks, paletteSlots, paletteEvents,
   }
-  prepared.set(data, result)
   return result
-}
+})

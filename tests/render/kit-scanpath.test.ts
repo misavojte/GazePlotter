@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { isPlaceholderEntry } from './refusal'
-import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
-import { render } from '$lib/render/kit/render'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { PARKED as PARKED_TIME, steppedSize, timedAlpha, type ImagePixels, type PlotPlacement } from '$lib/render/placement'
-import { BOX_STRIDE, HEAD, headBox, MARK, MARK_I_STRIDE, ROLE, SEM_ID, SEM_ROLE, SEMANTIC_STRIDE, TIME_TICKS_PER_MS, headKind, type Scene } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
+import { HEAD, headBox, MARK, MARK_I_STRIDE, ROLE, SEM_ID, SEM_ROLE, SEMANTIC_STRIDE, TIME_TICKS_PER_MS, headKind, type Scene } from '$lib/render/scene'
 import { BOX, FADE } from '$lib/render/chrome/frame'
-import { CHROME_COLOR_COUNT, parseCssColor } from '$lib/render/chrome/tokens'
+import { CHROME_COLOR_COUNT } from '$lib/render/chrome/tokens'
 import { markedFixations, NUMBER_CELL, NUMBER_LEVELS, NUMBER_RUNG0, numbersOf, scanpathSceneKit, type ScanpathState, type ScanpathTarget } from '$lib/plots/scanpath/core/sceneKit'
 import type { PlotHit } from '$lib/render/chrome/hover'
 import { clockTrail } from '$lib/render/chrome/playback'
@@ -20,24 +14,8 @@ import type { ScanpathData, ScanpathFixation, ScanpathPlotSettings } from '$lib/
 import { SCANPATH_LAYOUT } from '$lib/plots/scanpath/const'
 import { NONE } from '$lib/data/parts/table'
 import { mediaTable } from '../helpers/media'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set KIT_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.KIT_STILLS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { boxOf, cssBytes, drawStill, pixel, text } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 // ---------------------------------------------------------------------------------------------
 // Inputs: four fixations, and a dense recording over a picture in two spans.
@@ -66,7 +44,7 @@ const SMALL = [
 ]
 
 function denseFixations(): ScanpathFixation[] {
-  const r = rng(11)
+  const r = seeded(11)
   const out: ScanpathFixation[] = []
   let t = 120
   let x = 640
@@ -128,40 +106,6 @@ function fixationsOf(i: ScanpathInput): ScanpathFixation[] {
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
-function boxOf(p: PlotPlacement, b: number) {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
 /** Device px of a gaze point in a placement. */
 function deviceAt(p: PlotPlacement, wx: number, wy: number): [number, number] {
   const d = boxOf(p, BOX.DATA)
@@ -169,14 +113,14 @@ function deviceAt(p: PlotPlacement, wx: number, wy: number): [number, number] {
 }
 
 /** A still with the playback state's time and trail on its placement, as the driver sets them. */
-function stillOf(i: ScanpathInput, width: number, height: number, scale: number, state: ScanpathState = PARKED) {
+function stillAt(i: ScanpathInput, width: number, height: number, scale: number, state: ScanpathState = PARKED) {
   const s = plotStill(scanpathSceneKit, i, text, width, height, scale, state)
   s.placement.time = state.playback.time ?? PARKED_TIME
   s.placement.trail = clockTrail(state.playback)
   return { ...s, width, height }
 }
 
-function hitAt(i: ScanpathInput, s: ReturnType<typeof stillOf>, x: number, y: number): PlotHit<ScanpathTarget> | null {
+function hitAt(i: ScanpathInput, s: ReturnType<typeof stillAt>, x: number, y: number): PlotHit<ScanpathTarget> | null {
   const hit = scanpathSceneKit.hit
   if (!hit) throw new Error('the kit hits')
   const d = scanpathSceneKit.decide(i, { width: steppedSize(s.width), height: steppedSize(s.height), text })
@@ -202,23 +146,10 @@ function semanticOf(scene: Scene, role: number): number[] {
   return ids
 }
 
-function cssBytes(css: string): number[] {
-  const out = new Float32Array(4)
-  parseCssColor(css, out, 0)
-  return Array.from(out, v => Math.round(v * 255))
-}
-
-async function png(name: string, i: ScanpathInput, width: number, height: number, state: ScanpathState = PARKED, image: ImagePixels | null = null) {
-  const s = stillOf(i, width, height, 2, state)
-  expect(validateScene(s.scene)).toEqual([])
+function png(name: string, i: ScanpathInput, width: number, height: number, state: ScanpathState = PARKED, image: ImagePixels | null = null) {
+  const s = stillAt(i, width, height, 2, state)
   if (image !== null) s.placement.images[0] = image
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const bytes = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale: 2, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), bytes)
-  }
-  return { img: decodePng(bytes), ...s }
+  return drawStill(`${scanpathSceneKit.name}-${name}`, s, width, height, 2)
 }
 
 /** A soft synthetic picture: a sky-to-grass gradient with a dark square, as the stimulus's pixels. */
@@ -265,7 +196,7 @@ describe('scanpath kit: the rules', { timeout: 60000 }, () => {
 
 describe('scanpath kit: what it draws', () => {
   it('draws every fixation, every order segment inside a span and nothing between spans', () => {
-    const s = stillOf(denseInput(), 1200, 760, 1)
+    const s = stillAt(denseInput(), 1200, 760, 1)
     const n = DENSE.length
     // Fill, outline and white ring per fixation.
     expect(marksOf(s.scene, MARK.DISC)).toBe(3 * n)
@@ -286,17 +217,17 @@ describe('scanpath kit: what it draws', () => {
   })
 
   it('draws the order line and numbers only when asked, and no picture without a medium', () => {
-    const s = stillOf(input({}, { showFixationOrder: false, showNumbers: false }), 600, 450, 1)
+    const s = stillAt(input({}, { showFixationOrder: false, showNumbers: false }), 600, 450, 1)
     expect(marksOf(s.scene, MARK.LINE)).toBe(0)
     expect(semanticOf(s.scene, ROLE.ANNOTATION).filter(id => id > 0)).toEqual([])
     expect(marksOf(s.scene, MARK.DISC)).toBe(3 * SMALL.length)
     expect(marksOf(s.scene, MARK.IMAGE)).toBe(0)
-    expect(marksOf(stillOf(denseInput({ background: 'none' }), 600, 450, 1).scene, MARK.IMAGE)).toBe(0)
+    expect(marksOf(stillAt(denseInput({ background: 'none' }), 600, 450, 1).scene, MARK.IMAGE)).toBe(0)
   })
 
   it('shows every number of a small recording, and thins a dense one by fades only', () => {
     // Once on each ladder, parked and playing.
-    const small = stillOf(input(), 600, 450, 1)
+    const small = stillAt(input(), 600, 450, 1)
     expect(semanticOf(small.scene, ROLE.ANNOTATION).filter(id => id > 0).sort((a, b) => a - b)).toEqual([1, 1, 2, 2, 3, 3, 4, 4])
     const i = denseInput()
     const decide = (w: number, h: number) => scanpathSceneKit.decide(i, { width: w, height: h, text })
@@ -310,35 +241,35 @@ describe('scanpath kit: what it draws', () => {
   })
 
   it('keys the onset colour bar: title and ends in seconds; solid colour has none', () => {
-    const s = stillOf(input(), 600, 450, 1)
+    const s = stillAt(input(), 600, 450, 1)
     const values: number[] = []
     for (let e = 0; e * SEMANTIC_STRIDE < s.scene.semantic.length; e++) if (s.scene.semantic[e * SEMANTIC_STRIDE + SEM_ROLE] === ROLE.TICK_LABEL) values.push(s.scene.semanticValues[e])
     expect(values).toEqual([SMALL[0].start / 1000, SMALL[3].start / 1000])
     expect(semanticOf(s.scene, ROLE.TITLE).length).toBe(1)
-    const solid = stillOf(input({}, { colorMode: 'solid' }), 600, 450, 1)
+    const solid = stillAt(input({}, { colorMode: 'solid' }), 600, 450, 1)
     expect(boxOf(solid.placement, BOX.COLORBAR).h).toBe(0)
   })
 
   it('shows the data placeholder alone, and the fit placeholder under its fade when the data is too small', () => {
-    const none = stillOf(input({ data: null, dataEnd: null, unavailableMessage: 'Missing spatial coordinate data:' }), 400, 300, 1)
+    const none = stillAt(input({ data: null, dataEnd: null, unavailableMessage: 'Missing spatial coordinate data:' }), 400, 300, 1)
     expect(marksOf(none.scene, MARK.DISC)).toBe(0)
     expect(none.scene.markCount).toBeGreaterThan(10)
     const decide = (w: number, h: number) => scanpathSceneKit.decide(input(), { width: w, height: h, text })
     expect(decide(80, 64).fades[FADE.PLACEHOLDER]).toBe(1)
     expect(decide(400, 300).fades[FADE.PLACEHOLDER]).toBe(0)
     // Too small for the text: the sign, and the message on hover.
-    const tiny = stillOf(input(), 80, 64, 1)
+    const tiny = stillAt(input(), 80, 64, 1)
     expect(hitAt(input(), tiny, 40, 20)?.target).toEqual({ kind: 'placeholder' })
   })
 
   it('has no control of its own: the playback stands under the sheet', () => {
-    expect(stillOf(input(), 600, 450, 1).scene.hitI.length).toBe(0)
-    expect(stillOf(input({ dataEnd: null }), 600, 450, 1).scene.hitI.length).toBe(0)
+    expect(stillAt(input(), 600, 450, 1).scene.hitI.length).toBe(0)
+    expect(stillAt(input({ dataEnd: null }), 600, 450, 1).scene.hitI.length).toBe(0)
   })
 
   it('publishes the old hover\'s cursor: the participant, with a fixation\'s midpoint', () => {
     const i = input()
-    const s = stillOf(i, 600, 450, 1)
+    const s = stillAt(i, 600, 450, 1)
     const [x, y] = deviceAt(s.placement, SMALL[1].x, SMALL[1].y)
     const onFixation = hitAt(i, s, x, y)
     expect(onFixation?.target).toEqual({ kind: 'fixation', index: 1 })
@@ -353,7 +284,7 @@ describe('scanpath kit: what it draws', () => {
 
 describe('scanpath kit: numbers while playing', () => {
   /** The collision cells of number i at rung k, as the kit's ladder takes them. */
-  function cellsAt(i: ScanpathInput, s: ReturnType<typeof stillOf>, k: number, f: number): Set<number> {
+  function cellsAt(i: ScanpathInput, s: ReturnType<typeof stillAt>, k: number, f: number): Set<number> {
     const nb = numbersOf(i, text)
     const [vx, vw, vy, vh] = s.placement.view
     const z = (NUMBER_RUNG0 * Math.pow(2, k / 2)) / Math.max(vw, vh)
@@ -370,7 +301,7 @@ describe('scanpath kit: numbers while playing', () => {
 
   for (const trail of [0, 3000]) it(`gives way only to a number on screen with it, older or shown at a smaller size: trail ${trail}`, () => {
     const i = denseInput({}, { trailLength: trail })
-    const s = stillOf(i, 720, 480, 1)
+    const s = stillAt(i, 720, 480, 1)
     const { playing } = numbersOf(i, text)
     const until = (j: number) => DENSE[j].start + DENSE[j].duration + (trail > 0 ? trail : Infinity)
     const meet = (a: number, b: number) => DENSE[a].start < until(b) && DENSE[b].start < until(a)
@@ -388,7 +319,6 @@ describe('scanpath kit: numbers while playing', () => {
       }
     }
   })
-
 
   it('numbers more of the discs on screen during playback than the parked ladder would', () => {
     const i = denseInput()
@@ -412,8 +342,8 @@ describe('scanpath kit: numbers while playing', () => {
 
   it('swaps the ladders by tint: parked shows the parked ladder, a moment the playing one', () => {
     const i = input()
-    const parked = stillOf(i, 600, 450, 1)
-    const playing = stillOf(i, 600, 450, 1, { ...PARKED, playback: { time: 1100, playing: true, trail: 0 } })
+    const parked = stillAt(i, 600, 450, 1)
+    const playing = stillAt(i, 600, 450, 1, { ...PARKED, playback: { time: 1100, playing: true, trail: 0 } })
     const first = CHROME_COLOR_COUNT
     const shown = (p: PlotPlacement) => [0, 1, 2, 3].map(k => p.palette[(first + k) * 4 + 3] > 0)
     expect(shown(parked.placement)).toEqual([true, true, false, false])
@@ -424,7 +354,7 @@ describe('scanpath kit: numbers while playing', () => {
 
 describe('scanpath kit: framing, hits, marks and trails', () => {
   it('frames the padded extent of the fixations: the data rect takes its aspect', () => {
-    const s = stillOf(input(), 600, 450, 1)
+    const s = stillAt(input(), 600, 450, 1)
     // The padded extent: 87.5, 92, 275 by 176.
     expect(s.placement.view[0]).toBeCloseTo(87.5, 9)
     expect(s.placement.view[1]).toBeCloseTo(275, 9)
@@ -433,7 +363,7 @@ describe('scanpath kit: framing, hits, marks and trails', () => {
     const d = boxOf(s.placement, BOX.DATA)
     expect(d.w / d.h).toBeCloseTo(275 / 176, 5)
     // The picture grown to the fixation off it, at x 1330.
-    const media = stillOf(denseInput(), 600, 450, 1)
+    const media = stillAt(denseInput(), 600, 450, 1)
     expect(media.placement.view[0]).toBeCloseTo(0, 9)
     expect(media.placement.view[1]).toBeCloseTo(1330, 9)
   })
@@ -471,7 +401,7 @@ describe('scanpath kit: framing, hits, marks and trails', () => {
     it(`hit-tests the fixation under the pointer: ${name}`, () => {
       const i = make()
       const state: ScanpathState = { ...PARKED, playback: { time: playTime, playing: false, trail } }
-      const s = stillOf(i, 600, 450, 1, state)
+      const s = stillAt(i, 600, 450, 1, state)
       const fx = fixationsOf(i)
       const small = fx.length === SMALL.length
       for (const [wx, wy, expected] of probes) {

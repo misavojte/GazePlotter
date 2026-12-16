@@ -27,6 +27,7 @@ import { SCANGRAPH_LAYOUT } from '../const'
 import type { ScangraphData } from '../types'
 import { computeForceLayout, distanceToSegment } from './forceLayout'
 import type { ScangraphInput } from './view'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 // ---------------------------------------------------------------------------------------------
 // Constants
@@ -171,7 +172,6 @@ interface Prepared {
 
 /** The force layout as unit positions, keyed on the edge list only: a rename or a clique pick reuses it. */
 const layouts = new WeakMap<ScangraphData['links'], Float64Array>()
-const prepared = new WeakMap<ScangraphInput, Prepared>()
 
 function unitLayout(data: ScangraphData): Float64Array {
   const known = layouts.get(data.links)
@@ -223,9 +223,7 @@ function styleOf(clique: boolean, highlighted: boolean, connected: boolean, hasC
 
 // The graph arrives as arrays of node and link objects (ScangraphData); they are read into typed
 // arrays here once per input.
-function prepare(input: ScangraphInput): Prepared {
-  const known = prepared.get(input)
-  if (known) return known
+const prepare = memoByRef((input: ScangraphInput): Prepared => {
   const data = input.data
   const n = data.nodes.length
   const xy = unitLayout(data)
@@ -273,9 +271,8 @@ function prepare(input: ScangraphInput): Prepared {
     n, ux, uy, degree, labels: data.nodes.map(node => node.label), ids, refs, source, target, value, emphasis, style,
     dimming: hasClique, clique, order, threshold: input.threshold,
   }
-  prepared.set(input, result)
   return result
-}
+})
 
 /** The persisted highlights on the graph: which nodes, and every node's style with them. */
 interface Highlighted {

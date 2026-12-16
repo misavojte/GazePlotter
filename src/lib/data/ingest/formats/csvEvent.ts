@@ -1,5 +1,5 @@
 /**
- * Custom CSV event files — the 'contributions' enrichment format.
+ * Custom CSV event files.
  *
  * Expected columns: stimulus, participant, eventName, start, duration
  * Delimiter: auto-detected (, vs ;)
@@ -11,7 +11,6 @@
  * upload carries no gaze data at all.
  */
 
-import type { EnrichmentFormatDefinition } from '../kernel/format'
 import { blankDataset, mergeEvents, type EventContribution } from '../kernel/sink'
 import type { DataType } from '$lib/data/types'
 import { AoiTable } from '$lib/data/aois/table'
@@ -28,7 +27,7 @@ const REQUIRED_COLUMNS = [
   'duration',
 ] as const
 
-/** Header sniff shared by the format's `detect` and the parser. */
+/** Header sniff shared by the upload partition and the parser. */
 export function detectCsvEventHeader(headerLine: string): boolean {
   if (!headerLine) return false
   const delimiter = csvDelimiterOfHeader(headerLine)
@@ -102,14 +101,6 @@ export function parseCsvEventText(text: string): {
   }
 
   return { contributions, warnings }
-}
-
-export const csvEventFormat: EnrichmentFormatDefinition = {
-  kind: 'enrichment',
-  id: 'csv-event',
-  displayName: 'CSV events',
-  detect: probe => detectCsvEventHeader(probe.headerRow),
-  parse: parseCsvEventText,
 }
 
 /**

@@ -1,7 +1,6 @@
 <script lang="ts">
   /**
-   * One choice of several. The default layout is the settings pane's
-   * compact radios. The `list` layout (design system 3.17) makes each option
+   * One choice of several. The default layout is plain radios. The `list` layout (design system 3.17) makes each option
    * a list row: 32 px (44 on touch), a 16 px ring 24 px into the row, the
    * label 24 px after it (or after an optional swatch), an optional
    * trailing number at the right edge, and an optional description under
@@ -31,8 +30,6 @@
     legend?: string
     ariaLabel?: string
     value?: string
-    compact?: boolean
-    direction?: 'column' | 'row'
     /** Multi-selection "Mixed": the bound plots disagree on this field. Shows no
      *  option selected; picking one applies it to all (and resolves it). */
     mixed?: boolean
@@ -47,8 +44,6 @@
     ariaLabel,
     value = $bindable(options[0].value),
     layout = 'default',
-    compact = false,
-    direction = 'column',
     mixed = false,
     figure,
     onchange,
@@ -57,7 +52,6 @@
   const tooltipAction = useTooltipAction()
   const uniqueID = crypto.randomUUID()
   const hasLegend = $derived(legend.trim().length > 0)
-  const isRow = $derived(direction === 'row')
 
   const slugify = (str = ''): string =>
     str.toLowerCase().replace(/ /g, '-').replace(/\./g, '')
@@ -66,7 +60,6 @@
 <div
   role="radiogroup"
   class="group-container"
-  class:compact
   aria-labelledby={hasLegend ? `label-${uniqueID}` : undefined}
   aria-label={hasLegend ? undefined : ariaLabel}
   id={`group-${uniqueID}`}
@@ -108,7 +101,7 @@
       {/each}
     </div>
   {:else}
-  <div class="options" class:row={isRow}>
+  <div class="options">
     {#each options as { value: optionValue, label }}
       {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(label)}-${uniqueID}`}
       <div class="option">
@@ -145,53 +138,15 @@
     gap: var(--spacing-xxs);
   }
 
-  .group-container.compact {
-    --radio-size: 12px;
-    --radio-dot-size: 6px;
-    --label-padding-left: 17px;
-    gap: 2px;
-    width: 100%;
-  }
-
   .options {
     display: flex;
     flex-direction: column;
     gap: var(--spacing-xxs);
   }
 
-  .group-container.compact .options {
-    gap: 3px;
-    width: 100%;
-  }
-
-  .options.row {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
-  .group-container.compact .options.row {
-    gap: 10px;
-  }
-
   .option {
     position: relative;
     width: 100%;
-  }
-
-  .options.row .option {
-    width: auto;
-    flex: 1;
-  }
-
-  .group-container.compact .legend {
-    font-size: var(--text-xs);
-    font-family: var(--font-small);
-    font-weight: 400;
-    color: var(--c-darkgrey);
-    line-height: var(--leading-tight);
-    letter-spacing: 0.01em;
-    margin-bottom: 2px;
   }
 
   label {
@@ -201,25 +156,6 @@
     padding-left: var(--label-padding-left);
     cursor: pointer;
     line-height: var(--leading-tight);
-  }
-
-  .group-container.compact label {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    box-sizing: border-box;
-    padding-left: 20px;
-    font-size: var(--text-xs);
-    font-family: var(--font-small);
-    font-weight: 400;
-    color: var(--c-darkgrey);
-    line-height: var(--leading-tight);
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-  }
-
-  .group-container.compact .options.row label {
-    width: auto;
   }
 
   input[type='radio'] + label::before {

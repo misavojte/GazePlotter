@@ -94,7 +94,6 @@ export function scanBatch(
   const hitMs: number[] = []
   const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
   const reader = new CellHitReader(slots, stimulusId, participantId, hitSlots, hitMs)
-  let index = 0
   // Fixations ascend by start: a span's scan starts at the first fixation not
   // ended before it, and the spans ascend, so the cursor never moves back.
   let from = fStart
@@ -117,13 +116,11 @@ export function scanBatch(
       if (!reader.read(fixEvent, i, frame.start, frame.end)) continue
       fixEvent.start = start
       fixEvent.duration = duration
-      fixEvent.index = index
       for (const a of active) {
         if (a.ownWindowOnly && !midInScope) continue
         if (a.firstSpanOnly && span > 0) continue
         a.onFixation(a.acc, fixEvent, a.ctx)
       }
-      index++
     }
   }
 

@@ -63,10 +63,6 @@ export const UI_COLORS = {
   CONNECTOR: PLOT_GREY[700],
   /** De-emphasised marks: dimmed by a highlight, or background structure */
   MUTED_MARK: PLOT_GREY[400],
-  /** Mark whose style is missing; should never show in a healthy plot */
-  FALLBACK_MARK: PLOT_GREY[500],
-  /** Error or alert color */
-  DANGER: '#d62728',
   /** Dark outline color for event markers and legend icons */
   MARKER_OUTLINE: PLOT_GREY[900],
 } as const
@@ -76,8 +72,6 @@ export const UI_COLORS = {
  */
 export const COLOR_FALLBACKS = {
   BLACK: '#000000',
-  WHITE: '#ffffff',
-  TRANSPARENT: 'transparent',
 } as const
 
 /**

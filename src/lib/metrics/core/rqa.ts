@@ -215,75 +215,27 @@ function lineRunPoints(seq: readonly number[], L: number, side: 'after' | 'befor
 
 // ─── Line masks (used for recurrence-plot highlighting) ─────────────────────
 
-/** Mark cells on diagonal lines of length ≥ L (upper triangle). */
-export function buildDiagonalLineMask(matrix: Uint8Array, N: number, L: number): Uint8Array {
+/** Mark cells on diagonal, horizontal or vertical lines of length ≥ L (upper triangle). */
+export function buildLineMask(
+  matrix: Uint8Array,
+  N: number,
+  L: number,
+  direction: 'diagonal' | 'horizontal' | 'vertical'
+): Uint8Array {
   const mask = new Uint8Array(N * N)
+  const step = direction === 'diagonal' ? N + 1 : direction === 'horizontal' ? 1 : N
   for (let k = 1; k < N; k++) {
-    let runStart = -1
-    let runLength = 0
-    for (let i = 0; i + k < N; i++) {
-      const j = i + k
-      if (matrix[i * N + j]) {
-        if (runLength === 0) runStart = i
-        runLength++
-      } else {
-        if (runLength >= L) {
-          for (let s = runStart; s < runStart + runLength; s++) mask[s * N + (s + k)] = 1
-        }
-        runLength = 0
+    // Line k: the kth diagonal, row k - 1 right of the main diagonal, or column k above it.
+    const start = direction === 'horizontal' ? (k - 1) * N + k : k
+    const length = direction === 'vertical' ? k : N - k
+    let run = 0
+    for (let n = 0; n <= length; n++) {
+      if (n < length && matrix[start + n * step]) {
+        run++
+        continue
       }
-    }
-    if (runLength >= L) {
-      for (let s = runStart; s < runStart + runLength; s++) mask[s * N + (s + k)] = 1
-    }
-  }
-  return mask
-}
-
-/** Mark cells on horizontal lines of length ≥ L (upper triangle). */
-export function buildHorizontalLineMask(matrix: Uint8Array, N: number, L: number): Uint8Array {
-  const mask = new Uint8Array(N * N)
-  for (let i = 0; i < N - 1; i++) {
-    let runStart = -1
-    let runLength = 0
-    const rowOffset = i * N
-    for (let j = i + 1; j < N; j++) {
-      if (matrix[rowOffset + j]) {
-        if (runLength === 0) runStart = j
-        runLength++
-      } else {
-        if (runLength >= L) {
-          for (let s = runStart; s < runStart + runLength; s++) mask[rowOffset + s] = 1
-        }
-        runLength = 0
-      }
-    }
-    if (runLength >= L) {
-      for (let s = runStart; s < runStart + runLength; s++) mask[rowOffset + s] = 1
-    }
-  }
-  return mask
-}
-
-/** Mark cells on vertical lines of length ≥ L (upper triangle). */
-export function buildVerticalLineMask(matrix: Uint8Array, N: number, L: number): Uint8Array {
-  const mask = new Uint8Array(N * N)
-  for (let j = 1; j < N; j++) {
-    let runStart = -1
-    let runLength = 0
-    for (let i = 0; i < j; i++) {
-      if (matrix[i * N + j]) {
-        if (runLength === 0) runStart = i
-        runLength++
-      } else {
-        if (runLength >= L) {
-          for (let s = runStart; s < runStart + runLength; s++) mask[s * N + j] = 1
-        }
-        runLength = 0
-      }
-    }
-    if (runLength >= L) {
-      for (let s = runStart; s < runStart + runLength; s++) mask[s * N + j] = 1
+      if (run >= L) for (let s = n - run; s < n; s++) mask[start + s * step] = 1
+      run = 0
     }
   }
   return mask

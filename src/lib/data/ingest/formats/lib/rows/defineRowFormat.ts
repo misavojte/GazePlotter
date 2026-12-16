@@ -5,9 +5,7 @@ import type {
 import type { Answer } from '../../../kernel/question'
 import type { IngestContext } from '../../../kernel/context'
 import type { DatasetSink } from '../../../kernel/sink'
-import type { SourceProbe } from '../../../kernel/source'
 import type { ParseSettings } from '../../../types'
-import type { SuffixPair } from '$lib/data/events/intervals'
 import { RowParser } from './RowParser'
 import { LeadingRows, type RowScanFeed } from './rowScan'
 
@@ -16,11 +14,10 @@ import { LeadingRows, type RowScanFeed } from './rowScan'
  * Covers the constructor variance across vendors: most take
  * (header, delimiter, encoding); some add the file name (GazePoint, Ogama,
  * Varjo derive the stimulus from it); Tobii and BeGaze also take the answer
- * to their question, Tobii the raw header bytes and the sink.
+ * to their question, Tobii the sink.
  */
 export interface RowParserContext {
   header: string[]
-  headerBytes: Uint8Array
   fileName: string
   settings: ParseSettings
   answer: Answer | null
@@ -28,17 +25,8 @@ export interface RowParserContext {
   sink: DatasetSink
 }
 
-export interface RowFormatSpec {
-  ids: readonly string[]
-  displayName: string
-  software: StreamFormatDefinition['software']
-  frame: StreamFormatDefinition['frame']
-  brings: StreamFormatDefinition['brings']
-  detect(probe: SourceProbe): string | null
-  columnDelimiter: string | ((probe: SourceProbe) => string)
-  headerRowId?: number
-  ask?: StreamFormatDefinition['ask']
-  intervalMarkers?: SuffixPair
+/** A stream format whose `read` is the row spine below, over its own parser. */
+export interface RowFormatSpec extends Omit<StreamFormatDefinition, 'kind' | 'read'> {
   createRowParser(ctx: RowParserContext): RowParser
 }
 
@@ -49,24 +37,12 @@ export interface RowFormatSpec {
  * It is shared by all row formats and lives nowhere else.
  */
 export function defineRowFormat(spec: RowFormatSpec): StreamFormatDefinition {
-  return {
-    kind: 'stream',
-    ids: spec.ids,
-    displayName: spec.displayName,
-    software: spec.software,
-    frame: spec.frame,
-    brings: spec.brings,
-    detect: spec.detect,
-    columnDelimiter: spec.columnDelimiter,
-    headerRowId: spec.headerRowId,
-    ask: spec.ask,
-    intervalMarkers: spec.intervalMarkers,
-    read: (input, sink, ctx) => readRows(spec, input, sink, ctx),
-  }
+  const { createRowParser, ...format } = spec
+  return { ...format, kind: 'stream', read: (input, sink, ctx) => readRows(createRowParser, input, sink, ctx) }
 }
 
 async function readRows(
-  spec: RowFormatSpec,
+  createRowParser: RowFormatSpec['createRowParser'],
   input: StreamFormatInput,
   sink: DatasetSink,
   ctx: IngestContext
@@ -85,9 +61,8 @@ async function readRows(
   const createParser = (headerBytes: Uint8Array): RowParser => {
     const headerText = decoder.decode(headerBytes).replace(/^\uFEFF/, '')
     const header = headerText.split(settings.columnDelimiter)
-    const created = spec.createRowParser({
+    const created = createRowParser({
       header,
-      headerBytes,
       fileName: opened.name,
       settings,
       answer,
@@ -98,7 +73,6 @@ async function readRows(
     created.internCategory = sink.internCategory
     created.onEvent = event => sink.addEvent(event)
     created.onWarning = message => sink.addWarning(message)
-    created.onDeclareAoi = (stimulus, aoi) => sink.declareAoi(stimulus, aoi)
     return created
   }
 

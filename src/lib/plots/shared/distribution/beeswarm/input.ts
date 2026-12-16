@@ -33,8 +33,6 @@ export interface BeeswarmInput {
   emptyPlaceholder?: PlotPlaceholderContent
   /** Why nobody has a time window (an event range): said before any plot's own empty text. */
   noRange?: PlotPlaceholderContent
-  /** How a screen reader names the figure. */
-  ariaLabel?: string
 }
 
 /** The settings this view reads, declared here so the shared layer depends on no consumer's settings type. */

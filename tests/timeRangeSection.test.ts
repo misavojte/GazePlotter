@@ -18,7 +18,7 @@ import {
   sourceValue,
   timeRangeOf,
 } from '../src/lib/plots/shared/timeRange'
-import { coveredTime, duringRange, intoSpans, recordingTimeAt, type TimeRange } from '../src/lib/data/engine/timeRange'
+import { coveredTime, duringRange, intoSpans, type TimeRange } from '../src/lib/data/engine/timeRange'
 import { coveredPlay } from '../src/lib/plots/shared/stimulusSpace'
 import { stimulusParticipantsGazeSubtitle } from '../src/lib/plots/shared/subtitles'
 import { formatPlaybackTime } from '../src/lib/shared/format'
@@ -205,12 +205,9 @@ describe('Subtitle facts', () => {
 describe('Play rail over every occurrence', () => {
   const spans = Float64Array.of(1000, 2000, 5000, 5500)
 
-  it('maps covered time to recording time and back, the gap left out', () => {
+  it('leaves the gap out of covered time', () => {
     expect(coveredTime(spans, 1500)).toBe(500)
     expect(coveredTime(spans, 3000)).toBe(1000)
-    expect(recordingTimeAt(spans, 500)).toBe(1500)
-    expect(recordingTimeAt(spans, 1200)).toBe(5200)
-    expect(recordingTimeAt(spans, 9999)).toBe(5500)
   })
 
   it('moves the clock across a gap to the next occurrence', () => {

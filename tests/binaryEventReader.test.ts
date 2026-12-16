@@ -94,15 +94,4 @@ describe('EventBufferReader summaries', () => {
     expect(reader.partOccurrenceCount(1)).toBe(1)
     expect(reader.partOccurrenceCount(7)).toBe(0)
   })
-
-  test('presence', () => {
-    expect(new EventBufferReader(binary(sample())).hasAnyEvents()).toBe(true)
-    expect(new EventBufferReader(binary([[[0, [[]]]], []])).hasAnyEvents()).toBe(false)
-  })
-})
-
-describe('EventBufferReader reconstruction', () => {
-  test('stimulusJson reconstructs one stimulus', () => {
-    expect(new EventBufferReader(binary(sample())).stimulusJson(1)).toEqual([[0, [[], [5, 0]]]])
-  })
 })

@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte'
 import Trash2 from 'lucide-svelte/icons/trash-2'
-import type { Bucket, Focus, LibraryAoi, LibraryCommand, LibraryData, LibraryStimulus, OutlineEdit, Outcome, StimulusId } from './libraryData'
+import type { Bucket, Focus, LibraryAoi, LibraryCommand, LibraryStimulus, OutlineEdit, Outcome, StimulusId } from './libraryData'
+import type { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
 import { findAoiIn, nameOwner, noticeStudyOf } from '$lib/data/library/commands'
 import { freeName } from '$lib/data/library/namedItems'
 import { noticeOf, spokenOf, paletteSwatches, REFUSE } from '$lib/data/library/words'
@@ -54,7 +55,7 @@ const LANDING_FIELD: Record<string, string> = {
   'Counting switch': 'rule',
 }
 
-export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Outcome, Focus, LibraryData, Screen> {
+export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Outcome, Focus, AoiLibraryData, Screen> {
   scope = $state<StimulusId | null>(null)
   /** The shape picked last in a drawing task: the next one starts with it. */
   lastTool = $state<Tool | null>(null)
@@ -99,7 +100,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
    */
   viewer = $state<number | null>(null)
 
-  constructor(data: LibraryData, scope: StimulusId | null, notices: Notices, reservedIds: () => Iterable<number> = () => [], away: (step: TakenStep) => void = () => {}) {
+  constructor(data: AoiLibraryData, scope: StimulusId | null, notices: Notices, reservedIds: () => Iterable<number> = () => [], away: (step: TakenStep) => void = () => {}) {
     super(data, notices, reservedIds, away)
     this.scope = scope
     data.viewing = () => this.viewer
@@ -225,14 +226,14 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
           ? { kind: 'copyOutline', aoi: t.aoi, from: t.from, part: t.part, to: [...t.ticked] }
           : { kind: 'copyToPeople', aoi: t.aoi, stimulus: t.from, from: t.participant, part: t.part, to: [...t.ticked] }
       case 'separate':
-        return typed && !taken ? { kind: 'separate', aoi: t.aoi, stimulus: t.stimulus, name: typed, color: null } : null
+        return typed && !taken ? { kind: 'separate', aoi: t.aoi, stimulus: t.stimulus, name: typed } : null
       case 'move': {
         const choice = t.choice
         if (!choice) return null
         const to = choice.kind === 'into' ? choice.aoi : own
-        if (t.moving.kind === 'name') return { kind: 'movePart', part: t.moving.name, from: t.aoi, to, color: null }
+        if (t.moving.kind === 'name') return { kind: 'movePart', part: t.moving.name, from: t.aoi, to }
         if (t.aoi === null || (choice.kind === 'own' && (to === '' || taken))) return null
-        return { kind: 'moveOutline', aoi: t.aoi, stimulus: t.moving.stimulus, part: t.moving.index, to, color: null }
+        return { kind: 'moveOutline', aoi: t.aoi, stimulus: t.moving.stimulus, part: t.moving.index, to }
       }
     }
   })
@@ -392,7 +393,7 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   #drawCommand(task: SketchTask, s: StimulusId, shape: OutlineShape): { aoi: string; part: number; command: LibraryCommand } | null {
     if (task.kind === 'new-aoi') {
       const aoi = writtenName(task.name)
-      return { aoi, part: 0, command: { kind: 'create', name: aoi, stimulus: s, part: stillTrack(shape), color: null } }
+      return { aoi, part: 0, command: { kind: 'create', name: aoi, stimulus: s, part: stillTrack(shape) } }
     }
     const aoi = task.aoi
     if (task.redraw === null) {

@@ -1,7 +1,7 @@
 import { defineMetric, getRecipe } from '../../core/defineMetric'
 import { pairMatrix } from '../../core/pairMatrix'
 import { enumParam } from '../../core/params'
-import { participantScope, runRaw } from '../../core/runtime'
+import { participantScope, runSingleWindow } from '../../core/runtime'
 import type { MetricInstance } from '../../instances'
 import { TRANSITION_MODE_OPTIONS } from '../../core/defineTransitionMetric'
 import { noAoiParam } from '../../core/noAoi'
@@ -65,7 +65,7 @@ defineMetric({
       label: '',
       projection: { kind: 'identity-aoi-pair-matrix' },
     }
-    const vectors = participantIds.map((_, index) => runRaw(counts, instance, participantScope(scope, index)))
+    const vectors = participantIds.map((_, index) => runSingleWindow(counts, instance, participantScope(scope, index)))
     return { matrix: pairMatrix(vectors, cosine), participantIds }
   },
 })

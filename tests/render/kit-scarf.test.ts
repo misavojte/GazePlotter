@@ -1,7 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
 import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
 import {
@@ -13,35 +10,16 @@ import { highlightRings } from '$lib/plots/scarf/core/sceneRings'
 import { rowGeometry, rowPx } from '$lib/plots/scarf/core/sceneRows'
 import { deriveScarfView, getScarfData, type ScarfInput } from '$lib/plots/scarf/core/view'
 import type { ScarfData, ScarfGazeSource, ScarfPlotSettings, ScarfStyleItem } from '$lib/plots/scarf/types'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
 import { checkKit } from '$lib/render/kit/rules'
-import { render } from '$lib/render/kit/render'
 import { plotStill } from '$lib/render/kit/still'
 import { drawn } from './refusal'
 import type { PlotPlacement } from '$lib/render/placement'
-import { BOX_STRIDE, HEAD, MARK, SPAN_WEIGHT_STEPS, MARK_I_STRIDE, ROLE, SEM_ROLE, SEMANTIC_STRIDE, SPAN_ROW_STRIDE, headBox, headKind, type Scene } from '$lib/render/scene'
+import { BOX_STRIDE, HEAD, MARK, SPAN_WEIGHT_STEPS, MARK_I_STRIDE, ROLE, SPAN_ROW_STRIDE, headBox, headKind, type Scene } from '$lib/render/scene'
 import { BOX, FADE } from '$lib/render/chrome/frame'
-import { PAD_BOTTOM, PAD_SIDE, parseCssColor } from '$lib/render/chrome/tokens'
-import { createTypesetter, openFont } from '$lib/render/text/font'
+import { PAD_BOTTOM, PAD_SIDE } from '$lib/render/chrome/tokens'
 import { makeTestEngine } from '../helpers/testEngine'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set KIT_SHOTS to a folder to keep the PNGs this file renders. */
-const SHOTS = process.env.KIT_SHOTS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { boxOf, cssBytes, near, pixel, semanticCount, stillOf, text } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 const SETTINGS: ScarfPlotSettings = { stimulusId: 1, timeline: 'absolute', timelineStart: 0, timelineEnd: 0 }
 
@@ -95,7 +73,7 @@ interface SynthOptions {
 
 /** A seeded study: fixations in one or two AOIs, saccades, No AOI, two event channels in lanes, points. */
 function synthData(seed: number, o: SynthOptions): ScarfData {
-  const r = rng(seed)
+  const r = seeded(seed)
   const K = o.aois
   const aoi = (i: number, name: string, color: string): ScarfStyleItem => ({ identifier: highlightRef('aoi', i), name, color })
   const aoiItems = [...Array.from({ length: K }, (_, i) => aoi(i, `AOI ${i + 1}`, AOI_COLORS[i % AOI_COLORS.length])), aoi(-1, 'No AOI', '#a0a0a0')]
@@ -250,60 +228,7 @@ const PIECES = synthData(12, { rows: 6, perRow: 30, aois: 4, events: false, piec
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
-function cssBytes(css: string): number[] {
-  const out = new Float32Array(4)
-  parseCssColor(css, out, 0)
-  return Array.from(out, v => Math.round(v * 255))
-}
-
-function near(actual: number[], expected: number[], tolerance: number): void {
-  for (let k = 0; k < 3; k++) expect(Math.abs(actual[k] - expected[k]), `channel ${k} of ${actual} against ${expected}`).toBeLessThanOrEqual(tolerance)
-}
-
-function boxOf(p: PlotPlacement, b: number): { x: number; y: number; w: number; h: number } {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
-async function still(name: string, input: ScarfInput, width: number, height: number, scale = 2, state: ScarfSceneState = QUIET) {
-  const s = plotStill(scarfSceneKit, input, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (SHOTS) {
-    mkdirSync(SHOTS, { recursive: true })
-    writeFileSync(join(SHOTS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), ...s }
-}
+const still = stillOf(scarfSceneKit, QUIET)
 
 /** Device x of a time on a shared row, and the centre of row p's bar (spacious layout unless compact). */
 function rowsPoint(input: ScarfInput, p: PlotPlacement, row: number, t: number, compact = false): [number, number] {
@@ -324,12 +249,6 @@ function kinds(scene: Scene): Map<number, number> {
     out.set(headKind(head), (out.get(headKind(head)) ?? 0) + 1)
   }
   return out
-}
-
-function semanticCount(scene: Scene, role: number): number {
-  let n = 0
-  for (let e = 0; e * SEMANTIC_STRIDE < scene.semantic.length; e++) if (scene.semantic[e * SEMANTIC_STRIDE + SEM_ROLE] === role) n++
-  return n
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -506,7 +425,7 @@ const PIECES_ANSWERS: RecordedAnswers = {
 
 /** Probes at every segment's middle and at seeded random places, on bars and in lanes. */
 function probesOf(data: ScarfData, seed: number, count: number) {
-  const r = rng(seed)
+  const r = seeded(seed)
   const gs = data.gazeSource
   const out: Probe[] = []
   for (let p = 0; p < gs.participantIds.length; p++) {

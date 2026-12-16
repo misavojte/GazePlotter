@@ -22,7 +22,6 @@
 
   let { participants, title = null }: Props = $props()
   const { engine } = getGazePlotterSession()
-  const ROW_COLOUR = 'rgba(30, 41, 59, 0.72)'
 
   const view = $derived.by(() => {
     if (!engine.metadata) return null
@@ -34,12 +33,12 @@
     const nameOf = (p: number) => getParticipant(engine, p).name
     const rows = stimuli.map((s, i): RecordingRow => {
       const who = participants.flatMap((p, k) => (each[k][i] ? [{ p, recording: each[k][i] }] : []))
-      if (who.length > 1) return { id: s.id, name: s.name, recording: null, note: `recorded by ${who.length === 2 ? 'both' : `${who.length} of them`}: ${who.map(w => nameOf(w.p)).join(', ')}`, layers: [], count: null }
+      if (who.length > 1) return { id: s.id, name: s.name, recording: null, note: `recorded by ${who.length === 2 ? 'both' : `${who.length} of them`}: ${who.map(w => nameOf(w.p)).join(', ')}`, spans: null, count: null }
       const one = who[0]
-      if (!one?.recording) return { id: s.id, name: s.name, recording: null, layers: [], count: null }
+      if (!one?.recording) return { id: s.id, name: s.name, recording: null, spans: null, count: null }
       const spans = fixationSpans(cells, s.id, one.p)
       const count = spans.length / 2
-      return { id: s.id, name: s.name, recording: one.recording, layers: [{ kind: 'occurrences', spans, colour: ROW_COLOUR }], count, strong: count === 0 }
+      return { id: s.id, name: s.name, recording: one.recording, spans, count, strong: count === 0 }
     })
     return { rows, extent: Math.max(0, ...rows.map(r => r.recording?.end ?? 0)) }
   })

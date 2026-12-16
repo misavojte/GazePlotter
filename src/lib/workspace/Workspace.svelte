@@ -17,7 +17,7 @@
   import { exportFiguresModal } from '$lib/modals/definitions'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { addablePlots, addPlot } from './controls/addPlot'
-  import { ADD_MENU_WIDTH, addVisualizationActions, toMenuItem } from './controls/config'
+  import { ADD_MENU_WIDTH, addVisualizationItems } from './controls/config'
 
   import {
     MIN_WORKSPACE_HEIGHT,
@@ -193,9 +193,9 @@
       detail: grid.selectedItem ? "With the selected plot's stimulus and participants" : undefined,
       icon: Grid2x2Plus,
       childrenWidth: ADD_MENU_WIDTH,
-      children: addVisualizationActions(addablePlots(engine), vizType =>
+      children: addVisualizationItems(addablePlots(engine), vizType =>
         addPlot(session, vizType, menuCell)
-      ).map(toMenuItem),
+      ),
     },
     ...(hasGrid
       ? [
@@ -225,7 +225,7 @@
   const dropOffered = $derived(fileDrop.isActive && !ingest.reading)
   const interaction = new GridInteractionController(
     () => camera,
-    () => ({ positions: grid.positions, columns: grid.getAvailableColumns() }),
+    () => grid.positions,
     gridConfig
   )
   const positionsWithPreview = $derived(interaction.withPreviews(grid.positions))

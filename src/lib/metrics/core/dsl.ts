@@ -199,7 +199,6 @@ export interface FixationEvent {
    * longest piece.
    */
   label: number
-  index: number
   /**
    * The item's slot on the scan source's canonical axis: `categoryGroups` for
    * `scanSource: 'categories'`, `eventGroups(stimulus)` for `'events'`. `-1`
@@ -461,12 +460,6 @@ export interface MetricRecipe<P, A> {
    * `statistic` param: the summary choice has ONE declaration channel.
    */
   sampleSummary?: boolean
-  /**
-   * Author-level veto. Receives the full `Projection` — use
-   * {@link leafOf}`(p)` when the check applies to the leaf
-   * regardless of windowing. Return a non-null reason to reject.
-   */
-  rejects?: (projection: Projection) => string | null
   /**
    * What the metric always asks of the shown AOIs on a stimulus (see
    * {@link MetricNeed}); a boolean param adds its own when on

@@ -92,18 +92,6 @@ export function coveredTime(spans: ArrayLike<number>, t: number): number {
   return covered
 }
 
-/** The recording time at covered time `covered` of the spans: `coveredTime`'s inverse, at a span's start on a join. */
-export function recordingTimeAt(spans: ArrayLike<number>, covered: number): number {
-  let left = covered
-  for (let i = 0; i < spans.length; i += 2) {
-    const start = Math.max(spans[i], 0)
-    const length = spans[i + 1] - start
-    if (left <= length || i + 2 >= spans.length) return start + Math.min(left, length)
-    left -= length
-  }
-  return 0
-}
-
 /** A recording time inside the spans: itself, or between two spans the next one's start, past the last its end. */
 export function intoSpans(spans: ArrayLike<number>, t: number): number {
   for (let i = 0; i < spans.length; i += 2) {

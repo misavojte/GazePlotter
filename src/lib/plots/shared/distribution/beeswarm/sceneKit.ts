@@ -32,6 +32,7 @@ import { CURSOR_DASH, CURSOR_GAP, FACE, INK, chromeColor, chromeInks, cssRgba, e
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import type { BeeswarmInput } from './input'
 import { DOT_PITCH, DOT_RADIUS, cellLevel, offsetsAt, prepareSwarm, type Offsets, type PreparedSwarm } from './scenePacking'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 // ---------------------------------------------------------------------------------------------
 // Constants
@@ -94,12 +95,9 @@ interface Chrome {
   markInk: Float32Array
 }
 
-const chromes = new WeakMap<BeeswarmInput, Chrome>()
-
 /** The value axis, the names and the marker inks: the input's alone. */
-function chromeOf(input: BeeswarmInput, prep: PreparedSwarm): Chrome {
-  const known = chromes.get(input)
-  if (known) return known
+const chromeOf = memoByRef((input: BeeswarmInput): Chrome => {
+  const prep = prepareSwarm(input)
   const horizontal = input.orientation !== 'vertical'
   const valueSpec: AxisSpec = {
     side: horizontal ? 'bottom' : 'left', format: 'number', lo: prep.lo, hi: prep.hi, scale: 0, title: input.axisLabel,
@@ -107,10 +105,8 @@ function chromeOf(input: BeeswarmInput, prep: PreparedSwarm): Chrome {
   const names: NamesSpec = { side: horizontal ? 'left' : 'bottom', labels: prep.labels, centers: null, box: BOX.UNIT, title: '', face: FACE.REGULAR }
   const markInk = new Float32Array(prep.rows * 4)
   for (let i = 0; i < prep.rows; i++) chromeColor(INK.MARK, markInk, i * 4)
-  const result = { valueSpec, names, markInk }
-  chromes.set(input, result)
-  return result
-}
+  return { valueSpec, names, markInk }
+})
 
 /** The frame the chrome measures to. */
 function layoutOf({ valueSpec, names }: Chrome, text: Typesetter): FrameLayout {
@@ -153,7 +149,7 @@ function decide(input: BeeswarmInput, frame: DecideFrame): BeeswarmDecision | Re
   const horizontal = input.orientation !== 'vertical'
   const fit = cannotFitPlaceholder(horizontal ? 'height' : 'width', input.cannotFitHints ?? [])
   const prep = prepareSwarm(input)
-  const chrome = chromeOf(input, prep)
+  const chrome = chromeOf(input)
   // The rows' least thickness across them, content px: the frame gives way to it.
   const least = prep.rows * MIN_ROW_DOT_WIDTHS * DOT_PITCH
   const layout: FrameLayout = { ...layoutOf(chrome, frame.text), minDataWidth: horizontal ? 0 : least, minDataHeight: horizontal ? least : 0 }
@@ -304,7 +300,7 @@ function emitDots(w: Writer, prep: PreparedSwarm, swarm: Swarm, row: number, cen
 
 function emit(input: BeeswarmInput, d: BeeswarmDecision, b: SceneBuilder): void {
   const prep = prepareSwarm(input)
-  const chrome = chromeOf(input, prep)
+  const chrome = chromeOf(input)
   const n = prep.rows
   const horizontal = d.horizontal
   // In this order after the chrome: the name inks, the data colours, the marker inks (tint reads them).
@@ -401,7 +397,7 @@ function tint(input: BeeswarmInput, d: BeeswarmDecision, state: BeeswarmState, p
   const shown = drawn(prep, state.highlights)
   if (shown.length === 0) return
   const lit = (i: number) => prep.hasId[i] === 1 && shown.includes(prep.ids[i])
-  const names = chromeInks({ names: [chromeOf(input, prep).names] }).names[0]
+  const names = chromeInks({ names: [chromeOf(input).names] }).names[0]
   for (let i = 0; i < n; i++) {
     if (lit(i)) continue
     dimEntry(palette, names + i)
@@ -430,7 +426,7 @@ function pushStats(content: TooltipRow[], stats: CategoryDistribution['stats'], 
  */
 function hit(input: BeeswarmInput, d: BeeswarmDecision, probe: HitProbe): PlotHit<BeeswarmTarget | ChromeTarget> | null {
   const prep = prepareSwarm(input)
-  const chrome = chromeOf(input, prep)
+  const chrome = chromeOf(input)
   const named = hitChrome(probe, { names: [{ spec: chrome.names, decision: d.names, refs: prep.ids }] })
   if (named !== null && named.target.kind === 'name') {
     const i = named.target.item

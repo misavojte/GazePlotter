@@ -18,8 +18,8 @@ import { NONE } from '../parts/table'
 import { createDefaultMetricInstances } from '$lib/metrics/instances'
 import { mediaKindOf } from '../media/stimulusMedia'
 import { isBeGazeAoiFile } from '../aois/aoiFiles'
-import { buildDataTypeFromCsvEvents, parseCsvEventText } from './formats/csvEvent'
-import { FORMAT_REGISTRY, claimsWholeFolder, detectEnrichmentFormat } from './formats/registry'
+import { buildDataTypeFromCsvEvents, detectCsvEventHeader, parseCsvEventText } from './formats/csvEvent'
+import { FORMAT_REGISTRY, claimsWholeFolder } from './formats/registry'
 import { IngestJob } from './kernel/job'
 import { answerWords } from './kernel/question'
 import { QUESTIONS } from './formats/questions'
@@ -94,7 +94,7 @@ export function shortfall(meta: FileMetadataType): string | null {
 
 /**
  * Partitions an upload into eye-tracking sources (for the job), event
- * files (claimed by ENRICHMENT_FORMATS, consumed after the load), and
+ * files (claimed by their header, consumed after the load), and
  * screen files: pictures, videos and AOI files, matched to the study's
  * screens by file name after the load (`screenFiles.ts`). A folder an
  * archive format reads whole (a BeGaze experiment folder) goes to the job
@@ -144,7 +144,7 @@ export async function partitionUploadFiles(
         screenFiles.push(file)
         continue
       }
-      if (detectEnrichmentFormat(probeFromText(slice, { fileName: file.name }))) {
+      if (detectCsvEventHeader(probeFromText(slice, { fileName: file.name }).headerRow)) {
         eventFiles.push(file)
         continue
       }

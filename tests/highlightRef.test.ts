@@ -8,7 +8,6 @@ import {
   type HighlightRef,
 } from '$lib/data/highlightRef'
 import { linkedHighlightUpdates, type HighlightTarget } from '$lib/plots/shared/highlightLink'
-import { calculateHighlightMask } from '$lib/plots/scarf/core/transformer'
 import { runMigrations } from '$lib/data/ingest/workspace/migrations'
 import { scarfPlotDefinition } from '$lib/plots/scarf/definition'
 import { aoiStreamPlotDefinition } from '$lib/plots/aoi-stream/definition'
@@ -106,21 +105,6 @@ describe('linked highlights', () => {
       itemId: 2,
       settings: { highlights: [stimulus] },
     })
-  })
-})
-
-describe('the Scarf highlight mask', () => {
-  const item = (identifier: HighlightRef) => ({ identifier, name: '', color: '' })
-
-  it('marks the highlighted styles by style index', () => {
-    expect(calculateHighlightMask([category(0), aoi(1)], [item(aoi(1)), item(aoi(-1)), item(category(0))])).toEqual(
-      new Uint8Array([1, 0, 1])
-    )
-  })
-
-  it('dims nothing in a Scarf that does not draw the highlighted AOI', () => {
-    expect(calculateHighlightMask([aoi(12)], [item(aoi(1))])).toBeNull()
-    expect(calculateHighlightMask([], [item(aoi(1))])).toBeNull()
   })
 })
 

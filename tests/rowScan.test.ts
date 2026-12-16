@@ -15,6 +15,7 @@ import { streamSource } from '$lib/data/ingest/kernel/source'
 import { FORMAT_REGISTRY } from '$lib/data/ingest/formats/registry'
 import { testMobileTsvData } from './TobiiRowParser.test.data'
 import { referenceRowScan, type ReferenceRow } from './helpers/referenceRowScan'
+import { seeded } from './helpers/random'
 
 /** Records every packed cell and the AOI hits of each row. */
 class ProbeParser extends RowParser {
@@ -72,16 +73,6 @@ function expectedLine(
   return cells.join('|') + ' H=' + hits.join(',')
 }
 
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0
-    seed = (seed + 0x6d2b79f5) | 0
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 /** Random chunking, including odd sizes that split UTF-16 code units. */
 function chunked(bytes: Uint8Array, rand: () => number): Uint8Array[] {
   const out: Uint8Array[] = []
@@ -106,7 +97,7 @@ describe('the row scanner equals the naive reference', () => {
     const encodings: TextEncoding[] = ['utf-8', 'utf-16le', 'utf-16be']
     const rowEnds = ['lf', 'crlf', 'cr'] as const
     for (let seed = 1; seed <= 300; seed++) {
-      const rand = mulberry32(seed)
+      const rand = seeded(seed)
       const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]
       const encoding = pick(encodings)
       const rowEnd = pick(rowEnds)
@@ -165,7 +156,7 @@ describe('the row scanner equals the naive reference', () => {
         expectedLine(bytes, row, encoding, columns, 10, 2900)
       )
       const scanned = new ProbeParser('\t', encoding, columns, 10, 2900)
-      viaFeed(scanned, 'crlf', chunked(bytes, mulberry32(7)))
+      viaFeed(scanned, 'crlf', chunked(bytes, seeded(7)))
       expect(scanned.rows).toEqual(expected)
     }
   })
@@ -243,7 +234,7 @@ describe('the same file in any encoding and row ending imports identically', () 
   // Shaped like a wide Tobii Pro Lab screen study: media column plus
   // `<stimulus> IntervalStart/End` markers, so both parsing modes apply.
   const mediaTsv = (() => {
-    const rand = mulberry32(42)
+    const rand = seeded(42)
     const aois = Array.from({ length: 40 }, (_, i) => `AOI hit [S - A${i}]`)
     const header = ['Recording timestamp', 'Sensor', 'Participant name', 'Recording name', 'Event',
       'Presented Stimulus name', 'Eye movement type', 'Eye movement type index', ...aois]

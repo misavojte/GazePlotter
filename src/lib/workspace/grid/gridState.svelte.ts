@@ -133,23 +133,6 @@ export class GridState {
   }
 
   // --- Grid Manipulation & Collision Logic ---
-  isAreaAvailable(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    excludeId: number = -1
-  ): boolean {
-    return GridEngine.isAreaAvailable(
-      x,
-      y,
-      w,
-      h,
-      this.createPositionsSnapshot(),
-      excludeId
-    )
-  }
-
   findOptimalPosition(
     w: number,
     h: number,
@@ -306,10 +289,6 @@ export class GridState {
     itemId: number
     settings: GridItemLayoutUpdate
   }> {
-    return GridEngine.resolveItemPositionCollisions(
-      priorityItemIds,
-      this.createPositionsSnapshot(),
-      this.getAvailableColumns()
-    )
+    return GridEngine.resolveItemPositionCollisions(priorityItemIds, this.createPositionsSnapshot())
   }
 }

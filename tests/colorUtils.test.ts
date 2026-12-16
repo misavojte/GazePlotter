@@ -7,9 +7,6 @@ import {
   getContrastTextColor,
   colorToRgb,
   convertToHex,
-  packRgba,
-  desaturateToWhite,
-  dimmedColor,
   CATEGORICAL_PALETTE,
   DEFAULT_AOI_COLORS,
   AOI_PALETTE,
@@ -23,14 +20,6 @@ const lightness = (hex: string) => hexToOklab(hex)[0]
 const normalizeHex = (hex: string) => hex.toLowerCase()
 
 describe('colorUtils', () => {
-  describe('dimmedColor', () => {
-    it('is desaturateToWhite at 0.85', () => {
-      for (const hex of ['#ff0000', '#1a2b3c', '#000000', '#ffffff', '#0f0']) {
-        expect(dimmedColor(hex)).toBe(desaturateToWhite(hex, 0.85))
-      }
-    })
-  })
-
   // Blends are perceptual (OKLab): lightness moves evenly with the factor, so
   // the midpoint of white and black is a mid grey to the eye (#636363), not
   // the sRGB average (#808080), which reads light.
@@ -162,13 +151,6 @@ describe('colorUtils', () => {
       expect(convertToHex('rgb(255, 0, 128)')).toBe('#ff0080')
       expect(convertToHex('#F0A')).toBe('#ff00aa')
       expect(convertToHex('nope', '#123456')).toBe('#123456')
-    })
-  })
-
-  describe('packRgba', () => {
-    it('packs little-endian, alpha in the high byte (zero by default)', () => {
-      expect(packRgba({ r: 0x12, g: 0x34, b: 0x56 })).toBe(0x563412)
-      expect(packRgba({ r: 0x12, g: 0x34, b: 0x56 }, 0xff)).toBe(0xff563412)
     })
   })
 

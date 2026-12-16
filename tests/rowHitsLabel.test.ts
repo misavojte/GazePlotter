@@ -97,7 +97,7 @@ describe('fixations off a picture, through the reader', () => {
     const hitMs: number[] = []
     const reader = new CellHitReader(slots, 0, 0, hitSlots, hitMs)
     const frame = { windowStart: 0, windowEnd: Number.POSITIVE_INFINITY, start: 0, end: 0, duration: 0, span: 0 }
-    const fix: FixationEvent = { start: 0, duration: 0, frame, slots: hitSlots, hitMs, restMs: 0, label: -1, index: 0, axisSlot: -1 }
+    const fix: FixationEvent = { start: 0, duration: 0, frame, slots: hitSlots, hitMs, restMs: 0, label: -1, axisSlot: -1 }
     const r0 = cells.rowStart(0, 0)
     const at = (k: number) => {
       const row = r0 + k

@@ -52,8 +52,6 @@
     now?: Snippet
     /** Where the steps stand, kept on the task: a reopened Prepare shows the step that was open. */
     place: StepPlace
-    /** A step opened (null: none). */
-    onopen?: (id: string | null) => void
     oncancel: () => void
     oncommit: () => void
     /** What the task holds that only Cancel discards, in a word ("picks"); null: Esc leaves. */
@@ -74,7 +72,6 @@
     check,
     now,
     place,
-    onopen,
     oncancel,
     oncommit,
     holds = null,
@@ -84,12 +81,7 @@
   setPaneRowLayout()
   const noteId = `task-note-${crypto.randomUUID()}`
   const direct = $derived(steps.length === 0)
-  const flow = new StepFlow(
-    () => steps,
-    step => onopen?.(step?.id ?? null),
-    untrack(() => place)
-  )
-  untrack(() => onopen?.(flow.open))
+  const flow = new StepFlow(() => steps, untrack(() => place))
   /** Numbered steps carry Cancel and the commit in the open card; a direct or one-step task keeps the footer. */
   const stepped = $derived(steps.length > 1)
   const atCheck = $derived(direct || steps.length === 1 || flow.current?.check === true)

@@ -2,7 +2,7 @@ import type { SourceProbe } from '../../../kernel/source'
 
 /**
  * THE one CSV delimiter rule, for every CSV surface (stream formats and the
- * event enrichment): count ',' vs ';' in the header row; ',' must be strictly
+ * event files): count ',' vs ';' in the header row; ',' must be strictly
  * more frequent to win — a tie resolves to ';'. Pinned by
  * `tests/ingestCharacterization.detection.test.ts`.
  */

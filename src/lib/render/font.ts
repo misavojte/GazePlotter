@@ -64,7 +64,6 @@ export const FACE_RECORD_INTS = 5
 /** Faces of the committed table, by index. */
 export const FACE_REGULAR = 0
 export const FACE_SEMIBOLD = 1
-export const FACE_WEIGHTS: readonly number[] = [400, 600]
 
 // ---------------------------------------------------------------------------------------------
 // The opened font. openFont derives the drawing tables from the curves, the same way everywhere:

@@ -37,6 +37,7 @@ import { declareStage, emitPaper, emitPicture, grabPoint, stageOf, stageToDevice
 import { SCANPATH_COLORS, SCANPATH_LAYOUT as L } from '../const'
 import { buildScanpathTooltipContent } from './tooltip'
 import type { ScanpathInput } from './view'
+import { memoByRef } from '$lib/plots/shared/memoByRef'
 
 /** A fixation (its index), the bare panel (no tooltip, still a cursor), or the chrome. */
 export type ScanpathTarget = { readonly kind: 'fixation'; readonly index: number } | { readonly kind: 'panel' } | ChromeTarget
@@ -107,7 +108,6 @@ export interface Numbers {
   playing: Int8Array
 }
 
-const prepared = new WeakMap<ScanpathInput, Prepared>()
 const numbered = new WeakMap<ScanpathInput, Numbers>()
 
 const HALO = cssRgba(SCANPATH_COLORS.halo)
@@ -138,9 +138,7 @@ function worldOf(input: ScanpathInput, region: Rect | null): Rect {
   return { x: minX - padX, y: minY - padY, width: maxX - minX + 2 * padX, height: maxY - minY + 2 * padY }
 }
 
-function prepare(input: ScanpathInput): Prepared {
-  const known = prepared.get(input)
-  if (known) return known
+const prepare = memoByRef((input: ScanpathInput): Prepared => {
   const s = input.settings
   const fixations = input.data?.fixations ?? []
   const n = fixations.length
@@ -198,9 +196,8 @@ function prepare(input: ScanpathInput): Prepared {
       ? { title: formatQuantity('Fixation onset', 's'), titleInk: INK.SCALE, lo: fixations[0].start / 1000, hi: fixations[n - 1].start / 1000, stops: cssPalette(ramp.colors), stepped: false, below: null, above: null }
       : null,
   }
-  prepared.set(input, result)
   return result
-}
+})
 
 /**
  * The numbers' offsets and their two ladders. A number stands right of its disc, or left where it

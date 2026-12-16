@@ -41,7 +41,6 @@ export const aoiComparisonDefinition = defineDistributionPlot<
       message: 'No AOIs to show on this stimulus.',
       steps: ['Pick another Stimulus or a selection in Areas of Interest'],
     },
-    ariaLabel: 'AOI metrics visualization',
   }),
   // Slot indices are the vector indices (the metric's slot layout), never a renumbering.
   axis: (engine, settings) => {

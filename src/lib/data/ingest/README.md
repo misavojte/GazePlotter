@@ -1,7 +1,7 @@
 # Ingest
 
 **A Job probes Sources, the Registry's first matching Format reads them into
-the Sink, and the Result is a dataset or a workspace; enrichment formats
+the Sink, and the Result is a dataset or a workspace; event files
 are claimed at detection but parse after the dataset exists, contributing
 events through the same sink currency.**
 
@@ -71,15 +71,11 @@ emission order never matters. Future marker streams (e.g. EEG triggers)
 use the same call; the sink, not the format contract, is the seam that
 grows.
 
-**Enrichment formats** (`kind: 'enrichment'`, e.g. `formats/csvEvent.ts`):
-event FILES, as opposed to event columns. Claimed by registry detection
-like every other kind (the main-thread service partitions uploads with
-`detectEnrichmentFormat` BEFORE anything reaches the worker), but parsed
-after the dataset exists — their names resolve against dictionaries that
-segments produce. Two consumption modes: `'contributions'` formats are
-pure text→`EventContribution[]` parses; `'interactive'` formats (legacy
-AOI-visibility XML/JSON) need the mapping modal and stay in
-`src/lib/session/ingestService.svelte.ts`. The worker job never sees enrichment sources.
+**Event files** (`formats/csvEvent.ts`), as opposed to event columns: the
+main-thread partition (`partitionUploadFiles`) claims them by their header
+before anything reaches the worker, and they are parsed after the dataset
+exists, since their names resolve against dictionaries that segments
+produce. The worker job never sees them.
 
 ## Invariants
 
@@ -128,7 +124,7 @@ archive format claims whole (`claimsWholeFolder`, e.g. a BeGaze experiment
 folder by its `experiment.sql`) goes to the job as one upload, its files
 named `Folder/path`; any other folder goes as its files, as if dropped one
 by one.
-Enrichment sources are claimed during the main-thread partition (a lone
+Event files are claimed during the main-thread partition (a lone
 .json upload is never claimed: it is a workspace) and processed after
 the dataset exists; fresh datasets that gained event channels surface a
 non-blocking toast pointing at Events & selections; no import-time

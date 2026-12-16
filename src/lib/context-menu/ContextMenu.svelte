@@ -155,8 +155,6 @@
           />
         {:else if menu.search && query}
           <p class="no-match">Nothing matches "{query}"</p>
-        {:else if menu.content}
-          <div class="custom">{menu.content}</div>
         {/if}
       </MenuPanel>
 
@@ -179,10 +177,6 @@
 
   .context-menu-transition-unit {
     pointer-events: none;
-  }
-
-  .custom {
-    padding: 8px 12px;
   }
 
   .search {

@@ -8,7 +8,6 @@
   import {
     type MenuInteractiveItem,
     type MenuItem,
-    isMenuComponentItem,
     isMenuDivider,
     isMenuFlyoutItem,
   } from './types'
@@ -19,7 +18,7 @@
 
   /**
    * One menu level's item list: dividers, action items, and flyout rows, which
-   * open the next level (a nested list or a component) in its own panel.
+   * open the next level (a nested list) in its own panel.
    * Shared by the main menu and every submenu, so items render and behave
    * identically at every depth. Enter/Space need no handling here: the items
    * are native buttons, which activate on those keys by themselves.
@@ -170,19 +169,7 @@
             width={open.width}
             maxHeight={listMaxHeight(MENU_MAX_HEIGHT, open.y, false)}
           >
-            {#if isMenuComponentItem(flyout)}
-              {@const Flyout = flyout.component}
-              <div
-                class="custom"
-                onclick={e => e.stopPropagation()}
-                onkeydown={e => e.stopPropagation()}
-                role="presentation"
-              >
-                <Flyout {...flyout.componentProps} {close} />
-              </div>
-            {:else}
-              <MenuList items={flyout.children} parentZIndex={parentZIndex + 1} />
-            {/if}
+            <MenuList items={flyout.children} parentZIndex={parentZIndex + 1} />
           </MenuPanel>
         {/if}
         {#if it.secondaryAction}
@@ -409,10 +396,6 @@
     margin-left: auto;
     flex-shrink: 0;
     color: var(--c-darkgrey);
-  }
-
-  .custom {
-    padding: 8px 12px;
   }
 
   /* A shortcut or count at the row's end: quiet, figures aligned. */

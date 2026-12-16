@@ -187,8 +187,6 @@ export const ROLE = {
 
 /** Per palette entry: r, g, b, a. Encoded sRGB in 0 to 1, straight alpha. */
 export const PALETTE_STRIDE = 4
-/** A mark names its colour in 16 bits. */
-export const PALETTE_LIMIT = 65536
 
 /**
  * A ramp turns a field value into a colour. Per ramp (Float32, indices are whole numbers):

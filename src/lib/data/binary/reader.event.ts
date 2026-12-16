@@ -86,11 +86,6 @@ export class EventBufferReader {
     return total
   }
 
-  /** True if any stimulus has any occurrence. */
-  hasAnyEvents(): boolean {
-    return this.#buffers.occurrenceBuffer.length > 0
-  }
-
   /** One stimulus row, nested: per channel `[part, buffer per participant row]`. */
   stimulusJson(stimulus: number): [number, number[][]][] {
     const out: [number, number[][]][] = []

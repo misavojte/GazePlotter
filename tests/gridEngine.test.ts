@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   findOptimalPosition,
-  rectanglesOverlap,
   resolveItemPositionCollisions,
 } from '$lib/workspace/grid/engine'
 import type { GridItemPosition } from '$lib/workspace/grid/types'
@@ -22,13 +21,12 @@ function applyPlan(
   return [...byId.values()]
 }
 
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+
 function anyOverlap(positions: Rect[]): boolean {
   for (let i = 0; i < positions.length; i++) {
     for (let j = i + 1; j < positions.length; j++) {
-      const a = positions[i]
-      const b = positions[j]
-      if (rectanglesOverlap(a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h))
-        return true
+      if (overlaps(positions[i], positions[j])) return true
     }
   }
   return false
@@ -65,11 +63,7 @@ describe('gridEngine', () => {
       { id: 1, x: 0, y: 0, w: 2, h: 2 },
       { id: 2, x: 1, y: 0, w: 2, h: 2 },
     ]
-    const commands = resolveItemPositionCollisions(
-      1,
-      positions,
-      6
-    )
+    const commands = resolveItemPositionCollisions(1, positions)
 
     expect(commands).toEqual([{ itemId: 2, settings: { x: 2, y: 0 } }])
     expect(anyOverlap(applyPlan(positions, commands))).toBe(false)
@@ -86,11 +80,7 @@ describe('gridEngine', () => {
       { id: 3, x: 0, y: 2, w: 1, h: 1 }, // C: overlapped by A
       { id: 4, x: 2, y: 2, w: 1, h: 1 }, // D: overlapped by A
     ]
-    const commands = resolveItemPositionCollisions(
-      1,
-      positions,
-      6
-    )
+    const commands = resolveItemPositionCollisions(1, positions)
     const final = applyPlan(positions, commands)
 
     expect(commands.length).toBeGreaterThanOrEqual(3)
@@ -106,11 +96,7 @@ describe('gridEngine', () => {
       { id: 3, x: 0, y: 3, w: 2, h: 2 },
       { id: 4, x: 3, y: 3, w: 2, h: 2 },
     ]
-    const commands = resolveItemPositionCollisions(
-      1,
-      positions,
-      8
-    )
+    const commands = resolveItemPositionCollisions(1, positions)
     const final = applyPlan(positions, commands)
 
     expect(anyOverlap(final)).toBe(false)
@@ -127,11 +113,7 @@ describe('gridEngine', () => {
       { id: 2, x: 2, y: 0, w: 2, h: 2 }, // B
       { id: 3, x: 4, y: 0, w: 2, h: 2 }, // C
     ]
-    const commands = resolveItemPositionCollisions(
-      1,
-      positions,
-      8
-    )
+    const commands = resolveItemPositionCollisions(1, positions)
     const final = applyPlan(positions, commands)
 
     expect(anyOverlap(final)).toBe(false)
@@ -156,11 +138,7 @@ describe('gridEngine', () => {
     positions[0] = { id: 1, x: 0, y: 0, w: 3, h: 3 }
 
     // An actual infinite loop fails via vitest's test timeout.
-    const commands = resolveItemPositionCollisions(
-      1,
-      positions,
-      4
-    )
+    const commands = resolveItemPositionCollisions(1, positions)
     // Applying the plan must not leave the priority overlapped. (Items
     // far from the priority may remain overlapped with each other in
     // this deliberately impossible layout — we just require the cascade
@@ -170,16 +148,7 @@ describe('gridEngine', () => {
     const collidingWithPriority = final.filter(
       p =>
         p.id !== 1 &&
-        rectanglesOverlap(
-          priority.x,
-          priority.y,
-          priority.w,
-          priority.h,
-          p.x,
-          p.y,
-          p.w,
-          p.h
-        )
+        overlaps(priority, p)
     )
     expect(collidingWithPriority).toEqual([])
   })
@@ -194,11 +163,7 @@ describe('gridEngine', () => {
       { id: 3, x: 1, y: 1, w: 1, h: 1 }, // outsider overlapped by member 1
       { id: 4, x: 3, y: 1, w: 1, h: 1 }, // outsider overlapped by member 2
     ]
-    const commands = resolveItemPositionCollisions(
-      [1, 2],
-      positions,
-      8
-    )
+    const commands = resolveItemPositionCollisions([1, 2], positions)
     const final = applyPlan(positions, commands)
 
     // Neither group member is moved by collision resolution.
@@ -216,8 +181,7 @@ describe('gridEngine', () => {
       [
         { id: 1, x: 0, y: 0, w: 4, h: 4 },
         { id: 2, x: 1, y: 0, w: 4, h: 4 },
-      ],
-      12
+      ]
     )
     expect(leftPush).toEqual([{ itemId: 1, settings: { x: -3, y: 0 } }])
 
@@ -227,8 +191,7 @@ describe('gridEngine', () => {
       [
         { id: 1, x: 0, y: 0, w: 4, h: 4 },
         { id: 2, x: 0, y: 1, w: 4, h: 4 },
-      ],
-      12
+      ]
     )
     expect(upPush).toEqual([{ itemId: 1, settings: { x: 0, y: -3 } }])
   })
@@ -240,7 +203,7 @@ describe('gridEngine', () => {
       { id: 3, x: 0, y: 5, w: 1, h: 1 }, // far away, untouched
     ]
     expect(
-      resolveItemPositionCollisions([1, 2], positions, 8)
+      resolveItemPositionCollisions([1, 2], positions)
     ).toEqual([])
   })
 })

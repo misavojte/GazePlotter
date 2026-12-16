@@ -1,12 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import X from 'lucide-svelte/icons/x'
-  import { useTooltipAction } from '$lib/tooltip'
 
   interface Props {
     title: string
-    /** No handler, no button: the phone sheet is dismissed by the swipe. */
-    onClose?: () => void
     /** In place of the title text: a breadcrumb or tabs, in the same frame and type. */
     lead?: Snippet
     /** A tool at the right end (a ⋯ menu); it never shrinks. */
@@ -15,9 +11,7 @@
     centered?: boolean
   }
 
-  const { title, onClose, lead, end, centered = false }: Props = $props()
-
-  const tooltipAction = useTooltipAction()
+  const { title, lead, end, centered = false }: Props = $props()
 </script>
 
 <div class="pane-header" class:centered>
@@ -29,17 +23,6 @@
     <span class="title">{title}</span>
   {/if}
   {#if end}<span class="end">{@render end()}</span>{/if}
-  {#if onClose}
-    <button
-      type="button"
-      class="close"
-      onclick={onClose}
-      aria-label="Close settings"
-      use:tooltipAction={{ content: 'Hide settings', position: 'bottom', horizontalAlign: 'end' }}
-    >
-      <X size={16} />
-    </button>
-  {/if}
 </div>
 
 <style>
@@ -90,35 +73,5 @@
     display: flex;
     flex: none;
     gap: 2px;
-  }
-
-  /* Before the close button: a hairline keeps the verbs apart from it. */
-  .end:not(:last-child) {
-    margin-right: 4px;
-    padding-right: 6px;
-    border-right: 1px solid var(--c-border);
-  }
-
-  .close {
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--c-darkgrey);
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border-radius: var(--rounded-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 0;
-    flex-shrink: 0;
-    transition: background-color var(--transition-fast) ease;
-
-    &:hover,
-    &:focus-visible {
-      background: var(--c-lightgrey);
-      color: var(--c-black);
-    }
   }
 </style>

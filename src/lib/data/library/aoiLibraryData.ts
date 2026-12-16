@@ -1,4 +1,4 @@
-import type { KitSelection } from '$lib/prepare/kit/libraryData'
+import type { KitSelection, ListLibraryData } from '$lib/prepare/kit/libraryData'
 import { FixationTable } from '$lib/data/library/fixationTable'
 import type {
   AoiNumbers,
@@ -8,16 +8,16 @@ import type {
   LibraryPart,
   LibraryAoi,
   LibraryCommand,
-  LibraryData,
   LibraryStimulus,
   NumbersScope,
   OutlineEdit,
   Outcome,
   PlanCommand,
+  ScreenParticipant,
   StimulusHits,
   StimulusId,
 } from '$lib/prepare/aoi-library/libraryData'
-import { AOI_WORDS, aoiJoinNote, AoiRows, EffectBuilder, planCommand, type Plan, type Study } from '$lib/data/library/commands'
+import { AOI_WORDS, aoiJoinNote, AoiRows, EffectBuilder, planCommand, type Plan } from '$lib/data/library/commands'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { Track } from '$lib/data/hits/types'
 import { DEFAULT_NO_AOI_TREATMENT, type StoredSelection } from '$lib/data/types'
@@ -104,7 +104,7 @@ function rowHas(block: CellBlock, row: number, wanted: (item: number) => boolean
  * Shares are over observed time: AOI rows (when they do not overlap), No
  * AOI and Outside sum to 1; Not mapped stays out of the base.
  */
-export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryData {
+export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibraryData<LibraryAoi, LibraryCommand, Outcome, Focus> {
   private readonly rows = new AoiRows()
   /** The AOI list as built for one version: every read of a change shares it. */
   #items: { version: number; items: readonly LibraryAoi[] } | null = null
@@ -139,11 +139,12 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
    */
   viewing: () => number | null = () => null
 
-  screens(stimulus: StimulusId): { participant: number; name: string; video: boolean }[] {
+  /** The participants with a screen of their own on a stimulus, in study order; empty where it shows one screen for everyone. */
+  screens(stimulus: StimulusId): ScreenParticipant[] {
     const meta = this.engine.metadata
     const cells = this.engine.cells
     if (!meta || !cells) return []
-    const out: { participant: number; name: string; video: boolean }[] = []
+    const out: ScreenParticipant[] = []
     for (const p of meta.participants.order) {
       const m = ownMedium(meta.media, cells, stimulus, p)
       if (m === NONE) continue
@@ -153,6 +154,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return out
   }
 
+  /** The participant whose own screen is in view on a stimulus; null where it shows one screen for everyone. */
   viewedOn(stimulus: StimulusId): number | null {
     const screens = this.screens(stimulus)
     if (screens.length === 0) return null
@@ -342,6 +344,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return this.engine.metadata?.aois.parts.itemNamed(aoi) ?? NONE
   }
 
+  /** The AOI's hits per stimulus, by the file's marks and by its outlines. Stimuli with neither are absent. */
   hitsOn(aoi: string): ReadonlyMap<StimulusId, StimulusHits> {
     const version = this.version
     if (this.#hits?.version !== version) this.#hits = { version, byAoi: new Map() }
@@ -361,8 +364,11 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     aois: ReadonlyMap<string, AoiRowNumbers>
     noAoi: AoiNumbers
     outside: AoiNumbers | null
+    /** Fixations without a gaze position on a stimulus with a picture: null when there are none. */
     noGaze: AoiNumbers | null
+    /** Every fixation of the scope, each once (the list's total row). */
     total: number
+    /** Every participant in the dataset: the base of the list's "14 of 15 people". */
     roster: number
   } {
     const meta = this.engine.metadata
@@ -429,6 +435,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     }
   }
 
+  /** Names in the file that count for this AOI, per stimulus. */
   fileNames(aoi: string): ReadonlyMap<StimulusId, readonly string[]> {
     const meta = this.engine.metadata
     const id = this.id(aoi)
@@ -452,6 +459,12 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return parts.partsOf(id).filter(p => (aoi !== null || parts.partKind[p] === PART_FILE) && (name === null || parts.partName[p] === name))
   }
 
+  /** The names of the AOI's parts, each once. */
+  partNames(aoi: string): readonly string[] {
+    return [...new Set(this.partsIn(aoi).map(p => this.meta.aois.parts.partName[p]))]
+  }
+
+  /** Every name the AOI is made from (null: the names in the file that count for no AOI), with what each brings. */
   parts(aoi: string | null): readonly LibraryPart[] {
     const meta = this.engine.metadata
     const cells = this.engine.cells
@@ -500,6 +513,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return [...byName.values()].map(({ ids: _ids, on, ...row }) => ({ ...row, stimuli: on.size }))
   }
 
+  /** The eye-tracking software that made the imported file ("Tobii"), or null when unknown. */
   importedFrom(): string | null {
     const records = this.engine.evidence?.importRecords ?? []
     for (let i = records.length - 1; i >= 0; i--) {
@@ -535,6 +549,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return out
   }
 
+  /** The AOI's outlines on a stimulus, as stored (read them through `aois/outlines`; never copied). */
   outlines(stimulus: StimulusId, aoi: string): readonly Track[] {
     return this.owned(stimulus, aoi).map(o => o.outline)
   }
@@ -546,10 +561,12 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return meta && cells ? ownMedium(meta.media, cells, stimulus, participant) : NONE
   }
 
+  /** The AOI's outlines on a participant's own video of the stimulus. */
   screenOutlines(stimulus: StimulusId, participant: number, aoi: string): readonly Track[] {
     return this.ownedOn(this.ownOf(stimulus, participant), stimulus, aoi).map(o => o.outline)
   }
 
+  /** Every participant's own video of the stimulus, one lane each, problems first; with `aoi`, when it is shown on each and whether its copies wait for a look. */
   lanes(stimulus: StimulusId, aoi: string | null): readonly ScreenLane[] {
     const meta = this.engine.metadata
     const lanes = screenLanes(this.engine, stimulus)
@@ -585,6 +602,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return retimed(source, start(to) - start(from), SOURCE_ACCEPTED_UNSEEN)
   }
 
+  /** Of `to`, the participants a copy of outline `part` of the AOI on `from`'s video would change: those that have the same outline already do not gain it. */
   peopleGains(stimulus: StimulusId, aoi: string, from: number, part: number, to: readonly number[]): number[] {
     return to.filter(p => {
       const copy = this.copyOnto(stimulus, aoi, from, part, p)
@@ -592,6 +610,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     })
   }
 
+  /** A participant's clicks on the stimulus (the point events of channels named for clicks), µs on the cell clock, in time order: moments where a screen may change. */
   clicks(stimulus: StimulusId, participant: number): number[] {
     if (!this.engine.events || !this.engine.metadata) return []
     const out: number[] = []
@@ -603,6 +622,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return out.sort((a, b) => a - b)
   }
 
+  /** The AOIs with keys copied and not checked on a participant's own video of the stimulus, in study order. */
   unchecked(stimulus: StimulusId, participant: number): readonly string[] {
     const meta = this.engine.metadata
     const m = this.ownOf(stimulus, participant)
@@ -781,10 +801,12 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return this.rows.selections(this.namedSelections(), this.items())
   }
 
+  /** The command with its rows named, as the planner and the words read it. */
   named(command: LibraryCommand): PlanCommand {
     return this.rows.named(command, () => this.items(), this.namedSelections())
   }
 
+  /** Fixations inside each outline of `aoi` on `stimulus` by geometry, whatever the AOI counts. */
   insideCounts(stimulus: StimulusId, aoi: string): readonly number[] {
     const outlines = this.outlines(stimulus, aoi)
     const cells = this.engine.cells
@@ -809,6 +831,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return counts
   }
 
+  /** The colour a new AOI takes: the first palette colour unused in the study, else the least used. */
   newColor(): string {
     return defaultColor((this.engine.metadata?.aois.list ?? []).map(e => e.color))
   }
@@ -818,27 +841,13 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return { name: t.displayedName, color: t.color }
   }
 
+  /** The picture's or video's bytes, to show under the outlines; null when none are stored. The same Blob comes back until the media changes. */
   media(stimulus: StimulusId): Blob | null {
     const medium = this.screen(stimulus)
     return medium && medium.kind ? this.engine.files.getBlob(medium.file) : null
   }
 
   // ── Changing ─────────────────────────────────────────────────────────────
-
-  private study(): Study {
-    return {
-      aois: this.items(),
-      stimuli: this.stimuli(),
-      noAoi: this.noAoi(),
-      outlines: (stimulus, aoi) => this.outlines(stimulus, aoi),
-      screenOutlines: (stimulus, participant, aoi) => this.screenOutlines(stimulus, participant, aoi),
-      screensOf: stimulus => this.screens(stimulus).map(s => s.participant),
-      hasVideo: (stimulus, participant) => this.screens(stimulus).some(s => s.participant === participant && s.video),
-      peopleGains: (stimulus, aoi, from, part, to) => this.peopleGains(stimulus, aoi, from, part, to),
-      unchecked: (stimulus, participant) => this.unchecked(stimulus, participant),
-      partNames: aoi => [...new Set(this.partsIn(aoi).map(p => this.meta.aois.parts.partName[p]))],
-    }
-  }
 
   /** The AOI named `aoi`, as an aoi.put entry that keeps it as it is. */
   private entry(aoi: string): AoiPutEntry {
@@ -849,9 +858,9 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
     return { name: table.parts.itemName[id], color: table.parts.itemColor[id], countBy: columns.countBy, planned: columns.planned, keeps: columns.keeps.map(k => table.parts.itemName[k]) }
   }
 
-  /** Steps that add a new AOI right after or before `beside` in the study order (at the end when `beside` is null). */
-  private newAoiSteps(entry: AoiPutEntry, beside: string | null, side: 'after' | 'before'): AoiCommand[] {
-    const steps: AoiCommand[] = [{ type: 'aoi.put', put: [entry], remove: [], source: SOURCE }]
+  /** Steps that add a new AOI, in the default colour, right after or before `beside` in the study order (at the end when `beside` is null). */
+  private newAoiSteps(entry: Omit<AoiPutEntry, 'color'>, beside: string | null, side: 'after' | 'before'): AoiCommand[] {
+    const steps: AoiCommand[] = [{ type: 'aoi.put', put: [{ ...entry, color: this.newColor() }], remove: [], source: SOURCE }]
     if (beside === null) return steps
     const names = this.meta.aois.list.map(e => e.name)
     const at = names.findIndex(n => nameKey(n) === nameKey(beside))
@@ -931,7 +940,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
       case 'create': {
         const name = writtenName(command.name)
         return [
-          ...this.newAoiSteps({ name, color: command.color ?? this.newColor(), countBy: 'outline' }, null, 'after'),
+          ...this.newAoiSteps({ name, countBy: 'outline' }, null, 'after'),
           this.trackPut([{ medium: this.stage(command.stimulus), part: { drawn: name, aoi: name }, outlines: [command.part] }]),
         ]
       }
@@ -994,7 +1003,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
         const into: PartRef = target ? this.ownDrawn(name) : { drawn: name, aoi: name }
         const medium = this.stage(s)
         const current = typeof into === 'number' ? pairOutlines(tracks, medium, into) : []
-        const steps: AoiCommand[] = target ? [] : this.newAoiSteps({ name, color: command.color ?? this.newColor(), countBy: 'outline' }, command.aoi, 'after')
+        const steps: AoiCommand[] = target ? [] : this.newAoiSteps({ name, countBy: 'outline' }, command.aoi, 'after')
         steps.push(
           this.trackPut([
             { medium, part: source.part, outlines: pairOutlines(tracks, medium, source.part).filter((_, i) => i !== source.index) },
@@ -1013,7 +1022,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
           const name = target?.name ?? writtenName(command.into)
           const kept = this.meta.aois.list.flatMap(e => (joining.has(nameKey(e.name)) && nameKey(e.name) !== nameKey(name) ? [e.name] : []))
           if (target) return [{ type: 'aoi.put', put: [{ ...target, keeps: [...(target.keeps ?? []), ...kept] }], remove: [], source: SOURCE }]
-          return this.newAoiSteps({ name, color: this.newColor(), countBy: 'given', keeps: kept }, kept[0] ?? null, 'before')
+          return this.newAoiSteps({ name, countBy: 'given', keeps: kept }, kept[0] ?? null, 'before')
         }
         const into = this.entry(command.into).name
         return this.joinSteps(command.aois.filter(a => nameKey(a) !== nameKey(into)), into)
@@ -1030,16 +1039,15 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
       case 'setCountBy':
         return [{ type: 'aoi.put', put: [{ ...this.entry(command.aoi), countBy: command.countBy }], remove: [], source: SOURCE }]
       case 'separate': {
-        // Each part of the AOI on the stimulus counts for the other AOI there: an exception.
+        // Each part of the AOI on the stimulus counts for the new AOI there: an exception.
         const entry = this.entry(command.aoi)
         const s = command.stimulus
-        const target = this.id(command.name) === NONE ? null : this.entry(command.name)
-        const name = target?.name ?? writtenName(command.name)
+        const name = writtenName(command.name)
         const id = this.id(entry.name)
         const { parts } = this.meta.aois
         const here = new Set([...(this.declared().get(s) ?? []), ...this.owned(s, entry.name).map(o => o.part)])
         const moves = [...here].filter(p => parts.itemOf(s, p) === id).map(part => ({ part, stimulus: s, aoi: name }))
-        const steps: AoiCommand[] = target ? [] : this.newAoiSteps({ name, color: command.color ?? this.newColor(), countBy: entry.countBy }, entry.name, 'after')
+        const steps = this.newAoiSteps({ name, countBy: entry.countBy }, entry.name, 'after')
         if (moves.length > 0) steps.push({ type: 'part.put', moves, source: SOURCE })
         return steps
       }
@@ -1052,7 +1060,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
         // Its own AOI counts by what it is made of: outlines when only drawn, else as the AOI it leaves (the file's marks from No AOI).
         const drawnOnly = moving.length > 0 && moving.every(p => parts.partKind[p] === PART_DRAWN)
         const countBy = drawnOnly ? 'outline' : (source?.countBy ?? 'given')
-        const steps: AoiCommand[] = target ? [] : this.newAoiSteps({ name, color: command.color ?? this.newColor(), countBy }, source?.name ?? null, 'after')
+        const steps: AoiCommand[] = target ? [] : this.newAoiSteps({ name, countBy }, source?.name ?? null, 'after')
         if (moving.length > 0) steps.push({ type: 'part.put', moves: moving.map(part => ({ part, stimulus: null, aoi: name })), source: SOURCE })
         return steps
       }
@@ -1124,7 +1132,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements LibraryD
 
   /** Plans, makes on a copy and measures a command; the workspace commands it takes, when it can run. */
   private outcomeOf(command: PlanCommand): { outcome: Outcome; steps: AoiCommand[]; plan: Plan | null } {
-    const planned = planCommand(command, this.study())
+    const planned = planCommand(command, this)
     if (!planned.ok) return { outcome: planned, steps: [], plan: null }
     // A change on a participant's own screen lands back on that screen.
     const onScreen = (f: Focus): Focus => (f.participant === null && f.stimulus !== null ? { ...f, participant: this.viewedOn(f.stimulus) } : f)

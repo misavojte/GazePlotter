@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
 import { createSceneBuilder } from '$lib/render/build/builder'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { encodeScene } from '$lib/render/build/codec'
 import type { HitProbe } from '$lib/render/kit'
 import { render } from '$lib/render/kit/render'
 import { checkKit } from '$lib/render/kit/rules'
@@ -12,9 +9,8 @@ import { isRefusal } from '$lib/render/chrome/placeholder'
 import { drawn, inPlaceholder } from './refusal'
 import { channelValue, markPoints, type PlotPlacement } from '$lib/render/placement'
 import {
-  BOX_STRIDE, HEAD, MARK, MARK_I_STRIDE, NONE8, ROLE, SEMANTIC_STRIDE, SEM_ROLE, STYLE, headBox, headKind, styleFade, type Scene,
+  HEAD, MARK, MARK_I_STRIDE, NONE8, ROLE, STYLE, headBox, headKind, styleFade, type Scene,
 } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX, FADE } from '$lib/render/chrome/frame'
 import { CHROME_COLOR_COUNT } from '$lib/render/chrome/tokens'
 import type { BeeswarmInput } from '$lib/plots/shared/distribution/beeswarm/input'
@@ -27,24 +23,8 @@ import type { CategoryDistribution } from '$lib/plots/shared/distribution/types'
 import { timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set BEESWARM_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.BEESWARM_STILLS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+import { boxOf, font, pixel, semanticCount, stillOf, text, WHITE } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 const COLORS = ['#e5484d', '#f7851b', '#f5c518', '#a3d64a', '#30a46c', '#3cc0e0', '#3e63dd', '#8e4ec6', '#d6409f', '#8c2a3c', '#a8703f', '#8a8f2a']
 const aoi = (id: number) => highlightRef('aoi', id)
@@ -70,7 +50,7 @@ function skewed(r: () => number, count: number, scale: number): number[] {
 }
 
 function small(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
-  const r = rng(3)
+  const r = seeded(3)
   const data = [
     slot('AOI A', skewed(r, 14, 300), COLORS[0], aoi(1)),
     slot('AOI B', skewed(r, 14, 600), COLORS[6], aoi(2)),
@@ -85,7 +65,7 @@ function small(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
 
 /** 20 slots with long names; several values per participant, up to 400 values in a row. */
 function dense(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
-  const r = rng(11)
+  const r = seeded(11)
   const data = Array.from({ length: 20 }, (_, i) => {
     const count = 20 + Math.floor(r() * (i % 5 === 0 ? 380 : 120))
     const values = skewed(r, count, 150 + 40 * (i % 7))
@@ -101,7 +81,7 @@ function dense(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
 }
 
 function proportion(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
-  const r = rng(5)
+  const r = seeded(5)
   const data = Array.from({ length: 6 }, (_, i) => {
     const values = Array.from({ length: 30 }, () => (r() < 0.2 + i * 0.12 ? 100 : 0))
     return slot(`AOI ${i + 1}`, values, COLORS[i * 2])
@@ -115,50 +95,7 @@ const IDLE: BeeswarmState = { hover: null, highlights: [], cursor: NO_CURSOR, pl
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 4))
-}
-
-function boxOf(p: PlotPlacement, b: number) {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
-async function still(name: string, input: BeeswarmInput, width: number, height: number, scale = 2, state: BeeswarmState = IDLE) {
-  const s = plotStill(beeswarmSceneKit, input, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement, scene: s.scene }
-}
+const still = stillOf(beeswarmSceneKit, IDLE)
 
 /** Sum of the opacity weights of every disc: one per value when nothing is dropped or doubled. */
 function discWeight(scene: Scene, placement: PlotPlacement): number {
@@ -168,12 +105,6 @@ function discWeight(scene: Scene, placement: PlotPlacement): number {
     sum += channelValue(placement, styleFade(scene.markI[m * MARK_I_STRIDE + STYLE]), 0)
   }
   return sum
-}
-
-function semanticCount(scene: Scene, role: number): number {
-  let n = 0
-  for (let e = 0; e * SEMANTIC_STRIDE < scene.semantic.length; e++) if (scene.semantic[e * SEMANTIC_STRIDE + SEM_ROLE] === role) n++
-  return n
 }
 
 function placed(input: BeeswarmInput, width: number, height: number, scale: number, state: BeeswarmState = IDLE) {
@@ -428,7 +359,7 @@ describe('beeswarm scene kit: hit', () => {
         const st = placed(input, W, H, 1)
         const d = decideAt(input, W, H)
         const data = boxOf(st.placement, BOX.DATA)
-        const r = rng(19)
+        const r = seeded(19)
         const n = input.data.length
         const lo = input.timeline.minValue
         const span = input.timeline.maxValue - lo

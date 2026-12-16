@@ -1,8 +1,6 @@
 // Scenes from the builder, painted by the software painter (the reference): pooled grids, bands,
 // image adjustments, value spans, soft clips on four edges, playback time and growing discs.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { createSceneBuilder } from '$lib/render/build/builder'
 import { levelOffset, levelSize } from '$lib/render/build/pyramid'
 import { SOFT_CLIP } from '$lib/render/coverage'
@@ -11,11 +9,8 @@ import { paint } from '$lib/render/paint/painter'
 import { createPlacement, overlayPlacement, PARKED, type PlotPlacement } from '$lib/render/placement'
 import type { Raster } from '$lib/render/render'
 import { GRID_POOL, RAMP_CLAMP, ROLE, type SceneBuilder, type Scene } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
-
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
+import { font, text } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
 function build(emit: (b: SceneBuilder) => void): Scene {
   const b = createSceneBuilder(text)
@@ -43,17 +38,6 @@ const at = (r: Raster, x: number, y: number): number[] => Array.from(r.data.suba
 
 function close(got: number[], want: number[], tolerance = 1e-6): void {
   got.forEach((v, k) => expect(Math.abs(v - want[k]), `${got.join(', ')} against ${want.join(', ')}`).toBeLessThan(tolerance))
-}
-
-function seeded(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
 }
 
 describe('pooled grid (GRID_POOL)', () => {

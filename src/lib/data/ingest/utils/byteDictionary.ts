@@ -28,10 +28,6 @@ export class ByteDictionary {
     return id
   }
 
-  getValues(): Uint8Array[] {
-    return this.items
-  }
-
   private hashBytes(bytes: Uint8Array): number {
     let hash = 2166136261
     for (let i = 0; i < bytes.length; i++) {

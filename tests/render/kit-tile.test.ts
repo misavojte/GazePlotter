@@ -2,24 +2,17 @@
 // with an ellipsis before it leaves the band, the tooltips of the name and of what it shows, and
 // one shadow look per state.
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { paint, toRgba8 } from '$lib/render/paint/painter'
 import { encodePng } from '$lib/render/paint/png'
 import { overlayPlacement } from '$lib/render/placement'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX_STRIDE, PALETTE_STRIDE } from '$lib/render/scene'
 import { CHROME_COLOR_COUNT } from '$lib/render/chrome/tokens'
 import { TILE_REACH, tileKit, type TileInput, type TileState } from '$lib/render/chrome/tile'
 import { GRID_ITEM_HEADER_HEIGHT } from '$lib/workspace/grid/const'
+import { font, keepStill, STILLS, text } from '../helpers/plotStills'
 
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-/** Set KIT_STILLS to a folder to keep the PNGs this file renders: the tile on the board's grey. */
-const STILLS = process.env.KIT_STILLS
 const BOARD = [0.945, 0.949, 0.96]
 const MARGIN = 40
 /** A point on the name's line at rest, tile px: in the band, 12 px over the sheet. */
@@ -186,8 +179,7 @@ describe('tile kit', () => {
           const raster = { width: w, height: h, data }
           paint(still.scene, still.placement, font, raster, undefined)
           if (still.overlay) paint(still.overlay, overlayPlacement(still.placement, still.overlay), font, raster, undefined)
-          mkdirSync(STILLS ?? '', { recursive: true })
-          writeFileSync(join(STILLS ?? '', `tile-${name}-${stateName}-${scale}.png`), await encodePng(toRgba8(raster), w, h))
+          keepStill(`tile-${name}-${stateName}-${scale}`, await encodePng(toRgba8(raster), w, h))
         }
       }
     }

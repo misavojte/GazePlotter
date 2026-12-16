@@ -4,8 +4,7 @@ import type { SummaryStatistics } from './types'
 /**
  * The one stats bundle every distribution slot is summarised by, whatever the
  * category axis is (AOIs, eye-movement types, ...). Boxplot whiskers follow the
- * standard 1.5*IQR rule, clamped to observed values; anything past them is an
- * outlier the figure draws individually.
+ * standard 1.5*IQR rule, clamped to observed values.
  *
  * The confidence interval of the mean respects who each value came from:
  * `clusters[i]` names the participant of `values[i]`. Several fixations of one
@@ -20,15 +19,12 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
     median: 0,
     q1: 0,
     q3: 0,
-    min: 0,
-    max: 0,
     sd: Number.NaN,
     ci95: Number.NaN,
     participants: 0,
     whiskerLow: 0,
     whiskerHigh: 0,
     count: 0,
-    outliers: [],
   }
 
   if (values.length === 0) return empty
@@ -44,9 +40,6 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
 
   const q1 = percentileSorted(sorted, 0.25)
   const q3 = percentileSorted(sorted, 0.75)
-
-  const min = sorted[0]
-  const max = sorted[n - 1]
 
   const sd = sampleSd(sorted, mean)
 
@@ -66,7 +59,7 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
   const whiskerLowBound = q1 - 1.5 * iqr
   const whiskerHighBound = q3 + 1.5 * iqr
 
-  let whiskerLow = min
+  let whiskerLow = sorted[0]
   for (let i = 0; i < n; i++) {
     if (sorted[i] >= whiskerLowBound) {
       whiskerLow = sorted[i]
@@ -74,18 +67,11 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
     }
   }
 
-  let whiskerHigh = max
+  let whiskerHigh = sorted[n - 1]
   for (let i = n - 1; i >= 0; i--) {
     if (sorted[i] <= whiskerHighBound) {
       whiskerHigh = sorted[i]
       break
-    }
-  }
-
-  const outliers: number[] = []
-  for (let i = 0; i < n; i++) {
-    if (sorted[i] < whiskerLow || sorted[i] > whiskerHigh) {
-      outliers.push(sorted[i])
     }
   }
 
@@ -94,14 +80,11 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
     median,
     q1,
     q3,
-    min,
-    max,
     sd,
     ci95,
     participants,
     whiskerLow,
     whiskerHigh,
     count: n,
-    outliers,
   }
 }

@@ -321,11 +321,6 @@ export function runProjected(instance: MetricInstance, scope: Scope): ProjectedR
   return runWindowed(recipe, instance, scope, projection, slots)
 }
 
-/** Raw finalize output — no projection. Feeds queryGroup's per-participant reduction. */
-export function runRaw(recipe: MetricRecipe<any, any>, instance: MetricInstance, scope: Scope): number[] {
-  return runSingleWindow(recipe, instance, scope)
-}
-
 /**
  * Per-event values for EVERY slot from ONE participant scan. No per-slot
  * variant exists on purpose: it would invite a full rescan per (slot ×
@@ -678,7 +673,7 @@ function computeTimeWindowedFused(
  * fixations are read and resolved to AOI slots ONCE, then dispatched to every
  * window they overlap. Equivalent to an isolated `scanAccumulator` per window
  * — each window keeps its own accumulator and sees the same fixations in time
- * order, with the same {@link WindowFrame} and per-window fixation index — but
+ * order, with the same {@link WindowFrame} — but
  * costs `fixations × overlapFactor` instead of `windows × fixationsPerWindow`,
  * with the heavy AOI resolution paid once per fixation.
  */
@@ -722,9 +717,6 @@ function computeTimeWindowed(
 
   // accs[w] holds an accumulator only while window w is open (sparse).
   const accs: any[] = new Array(W)
-  // Per-window fixation ordinal — matches the `index` an isolated per-window
-  // scan would assign (0-based, in time order, over that window's fixations).
-  const indices = new Int32Array(W)
   let nextClose = 0
 
   const finalizeWindow = (w: number): void => {
@@ -817,7 +809,6 @@ function computeTimeWindowed(
         frame.duration = fEndClip - fStartClip
         // Hits in this window: the union per unit, clipped like the frame.
         if (reader !== null && !reader.read(fixEvent, i, fStartClip, fEndClip)) continue
-        fixEvent.index = indices[w]++
         onFixation(acc, fixEvent, ctx)
       }
     }
@@ -863,12 +854,11 @@ function computeTimeWindowedEvents(
   for (let w = 0; w < W; w++) {
     const acc = init(ctx)
     // The window's piece in each span it reaches, in order.
-    let index = 0
     for (let j = 0; j < extent.shifts.length; j++) {
       const binStart = timeline[w] + extent.shifts[j]
       const lo = Math.max(binStart, extent.spans[j * 2])
       const hi = Math.min(binStart + windowSize, extent.spans[j * 2 + 1])
-      if (hi > lo) index = scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, lo, hi, j, rStart, rEnd, ownWindowOnly, index)
+      if (hi > lo) scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, lo, hi, j, rStart, rEnd, ownWindowOnly)
     }
     run.emit(w, finalize(acc, slots, ctx))
   }
@@ -1077,7 +1067,7 @@ export function makeScanCursor(
   const frame: WindowFrame = { windowStart: 0, windowEnd: 0, start: 0, end: 0, duration: 0, span: 0 }
   return {
     frame,
-    fixEvent: { start: 0, duration: 0, frame, slots, hitMs, restMs: 0, label: -1, index: 0, axisSlot: -1 },
+    fixEvent: { start: 0, duration: 0, frame, slots, hitMs, restMs: 0, label: -1, axisSlot: -1 },
   }
 }
 
@@ -1170,9 +1160,8 @@ export function scanAccumulator(
     const acc = recipe.init(ctx)
     // No AOI axis on an event scan; the shared empty arrays are never written.
     const { frame, fixEvent } = makeScanCursor(EMPTY_NUMBER_ARRAY, EMPTY_NUMBER_ARRAY)
-    let index = 0
     for (let j = 0; j < spanCount; j++) {
-      index = scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, spans[j * 2], spans[j * 2 + 1], j, rStart, rEnd, ownWindowOnly, index)
+      scanEventRange(recipe, stream, acc, ctx, frame, fixEvent, spans[j * 2], spans[j * 2 + 1], j, rStart, rEnd, ownWindowOnly)
     }
     return { acc, ctx }
   }
@@ -1195,7 +1184,6 @@ export function scanAccumulator(
   // types, so a row an outline cannot judge (a saccade or blink with no gaze
   // point) is still its unit: it resolves no hits and skips no row.
   const reader = scanCatSlots === null ? new CellHitReader(slots, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
-  let index = 0
   // Segments ascend by start: a span's scan starts at the first segment not
   // ended before it, and the spans ascend, so the cursor never moves back.
   let from = sStart
@@ -1223,9 +1211,7 @@ export function scanAccumulator(
       if (reader !== null && !reader.read(fixEvent, i, frame.start, frame.end)) continue
       fixEvent.start = start
       fixEvent.duration = duration
-      fixEvent.index = index
       recipe.onFixation(acc, fixEvent, ctx)
-      index++
     }
   }
   return { acc, ctx }
@@ -1235,8 +1221,7 @@ export function scanAccumulator(
  * THE pass of an occurrence stream over one span into `acc`, shared by the
  * unwindowed scan and the per-window driver so the two cannot drift.
  * Scope membership is the segment scans' `segmentInRange`; contribution and
- * 'own' membership reuse their `fillWindowFrame` rules verbatim. Returns the
- * next item index.
+ * 'own' membership reuse their `fillWindowFrame` rules verbatim.
  */
 function scanEventRange(
   recipe: MetricRecipe<any, any>,
@@ -1251,8 +1236,7 @@ function scanEventRange(
   recordingStart: number,
   recordingEnd: number,
   ownWindowOnly: boolean,
-  index: number,
-): number {
+): void {
   const onFixation = recipe.onFixation!
   for (let k = 0; k < stream.count; k++) {
     const start = stream.starts[k]
@@ -1266,11 +1250,8 @@ function scanEventRange(
     fixEvent.axisSlot = stream.slots[k]
     fixEvent.start = start
     fixEvent.duration = duration
-    fixEvent.index = index
     onFixation(acc, fixEvent, ctx)
-    index++
   }
-  return index
 }
 
 function getAoiNames(scope: Scope): string[] {

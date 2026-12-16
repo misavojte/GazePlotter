@@ -278,7 +278,7 @@ function emitScarf(input: ScarfInput, d: ScarfDecision, b: SceneBuilder): void {
 // Highlights: the tint and the rings
 // ---------------------------------------------------------------------------------------------
 
-/** The highlights the legend lists and a style draws; none dims nothing (listedHighlights, calculateHighlightMask). */
+/** The highlights the legend lists and a style draws; none dims nothing (listedHighlights). */
 function activeHighlights(input: ScarfInput, prep: ScarfPrepared, highlights: readonly number[]): number[] {
   return drawnHighlights(highlights, h => input.data.listed.has(h as HighlightRef) && prep.stylesOfRef.has(h))
 }

@@ -331,11 +331,11 @@ describe('leaving Prepare keeps the task', () => {
       { id: 'check', title: 'Check', answer: null, missing: null, check: true },
     ]
     const place = new StepPlace()
-    const flow = new StepFlow(() => steps, undefined, place)
+    const flow = new StepFlow(() => steps, place)
     expect(flow.open).toBe('pick')
     flow.next()
     expect(flow.current?.id).toBe('into')
-    const again = new StepFlow(() => steps, undefined, place)
+    const again = new StepFlow(() => steps, place)
     expect(again.current?.id).toBe('into')
     expect(again.row(steps[0])).toEqual(flow.row(steps[0]))
   })

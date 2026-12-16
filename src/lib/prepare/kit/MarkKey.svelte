@@ -1,8 +1,8 @@
 <script lang="ts" module>
   /** One entry of a lane view's key: the mark as the lanes draw it, and what it stands for. */
   export interface KeyEntry {
-    /** band: a recording's grey band (`colour` a CSS background, the band's grey by default); line: a plotted signal or a threshold; bar: a span; dot: a moment of two; mark: one moment; problem: a bold mark. */
-    shape: 'band' | 'line' | 'bar' | 'dot' | 'mark' | 'problem'
+    /** band: a recording's grey band (`colour` a CSS background, the band's grey by default); line: a plotted signal or a threshold. */
+    shape: 'band' | 'line'
     colour?: string
     label: string
   }
@@ -47,25 +47,5 @@
   }
   .line {
     height: 2px;
-  }
-  .bar {
-    height: 10px;
-    border-radius: 2px;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    margin: 0 6px;
-    border-radius: 50%;
-  }
-  .mark {
-    width: 1.5px;
-    height: 14px;
-    margin: 0 9px;
-  }
-  .problem {
-    width: 3px;
-    height: 14px;
-    margin: 0 9px;
   }
 </style>

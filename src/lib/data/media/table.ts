@@ -360,13 +360,6 @@ export class MediaTable implements MediaColumns {
     return out
   }
 
-  /** The live mappings of a stimulus row, by id. */
-  mappingsOn(stimulus: number): number[] {
-    const out: number[] = []
-    for (let m = 0; m < this.mapStimulus.length; m++) if (this.mapStimulus[m] === stimulus) out.push(m)
-    return out
-  }
-
   /** How many live media show the file. */
   usesOf(file: number): number {
     let n = 0

@@ -19,12 +19,10 @@ export class StepPlace {
  */
 export class StepFlow {
   readonly #steps: () => readonly Step[]
-  readonly #onopen: ((step: Step | null) => void) | undefined
   readonly #place: StepPlace
 
-  constructor(steps: () => readonly Step[], onopen?: (step: Step | null) => void, place: StepPlace = new StepPlace()) {
+  constructor(steps: () => readonly Step[], place: StepPlace = new StepPlace()) {
     this.#steps = steps
-    this.#onopen = onopen
     this.#place = place
     if (place.open === null) place.open = untrack(() => nextOpen(steps(), place.seen))
   }
@@ -87,6 +85,5 @@ export class StepFlow {
     const left = this.current
     if (left) this.#place.seen = new Set([...this.#place.seen, left.id])
     this.#place.open = id
-    this.#onopen?.(this.current)
   }
 }

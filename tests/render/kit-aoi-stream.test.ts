@@ -1,8 +1,4 @@
 import { describe, it, expect } from 'vitest'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
-import { migrateColorList } from '$lib/color/scale'
 import { highlightRef } from '$lib/data/highlightRef'
 import {
   aoiStreamSceneKit as kit, type AoiStreamDecision, type AoiStreamState,
@@ -21,39 +17,18 @@ import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import type { Refusal } from '$lib/render/chrome/placeholder'
 import { drawn, refusalOf } from './refusal'
-import type { PlotPlacement } from '$lib/render/placement'
 import {
-  BANDS_LINES, BANDS_PALETTE_BASE, BANDS_POINTS, BOX_STRIDE, FIELD_BANDS, FIELD_GRID, FIELD_KIND, FIELD_STRIDE, GRID_COLS, GRID_ROWS,
-  HEAD, MARK, MARK_F_STRIDE, MARK_I_STRIDE, P0, P1, P2, ROLE, SEM_ID, SEM_ROLE, SEMANTIC_STRIDE, STYLE, headBox, headKind, stylePalette,
+  BANDS_LINES, BANDS_PALETTE_BASE, BANDS_POINTS, FIELD_BANDS, FIELD_GRID, FIELD_KIND, FIELD_STRIDE, GRID_COLS, GRID_ROWS,
+  HEAD, MARK, MARK_F_STRIDE, MARK_I_STRIDE, P0, P1, P2, ROLE, SEM_ID, SEM_ROLE, SEMANTIC_STRIDE, STYLE, headBox, stylePalette,
   type Scene,
 } from '$lib/render/scene'
-import { createTypesetter, openFont } from '$lib/render/text/font'
 import { BOX, FADE } from '$lib/render/chrome/frame'
-import { CHROME_COLOR_COUNT, chromeInks, INK, parseCssColor } from '$lib/render/chrome/tokens'
+import { CHROME_COLOR_COUNT, chromeInks, INK } from '$lib/render/chrome/tokens'
 import { INACTIVE_COLOR } from '$lib/color/palettes'
+import { migrateColorList } from '$lib/color/scale'
+import { boxOf, cssBytes, font, marksOf, near, pixel, required, stillOf, text, WHITE } from '../helpers/plotStills'
+import { seeded } from '../helpers/random'
 
-const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
-const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
-const text = createTypesetter(font)
-const WHITE = [1, 1, 1, 1] as const
-/** Set AOI_STREAM_STILLS to a folder to keep the PNGs this file renders. */
-const STILLS = process.env.AOI_STREAM_STILLS
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let t = s
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-function required<T>(value: T | null | undefined, what: string): T {
-  if (value === null || value === undefined) throw new Error(`${what} is missing`)
-  return value
-}
 const hitOf = required(kit.hit, 'the kit hit')
 const overlayOf = required(kit.overlay, 'the kit overlay')
 const tintOf = required(kit.tint, 'the kit tint')
@@ -114,7 +89,7 @@ function input(data: AoiStreamPlotResult, settings: Partial<AoiStreamPlotSetting
 
 /** Smooth bumps per AOI, some bins empty, seeded. */
 function bumps(n: number, bins: number, seed: number, peak: number): number[][] {
-  const r = rng(seed)
+  const r = seeded(seed)
   return Array.from({ length: n }, (_, s) => {
     const centre = r() * bins
     const width = bins * (0.08 + r() * 0.25)
@@ -159,12 +134,6 @@ function sceneOf(i: AoiStreamInput, d: AoiStreamDecision | Refusal): Scene {
   return b.finish()
 }
 
-function marksOf(scene: Scene, kind: number): number[] {
-  const out: number[] = []
-  for (let m = 0; m < scene.markCount; m++) if (headKind(scene.markI[m * MARK_I_STRIDE + HEAD]) === kind) out.push(m)
-  return out
-}
-
 const colorOf = (scene: Scene, m: number) => stylePalette(scene.markI[m * MARK_I_STRIDE + STYLE])
 
 function semantics(scene: Scene, role: number): number[] {
@@ -175,61 +144,7 @@ function semantics(scene: Scene, role: number): number[] {
   return ids
 }
 
-function boxOf(p: PlotPlacement, b: number): { x: number; y: number; w: number; h: number } {
-  const o = b * BOX_STRIDE
-  return { x: p.boxes[o], y: p.boxes[o + 1], w: p.boxes[o + 2], h: p.boxes[o + 3] }
-}
-
-function decodePng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  let at = 8
-  let width = 0
-  let height = 0
-  const idat: Uint8Array[] = []
-  while (at < png.length) {
-    const length = view.getUint32(at)
-    const type = String.fromCharCode(...png.subarray(at + 4, at + 8))
-    if (type === 'IHDR') {
-      width = view.getUint32(at + 8)
-      height = view.getUint32(at + 12)
-    }
-    if (type === 'IDAT') idat.push(png.subarray(at + 8, at + 8 + length))
-    at += 12 + length
-  }
-  const raw = inflateSync(Buffer.concat(idat))
-  const rgba = new Uint8Array(width * height * 4)
-  for (let y = 0; y < height; y++) rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4)
-  return { width, height, rgba }
-}
-
-type Img = ReturnType<typeof decodePng>
-
-function pixel(img: Img, x: number, y: number): number[] {
-  const at = (Math.floor(y) * img.width + Math.floor(x)) * 4
-  return Array.from(img.rgba.subarray(at, at + 3))
-}
-
-function cssBytes(css: string): number[] {
-  const out = new Float32Array(4)
-  parseCssColor(css, out, 0)
-  return Array.from(out.subarray(0, 3), v => Math.round(v * 255))
-}
-
-function near(actual: number[], expected: number[], tolerance: number, what: string): void {
-  for (let k = 0; k < 3; k++) expect(Math.abs(actual[k] - expected[k]), `${what}: channel ${k} of ${actual} against ${expected}`).toBeLessThanOrEqual(tolerance)
-}
-
-async function still(name: string, i: AoiStreamInput, width: number, height: number, scale: number, state: AoiStreamState = NO_STATE) {
-  const s = plotStill(kit, i, text, width, height, scale, state)
-  expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
-  if (STILLS) {
-    mkdirSync(STILLS, { recursive: true })
-    writeFileSync(join(STILLS, `${name}.png`), png)
-  }
-  return { img: decodePng(png), placement: s.placement, scene: s.scene }
-}
+const still = stillOf(kit, NO_STATE)
 
 /** Marks of a band field, with their first layer and count. */
 function bandMarks(scene: Scene): { field: number; first: number; count: number }[] {
@@ -317,7 +232,7 @@ describe('aoi stream kit: geometry against the input', { timeout: 60_000 }, () =
     const { xs, ys } = ridge.band
     const X = xs.length
     expect(ridge.pairs.length).toBeGreaterThan(0)
-    const r = rng(7)
+    const r = seeded(7)
     let worst = 0
     for (let k = 0; k < 2000; k++) {
       const x = r()
@@ -385,7 +300,7 @@ describe('aoi stream kit: hit, overlay, tint, placeholders and semantics', { tim
         const d = decideAt(i, width, height)
         const box = boxOf(s.placement, BOX.DATA)
         const { binCount, timeline } = i.data
-        const r = rng(form.length)
+        const r = seeded(form.length)
         for (let k = 0; k < 40; k++) {
           const x = box.x + r() * box.w
           const y = box.y + r() * box.h

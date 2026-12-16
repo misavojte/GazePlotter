@@ -7,9 +7,6 @@ import {
 
 // BEWARE! If only one timestamp for whole segment, start and end are the same!
 export class CsvRowParser extends RowParser {
-  cX: number
-  cY: number
-
   private readonly pTime = 0
   private readonly pAoi = 1
   private readonly pParticipant = 2
@@ -38,11 +35,9 @@ export class CsvRowParser extends RowParser {
       'Participant',
       'Stimulus',
     ])
-    this.cX = this.findOptionalColumn(header, 'x')
-    this.cY = this.findOptionalColumn(header, 'y')
     this.pipeDelimiterBytes = encodeString('|', encoding)
 
-    this.setupColumns([...required, this.cX, this.cY])
+    this.setupColumns([...required, this.findOptionalColumn(header, 'x'), this.findOptionalColumn(header, 'y')])
   }
 
   protected override deserializeFromBytes(): void {

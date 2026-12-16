@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { makeTestEngine } from './helpers/testEngine'
 import {
   getAois,
-  resolveAoiSelectionVisibleIds,
   getSelectedEventChannels,
   resolveCategorySelectionMemberIds,
 } from '../src/lib/data/engine'
@@ -61,16 +60,6 @@ describe('AOI selection (reduced alphabet)', () => {
     const engine = withSelection([{ id: 1, name: 'Faces', members: ['AOI 1'] }])
     const narrowed = getAois(engine, STIM, 1)
     expect(narrowed.map(a => a.name)).toEqual(['AOI 1'])
-  })
-
-  it('resolveAoiSelectionVisibleIds returns the kept logical ids (null for All)', () => {
-    const engine = withSelection([{ id: 1, name: 'Faces', members: ['AOI 1'] }])
-    const e = engine
-    expect(resolveAoiSelectionVisibleIds(e, STIM, 0)).toBeNull()
-    // AOIs by catalog slot: AOI 1 is slot 0, AOI 2 slot 1.
-    const keep = resolveAoiSelectionVisibleIds(e, STIM, 1)!
-    expect(keep.has(0)).toBe(true)
-    expect(keep.has(1)).toBe(false)
   })
 
   it('buildAoiSlots drops out-of-selection raw AOIs to slot -1 (→ no-AOI in the scan)', () => {

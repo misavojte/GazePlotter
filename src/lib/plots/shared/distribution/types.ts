@@ -31,8 +31,6 @@ export interface SummaryStatistics {
   median: number
   q1: number
   q3: number
-  min: number
-  max: number
   sd: number
   /** Half-width of the 95 % confidence interval of the mean: the
    *  participant-clustered SE × Student's t with (participants − 1) degrees of
@@ -43,7 +41,6 @@ export interface SummaryStatistics {
   whiskerLow: number // max(min, Q1 - 1.5*IQR)
   whiskerHigh: number // min(max, Q3 + 1.5*IQR)
   count: number
-  outliers: number[] // values beyond whiskers
 }
 
 // --- What a plot contributes: its category axis ---
