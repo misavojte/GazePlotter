@@ -5,11 +5,8 @@
    * label 24 px after it (or after an optional swatch), an optional
    * trailing number at the right edge, and an optional description under
    * the label. A disabled option shows its reason in place of its
-   * description, in readable text, and is described by it. `figure` draws a
-   * small picture of an option before its label in the list layout, 32 by
-   * 20 px, decorative: the label says the same.
+   * description, in readable text, and is described by it.
    */
-  import type { Snippet } from 'svelte'
   import { useTooltipAction } from '$lib/tooltip'
 
   interface Props {
@@ -30,11 +27,6 @@
     legend?: string
     ariaLabel?: string
     value?: string
-    /** Multi-selection "Mixed": the bound plots disagree on this field. Shows no
-     *  option selected; picking one applies it to all (and resolves it). */
-    mixed?: boolean
-    /** List layout: a 32 by 20 px drawing of the option with this value, before its label. */
-    figure?: Snippet<[string]>
     onchange?: (event: CustomEvent<string>) => void
   }
 
@@ -44,8 +36,6 @@
     ariaLabel,
     value = $bindable(options[0].value),
     layout = 'default',
-    mixed = false,
-    figure,
     onchange,
   }: Props = $props()
 
@@ -74,7 +64,7 @@
       {#each options as option (option.value)}
         {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(option.value)}-${uniqueID}`}
         {@const words = option.disabled ? (option.reason ?? null) : (option.description ?? null)}
-        <div class="list-option" class:disabled={option.disabled} class:swatched={!!option.swatch} class:figured={!!figure}>
+        <div class="list-option" class:disabled={option.disabled} class:swatched={!!option.swatch}>
           <input
             class="sr-only"
             type="radio"
@@ -82,7 +72,7 @@
             name={`group-${uniqueID}`}
             value={option.value}
             disabled={option.disabled}
-            checked={!mixed && value === option.value}
+            checked={value === option.value}
             onchange={() => {
               value = option.value
               onchange?.(new CustomEvent('change', { detail: option.value }))
@@ -91,7 +81,6 @@
           <label for={optionId} class="list-label">
             <span class="ring" aria-hidden="true"></span>
             {#if option.swatch}<span class="swatch" style:background={option.swatch} aria-hidden="true"></span>{/if}
-            {#if figure}<span class="figure" aria-hidden="true">{@render figure(option.value)}</span>{/if}
             <span class="list-text" use:tooltipAction={{ content: option.label, whenClipped: true }}>{option.label}</span>
             {#if option.trailing}<span class="trailing">{option.trailing}</span>{/if}
           </label>
@@ -111,7 +100,7 @@
           id={optionId}
           name={`group-${uniqueID}`}
           value={optionValue}
-          checked={!mixed && value === optionValue}
+          checked={value === optionValue}
           onchange={() => {
             value = optionValue
             onchange?.(new CustomEvent('change', { detail: optionValue }))
@@ -301,15 +290,6 @@
   }
   .swatched .description {
     padding-left: 72px;
-  }
-  .figure {
-    display: inline-flex;
-    flex: none;
-    width: 32px;
-    height: 20px;
-  }
-  .figured .description {
-    padding-left: 88px;
   }
   .disabled .description {
     cursor: default;

@@ -8,14 +8,12 @@
     label: string
     /** Label on narrow screens. */
     shortLabel: string
-    /** Native hover hint. */
-    hint?: string
   }
 
-  let { href, label, shortLabel, hint }: Props = $props()
+  let { href, label, shortLabel }: Props = $props()
 </script>
 
-<a class="brand-button" {href} title={hint}>
+<a class="brand-button" {href}>
   <span class="long">{label}</span>
   <span class="short">{shortLabel}</span>
 </a>

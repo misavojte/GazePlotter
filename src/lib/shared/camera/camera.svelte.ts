@@ -41,8 +41,6 @@ const TRACKPAD_HOLD_MS = 80
 export const FRAME_INSET: Insets = { top: 24, right: 24, bottom: 24, left: 24 }
 
 export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
-export const easeInOutCubic = (t: number) =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
 export type CameraOptions = {
   /** The most zoomed in, in screen px per world unit. */

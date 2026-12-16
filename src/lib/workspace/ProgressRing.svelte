@@ -13,11 +13,9 @@
     phase: string
     /** The progress bar's accessible name. */
     label: string
-    /** The amount in words, for screen readers. */
-    valuetext?: string
   }
 
-  let { fraction, phase, label, valuetext }: Props = $props()
+  let { fraction, phase, label }: Props = $props()
 
   const RADIUS = 17
   const CIRCUMFERENCE = 2 * Math.PI * RADIUS
@@ -44,7 +42,6 @@
   aria-valuemin="0"
   aria-valuemax="100"
   aria-valuenow={fraction === null ? undefined : Math.floor(fraction * 100)}
-  aria-valuetext={valuetext}
 >
   <svg viewBox="0 0 40 40" aria-hidden="true">
     <circle class="track" cx="20" cy="20" r={RADIUS} />

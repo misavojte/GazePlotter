@@ -201,34 +201,6 @@ export class EndpointService {
     }
   }
 
-  /**
-   * Store multiple survey data entries in a batch
-   * 
-   * @param entries - Array of survey data entries to store
-   * @returns Promise that resolves with array of service responses
-   * 
-   * @example
-   * ```typescript
-   * const entries: SurveyDataEntry[] = [
-   *   {
-   *     type: 'question_viewed',
-   *     timestamp: Date.now(),
-   *     data: { questionId: 'q1', questionText: 'How are you today?' }
-   *   },
-   *   {
-   *     type: 'answer_selected',
-   *     timestamp: Date.now() + 1000,
-   *     data: { questionId: 'q1', answer: 'Great' }
-   *   }
-   * ];
-   * 
-   * const responses = await endpointService.storeMultipleSurveyData(entries);
-   * ```
-   */
-  async storeMultipleSurveyData(entries: SurveyDataEntry[]): Promise<ServiceResponse[]> {
-    const promises = entries.map(entry => this.storeSurveyData(entry));
-    return Promise.all(promises);
-  }
 
   /**
    * Get the current session ID

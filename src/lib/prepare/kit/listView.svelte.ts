@@ -14,7 +14,6 @@ export class ListView {
   rowsTop = $state(52)
   /** Where the list's scrolling area starts, in px from the top of the frame: rows above it are out of view. */
   viewTop = $state(48)
-  readonly rowHeight = 32
   #scroller: HTMLElement | null = null
   readonly #narrow: () => boolean
   readonly #find: () => string

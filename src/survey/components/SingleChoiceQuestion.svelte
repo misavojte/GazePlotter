@@ -3,14 +3,10 @@
   import QuestionHeader from './QuestionHeader.svelte'
 
   interface Props {
-    /** Question title */
-    title?: string;
     /** Question instructions */
     instructions?: string;
     /** Array of option labels */
     options: string[];
-    /** Optional CSS class for custom styling */
-    class?: string;
     /** Optional initial value to pre-populate selection */
     initialValue?: string | null;
     /** Callback when value changes (for parent state management) */
@@ -18,10 +14,8 @@
   }
 
   let {
-    title = 'Please select an option',
     instructions = 'Choose the option that best applies',
     options,
-    class: className = '',
     initialValue = null,
     onValueChange
   }: Props = $props();
@@ -65,8 +59,8 @@
   };
 </script>
 
-<div class="single-choice-question" class:className>
-  <QuestionHeader {title} {instructions} />
+<div class="single-choice-question">
+  <QuestionHeader title="Please select an option" {instructions} />
 
   <div class="options-container">
     {#each options as option, index (option)}

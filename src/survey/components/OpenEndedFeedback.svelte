@@ -3,14 +3,10 @@
   import QuestionHeader from './QuestionHeader.svelte'
 
   interface Props {
-    /** Question title */
-    title?: string;
     /** Question instructions */
     instructions?: string;
     /** Placeholder text for the textarea */
     placeholder?: string;
-    /** Optional CSS class for custom styling */
-    class?: string;
     /** Optional initial value to pre-populate feedback */
     initialValue?: string | null;
     /** Callback when value changes (for parent state management) */
@@ -18,10 +14,8 @@
   }
 
   let {
-    title = 'Please provide your feedback',
     instructions = 'Share your thoughts below',
     placeholder = 'Write your feedback here...',
-    class: className = '',
     initialValue = null,
     onValueChange
   }: Props = $props();
@@ -41,8 +35,8 @@
   });
 </script>
 
-<div class="feedback-question" class:className>
-  <QuestionHeader {title} {instructions} />
+<div class="feedback-question">
+  <QuestionHeader title="Please provide your feedback" {instructions} />
 
   <div class="feedback-container">
     <textarea

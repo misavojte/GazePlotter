@@ -90,17 +90,6 @@ export function viewWorld(media: Rect | null, points: Float64Array): Rect {
 }
 
 
-/** Every fixation of the stimulus, with or without a position: each participant row's range. */
-export function fixationCount(cells: CellView, stimulusId: number): number {
-  if (stimulusId < 0 || stimulusId >= cells.stimuliCount) return 0
-  let total = 0
-  for (let p = 0; p < cells.participantCount; p++) {
-    const { startIndex, endIndex } = cells.fixationRange(stimulusId, p)
-    total += endIndex - startIndex
-  }
-  return total
-}
-
 /** Of a stimulus's fixations with a position: how many there are, how many fell off the screen they were measured on, and how many on it but off the picture. */
 export interface PlacementCounts {
   total: number

@@ -11,8 +11,6 @@
     showLabel?: boolean
     disabled?: boolean
     ariaLabel?: string
-    /** Id of text that describes the field (a trailing reach word, a refusal). */
-    describedby?: string
     /** The typed value was refused (a taken name): aria-invalid, no visible line. */
     invalid?: boolean
     oninput?: (event: CustomEvent) => void
@@ -28,7 +26,6 @@
     showLabel = true,
     disabled = false,
     ariaLabel,
-    describedby,
     invalid = false,
     oninput = () => {},
   }: Props = $props()
@@ -58,7 +55,6 @@
     bind:value
     {disabled}
     aria-label={ariaLabel ?? (!showLabel ? label : undefined)}
-    aria-describedby={describedby}
     aria-invalid={invalid ? 'true' : undefined}
     oninput={handleInput}
     {placeholder}

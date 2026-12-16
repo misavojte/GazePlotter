@@ -8,15 +8,16 @@
   import ScreenThumb from '../ScreenThumb.svelte'
 
   /** Some stimuli as small pictures side by side, each as it lay on its screen, with its name under it (`named`); `columns` at most, fewer where they would be too small to tell apart. */
-  let { stimuli, columns = 8, named = false, max = 24 }: { stimuli: readonly number[]; columns?: number; named?: boolean; max?: number } = $props()
+  let { stimuli, columns = 8, named = false }: { stimuli: readonly number[]; columns?: number; named?: boolean } = $props()
   const { engine } = getGazePlotterSession()
   const tooltipAction = useTooltipAction()
+  const MOST = 24
 
   const tiles = $derived.by(() => {
     void engine.mediaVersion
     void engine.files.version
     const cells = untrack(() => engine.cells)
-    return stimuli.slice(0, max).map(id => screenTile(engine, cells, id, getStimulus(engine, id).name))
+    return stimuli.slice(0, MOST).map(id => screenTile(engine, cells, id, getStimulus(engine, id).name))
   })
   let width = $state(0)
   const GAP = 10
@@ -40,7 +41,7 @@
     {/each}
   {/if}
 </div>
-{#if stimuli.length > max}<p class="more">and {count(stimuli.length - max)} more</p>{/if}
+{#if stimuli.length > MOST}<p class="more">and {count(stimuli.length - MOST)} more</p>{/if}
 
 <style>
   .strip {

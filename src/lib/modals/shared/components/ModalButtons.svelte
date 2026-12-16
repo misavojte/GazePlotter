@@ -6,8 +6,6 @@
     label: string
     onclick: () => void
     isDisabled?: boolean
-    /** Id of the reason a disabled button cannot act. */
-    describedby?: string
     variant?: 'primary' | 'secondary'
   }
 
@@ -17,17 +15,13 @@
     onApply?: () => void
     applyLabel?: string
     applyDisabled?: boolean
-    /** Why Apply is off, said beside it while it is. */
-    applyReason?: string
   }
 
-  let { buttons, onApply = () => {}, applyLabel = 'Apply', applyDisabled = false, applyReason }: Props = $props()
+  let { buttons, onApply = () => {}, applyLabel = 'Apply', applyDisabled = false }: Props = $props()
   const { modalState } = getGazePlotterSession()
-  const reasonId = $props.id()
-  const reason = $derived(applyDisabled && applyReason ? applyReason : null)
   const shown = $derived<ModalButton[]>(
     buttons ?? [
-      { label: applyLabel, onclick: onApply, variant: 'primary', isDisabled: applyDisabled, describedby: reason ? reasonId : undefined },
+      { label: applyLabel, onclick: onApply, variant: 'primary', isDisabled: applyDisabled },
       { label: 'Cancel', onclick: () => modalState.close() },
     ]
   )
@@ -38,13 +32,11 @@
     <Button
       onclick={button.onclick}
       isDisabled={button.isDisabled ?? false}
-      describedby={button.describedby}
       variant={button.variant ?? 'secondary'}
     >
       {button.label}
     </Button>
   {/each}
-  {#if reason}<span class="reason" id={reasonId}>{reason}</span>{/if}
 </div>
 
 <style>
@@ -53,11 +45,5 @@
     gap: 8px;
     align-items: center;
     margin-top: 32px;
-  }
-
-  .reason {
-    margin-left: 8px;
-    color: var(--c-darkgrey);
-    font-size: var(--text-md);
   }
 </style>

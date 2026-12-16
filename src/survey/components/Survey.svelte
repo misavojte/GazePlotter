@@ -12,14 +12,11 @@
   interface Props {
     /** Array of survey tasks (required for SSR) */
     tasks: SurveyTask[]
-    /** Optional CSS class for custom styling */
-    class?: string
     forceCloseBanner?: boolean
   }
 
   let {
     tasks,
-    class: className = '',
     forceCloseBanner = false,
   }: Props = $props()
 
@@ -179,7 +176,7 @@
   </div>
 {/if}
 
-<div class="survey" class:className>
+<div class="survey">
   {#if tasks.length === 0}
     <div class="empty">No survey tasks available</div>
   {:else}

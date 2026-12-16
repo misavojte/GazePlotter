@@ -8,8 +8,6 @@
    */
 
   interface Props {
-    /** Optional CSS class for custom styling */
-    class?: string
     /** Optional initial values to pre-populate the survey */
     initialValues?: UEQSResults | null
     /** Callback when survey value changes (for parent state management) */
@@ -17,7 +15,6 @@
   }
 
   let {
-    class: className = '',
     initialValues = null,
     onValueChange,
   }: Props = $props()
@@ -114,7 +111,7 @@
 </script>
 
 <!-- UEQS Survey Component -->
-<div class="ueqs-survey" class:className>
+<div class="ueqs-survey">
   <QuestionHeader
     title="How would you rate your experience with GazePlotter?"
     instructions="Please indicate your impression by selecting the position on each scale that best reflects your experience."

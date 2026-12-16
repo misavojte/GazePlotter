@@ -16,7 +16,6 @@
    * the busy-guarded export run with its progress bar.
    */
   interface Props {
-    canExport?: boolean
     exportLabel?: string
     onExport: () => Promise<unknown>
     /** Replaces the export service's progress (figures report their own). */
@@ -27,7 +26,6 @@
   }
 
   let {
-    canExport = true,
     exportLabel = 'Export Data',
     onExport,
     progress,
@@ -40,7 +38,7 @@
 
   // One UI tick first, so the "Exporting..." state paints before the work.
   const handleExport = async () => {
-    if (!canExport || !flow.canFinish || isExporting) return
+    if (!flow.canFinish || isExporting) return
     isExporting = true
     try {
       await yieldToPaint()
@@ -59,7 +57,7 @@
     {flow}
     body={stepBody}
     oncancel={() => modalState.close()}
-    commit={{ label: isExporting ? 'Exporting…' : exportLabel, disabled: !canExport || !flow.canFinish || isExporting, note: null, run: handleExport }}
+    commit={{ label: isExporting ? 'Exporting…' : exportLabel, disabled: !flow.canFinish || isExporting, note: null, run: handleExport }}
   />
   <ExportProgressBar
     progress={progress === undefined ? exportService.progress : progress}
