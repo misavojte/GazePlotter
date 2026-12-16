@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { comesBack } from '$lib/shared/motion'
   import { createBoard, setBoard } from '$lib/plots/shared/host/board.svelte'
   import { onDestroy, untrack, type Snippet } from 'svelte'
   import { IndicatorEmpty, IndicatorLoading } from './'
@@ -167,6 +168,10 @@
   let workspaceContainer: HTMLElement | null = $state(null)
   let gridSurface: HTMLElement | null = $state(null)
   let stage: HTMLElement | null = $state(null)
+  // Back from a library the board's two layers drill in with the panel's view. Never the frame itself:
+  // moved, it would carry the fixed splash and the selection's arrow.
+  const boardBack = comesBack(() => prepare.isOpen)
+  const gridBack = comesBack(() => prepare.isOpen)
 
   // Right-click on empty canvas: add a plot where the click was, or act on
   // all plots. The cell is read in the capture phase, before the menu opens.
@@ -387,6 +392,7 @@
     <div
       class="workspace-container"
       class:is-drop-target={dropOffered}
+      class:covered={prepare.isOpen}
       bind:this={workspaceContainer}
       role="none"
       inert={prepare.isOpen}
@@ -437,7 +443,7 @@
       }}
     >
       <!-- The board's canvas, kept mounted so WebGL shaders and font atlas survive empty/loading transitions. -->
-      <canvas class="board" aria-hidden="true" {@attach board.attach}></canvas>
+      <canvas class="board" aria-hidden="true" {@attach board.attach} {@attach boardBack}></canvas>
       {#if dropOffered && (grid.isEmpty || isLoading)}
         <!-- Replaces an indicator card rather than stacking on it: both are
              centred at inset 0, and there are no plots here to preserve. -->
@@ -458,6 +464,7 @@
         <div
           class="grid-surface"
           bind:this={gridSurface}
+          {@attach gridBack}
           style="transform: translate({camera.x}px, {camera.y}px); width: {gridWidth}px; height: {gridHeight}px; --board-zoom: {camera.zoom};"
         >
           <Grid
@@ -573,6 +580,11 @@
     /* Only moved, never scaled: the grid inside takes the zoom. No layer
        hint: with one the browser keeps the board's first raster and scales
        that picture, which softens every name and edge at any zoom but 100 %. */
+  }
+
+  .covered .board,
+  .covered .grid-surface {
+    visibility: hidden;
   }
 
   /* ---- drag-and-drop indicator ---- */

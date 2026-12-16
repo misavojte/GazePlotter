@@ -140,6 +140,7 @@ const WORKSPACE_COMMAND_LABELS: Record<
  * moved. Only the count is known here; Prepare's steps name the stimulus.
  */
 function mediaPutLabels(command: Extract<WorkspaceCommand, { type: 'media.put' }>): CommandLabels {
+  if (command.coordinates) return { action: 'gaze coordinates change', default: 'Gaze coordinates changed' }
   if (command.screens && !command.files && !command.media && !command.mappings) return { action: 'screen change', default: 'Screen changed' }
   const kinds = (command.files ?? []).flatMap(({ row }) => {
     const kind = row ? mediaKindOf({ type: row.mime, name: row.name }) : null

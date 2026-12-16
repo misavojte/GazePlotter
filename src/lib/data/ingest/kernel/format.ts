@@ -66,7 +66,7 @@ export interface StreamFormatDefinition {
   displayName: string
   /** The program that wrote these files, as the import record and "Classified by" name it; null when the format does not tell (a generic CSV). */
   software: string | null
-  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the Screen page's coordinates say). */
+  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the coordinates set in Stimuli say). */
   frame: FileFrame
   /** The capabilities its recordings can bring; empty for most. */
   brings: readonly Brings[]
@@ -116,7 +116,7 @@ export interface ArchiveFormatDefinition {
   displayName: string
   /** The program that wrote these files, as the import record and "Classified by" name it; null when the format does not tell (a generic CSV). */
   software: string | null
-  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the Screen page's coordinates say). */
+  /** Where its gaze coordinates live: `screen` when the format states the screen's pixels from the top left, else `unknown` (the coordinates set in Stimuli say). */
   frame: FileFrame
   /** The capabilities its recordings can bring; empty for most. */
   brings: readonly Brings[]

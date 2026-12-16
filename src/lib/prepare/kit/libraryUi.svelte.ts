@@ -319,6 +319,33 @@ export class LibraryUi<
     if (this.find !== '' && !this.findShown) this.find = ''
   }
 
+  /** A page within the item's page (an AOI's outline), by key: it stands one level deeper. Null when none does. */
+  get subpage(): string | null {
+    return null
+  }
+
+  /** What the left shows, the library's one place: its key, and how deep it stands (the list 0). */
+  get place(): { key: string; depth: number } {
+    const shown = this.pageOpen ? this.shown : null
+    const under =
+      this.screen !== null
+        ? { key: `screen:${JSON.stringify(this.screen)}`, depth: this.pageOpen ? 2 : 1 }
+        : shown
+          ? this.subpage !== null
+            ? { key: `item:${shown.id}:${this.subpage}`, depth: 2 }
+            : { key: `item:${shown.id}`, depth: 1 }
+          : { key: 'list', depth: 0 }
+    if (this.task) return { key: `task:${this.task.kind}`, depth: under.depth + 1 }
+    if (this.selections.task) return { key: 'selection-task', depth: 2 }
+    if (this.selections.open) return { key: `selection:${this.selections.open.id}`, depth: 1 }
+    return under
+  }
+
+  /** A task runs, a selection's included: it waits for its Cancel or its end, wherever the library is opened from. */
+  get busy(): boolean {
+    return this.task !== null || this.selections.task !== null
+  }
+
   /** The item whose page opens on the left. */
   get shown(): I | null {
     const id = this.shownId
@@ -377,14 +404,18 @@ export class LibraryUi<
     this.screen = null
   }
 
-  /** A screen of the library's own in place of the list (and of a page). */
+  /** A screen of the library's own in place of the list, or over the page it was opened from. */
   showScreen(screen: S): void {
     this.moveOn()
     this.task = null
     this.peek = null
     this.selections.close()
-    this.pageOpen = false
     this.screen = screen
+  }
+
+  /** Back from the library's own screen to what it covered. */
+  closeScreen(): void {
+    this.moveOn()
   }
 
   /** A click on a row: its page stands where the list was, its data on the right. */
@@ -628,10 +659,10 @@ export class LibraryUi<
    * Esc climbs one level: a gesture under way (it is cancelled, nothing
    * else), a task (one holding typed or picked work only focuses its
    * Cancel), then a selection's task or page, then the library's own
-   * screen or an item's page. False:
-   * the dialog may close.
+   * screen or an item's page. False: the library may close, from its list
+   * or from `home`, the place another library opened it on.
    */
-  escape(): boolean {
+  escape(home: string | null = null): boolean {
     const gesture = this.#gesture
     if (gesture) {
       this.#gesture = null
@@ -643,6 +674,7 @@ export class LibraryUi<
       if (!this.guard.hold()) this.cancelTask()
       return true
     }
+    if (home !== null && this.place.key === home) return false
     if (this.selections.escape()) return true
     return this.escapePage()
   }

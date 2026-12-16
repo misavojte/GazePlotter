@@ -13,14 +13,14 @@ Or click **Prepare** in the header and pick **Stimuli**. **Close** (`×`) or `Es
 
 Each row shows the stimulus's name and, under it, its file and how many participants were recorded on it ("Picture, 1920 by 1080, 27 of 30 people"; "Video, 0:45.000"; "No picture or video").
 
-Beside the list, every stimulus shows as a tile, in list order: its picture on its screen where the experiment showed it, with its fixations over it: dark on the picture, orange off it (a video shows its first frame, with a video mark). The picture's size is written in the top left corner. A stimulus without one says **No picture or video**. A stimulus with each participant's own video shows as a small stack: the first participant's video in front, with their fixations, and a badge with how many people it holds (or how many videos are missing, such as *6 videos missing*); with no video yet, the stack says **No videos yet**. Pointing at a row lights its tile, and the other way round. Click a row or a tile: the stimulus's page opens on the left and its picture on its screen on the right.
+Beside the list, **What people saw** shows every stimulus as a tile, grouped by what its gaze was measured on, each group under its [checks](#checks): its picture on its screen where the experiment showed it, with its fixations over it: dark on the picture, orange off it (a video shows its first frame, with a video mark). The picture's size is written in the top left corner. A stimulus without one says **No picture or video**. A stimulus with each participant's own video shows as a small stack: the first participant's video in front, with their fixations, and a badge with how many people it holds (or how many videos are missing, such as *6 videos missing*); with no video yet, the stack says **No videos yet**. Pointing at a row lights its tile, and the other way round. Click a row or a tile: the stimulus's page opens on the left and its picture on its screen on the right.
 
 On a stimulus with events, the stage has the events under it, one row per event, each named in its row: every person's occurrences on one time axis from 0 to the longest recording, an instant a thin mark, an event that lasts a faint bar, many together reading darker. Behind them the recordings' length, a heavier grey while everyone still records and lighter as recordings end. Click a row to open that event in the [Event Library](/docs/workspace/event-library/). The rows only show; a plot's [Time range](/docs/visualizations/#time-range) is where an event bounds the gaze.
 
 - **Name**: type to rename; a name another stimulus has offers **Join**.
 - **File**, **AOIs** and **Recorded by**: the attached file's name, kind and size (or length), how many AOIs the stimulus has, and how many participants were recorded on it.
-- **Measured on**: the size of the screen the gaze was measured on ("1920 × 1080 px", *Size unknown*, or one line per size when people had different screens), or *The picture itself* when the export mapped the gaze onto the picture. **Screen…** opens the [Screen](#the-screen) page.
-- **How the experiment showed it**: see [Pictures and videos](#pictures-and-videos).
+- **Shown on**: the screen its gaze was measured on, one line per screen when people had different ones; **Measured on**, *The picture itself*, when the export mapped the gaze onto the picture. **Screen…** or **Size…** beside it opens [its size and distance](#screens-real-pictures-and-distance).
+- **Placement**: see [Where a picture was shown](#where-a-picture-was-shown).
 - Links at the end: **Open AOIs** (the [AOI Library](/docs/workspace/aoi-library/) on this stimulus), then **Attach picture or video…**, or with a file attached **Replace picture…** (or **Replace video…**) and **Remove picture** (or **Remove video**) in red.
 
 ## Joining stimuli
@@ -50,19 +50,24 @@ Each stimulus can carry one picture or video, drawn behind gaze data as the [Sca
 
 The stimulus, not its file, holds where it was shown and when its time starts. When a file is first attached, its size sets the stimulus's place, and a video sets its start and its frame times. After that they belong to the stimulus: you line them up here, and replacing or removing the file changes only the backdrop. AOI outlines and the fixations they count stay as they were. A video under moving outlines can only be replaced by one of the same length.
 
-Gaze is measured on the screen, in its pixels. How the experiment showed the picture on that screen is a rule, picked under **How the experiment showed it** on the stimulus's page, each with a small drawing:
+### Where a picture was shown
 
-- **Fit to the screen**: scaled up or down until it meets the screen's edges, proportions kept, centred. What most experiment software calls Fit or Scale to screen.
+Gaze is measured on the screen, in its pixels, so AOI hits need to know where on the screen the picture lay. **Placement** on the stimulus's page offers the answers, each with a small drawing:
+
+- **Fitted**: scaled until it meets the screen's edges, proportions kept, centred. What most experiment software calls Fit or Scale to screen.
 - **Own size, centred**: its own pixels, in the middle of the screen.
 - **Own size, top left**: its own pixels, from the top left corner.
-- **Stretched to the screen**: filling the whole screen, proportions changed.
-- **Typed position**: left, top, width and height typed in the screen's pixels, under the picture on the right, for a script that drew it elsewhere.
+- **Stretched**: filling the whole screen, proportions changed.
+- **At a position**: left, top, width and height typed in the screen's pixels, under the picture on the right, for a script that drew it elsewhere.
+- **It moved, or not known**: a picture that scrolled, panned or zoomed, as a map often does, or one nobody can place any more. It has no one place, so hits of AOIs drawn on it are missing, not zero. Hits the file itself brings stay. To have them, attach each participant's screen recording (see [Each participant's own video](#each-participants-own-video)), or import gaze that the eye-tracking software already mapped onto the picture.
 
-A newly attached picture has no rule: it is drawn at its own size, top left, and its row in the list says *placement not set* until one is picked (an export that states the placement, such as a Tobii Pro Lab project, sets it). Until then a line above the tiles asks how your experiment showed those pictures, and **Choose** sets one rule for all of them; set exceptions on their own pages. While the screen is not set (its size, or how gaze coordinates count on it) it asks for that first. Gaze without positions (files that give only AOI hits) needs neither. The codebook of a metric export names the stimuli still open, and says how coordinates the file does not describe were read. A picture exactly as large as the screen is not asked about: every rule but a typed position puts it in the same place. A rule is read on each person's own screen, so a study recorded on screens of two sizes places the picture right on both. Fit to the screen, Own size centred and Stretched need the screen's size: until it is known they wait for it, and the picture sits at its own size, top left. A picture that moved on the screen (scrolled, panned or zoomed, as a map often is) fits no rule: attach each participant's screen recording instead (see [Each participant's own video](#each-participants-own-video)), or import gaze that the eye-tracking software already mapped onto the picture. **Actions**, **Show every picture as** sets one rule for every stimulus at once (the pictures of the open selection when one is open), one **Undo** step.
+Until one is picked, the right side draws the first four side by side with the fixations over each. Pick what the experiment did, not what looks best: lining the picture up with the gaze would let the gaze decide its own AOI hits.
 
-The picture is not dragged into place: lining it up with the fixations would let the gaze decide its own AOI hits. The right side only checks the rule:
+The **Placement** check above the tiles opens the same question for every stimulus still open, as one answer and one **Undo** step; exceptions are set on their own pages. **Actions**, **Show every picture as** does it for every stimulus (those of the open selection when one is open). Meanwhile a picture counts at its own size, top left, and the codebook of a metric export names the stimuli still open. Not asked about: a picture exactly as large as the screen, which every answer but a typed position puts in the same place; a placement the export states, as a Tobii Pro Lab project does; and gaze without positions. An answer is read on each person's own screen, so a study recorded on screens of two sizes places the picture right on both. Fitted, Own size centred and Stretched need the screen's size, and wait for it.
 
-- the screen, numbered in its pixels along the top and the left, drawn when its size is known, with the picture where the rule puts it and dashed guides from its edges to the axes;
+The picture is not dragged into place: lining it up with the fixations would let the gaze decide its own AOI hits. The right side only checks the answer:
+
+- the screen, numbered in its pixels along the top and the left, drawn when its size is known, with the picture where the answer puts it and dashed guides from its edges to the axes;
 - the fixations, of everyone or one participant: dark on the picture, orange off it;
 - under it, plain counts: fixations **Off the screen** (an offset or drift, looking away, or a wrong screen size or coordinates) and **On the screen, off the picture** (they count as Outside the stimulus);
 - **starts at**, for a video: the recording time of its first frame, in ms (negative when the video started first);
@@ -70,19 +75,44 @@ The picture is not dragged into place: lining it up with the fixations would let
 
 Gaze that the export already mapped onto the picture (such as Tobii Pro Lab's snapshot mapping) is in the picture's own pixels: there is nothing to place, and the page says so.
 
-## The screen
+## Checks
 
-**Screen**, the last row under the list, opens the screen the gaze was measured on: its size in pixels and millimetres, the viewing distance, and how gaze coordinates count where a file does not say. With them the placement rules can put pictures on the screen, and [classification](/docs/workspace/classification/) and metrics can work in degrees of visual angle.
+Above the tiles, each group of stimuli measured on the same thing has its checks: what positions, AOI hits and degrees of visual angle rest on. A study shown on one screen has one group. Stimuli shown on another screen, people of another lab, and real pictures that gaze was mapped onto are groups of their own.
 
-- What the eye tracker recorded is used as it is: a Tobii Pro Lab export gives the screen's size and the eyes' positions at every sample. What you type fills only what it left unknown, for every recording. A size counts only with both its width and height, above 0; values that look wrong (a distance outside 300 to 1500 mm, or a pixel density outside 1 to 10 px per mm) are pointed out beside them.
-- **Recordings** groups the recordings by the screen they have now, says where each value comes from (*from the tracker* or *typed*), and whether they have visual angle, with how many pixels one degree spans at the screen's centre.
-- **Size**: the resolution the experiment ran at, and the lit area of the screen measured with a ruler, without its frame.
-- **Viewing distance**: from the eyes to the centre of the screen, as set up in the lab. With a typed distance the eye is taken to sit straight in front of the screen's centre for the whole recording, so head movement is not followed: a distance 5 cm off changes measured speeds by about 8 %. Where the tracker recorded the eyes' positions, those are used at every sample instead; their median distance from the screen is shown, gives the pixels per degree, and is reported in the methods paragraph for the recordings GazePlotter classified. Degrees also set the heatmap's [automatic radius](/docs/visualizations/fixation-heatmap#choosing-a-radius).
-- **Gaze coordinates**, only for recordings from files that do not say how their gaze counts (a generic CSV); until one is picked they are read as pixels from the top left: pixels from the top left, bottom left or centre, shares of the screen (Pupil Labs surfaces count from the bottom left), or PsychoPy's norm and height units. Tobii, SMI and OGAMA files state theirs, which are kept. A recording whose gaze lies within a few units of zero cannot be in pixels: it is pointed out, and gets no visual angle until you pick how it counts. Between 0 and 1 it looks like shares of the screen; around -1 to 1 like PsychoPy's norm or height units, which look alike, so check which the experiment used.
-- A change that alters a recording's angles (a size, a distance) classifies its eye movements again with the current setting, and the [methods text](/docs/workspace/classification/) says which recordings used a typed screen and distance.
-- After studies are combined, each keeps the screen typed in it for its own recordings; **Use these values for every recording** replaces them.
+| Check | What it says |
+| :--- | :--- |
+| **Screen** | Its size in pixels. *Measured on* for real pictures |
+| **Real size** | Its width and height in cm, or the pictures' widths |
+| **Eye distance** | From the eyes to it: typed, or the median the tracker recorded, with its range |
+| **Placement** | Where the pictures were shown on it |
+| **Gaze starts** | Where gaze coordinates count from, only where the file does not say |
 
-Beside the page, **The screen and the eye** draws the screen from the front and from above, with what is still unknown dashed. Each change is one **Undo** step.
+Each stands in one of four ways, and says where its value comes from (*from the tracker*, *from the file*, *typed* or *assumed*):
+
+- a green tick: known;
+- an orange circle: AOI hits or positions may be wrong until you answer. The stimuli concerned carry it too, in the list and on their tiles;
+- a plus: nothing is wrong, and filling it in adds degrees of visual angle;
+- a dash: it cannot be known, and nothing asks for it.
+
+Click a check to answer it. `inspect` prints the [same checks](/docs/advanced/headless#screens-and-placement) with the line that answers each, so an assistant can fill them in from the paper or the lab's notes, and you look over the result here.
+
+## Screens, real pictures and distance
+
+**Screen**, **Real size** and **Eye distance** open one page: the fields on the left, and beside them the eye and the screen drawn to scale, with what one degree of view spans. [Classification](/docs/workspace/classification/), the heatmap's [automatic radius](/docs/visualizations/fixation-heatmap#choosing-a-radius) and thresholds in degrees use it.
+
+- **Screen**: the resolution the experiment ran at.
+- **Real size**: the lit area measured with a ruler, without the frame.
+- **Eye distance**: from the eyes to the centre of the screen, as set up in the lab. The eye is then taken to sit straight in front of the centre for the whole recording, so head movement is not followed: a distance 5 cm off changes measured speeds by about 8 %. Where the tracker recorded the eyes' positions, those are used at every sample instead.
+- What the eye tracker recorded is used as it is, and what you type fills in the rest. Values that look wrong (a distance outside 300 to 1500 mm, or a pixel density outside 1 to 10 px per mm) are pointed out beside the fields.
+- A change that alters a recording's angles classifies its eye movements again with the current setting, and the [methods text](/docs/workspace/classification/) says which recordings used typed values.
+
+**Some were on another screen…** moves some of the stimuli, or some of the people, to a screen of their own: pick them, then pick a screen the study already has, type a new one, or say **None: seen through glasses, or not known**. The last is for gaze over the video of worn glasses: the scene has no one size, so it has no visual angle, and a placement that rests on the screen's size (fitted, centred, stretched) is not known either. The page then lists the screens, and the tiles group by them. A screen typed for stimuli replaces the one the tracker recorded there. **Put back on the first screen** takes it back.
+
+**Real pictures.** When the eye-tracking software mapped the gaze of worn glasses onto a picture, each picture is its own surface: type how wide it really was and how far people stood, one row per picture. Its height follows from the picture. Pictures of different sizes keep different degrees, which also need the picture itself to be attached.
+
+**Gaze starts** asks where the gaze data count from, only for files that do not say, such as a generic CSV: the same gaze is drawn read each way. Until it is answered, values that look like pixels are read as pixels from the top left, marked *assumed*. Values within a few units of zero cannot be pixels. Between 0 and 1 they look like shares of the screen, from the top left or, as Pupil Labs surfaces, the bottom left; around -1 to 1 like PsychoPy's norm or height units, which look alike, so check which the experiment used. When files differ in this, each kind of values gets its own question. Tobii, SMI and OGAMA files state theirs.
+
+Joining stimuli moves nobody to another screen: each recording keeps what was typed for it, and shows in its own group. After studies are combined, each keeps the screens typed in it.
 
 Every change applies at once, and **Undo** in the header takes it back. Attached files are saved with the workspace, inside its [`.gazeplotter` file](/docs/export/workspace/).
 

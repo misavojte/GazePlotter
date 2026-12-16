@@ -178,7 +178,7 @@ describe('Tobii TSV gaze samples: what the file lacks', () => {
     expect(record.display).toBeNull()
     expect(record.columns.map(c => c.name)).toEqual(['timeUs', 'lx', 'ly', 'lp', 'rx', 'ry', 'rp'])
     expect(warnings).toEqual([
-      `The gaze samples were read without Eye position left X [DACS mm], Eye position left Y [DACS mm], Eye position left Z [DACS mm], Gaze point left X [DACS mm], Gaze point left Y [DACS mm], Eye position right X [DACS mm], Eye position right Y [DACS mm], Eye position right Z [DACS mm], Gaze point right X [DACS mm], Gaze point right Y [DACS mm], so the file does not give their visual angle: type the screen's size and the viewing distance on the Screen page of Stimuli to classify them.`,
+      `The gaze samples were read without Eye position left X [DACS mm], Eye position left Y [DACS mm], Eye position left Z [DACS mm], Gaze point left X [DACS mm], Gaze point left Y [DACS mm], Eye position right X [DACS mm], Eye position right Y [DACS mm], Eye position right Z [DACS mm], Gaze point right X [DACS mm], Gaze point right Y [DACS mm], so the file does not give their visual angle: type the screen's size and the viewing distance in Prepare, Stimuli, to classify them.`,
     ])
   })
 
@@ -186,7 +186,7 @@ describe('Tobii TSV gaze samples: what the file lacks', () => {
     const header = sampleHeader(spelling, name => name.startsWith('Recording resolution'))
     const { data, warnings } = await runTobiiParserWithSamples(rowsOf(header, spelling), {}, header)
     expect(data.evidence.samples[0].display).toBeNull()
-    expect(warnings).toEqual([`The gaze samples were read without Recording resolution width [px], Recording resolution height [px], so the file does not give their visual angle: type the screen's size and the viewing distance on the Screen page of Stimuli to classify them.`])
+    expect(warnings).toEqual([`The gaze samples were read without Recording resolution width [px], Recording resolution height [px], so the file does not give their visual angle: type the screen's size and the viewing distance in Prepare, Stimuli, to classify them.`])
   })
 
   it('without a Sensor column an event row is no sample', async () => {
@@ -232,6 +232,6 @@ describe('Tobii TSV gaze samples: what the file lacks', () => {
     const rows = rowsOf(header, spelling).map((row, i) => (i === 6 ? row.replace(`\t${(406 * MM_PER_PX).toString()}\t`, `\t${406 * MM_PER_PX * 1.5}\t`) : row))
     const { data, warnings } = await runTobiiParserWithSamples(rows, {}, header)
     expect(data.evidence.samples[0].display).toBeNull()
-    expect(warnings).toEqual([`The gaze points in mm and in px of recording R1 are not one scale apart (the screen's resolution may have changed during it), so its screen is not known from the file: type it on the Screen page of Stimuli to classify it; the eye positions the file holds are used with it.`])
+    expect(warnings).toEqual([`The gaze points in mm and in px of recording R1 are not one scale apart (the screen's resolution may have changed during it), so its screen is not known from the file: type its size in Prepare, Stimuli, to classify it; the eye positions the file holds are used with it.`])
   })
 })

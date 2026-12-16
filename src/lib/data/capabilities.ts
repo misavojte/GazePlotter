@@ -60,10 +60,10 @@ const DEFS = [
   },
   {
     key: 'visualAngle',
-    scope: 'recording',
+    scope: 'trial',
     what: 'visual angle',
-    meaning: "The gaze samples lie on a screen of known size in pixels and millimetres, and the eye's place is known: its position at every sample, or a typed viewing distance with the eye taken to sit before the screen's centre. Angles can be measured.",
-    remedy: { text: "Type the screen's size in pixels and millimetres and the viewing distance on the Screen page of Stimuli. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution.", needs: 'gazeSamples' },
+    meaning: "The size of the screen, or of the real picture the gaze was mapped onto, is known in pixels and millimetres, and so is the eye's place: its position at every sample, or a typed viewing distance with the eye taken to sit before the centre. Angles can be measured.",
+    remedy: { text: "Type the screen's size and the viewing distance in Prepare, Stimuli, or say them with a screen operation. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution.", needs: 'gazePositions' },
   },
   {
     key: 'stimulusSize',
@@ -118,7 +118,7 @@ export interface CapabilityCount {
   remedy: string | null
   trials: number
   recordings: number
-  /** Absent when every unit has it. Recording names for recording keys; for trial keys, the stimuli where some trial lacks it. */
+  /** Absent when every unit has it. Recording names; for trial keys, a stimulus's name where nobody on it has the key. */
   lacking?: string[]
 }
 

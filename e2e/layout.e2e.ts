@@ -5,6 +5,7 @@ import { OVERLAPPING, stressFiles } from './stress.mjs'
 import { samplesFiles } from './samplesStudy.mjs'
 import { intervalsFiles } from './intervalsStudy.mjs'
 import { framesFiles } from './framesStudy.mjs'
+import { REAL_PICTURES, SURFACE_MAPS, sharesStudy, surfacesStudy } from './surfacesStudy.mjs'
 import { lintPage } from './layoutRules.mjs'
 
 /**
@@ -25,6 +26,7 @@ test.beforeAll(async ({ browser }, info) => {
   drawn = 0
   samplesLoaded = false
   intervalsLoaded = false
+  surfacesLoaded = false
   page = await browser.newPage(info.project.use)
   await loadStudy(stressFiles().map(f => ({ ...f, type: 'text/csv' })), /Read stress-gaze\.csv/)
 })
@@ -75,7 +77,7 @@ async function leaveSettings() {
 let samplesLoaded = false
 async function openClassification() {
   if (!samplesLoaded) {
-    await loadStudy(samplesFiles(), /^Shelf$/)
+    await loadStudy(samplesFiles(), /^fixations-samples$/)
     samplesLoaded = true
   }
   await openLibrary('Eye movements')
@@ -220,7 +222,9 @@ async function exportRange() {
 async function dismissAll() {
   const dismiss = page.getByRole('button', { name: 'Dismiss notification' })
   await settled()
-  for (let i = 0; i < 5 && (await dismiss.count()) > 0; i++) await dismiss.first().click()
+  // One may leave on its own under the press.
+  for (let i = 0; i < 5 && (await dismiss.count()) > 0; i++) await dismiss.first().click({ timeout: 2000 }).catch(() => undefined)
+  await expect(dismiss).toHaveCount(0)
 }
 
 test.afterAll(async () => {
@@ -508,6 +512,67 @@ async function attach(stimulus: string, video = false) {
   await expect(dialog.locator('.stage canvas').first()).toBeAttached({ timeout: 30_000 })
   attached.add(stimulus)
 }
+
+/** Pictures attached at once by their names, as files added in the Stimuli library. */
+async function attachNamed(names: string[]) {
+  await openLibrary('Stimuli')
+  await page.locator('input[type=file][multiple]').last().setInputFiles(names.map(name => ({ name: `${name}.png`, mimeType: 'image/png', buffer: plainPng(1200, 800) })))
+  await page.getByRole('button', { name: `Attach ${names.length}` }).click()
+  // The files are read first: leaving before would attach nothing.
+  await expect(page.getByRole('button', { name: /^Undo attach/ }).first()).toBeVisible({ timeout: 30_000 })
+  await dismissAll()
+}
+
+/** The Stimuli library on the study measured on several surfaces, its pictures attached (loaded once per window size). */
+let surfacesLoaded = false
+async function openSurfaces() {
+  if (!surfacesLoaded) {
+    await closeAll()
+    await page.goto('/')
+    await studyIdle()
+    await page.evaluate(files => {
+      const transfer = new DataTransfer()
+      for (const f of files) transfer.items.add(new File([f.text], f.name, { type: f.type }))
+      const target = document.querySelector('.workspace-container')
+      if (!target) throw new Error('No workspace to drop on')
+      for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }))
+    }, surfacesStudy())
+    await page.getByRole('button', { name: 'Load data', exact: true }).click()
+    await studyIdle()
+    await dismissAll()
+    await attachNamed([...SURFACE_MAPS, ...REAL_PICTURES])
+    surfacesLoaded = true
+  }
+  await openLibrary('Stimuli')
+}
+
+/** Opens what a check of the first surface is answered on. */
+async function openCheck(label: string) {
+  await libraryPage().locator('.check', { hasText: label }).first().click()
+  await settled()
+}
+
+const screenField = (name: string) => libraryPage().getByRole('spinbutton', { name })
+
+/** A screen typed into the fields: its pixels, its size in cm, and the distance. */
+async function typeScreen([widthPx, heightPx]: [string, string], [width, height]: [string, string], distance: string) {
+  for (const [name, value] of [['Screen width in pixels', widthPx], ['Screen height in pixels', heightPx], ['Screen width in cm', width], ['Screen height in cm', height], ['Eye distance in cm', distance]]) {
+    await screenField(name).fill(value)
+    await screenField(name).press('Enter')
+  }
+}
+
+/** The task for the tablet maps, which were on another screen, at its first step. */
+async function openAnotherScreen() {
+  await openSurfaces()
+  await showData()
+  await openCheck('Screen')
+  await libraryPage().getByRole('button', { name: 'Some were on another screen…' }).click()
+  for (const name of SURFACE_MAPS.slice(-2)) await libraryPage().getByRole('checkbox', { name, exact: true }).check()
+}
+
+/** A drawn choice of how pictures were shown; its radio is visually hidden, the label takes the click. */
+const placementChoice = (name: string) => libraryPage().locator('label.choice', { hasText: name }).first()
 
 /** On a phone, the picture side of a library (Show stimulus); elsewhere it shows already. */
 async function showData() {
@@ -960,37 +1025,26 @@ const views: { name: string; go: () => Promise<void> }[] = [
     },
   },
   {
-    // How the experiment showed the picture: the rules with their drawings, those needing a screen size waiting for it.
+    // How the picture was shown: the choices with their drawings, on the stimulus's page.
     name: 'stimulus placement',
     go: async () => {
       await attach(DRAWN_ON)
       await openLibrary('Stimuli')
       await libraryPage().getByText(DRAWN_ON, { exact: true }).first().click()
-      const rules = libraryPage().getByText('How the experiment showed it', { exact: true }).first()
-      await rules.scrollIntoViewIfNeeded()
-      await expect(libraryPage().getByText('Fit to the screen', { exact: true }).first()).toBeVisible()
+      const choice = placementChoice('It moved, or not known')
+      await choice.scrollIntoViewIfNeeded()
+      await expect(choice).toBeVisible()
     },
   },
   {
-    // A picture whose place on the screen is not known: one line above the tiles, here for want of the screen's size.
-    name: 'stimuli placement asked',
+    // A check's page, from the data side: on a phone it must land on the fields, not stay on the data side.
+    name: 'stimuli check to fields',
     go: async () => {
       await attach(DRAWN_ON)
       await openLibrary('Stimuli')
       await showData()
-      await expect(page.getByText(/AOI hits may be wrong/)).toBeVisible()
-    },
-  },
-  {
-    // The line's way to the Screen page: on a phone it must land on the fields, not stay on the data side.
-    name: 'stimuli placement to screen',
-    go: async () => {
-      await attach(DRAWN_ON)
-      await openLibrary('Stimuli')
-      await showData()
-      await page.getByRole('button', { name: 'Set the screen…', exact: true }).or(page.getByText('Set the screen…', { exact: true })).first().click()
-      await settled()
-      await expect(libraryPage().getByRole('spinbutton').first()).toBeVisible()
+      await openCheck('Screen')
+      await expect(screenField('Screen width in pixels')).toBeVisible()
     },
   },
   {
@@ -1002,20 +1056,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await showData()
       await page.locator(`[data-stimulus] button`).nth(1).click()
       await settled()
-      await expect(libraryPage().getByText('How the experiment showed it', { exact: true }).first()).toBeVisible()
-    },
-  },
-  {
-    // The Screen page: the recordings' screens, the typed size, distance and gaze corner; beside it the screen and the eye.
-    name: 'stimuli screen',
-    go: async () => {
-      await openLibrary('Stimuli')
-      await libraryPage().getByText('Screen', { exact: true }).last().click()
-      await expect(libraryPage().getByRole('heading', { name: 'Screen', exact: true }).first()).toBeVisible()
-      await libraryPage().getByRole('spinbutton', { name: 'Viewing distance in millimetres' }).fill('650')
-      await libraryPage().getByRole('spinbutton', { name: 'Viewing distance in millimetres' }).press('Enter')
-      await showData()
-      await expect(page.getByText('The screen and the eye', { exact: true }).first()).toBeVisible()
+      await expect(page.locator('section.side').getByRole('textbox', { name: 'Name' }).first()).toBeVisible()
     },
   },
   {
@@ -1077,9 +1118,8 @@ const views: { name: string; go: () => Promise<void> }[] = [
       }
       await page.keyboard.press('Escape')
       await settled()
-      const plot = page.locator('.grid-item').filter({ has: page.getByText(CLEAN, { exact: true }) })
-      // Its title: the plot itself takes a press on the figure.
-      await plot.getByRole('heading', { name: 'Recurrence Plot' }).click()
+      // From the study's list of plots: the figure names its stimulus in its drawing alone.
+      await page.getByRole('button', { name: `Recurrence Plot ${CLEAN}` }).click()
       await settled()
       expect(await paneNoAoiOptions()).toEqual(['Keep', 'Skip Outside the stimulus', 'Skip'])
       await page.keyboard.press('Escape')
@@ -1457,7 +1497,7 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await plotOn('Scanpath', 'Screen Recording 1', [['Participant', 'P02']], async () => {
         await pickSource('Start', 'Task 3')
       })
-      await expect(page.getByRole('slider', { name: 'Playback position' })).toBeVisible()
+      await expect(page.getByRole('slider', { name: 'Playback time' })).toBeVisible()
     },
   },
   // Columns: Events, the 12 lasting events of Screen Recording 1 side by side.
@@ -1530,6 +1570,110 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await scene.scrollIntoViewIfNeeded()
       await expect(scene).toBeVisible()
       await settled()
+    },
+  },
+  // A study measured on several surfaces: each view goes on from the one before it.
+  {
+    // A band of checks per surface above its stimuli: maps on one screen, real pictures with mapped gaze.
+    name: 'surfaces overview',
+    go: async () => {
+      await openSurfaces()
+      await showData()
+      await expect(libraryPage().getByText('3 stimuli in the real world, gaze mapped onto the picture', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    name: 'surfaces screen',
+    go: async () => {
+      await openSurfaces()
+      await showData()
+      await openCheck('Screen')
+      await typeScreen(['1920', '1080'], ['53.1', '29.9'], '64')
+      await showData()
+      await expect(page.getByText('One degree of view is 40 px here', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    // Some stimuli were on another screen: which ones.
+    name: 'surfaces another screen',
+    go: async () => {
+      await openAnotherScreen()
+      await settled()
+    },
+  },
+  {
+    name: 'surfaces two screens',
+    go: async () => {
+      await openAnotherScreen()
+      await libraryPage().getByRole('button', { name: 'Next', exact: true }).click()
+      await typeScreen(['1280', '800'], ['21.7', '13.6'], '45')
+      await libraryPage().getByRole('button', { name: /^Move 2/ }).click()
+      await settled()
+      await expect(libraryPage().getByText('1280 × 800 px', { exact: true }).first()).toBeVisible()
+      await showData()
+    },
+  },
+  {
+    // One stimulus whose placement is not said: every choice drawn with its fixations.
+    name: 'surfaces placement candidates',
+    go: async () => {
+      await openSurfaces()
+      await page.locator('section.side').getByText(SURFACE_MAPS[2], { exact: true }).first().click()
+      await showData()
+      await expect(page.getByText('How was it shown?', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    // The same question for every stimulus still open.
+    name: 'surfaces placement',
+    go: async () => {
+      await openSurfaces()
+      await showData()
+      await openCheck('Placement')
+      await expect(placementChoice('Fitted')).toBeVisible()
+    },
+  },
+  {
+    // Nobody knows where the picture lay: the gaze alone.
+    name: 'surfaces placement unknown',
+    go: async () => {
+      await openSurfaces()
+      await page.locator('section.side').getByText(SURFACE_MAPS[2], { exact: true }).first().click()
+      await placementChoice('It moved, or not known').click()
+      await showData()
+      await expect(page.getByText('The picture had no one place', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    // Real pictures: their widths and the distance from the eyes, drawn to one scale.
+    name: 'surfaces pictures',
+    go: async () => {
+      await openSurfaces()
+      await showData()
+      await libraryPage().locator('.check', { hasText: 'Real size' }).last().click()
+      await settled()
+      for (const [name, width, distance] of [[REAL_PICTURES[0], '42', '40'], [REAL_PICTURES[1], '118', '180']]) {
+        const row = libraryPage().getByRole('group', { name, exact: true }).getByRole('spinbutton')
+        await row.nth(0).fill(width)
+        await row.nth(1).fill(distance)
+        await row.nth(1).press('Enter')
+      }
+      await showData()
+      await expect(page.getByText('36° wide', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    // A file that does not say where its gaze counts from: the same gaze read both ways.
+    name: 'surfaces coordinates',
+    go: async () => {
+      await closeAll()
+      await loadStudy(sharesStudy(), /Read shares-gaze\.csv/)
+      await attachNamed(SURFACE_MAPS.slice(0, 2))
+      await showData()
+      await openCheck('Gaze starts')
+      await expect(libraryPage().getByText('Where does your gaze data start?', { exact: true })).toBeVisible()
+      await showData()
+      await expect(page.getByText('The same gaze, read two ways', { exact: true })).toBeVisible()
     },
   },
   // Last: these load a study with gaze samples in place of the stress study.

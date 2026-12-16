@@ -10,7 +10,9 @@ import { SHARED, type MediaFileRecord, type MediaTable } from '$lib/data/media/t
 import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import type { IngestResult } from '../kernel/result'
-import { gazeSources, screensOf, type ScreenRecord } from '$lib/data/media/screens'
+import { EVERY, gazeSources, typedRows, type CoordinatesRecord, type ScreenRecord } from '$lib/data/media/screens'
+import { planCoordinates, planScreens } from '$lib/data/media/screenChange'
+import { CellView } from '$lib/data/engine/cellView'
 import { CLASSIFIERS, categoryPatch, classifiable, classifierLabel, derivedSetName, sameRows } from '$lib/data/eyeMovements/methods'
 import type { Classifier } from '$lib/data/eyeMovements/setting'
 import { derivedRecordings, replaceDerivedRows } from '$lib/data/evidence/derivedRows'
@@ -127,7 +129,7 @@ export function combineWorkspaces(
     { evidence: data.evidence, participantOf: identity, stimulusOf: identity, categoryOf: identity, fileOf: identity, keep: () => true },
   ]
   // Each later file's media, placed once the recordings are joined: own media follow their recording.
-  const pending: { name: string; media: MediaTable; aois: AoiTable; decides: boolean; stim: number[]; fileTo: Map<number, number>; part: number }[] = []
+  const pending: { name: string; media: MediaTable; stimuli: PartTable; aois: AoiTable; decides: boolean; stim: number[]; fileTo: Map<number, number>; part: number }[] = []
   // The combined row cells with a recording or an occurrence.
   const held = new Set<string>()
   const baseRecorded = recordedCells(data.evidence, data.stimuli.partIds, data.participants.partIds)
@@ -205,7 +207,7 @@ export function combineWorkspaces(
     }
     if (files.length > 0) data.media = data.media.apply({ files })
     // Media and the outlines on them land once the recordings have their combined ids.
-    pending.push({ name, media: inc.media, aois: inc.aois, decides: !reimport, stim, fileTo, part: parts.length })
+    pending.push({ name, media: inc.media, stimuli: inc.stimuli, aois: inc.aois, decides: !reimport, stim, fileTo, part: parts.length })
     settings.push(partSetting(name, inc.classification, inc.evidence))
     parts.push({
       evidence: inc.evidence,
@@ -247,9 +249,9 @@ export function combineWorkspaces(
   }
 
   const joined = joinEvidence(parts)
-  if (rest.length > 0) carryScreens(data, [{ media: data.media, part: 0 }, ...pending], joined.recordingTo)
+  if (rest.length > 0) carryScreens(data, joined.evidence, [{ media: data.media, stimuli: data.stimuli, stim: null, part: 0 }, ...pending], joined.recordingTo)
   data.classification = combinedSetting(settings, warnings)
-  data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, data.media, warnings)
+  data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, data, warnings)
   const types = data.classification ? categoryPatch(data.categories, data.classification) : null
   if (types) data.categories = data.categories.apply(types)
   for (const { name, media, aois, decides, stim, fileTo, part } of pending) {
@@ -324,7 +326,7 @@ function settleClassification(
   recordingTo: readonly ReadonlyMap<number, number>[],
   parts: readonly PartSetting[],
   setting: Classifier | null,
-  media: MediaTable,
+  { media, stimuli }: Pick<Workspace['data'], 'media' | 'stimuli'>,
   warnings: string[]
 ): Evidence {
   const held = derivedRecordings(evidence)
@@ -338,7 +340,7 @@ function settleClassification(
     const classified = derivedRecordings(settled)
     const again = classifiable(
       setting,
-      gazeSources(settled, screensOf(settled, media)).filter(source => !classified[source.record.recording])
+      gazeSources(settled, media).filter(source => !classified[source.record.recording])
     ).length
     const verb = again === 1 ? 'is' : 'are'
     // Under another build's setting the engine classifies nothing, so those recordings wait for Run again.
@@ -435,23 +437,41 @@ function placeMedia(
 }
 
 /**
- * The screens typed in each file, on the joined recordings: a recording's
- * row follows it, and a file's row for every recording becomes the own row
- * of each of its recordings without one, so it reaches no other file's.
+ * What each file typed of its screens and gaze coordinates, on the joined
+ * recordings: every recording first takes the rows it read in its file as
+ * its own, so no file's word reaches another's, then the study's rows are
+ * written as the fewest that say it (`planScreens`).
  */
-function carryScreens(data: Workspace['data'], files: readonly { media: MediaTable; part: number }[], recordingTo: readonly ReadonlyMap<number, number>[]): void {
-  const rows: ScreenRecord[] = []
-  for (const { media, part } of files) {
-    const all = media.screenRecord(media.screenAt(SHARED))
+function carryScreens(data: Workspace['data'], evidence: Evidence, files: readonly { media: MediaTable; stimuli: PartTable; stim: readonly number[] | null; part: number }[], recordingTo: readonly ReadonlyMap<number, number>[]): void {
+  const screens = new Map<string, ScreenRecord>()
+  const coordinates: CoordinatesRecord[] = []
+  for (const { media, stimuli, stim, part } of files) {
     for (const [from, to] of recordingTo[part]) {
-      const own = media.screenRecord(media.screenAt(from))
-      if (own) rows.push({ ...own, recording: to })
-      else if (all) rows.push({ ...all, recording: to })
+      const how = media.coordinatesOf(from)
+      if (how) coordinates.push({ recording: to, coordinates: how })
+      const rowTo = (row: number) => (stim ? stim[row] : row)
+      const back = new Map(Array.from({ length: stimuli.partIds }, (_, row) => [rowTo(row), row]))
+      for (const section of evidence.recordings[to].sections) {
+        const row = back.get(section.stimulus)
+        if (row === undefined) continue
+        const { stated, base } = typedRows(media, row, from)
+        if (stated) screens.set(`${section.stimulus} ${to}`, { ...stated, stimulus: section.stimulus, recording: to })
+        if (base) screens.set(`${EVERY} ${to}`, { ...base, recording: to })
+      }
     }
   }
-  const gone = Array.from({ length: data.media.screenIds }, (_, id) => id).filter(id => data.media.isScreen(id))
-  const at = data.media.screenIds
-  data.media = data.media.apply({ screens: [...gone.map(id => ({ id, row: null })), ...rows.map((row, i) => ({ id: at + i, row }))] })
+  const { media } = data
+  if (screens.size === 0 && coordinates.length === 0 && media.screenIds === 0 && media.coordinatesIds === 0) return
+  const gone = (n: number, live: (id: number) => boolean) => Array.from({ length: n }, (_, id) => id).filter(live).map(id => ({ id, row: null }))
+  data.media = media.apply({
+    screens: [...gone(media.screenIds, id => media.isScreen(id)), ...[...screens.values()].map((row, i) => ({ id: media.screenIds + i, row }))],
+    coordinates: [...gone(media.coordinatesIds, id => media.isCoordinates(id)), ...coordinates.map((row, i) => ({ id: media.coordinatesIds + i, row }))],
+  })
+  const cells = new CellView(evidence, data.stimuli, data.participants, data.media)
+  data.media = data.media.apply({
+    screens: planScreens(data.media, cells, { trials: [], values: null, as: 'here' }) ?? [],
+    coordinates: planCoordinates(data.media, cells, [], null) ?? [],
+  })
 }
 
 /** Earlier parse first; a file without a date goes last (the sort is stable, so ties keep upload order). */

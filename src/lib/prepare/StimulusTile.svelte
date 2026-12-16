@@ -31,6 +31,8 @@
     note?: string
     /** In the box's corners: the stored file's size and whether it moves. */
     marks?: MediaMarks | null
+    /** Over the box's top right corner: something about this one needs the user. */
+    mark?: Snippet
     /** The plain box is dark, as a video: each person's own video. */
     dark?: boolean
     /** One line under the name, one line high whatever it says. */
@@ -44,7 +46,7 @@
     add?: boolean
   }
 
-  let { name, label, thumb, note, marks = null, dark = false, kind, lit = false, line, onclick, onhover, size = 'regular', add = false }: Props = $props()
+  let { name, label, thumb, note, marks = null, mark, dark = false, kind, lit = false, line, onclick, onhover, size = 'regular', add = false }: Props = $props()
   const small = $derived(size === 'small')
   let boxWidth = $state(0)
   const W = $derived(small ? 90 : boxWidth)
@@ -76,6 +78,7 @@
     {/if}
     {#if note}<span class="note">{note}</span>{/if}
     {#if marks?.size}<span class="chip top" data-overlay>{marks.size}</span>{/if}
+    {#if mark}<span class="mark" data-overlay>{@render mark()}</span>{/if}
     {#if marks?.video}
       <span class="chip bottom" data-overlay>
         <Play size={10} fill="currentColor" strokeWidth={0} />
@@ -176,6 +179,17 @@
   }
   .chip.bottom {
     bottom: 6px;
+  }
+  .mark {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--c-white);
   }
   .note {
     position: absolute;

@@ -28,6 +28,9 @@ export function msText(us: number): string {
   return `${+(us / 1000).toFixed(3)} ms`
 }
 
+/** 531 -> "53.1", 300 -> "30": millimetres as centimetres. */
+export const cm = (mm: number): string => String(+(mm / 10).toFixed(1))
+
 export function plural(n: number, one: string, many: string): string {
   return `${count(n)} ${n === 1 ? one : many}`
 }

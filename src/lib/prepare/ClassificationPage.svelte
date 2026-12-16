@@ -24,7 +24,7 @@
   interface Props {
     ui: EyeMovementLibraryUi
     view: ClassificationState
-    /** Opens the Screen page, where the screen's size and the viewing distance give visual angle. */
+    /** Opens the screen's page in Stimuli, where the screen's size and the viewing distance give visual angle. */
     onscreen: () => void
   }
 

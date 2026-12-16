@@ -9,6 +9,7 @@
   import { onMount } from 'svelte'
   import { useContextMenu } from '$lib/context-menu'
   import { isTextEntryTarget } from '$lib/workspace/keys'
+  import { comesBack, drill } from '$lib/shared/motion'
   import { setLibraryHost } from './kit/host'
   import { LIBRARY_LABELS, type Library, type LibraryStimulus, type OpenLibrary } from './panelState.svelte'
   import AxisLibrary from './AxisLibrary.svelte'
@@ -45,8 +46,8 @@
   }
 
   let { open, below, isActive, covered, lead, stage }: Props = $props()
-  // A page is made for one library and one stimulus: a library opened in its place is another page.
-  const { library, stimulus, id } = untrack(() => open)
+  // A page is made for one library: a library opened in its place is another page. Its stimulus may be asked for again.
+  const { library, id } = untrack(() => open)
   const tooltipAction = useTooltipAction()
 
   const { engine, prepare, workspace } = getGazePlotterSession()
@@ -57,20 +58,19 @@
   const firstStimulus = $derived(Number(stimulusOptions[0]?.value ?? 0))
   const isStimulus = (value: LibraryStimulus | null): value is number =>
     typeof value === 'number' && stimulusOptions.some(o => o.value === String(value))
-  let at = $state<LibraryStimulus | null>(untrack(() => stimulus))
+  let at = $derived<LibraryStimulus | null>(open.stimulus)
   /** The stimulus asked for: a plot's link names a row, shown as the item it counts for. */
   const asked = $derived<LibraryStimulus | null>(typeof at === 'number' && engine.metadata ? stimulusItemOf(engine, at) : at)
   /** What the AOIs, Events and Eye movements libraries show: a stimulus, or all of them. */
   const scope = $derived<LibraryStimulus>(asked === 'all' || isStimulus(asked) ? asked : firstStimulus)
   const scopeOptions = $derived([{ value: 'all', label: 'All stimuli' }, ...stimulusOptions])
   const scopeValue = $derived(String(scope))
-  /** Shows another stimulus here, or opens another library in place of this one. */
-  function go(next: Library, to: LibraryStimulus) {
-    if (next !== library) return prepare.open(next, to)
+  /** Shows another stimulus here. */
+  function go(to: LibraryStimulus) {
     at = to
     prepare.stimulus = to
   }
-  const pickScope = (value: string) => go(library, value === 'all' ? 'all' : Number(value))
+  const pickScope = (value: string) => go(value === 'all' ? 'all' : Number(value))
 
   /** Alt + Up and Alt + Down step through the stimuli, like the picker; neither while an outline is being drawn on this one. */
   function stepScope(by: 1 | -1) {
@@ -99,9 +99,7 @@
   /** A drawing task draws on one stimulus: the picker stays on it until Done or Cancel. */
   const drawing = $derived((aoiUi?.sketchTask ?? null) !== null)
 
-  // Stimuli opens on its stimulus's page, and the one shown is the one the other libraries open on.
-  const openedOn = untrack(() => at)
-  if (stimuliUi && typeof openedOn === 'number') stimuliUi.picked = openedOn
+  // The stimulus shown in Stimuli is the one the other libraries open on.
   if (stimuliUi) stimuliUi.onopen = id => (prepare.stimulus = id)
 
   // ── The page frame: Esc climbs one level of the open library first ────────
@@ -120,8 +118,8 @@
     get lead() {
       return lead
     },
-    get backLabel() {
-      return backLabel
+    get from() {
+      return from
     },
     close: () => prepare.close(),
     scope: scopeRow,
@@ -136,12 +134,13 @@
       if (event.target instanceof HTMLElement) event.target.blur()
       return
     }
-    if (!openUi.escape()) prepare.close()
+    if (!openUi.escape(home)) prepare.close()
   }
 
   // Focus goes in with the page and returns to what had it when the page goes.
   const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   let page = $state<HTMLElement | null>(null)
+  const pageBack = comesBack(() => covered)
   onMount(() => {
     if (isActive && page && !page.contains(document.activeElement)) page.focus({ preventScroll: true })
     // After the panel's view under the page is shown and in reach again.
@@ -158,8 +157,14 @@
     stepScope(event.key === 'ArrowDown' ? 1 : -1)
   }
 
-  const backLabel = $derived(below ? `Back to ${LIBRARY_LABELS[below]}` : 'Back to the study')
-
+  // ── The way back: from the place another library opened this one on, straight to that library ──
+  /** That place; null when the study opened this one, or a task waited here (its Cancel comes first). */
+  const home = untrack(() => (below && !openUi.busy ? openUi.place.key : null))
+  const from = $derived.by(() => {
+    if (!below) return null
+    const { key } = openUi.place
+    return key === home || key === 'list' ? { label: LIBRARY_LABELS[below], onselect: () => prepare.close() } : null
+  })
 </script>
 
 <svelte:window onkeydown={event => { onPageKey(event); onEscape(event) }} />
@@ -173,27 +178,27 @@
   {/if}
 {/snippet}
 
-<div class="prepare" data-library-page role="region" aria-label={LIBRARY_LABELS[library]} tabindex="-1" bind:this={page} hidden={covered}>
+<div class="prepare" data-library-page role="region" aria-label={LIBRARY_LABELS[library]} tabindex="-1" bind:this={page} hidden={covered} in:drill|global={{ way: 'forward' }} {@attach pageBack}>
   {#if aoiUi}
     <AoiLibrary
       ui={aoiUi}
       scope={scope === 'all' ? null : scope}
       onattach={stimulus => prepare.push('stimuli', stimulus)}
-      onstimulus={stimulus => go('aois', stimulus === null ? 'all' : stimulus)}
+      onstimulus={stimulus => go(stimulus === null ? 'all' : stimulus)}
     />
   {:else if stimuliUi}
-    <AxisLibrary ui={stimuliUi} axis="stimulus" onaois={stimulus => prepare.open('aois', stimulus)} />
+    <AxisLibrary ui={stimuliUi} axis="stimulus" onaois={stimulus => prepare.push('aois', stimulus)} />
   {:else if participantsUi}
-    <AxisLibrary ui={participantsUi} axis="participant" onaois={stimulus => prepare.open('aois', stimulus)} />
+    <AxisLibrary ui={participantsUi} axis="participant" onaois={stimulus => prepare.push('aois', stimulus)} />
   {:else if eventUi}
-    <EventLibrary ui={eventUi} scope={scope === 'all' ? null : scope} onscope={stimulus => go('events', stimulus)} />
+    <EventLibrary ui={eventUi} scope={scope === 'all' ? null : scope} onscope={go} />
   {:else if eyeUi}
     <EyeMovementLibrary
       ui={eyeUi}
       scope={scope === 'all' ? null : scope}
       onscreen={() => {
         prepare.push('stimuli', prepare.stimulus ?? 'all')
-        prepare.uis.stimuli.showScreen('screen')
+        prepare.uis.stimuli.showScreen({ view: 'surface', at: null })
       }}
     />
   {/if}

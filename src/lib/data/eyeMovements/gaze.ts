@@ -10,6 +10,7 @@ import { FIXATION_SEED_NAME } from '$lib/data/binary/schema'
 import { readSamples, type SampleColumn } from '$lib/data/evidence/samples'
 import type { SampleDisplay } from '$lib/data/evidence/types'
 import type { GazeSource } from '$lib/data/media/screens'
+import { firstAtOrAbove } from '$lib/data/sorted'
 
 /**
  * One eye's columns as the samples layout stores them, at least as long as
@@ -93,28 +94,49 @@ const EYE_COLUMNS = {
 
 /**
  * The input a classifier reads of one recording: per eye its gaze points and
- * eye positions (never the pupils), read for one use. A typed eye position
+ * eye positions (never the pupils), read for one use, one input for each
+ * stretch on its own geometry (`GazeSource`), views of the same columns. A typed eye position
  * (`Geometry.eye`) is repeated along the samples, as valid wherever the gaze
- * point is. Throws for a source without visual angle (geometry null): a
+ * point is. Throws for a source without visual angle: a
  * classifier runs only over recordings with it.
  */
-export async function gazeInput({ record, geometry }: GazeSource): Promise<GazeInput> {
-  if (!geometry) throw new Error('The gaze samples have no visual angle, so GazePlotter cannot classify them.')
-  const { display, eye: typed } = geometry
+export async function gazeInputs({ record, stretches }: GazeSource): Promise<GazeInput[]> {
+  if (!stretches) throw new Error('The gaze samples have no visual angle, so GazePlotter cannot classify them.')
   const sides = record.eyes === 'both' ? (['left', 'right'] as const) : ([record.eyes] as const)
-  const names = sides.flatMap(side => (typed ? EYE_COLUMNS[side].slice(0, 2) : EYE_COLUMNS[side]))
-  const { timeUs, columns } = await readSamples(record, names)
+  const typed = stretches.every(s => s.geometry.eye !== null)
   const width = typed ? 2 : 5
-  const at = (value: number) => new Float32Array(timeUs.length).fill(value)
-  const eye = (k: number): GazeEye =>
-    typed
-      ? { x: columns[k], y: columns[k + 1], ox: at(typed[0]), oy: at(typed[1]), oz: at(typed[2]) }
-      : { x: columns[k], y: columns[k + 1], ox: columns[k + 2], oy: columns[k + 3], oz: columns[k + 4] }
-  return {
-    timeUs,
-    nominalHz: record.nominalHz,
-    left: record.eyes === 'right' ? null : eye(0),
-    right: record.eyes === 'left' ? null : eye(record.eyes === 'both' ? width : 0),
-    display,
+  const { timeUs, columns } = await readSamples(record, sides.flatMap(side => EYE_COLUMNS[side].slice(0, width)))
+  return stretches.flatMap(({ startUs, endUs, geometry }): GazeInput[] => {
+    const from = firstAtOrAbove(timeUs, startUs)
+    const to = firstAtOrAbove(timeUs, endUs)
+    if (from >= to && stretches.length > 1) return []
+    const column = (k: number) => columns[k].subarray(from, to)
+    const at = (value: number) => new Float32Array(to - from).fill(value)
+    const eye = (k: number): GazeEye => {
+      const e = geometry.eye
+      const [ox, oy, oz] = e ? [at(e[0]), at(e[1]), at(e[2])] : [column(k + 2), column(k + 3), column(k + 4)]
+      return { x: column(k), y: column(k + 1), ox, oy, oz }
+    }
+    return [
+      {
+        timeUs: timeUs.subarray(from, to),
+        nominalHz: record.nominalHz,
+        left: record.eyes === 'right' ? null : eye(0),
+        right: record.eyes === 'left' ? null : eye(record.eyes === 'both' ? width : 0),
+        display: geometry.display,
+      },
+    ]
+  })
+}
+
+/** Arrays end to end, as one of the first one's kind; the array itself when it is alone. */
+export function concat<T extends Float64Array | Float32Array | Uint8Array>(parts: readonly T[]): T {
+  if (parts.length === 1) return parts[0]
+  const out = new (parts[0].constructor as new (n: number) => T)(parts.reduce((n, p) => n + p.length, 0))
+  let at = 0
+  for (const part of parts) {
+    out.set(part, at)
+    at += part.length
   }
+  return out
 }

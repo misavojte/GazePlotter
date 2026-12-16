@@ -1,6 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getAois } from '$lib/data/engine'
-import { buildAoiSlots, checkNeed, nonAoiEntries, refusalMessage } from '$lib/metrics/core/aoiSlots'
+import { buildAoiSlots, isUnjudged, checkNeed, nonAoiEntries, refusalMessage } from '$lib/metrics/core/aoiSlots'
 import { collectAllScanpaths, scanpathParticipantIds, type ScanpathEncoding } from '$lib/metrics/core/scanpathEncoding'
 import { wholeRecording } from '$lib/data/engine/timeRange'
 import { noAoiParam, type NoAoiHandling } from '$lib/metrics/core/noAoi'
@@ -55,8 +55,8 @@ export function generateScanGraph(
   if (refusal) throw new Error(refusalMessage(refusal, aois.map(a => a.name), null))
   // The participants the Scanpath Similarity plot compares under "All":
   // order-vector driven (no ghost rows for merged-away participants), and only
-  // those with a recording on the stimulus.
-  const participantIds = scanpathParticipantIds(engine, stimulusId)
+  // those with a recording on the stimulus, whose AOIs can be told.
+  const participantIds = scanpathParticipantIds(engine, stimulusId).filter(p => !slots || !isUnjudged(slots, p))
   const entries = collectAllScanpaths(engine, slots, participantIds, encoding, () => wholeRecording())
 
   const used = new Set<string>()

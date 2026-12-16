@@ -31,11 +31,11 @@ import type {
   FixationHeatmapPlotSettings,
   FixationHeatmapTransformResult,
 } from '../src/lib/plots/fixation-heatmap/types'
-import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { mediaPatch, mediaTable, type TestMedium } from './helpers/media'
 import { placementOpen, positionsText } from '../src/lib/data/library/placementOpen'
 import { MediaTable, SHARED } from '../src/lib/data/media/table'
-import { planScreen } from '../src/lib/data/media/mediaChange'
+import { EVERY } from '../src/lib/data/media/screens'
 import { span } from './helpers/testEngine'
 
 /** [start, end, x, y]; NaN x = a fixation without coordinates. */
@@ -263,8 +263,8 @@ describe('getFixationHeatmapData', () => {
   })
 
   it('takes the auto radius as 3 degrees where the study has visual angle, and reports R in degrees', () => {
-    const typed = planScreen(MediaTable.empty(), { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: null }, false, 'test')
-    const e = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed?.screens }) })
+    const typed = { screens: [{ id: 0, row: { stimulus: EVERY, recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 } }] }
+    const e = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed.screens }) })
     const degree = 2 * 650 * Math.tan(Math.PI / 360) * (1920 / 531)
     const auto = ok(getFixationHeatmapData(e, settings({ radius: 0 })))
     expect(auto.radius).toBeCloseTo(AUTO_RADIUS_DEG * degree, 6)
@@ -279,7 +279,7 @@ describe('getFixationHeatmapData', () => {
   it('asks how a picture was shown only while AOI hits depend on it, and reports it in the methods', () => {
     const study = (screen: boolean, fit: 'fit' | 'corner' | null, width = 800) => {
       const media = mediaTable([{ stimulus: 1, width, height: width === 1920 ? 1080 : 600 }]).apply({
-        screens: screen ? [{ id: 0, row: { recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: null } }] : [],
+        screens: screen ? [{ id: 0, row: { stimulus: EVERY, recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN } }] : [],
         mappings: fit ? [{ id: 0, row: { stimulus: 1, recording: SHARED, x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN, fit } }] : [],
       })
       return engineOf([[], [P0, P1]], { media })
@@ -295,13 +295,22 @@ describe('getFixationHeatmapData', () => {
     expect(positionsText(study(true, 'fit'), [1])).not.toContain('For 1 stimulus')
   })
 
+  /** The study with some recordings' gaze mapped onto their pictures, as a glasses export maps it. */
+  const mappedStudy = (stimuli: Fix[][][], mapped: readonly number[], media = MediaTable.empty()) => {
+    const plain = engineOf(stimuli, { media })
+    const study = plain.toDataType()
+    if (!study) throw new Error('no study')
+    const cells = cellsOf(plain)
+    const held = new Set(mapped.flatMap(s => [0, 1].map(p => cells.recording(s, p))))
+    const engine = new DataEngine()
+    engine.loadDataset({ ...study, evidence: { ...study.evidence, recordings: study.evidence.recordings.map((rec, r) => (held.has(r) ? { ...rec, frame: 'picture' as const } : rec)) } })
+    return engine
+  }
+
   it('leaves gaze mapped onto pictures out of the radius on screens', () => {
     const snapshot: Fix[] = [[0, 100, 0, 0], [100, 300, 6000, 6000]]
     const of = (mapped: boolean) => {
-      const e = engineOf([[], [P0, P1], [snapshot, snapshot]])
-      const cells = cellsOf(e)
-      const held = [0, 1].map(p => cells.recording(2, p))
-      if (mapped) Object.defineProperty(cells, 'frames', { value: cells.frames.map((f, r) => (held.includes(r) ? 'picture' : f)) })
+      const cells = cellsOf(mappedStudy([[], [P0, P1], [snapshot, snapshot]], mapped ? [2] : []))
       return [autoRadius(cells, 1, null), autoRadius(cells, 2, null)]
     }
     const alone = autoRadius(cellsOf(engineOf([[], [P0, P1]])), 1, null)
@@ -310,31 +319,40 @@ describe('getFixationHeatmapData', () => {
     expect(of(true)[1]).toBeCloseTo(300, 0)
   })
 
-  it('reads one study radius in the degrees of each map: a range on mixed screens, none on mapped gaze', () => {
-    const row = { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: null }
+  it('takes 3 degrees on each stimulus: at the median of mixed screens, and on another screen by its own degrees', () => {
+    const row = { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 }
     const screens = [
-      { id: 0, row: { recording: SHARED, ...row } },
-      { id: 1, row: { recording: 0, ...row, widthPx: 3840, heightPx: 2160, widthMm: 597, heightMm: 336 } },
+      { id: 0, row: { stimulus: EVERY, recording: SHARED, ...row } },
+      { id: 1, row: { stimulus: EVERY, recording: 0, ...row, widthPx: 3840, heightPx: 2160, widthMm: 597, heightMm: 336 } },
     ]
     const e = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens }) })
-    const cells = cellsOf(e)
-    expect([0, 1].map(p => cells.recording(1, p)).sort()).toEqual([0, 1])
     const mixed = ok(getFixationHeatmapData(e, settings({ radius: 0 })))
     expect(mixed.radius).toBeCloseTo(171, 0)
     expect(mixed.radiusDegrees?.map(d => d.toFixed(1))).toEqual(['2.3', '4.2'])
     expect(heatmapLegendTitle(settings(), mixed)).toContain('(2.3 to 4.2°)')
 
-    const m = engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens }) })
-    Object.defineProperty(cellsOf(m), 'frames', { value: ['picture', 'picture'] })
-    const mapped = ok(getFixationHeatmapData(m, settings({ radius: 0 })))
-    expect(mapped.radiusDegrees).toBeNull()
-    expect(mapped.radius).toBeLessThan(mixed.radius)
-    expect(heatmapLegendTitle(settings(), mapped)).not.toContain('°')
+    const tablet = { ...row, stimulus: 1, recording: SHARED, widthPx: 2048, heightPx: 1536, widthMm: 197, heightMm: 148, distanceMm: 400 }
+    const two = engineOf([[P0, P1], [P0, P1]], { media: MediaTable.empty().apply({ screens: [screens[0], { id: 1, row: tablet }] }) })
+    const [desk, hand] = [0, 1].map(stimulusId => ok(getFixationHeatmapData(two, settings({ stimulusId, radius: 0 }))))
+    expect([desk, hand].map(d => d.radiusDegrees?.map(v => v.toFixed(1)))).toEqual([['3.0', '3.0'], ['3.0', '3.0']])
+    expect(hand.radius / desk.radius).toBeCloseTo((400 * 2048 / 197) / (650 * 1920 / 531), 3)
+  })
+
+  it('gives mapped gaze no degrees from a screen, and its own from the real picture', () => {
+    const base = { stimulus: EVERY, recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 }
+    const picture = mediaTable([{ stimulus: 1, width: 2000, height: 1000 }])
+    const none = ok(getFixationHeatmapData(mappedStudy([[], [P0, P1]], [1], picture.apply({ screens: [{ id: 0, row: base }] })), settings({ radius: 0 })))
+    expect(none.radiusDegrees).toBeNull()
+    expect(heatmapLegendTitle(settings(), none)).not.toContain('°')
+    const real = { ...base, stimulus: 1, widthPx: Number.NaN, heightPx: Number.NaN, widthMm: 1000, heightMm: Number.NaN, distanceMm: 800 }
+    const own = ok(getFixationHeatmapData(mappedStudy([[], [P0, P1]], [1], picture.apply({ screens: [{ id: 0, row: base }, { id: 1, row: real }] })), settings({ radius: 0 })))
+    expect(own.radius).toBeCloseTo(AUTO_RADIUS_DEG * 2 * 800 * Math.tan(Math.PI / 360) * 2, 6)
+    expect(own.radiusDegrees?.[0]).toBeCloseTo(AUTO_RADIUS_DEG, 6)
   })
 
   it('knows when a picture is as large as every screen, so no rule moves it', () => {
-    const typed = planScreen(MediaTable.empty(), { widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: null }, false, 'test')
-    const cells = cellsOf(engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed?.screens }) }))
+    const typed = { screens: [{ id: 0, row: { stimulus: EVERY, recording: SHARED, widthPx: 1920, heightPx: 1080, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN } }] }
+    const cells = cellsOf(engineOf([[], [P0, P1]], { media: MediaTable.empty().apply({ screens: typed.screens }) }))
     expect(cells.fillsScreens(1, 1920, 1080)).toBe(true)
     expect(cells.fillsScreens(1, 1600, 900)).toBe(false)
     expect(cellsOf(engineOf([[], [P0, P1]])).fillsScreens(1, 1920, 1080)).toBe(false)

@@ -16,7 +16,7 @@
   import ScreenSwitch from '../ScreenSwitch.svelte'
   import ScreenLanes from '../ScreenLanes.svelte'
   import Button from '$lib/shared/components/Button.svelte'
-  import { canOutline, isOn, type Task } from './steps'
+  import { isOn, type Task } from './steps'
   import { takesKey, type KeyPlace } from './keys'
   import { REFUSE, peopleWords } from '$lib/data/library/words'
   import { count } from '$lib/data/library/format'
@@ -70,7 +70,7 @@
   let videoBar = $state<ReturnType<typeof VideoBar> | null>(null)
   let stage = $state<ReturnType<typeof Stage> | null>(null)
 
-  const selectedOutline = $derived(ui.openAoi !== null && ui.outlinePage && canOutline(ui.stimulus) ? ui.selected : null)
+  const selectedOutline = $derived(ui.shownOutline)
 
   /** Where a key was pressed: shortcuts act on the picture and the body background, never on a control (2.10), save the video keys in the video bar. */
   function place(target: EventTarget | null): KeyPlace {
@@ -230,7 +230,6 @@
   {row}
   links={aoi => [ui.deleteLink(aoi)]}
   {page}
-  subpage={selectedOutline !== null ? `outline:${selectedOutline}` : null}
   {screenView}
   {foot}
   onhover={id => (ui.hovered = id === null ? null : (ui.item(id)?.name ?? null))}

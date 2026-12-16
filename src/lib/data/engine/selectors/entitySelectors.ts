@@ -69,7 +69,7 @@ export function stimulusMedium(engine: DataEngine, row: number): ShownMedium | n
   const meta = engine.metadata
   if (!meta) return null
   const item = stimulusItemOf(engine, row)
-  return meta.media.shown(meta.media.mediumAt(item, SHARED), meta.media.mappingAt(item, SHARED), engine.cells?.commonScreen(item) ?? null)
+  return meta.media.shown(meta.media.mediumAt(item, SHARED), meta.media.mappingAt(item, SHARED), engine.cells?.commonScreen(item) ?? null, engine.cells?.unknownScreen(item))
 }
 
 /**
@@ -128,6 +128,7 @@ export function shownMedium(engine: DataEngine, row: number, participants?: read
   let medium = -1
   let mapping = -1
   let screen = null as ScreenPx | null
+  let unknown = false
   for (const p of participants ?? meta.participants.order) {
     if (cells.recording(item, p) < 0) continue
     const m = cells.mediumOf(item, p)
@@ -137,9 +138,10 @@ export function shownMedium(engine: DataEngine, row: number, participants?: read
       medium = m
       mapping = g
       screen = at
+      unknown = cells.surface(item, p)?.unknown ?? false
     } else if (m !== medium || g !== mapping || at?.width !== screen?.width || at?.height !== screen?.height) return null
   }
-  return medium === -1 ? stimulusMedium(engine, row) : meta.media.shown(medium, mapping, screen)
+  return medium === -1 ? stimulusMedium(engine, row) : meta.media.shown(medium, mapping, screen, unknown)
 }
 
 export const getStimuli = (engine: DataEngine): ItemView[] => {

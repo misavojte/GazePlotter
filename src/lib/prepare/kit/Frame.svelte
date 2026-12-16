@@ -4,7 +4,7 @@
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import { responsive } from '$lib/workspace/responsive.svelte'
   import { portal } from '$lib/shared/placement'
-  import { drill } from '$lib/shared/motion'
+  import { comesBack, drill } from '$lib/shared/motion'
   import { getLibraryHost } from './host'
 
   /**
@@ -33,6 +33,7 @@
   let { label, paneLabel, dataName, list, pane, showData = $bindable() }: Props = $props()
 
   const host = getLibraryHost()
+  const dataBack = comesBack(() => host?.covered ?? false)
 </script>
 
 {#if responsive.isMobile}
@@ -55,6 +56,7 @@
       aria-label={paneLabel}
       hidden={host.covered}
       use:portal={host.stage}
+      {@attach dataBack}
       in:drill|global={{ way: 'forward' }}
     >
       {@render pane()}

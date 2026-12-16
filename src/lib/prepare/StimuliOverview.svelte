@@ -1,41 +1,44 @@
-<script lang="ts" module>
-  import type { MenuItem } from '$lib/context-menu'
-
-  /** The line above the tiles: what is not known of some pictures' placement, with the menu that answers it, or the way to the Screen page. */
-  export type Placing = { text: string; items: MenuItem[] } | { text: string; onscreen: () => void }
-</script>
-
 <script lang="ts">
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { count } from '$lib/data/library/format'
   import { screenTile, seenLine } from './screenTile'
   import Figure from './kit/Figure.svelte'
+  import DotLegend from './DotLegend.svelte'
   import ScreenThumb from './ScreenThumb.svelte'
   import StimulusTile from './StimulusTile.svelte'
   import StimulusTiles from './StimulusTiles.svelte'
-  import MenuButton from './kit/MenuButton.svelte'
-  import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
+  import CheckBand from './surfaces/CheckBand.svelte'
+  import CheckMark from './surfaces/CheckMark.svelte'
+  import { groupTitle, sharesStimuli } from './surfaces/surfaceWords'
+  import Button from '$lib/shared/components/Button.svelte'
+  import type { Check, SurfaceGroup } from '$lib/data/library/surfaces'
   import { allowFileDrag, carriesFiles } from '$lib/workspace/fileDrop.svelte'
 
   /**
    * The Stimuli library's right side while its list shows: what people saw,
-   * every stimulus as a tile in list order. A tile is the screen in the eye
-   * tracker's coordinates with the picture or video at its true place and
+   * every stimulus as a tile in list order, under the surface it was shown
+   * on. Over each surface's tiles stand its checks (`CheckBand`): what is
+   * known of the screen, the eyes and the placement, and what is not. One
+   * screen for all needs no heading; several say what is on each, and where
+   * the same stimuli were on several screens the checks come first and the
+   * tiles once.
+   * A tile is the screen with the picture or video at its true place and
    * size; on a still picture its fixations, dark on the picture and orange
-   * off it (Outside the stimulus). Under the name, one line says what the
-   * stimulus is, and a ring fills with the people recorded on it, out of
-   * everyone, beside how long each of them saw it. Pointing at a row lights
+   * off it (Outside the stimulus). An orange ring marks one whose placement
+   * nobody has said. Under the name, a ring fills with the people recorded
+   * on it, out of everyone, beside how long each of them saw it. Pointing at a row lights
    * its tile and the other way round (`lit`, `onhover`). A tile opens its
    * stimulus. Pictures, videos and AOI files dropped here are added
    * (`ondropfiles`): on a tile, all for its stimulus; elsewhere, each where
-   * its name says. While it matters how the experiment showed some pictures
-   * and nobody has said, one line above the tiles asks, and its menu answers
-   * for all of them (`placing`).
+   * its name says.
    */
   interface Props {
     stimuli: readonly { id: number; name: string }[]
-    placing: Placing | null
+    groups: readonly SurfaceGroup[]
+    /** The stimuli whose placement nobody has said. */
+    unplaced: ReadonlySet<number>
+    oncheck?: (group: SurfaceGroup, check: Check) => void
     lit: number | null
     onhover: (id: number | null) => void
     onopen: (id: number) => void
@@ -43,7 +46,7 @@
     ondropfiles: (files: File[], stimulus: number | null) => void
   }
 
-  let { stimuli, placing, lit, onhover, onopen, ondropfiles }: Props = $props()
+  let { stimuli, groups, unplaced, oncheck = () => undefined, lit, onhover, onopen, ondropfiles }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   /** The people ring: its radius and stroke, in px. */
@@ -59,6 +62,22 @@
     const cells = untrack(() => engine.cells)
     return stimuli.map(({ id, name }) => screenTile(engine, cells, id, name))
   })
+
+  /** More tiles than this fold under a surface that is one of several. */
+  const FOLD_OVER = 8
+  const FOLDED = 4
+  let unfolded = $state.raw<ReadonlySet<string>>(new Set())
+
+  /** The tiles by surface, in list order; those of no surface last. Where surfaces share stimuli, all their tiles stand once, after every surface's checks. */
+  const sections = $derived.by(() => {
+    if (groups.length < 2 || sharesStimuli(groups)) return [...groups.map(group => ({ key: group.key, group, tiles: [] as typeof tiles })), { key: 'all', group: null, tiles }]
+    const placed = new Set(groups.flatMap(g => g.stimuli))
+    const rest = tiles.filter(t => !placed.has(t.id))
+    return [
+      ...groups.map(group => ({ key: group.key, group, tiles: tiles.filter(t => group.stimuli.includes(t.id)) })),
+      ...(rest.length > 0 ? [{ key: 'rest', group: null, tiles: rest }] : []),
+    ]
+  })
 </script>
 
 <div
@@ -73,67 +92,71 @@
     if (files.length > 0) ondropfiles(files, tile ? Number(tile.dataset.stimulus) : null)
   }}
 >
-  <Figure
-    title="What people saw"
-    lead="The frame is the screen, when its size is known. A dot is a fixation; orange ones fell off the picture and count as Outside the stimulus."
-    key="Each ring fills with the people who saw that stimulus, out of all {count(roster)}. People saw some stimuli longer than others, and longer viewing means more fixations."
-  >
-    {#if placing}
-      <div class="placing">
-        <svg class="mark" width="10" height="20" viewBox="0 0 10 20" aria-hidden="true"><circle cx="5" cy="10" r="3.6" /></svg>
-        <p>{placing.text}</p>
-        <div class="way">
-          {#if 'items' in placing}
-            <MenuButton label="Choose" items={placing.items} />
-          {:else}
-            <span class="link"><PaneEditLink flush onclick={placing.onscreen}>Set the screen…</PaneEditLink></span>
-          {/if}
-        </div>
-      </div>
-    {/if}
-    <StimulusTiles>
-      {#each tiles as tile (tile.id)}
-        {@const screen = tile.screen}
-        <div class="drop" data-stimulus={tile.id}>
-          <StimulusTile
-            name={tile.name}
-            label={tile.label}
-            note={tile.note}
-            dark={screen === null}
-            marks={tile.marks}
-            lit={lit === tile.id}
-            onclick={() => onopen(tile.id)}
-            onhover={on => onhover(on ? tile.id : null)}
-            thumb={screen ? tileScreen : undefined}
-            line={tilePeople}
-          />
-        </div>
-        {#snippet tileScreen(width: number, height: number)}
-          {#if screen}
-            <ScreenThumb
-              {width}
-              {height}
-              screen={screen.size}
-              region={screen.region}
-              picture={screen.picture ? { blob: engine.files.getBlob(screen.picture.file), kind: screen.picture.kind } : null}
-              dots={screen.dots}
-            />
-          {/if}
-        {/snippet}
-        {#snippet tilePeople()}
-          {@const words = `${count(tile.people.length)} of ${count(roster)} people`}
-          <span class="people">
-            <svg class="ring" width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="{words} saw it">
-              <circle class="track" cx="15" cy="15" r={RING_R} />
-              <circle class="fill" cx="15" cy="15" r={RING_R} stroke-dasharray="{roster > 0 ? (tile.people.length / roster) * RING_C : 0} {RING_C}" transform="rotate(-90 15 15)" />
-            </svg>
-            <span class="words"><span class="who">{words}</span><span>{seenLine(tile.seen)}</span></span>
-          </span>
-        {/snippet}
-      {/each}
-    </StimulusTiles>
+  <Figure title="What people saw">
+    {#snippet control()}<DotLegend />{/snippet}
+    {#each sections as { key, group, tiles }, i (key)}
+      {@const folded = group !== null && tiles.length > FOLD_OVER && !unfolded.has(key)}
+      <section class:next={i > 0 && (group !== null || key === 'rest')}>
+        {#if group}
+          {#if groups.length > 1}<h3>{groupTitle(group, groups)}</h3>{/if}
+          <CheckBand {group} onopen={check => oncheck(group, check)} />
+        {/if}
+        {#if tiles.length > 0}
+          <div class="tiles">{@render grid(folded ? tiles.slice(0, FOLDED) : tiles)}</div>
+          {#if folded}<div class="all"><Button size="sm" onclick={() => (unfolded = new Set([...unfolded, key]))}>Show all {count(tiles.length)}</Button></div>{/if}
+        {/if}
+      </section>
+    {/each}
   </Figure>
 </div>
+
+{#snippet openMark()}<CheckMark state="needed" />{/snippet}
+
+{#snippet grid(shown: typeof tiles)}
+  <StimulusTiles>
+    {#each shown as tile (tile.id)}
+      {@const screen = tile.screen}
+      <div class="drop" data-stimulus={tile.id}>
+        <StimulusTile
+          name={tile.name}
+          label={tile.label}
+          note={tile.note}
+          dark={screen === null}
+          marks={tile.marks}
+          lit={lit === tile.id}
+          onclick={() => onopen(tile.id)}
+          onhover={on => onhover(on ? tile.id : null)}
+          thumb={screen ? tileScreen : undefined}
+          line={tilePeople}
+          mark={unplaced.has(tile.id) ? openMark : undefined}
+        />
+      </div>
+      {#snippet tileScreen(width: number, height: number)}
+        {#if screen}
+          <ScreenThumb
+            {width}
+            {height}
+            screen={screen.size}
+            region={screen.region}
+            picture={screen.picture ? { blob: engine.files.getBlob(screen.picture.file), kind: screen.picture.kind } : null}
+            dots={screen.dots}
+            open={unplaced.has(tile.id)}
+          />
+        {/if}
+      {/snippet}
+      {#snippet tilePeople()}
+        {@const words = `${count(tile.people.length)} of ${count(roster)} people`}
+        <span class="people">
+          <svg class="ring" width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="{words} saw it">
+            <circle class="track" cx="15" cy="15" r={RING_R} />
+            <circle class="fill" cx="15" cy="15" r={RING_R} stroke-dasharray="{roster > 0 ? (tile.people.length / roster) * RING_C : 0} {RING_C}" transform="rotate(-90 15 15)" />
+          </svg>
+          <span class="words"><span class="who">{words}</span><span>{seenLine(tile.seen)}</span></span>
+        </span>
+      {/snippet}
+    {/each}
+  </StimulusTiles>
+{/snippet}
 
 <style>
   .overview {
@@ -143,51 +166,23 @@
     min-height: 0;
   }
 
-  .placing {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    margin-bottom: 24px;
-    padding: 12px 12px 12px 14px;
-    border-radius: var(--rounded-md);
-    background: var(--c-white);
+  /* Between surfaces: a rule and room, so each one's checks go with its own tiles. */
+  .next {
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--c-border);
   }
-  .placing p {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    padding: 5px 0;
+  h3 {
+    margin: 0 0 8px;
     font-size: var(--text-md);
+    font-weight: 600;
     line-height: 20px;
   }
-  .way {
-    flex: none;
+  .tiles {
+    margin-top: 24px;
   }
-  .link {
-    display: block;
-    padding: 5px 0;
-  }
-  /* A phone: the action under the text, not beside a narrow column of it. */
-  @container library (max-width: 480px) {
-    .placing {
-      flex-wrap: wrap;
-      row-gap: 0;
-    }
-    .placing p {
-      flex-basis: calc(100% - 24px);
-    }
-    .way {
-      margin-left: 20px;
-    }
-  }
-  .mark {
-    flex: none;
-    margin-top: 5px;
-  }
-  .mark circle {
-    fill: none;
-    stroke: var(--c-warning);
-    stroke-width: 2;
+  .all {
+    margin-top: 16px;
   }
 
   /* A tile's stimulus for a drop, out of the grid's way. */
@@ -212,7 +207,7 @@
     stroke: var(--c-grey);
   }
   .fill {
-    stroke: var(--c-stimuli);
+    stroke: var(--c-darkgrey);
   }
   .words {
     display: flex;

@@ -14,13 +14,13 @@
   import { recordedBy } from '$lib/data/library/participantSummary'
   import { placementCounts, stimulusFixations, viewWorld } from './aoiOutlines'
   import Figure from './kit/Figure.svelte'
+  import DotLegend from './DotLegend.svelte'
   import { axisMarks, drawFixationDots, drawMedia, OFF_RGB, ON_RGB, PIXEL_ZOOM, prepareCanvas, screenRect, splitInside, STAGE_INSETS, type DotScratch } from './stage'
 
   /**
    * A screen on its stimulus's page in the Stimuli library, as one figure:
    * the screen the gaze was measured on, numbered in the eye tracker's
-   * coordinates (drawn where its size is known: from the tracker, or typed
-   * on the Screen page), with the stimulus's picture or video for everyone,
+   * coordinates (drawn where its size is known), with the stimulus's picture or video for everyone,
    * or one participant's own video, where the experiment showed it, and the
    * fixations to check it against (everyone's, or one participant's): dark
    * on the picture, orange off it. How it was shown is picked on the page,
@@ -295,9 +295,12 @@
   // ── Words ─────────────────────────────────────────────────────────────────
   const word = $derived(media?.kind ? mediaWord([media.kind]) : 'picture')
   const whose = $derived(participant === null ? '' : (engine.metadata?.participants.itemName[participant] ?? ''))
-  const title = $derived(!media ? (participant === null ? 'No picture or video yet' : `No video for ${whose}`) : frame.mapped ? `Where the gaze landed on the ${word}` : `Where the ${word} sat on the screen`)
-  /** The other screen sizes people had, said once: the rule placed the picture on each. */
-  const others = $derived(frame.screens.filter(e => e.size !== null && e.size !== screen))
+  const title = $derived(
+    !media ? (participant === null ? 'No picture or video yet' : `No video for ${whose}`)
+    : frame.mapped ? `Where the gaze landed on the ${word}`
+    : media.unplaced ? `The ${word} had no one place`
+    : `Where the ${word} sat on the screen`
+  )
   /** The farthest fixation on each axis: a picture far larger than the gaze reaches was likely shown scaled down. */
   const reach = $derived.by(() => {
     let x = 0
@@ -313,37 +316,25 @@
     if (!media || frame.mapped || participant !== null || (media.fit !== null && media.fit !== 'corner' && media.fit !== 'centre')) return ''
     const over = screen ? media.width > screen.width * 1.05 || media.height > screen.height * 1.05 : allPoints.length > 0 && media.width > reach.x * 1.5 && media.height > reach.y * 1.5
     if (!over) return ''
-    return screen ? ` The ${word} is larger than the screen: if the experiment scaled it down, pick Fit to the screen; if it was scrolled or panned, see the note under the rules.` : ` The ${word} is much larger than where any fixation went: if the experiment scaled it down, set the screen's size and pick Fit to the screen; if it was scrolled or panned, see the note under the rules.`
+    return `The ${word} is larger than ${screen ? 'the screen' : 'where any fixation went'}: your experiment may have scaled it down, or let people scroll it.`
   })
-  /** Without a rule, a picture as large as every screen sits where any rule would put it. */
-  const fills = $derived.by(() => {
-    void engine.mediaVersion
-    const cells = untrack(() => engine.cells)
-    return media !== null && media.fit === null && cells !== null && cells.fillsScreens(stimulus, media.width, media.height)
-  })
-  const lead = $derived.by(() => {
-    if (!media) return participant === null ? 'Attach what participants saw, and plots draw it behind the gaze.' : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`
-    if (frame.mapped) return `The export mapped each fixation onto this ${word}, so the gaze is in its own pixels: there is nothing to place.`
-    if (participant !== null) return `${whose}'s own video fills the screen in its own pixels, with ${whose}'s fixations over it; only when it starts can change.`
-    if (!screen && media.fit === null) return `The screen's size is unknown and no rule is chosen, so the ${word} sits at its own size, top left. To place it, set the screen's size and pick how your experiment showed it.${larger}`
-    if (!screen) return `The screen's size is unknown, so the ${word} sits at its own size, top left. Set the screen's size, and it is placed as your experiment showed it.${larger}`
-    if (fills) return `The frame is the screen in the eye tracker's pixels, and the ${word} is exactly as large: every rule except a typed position puts it in the same place.`
-    if (media.fit === null) return `The frame is the screen in the eye tracker's pixels. No rule is chosen yet, so the ${word} sits at its own size, top left: pick how your experiment showed it; the dots only check it.${larger}`
-    return `The frame is the screen in the eye tracker's pixels. Pick how your experiment showed the ${word}; the dots only check it.${larger}`
-  })
+  const lead = $derived(
+    !media ? (participant === null ? 'Attach what participants saw, and plots draw it behind the gaze.' : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`)
+    : media.unplaced && participant === null ? `Nobody can say what lay under each fixation, so hits of AOIs drawn on the ${word} are missing.`
+    : larger
+  )
+  /** With screens of several sizes, whose is drawn. */
   const key = $derived.by(() => {
-    const dots = media && !frame.mapped ? `A dot is a fixation: dark on the ${word}, orange off it.` : 'A dot is a fixation.'
-    const sizes = others.length > 0 ? ` Drawn on the ${screen?.width} × ${screen?.height} screen most people had; ${others.map(e => `${plural(e.people, 'person', 'people')} had ${e.size?.width} × ${e.size?.height}`).join(', ')}, and the ${word} sits on theirs as the same rule puts it.` : ''
-    const typed = custom && others.length > 0 ? ` A typed position is the same rectangle on every screen size.` : ''
-    const unknown = screen && participant === null ? frame.screens.find(e => e.size === null) : undefined
-    const lost = unknown ? ` ${plural(unknown.people, 'person was', 'people were')} on a screen of unknown size: there the ${word} sits at its own size, top left, until it is set on the Screen page.` : ''
-    return `${dots} Ctrl and scroll zooms in, double-click fits the screen again.${sizes}${typed}${lost}`
+    const known = frame.screens.filter(e => e.size !== null)
+    if (!screen || frame.screens.length < 2) return ''
+    return `Drawn on the ${screen.width} × ${screen.height} px screen, which ${known[0].people} of ${plural(recorded, 'person', 'people')} had.`
   })
   /** The participant picker, on a screen for everyone with fixations. */
   const showFrom = $derived(participant === null && (allPoints.length > 0 || fixationsFrom !== ALL))
 </script>
 
 <Figure {title} {lead} {key}>
+  {#snippet control()}{#if points.length > 0}<DotLegend off={region !== null} />{/if}{/snippet}
   {#if switcher}<div class="switcher">{@render switcher()}</div>{/if}
 
   {#if !media}
@@ -399,9 +390,10 @@
         {#if screenPx}
           <line class="axis" x1={screenPx.x} x2={screenPx.x + screenPx.w} y1={axisY} y2={axisY} />
           <line class="axis" x1={axisX} x2={axisX} y1={screenPx.y} y2={screenPx.y + screenPx.h} />
+          <!-- The end labels turn inward, so none reaches past the screen's edge. -->
           {#each xMarks as m, i (i)}
             {#if !m.edge}<line class="tick" x1={screenPx.x + m.at} x2={screenPx.x + m.at} y1={axisY} y2={axisY - 5} />{/if}
-            {#if m.label}<text class="label" class:edge={m.edge} x={screenPx.x + m.at} y={axisY - 9} text-anchor="middle">{m.label}</text>{/if}
+            {#if m.label}<text class="label" class:edge={m.edge} x={screenPx.x + m.at} y={axisY - 9} text-anchor={m.at <= 0 ? 'start' : m.at >= screenPx.w ? 'end' : 'middle'}>{m.label}</text>{/if}
           {/each}
           {#each yMarks as m, i (i)}
             {#if !m.edge}<line class="tick" x1={axisX} x2={axisX - 5} y1={screenPx.y + m.at} y2={screenPx.y + m.at} />{/if}
@@ -442,8 +434,8 @@
     {/if}
     {#if counts && counts.total > 0}
       <p class="counts">
-        {#if screen}<span><b>Off the screen</b> {plural(counts.offScreen, 'fixation', 'fixations')} <span class="muted">(an offset or drift, looking away, or a wrong screen size or coordinates)</span></span>{/if}
-        <span><b>{screen && !frame.mapped ? 'On the screen, off the' : 'Off the'} {word}</b> {plural(counts.offPicture, 'fixation', 'fixations')} <span class="muted">(Outside the stimulus in plots)</span></span>
+        {#if screen}<span><b>Off the screen</b> {plural(counts.offScreen, 'fixation', 'fixations')}</span>{/if}
+        <span><b>{screen && !frame.mapped ? 'On the screen, off the' : 'Off the'} {word}</b> {plural(counts.offPicture, 'fixation', 'fixations')}, Outside the stimulus in plots</span>
       </p>
     {:else if participant === null}
       <p class="counts muted">No fixations with positions here to check against.</p>

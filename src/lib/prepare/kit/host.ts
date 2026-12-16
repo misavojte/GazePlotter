@@ -18,8 +18,8 @@ export interface LibraryHost {
   readonly name: string
   /** The host's identity of the study, the panel's first line (as over a plot's settings). */
   readonly lead: Snippet<[boolean]> | undefined
-  /** Where the way back out of the library lands, said as the line says it ("Back to the study"). */
-  readonly backLabel: string
+  /** Where the library was opened from, when that is another library and the screen shown is the one it opened on (or the list): the way back there. Null: up a level, then to the study. */
+  readonly from: { label: string; onselect: () => void } | null
   readonly close: () => void
   /** The stimulus picker, under the title, for the libraries that are scoped to one. */
   readonly scope: Snippet | null

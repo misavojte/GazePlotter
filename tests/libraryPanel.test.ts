@@ -7,7 +7,7 @@ import { makeDataType } from './helpers/dataTypeFixtures'
 import { madeInsideEffect } from './helpers/insideEffect.svelte'
 import { exportFiguresModal } from '$lib/modals/definitions'
 import { LIBRARY_LABELS } from '$lib/prepare/panelState.svelte'
-import { JoinTask } from '$lib/prepare/kit/tasks.svelte'
+import { JoinTask, RenameNamesTask } from '$lib/prepare/kit/tasks.svelte'
 import { NONE } from '$lib/data/parts/table'
 import { StepFlow, StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 import type { Step } from '$lib/shared/components/steps/step'
@@ -106,6 +106,54 @@ describe('library page', () => {
     expect(libraries(session)).toEqual(['Areas of Interest'])
     expect(prepare.current).toBe('aois')
     expect(prepare.front).toMatchObject({ library: 'aois', stimulus: 0 })
+  })
+
+  it('a library opened from another opens on what was asked for, and Back returns to the other as it was', () => {
+    const { session } = loaded()
+    const { prepare } = session
+    prepare.open('stimuli', 1)
+    prepare.uis.stimuli.open(1)
+    prepare.uis.aois.pageOpen = true
+    prepare.push('aois', 1)
+    // The list, not a page left open some time ago.
+    expect(prepare.uis.aois.place.key).toBe('list')
+    expect(libraries(session)).toEqual(['Stimuli', 'Areas of Interest'])
+    prepare.close()
+    expect(libraries(session)).toEqual(['Stimuli'])
+    expect(prepare.uis.stimuli.place.key).toBe('item:1')
+  })
+
+  it('each library is open once: going to one that waits under is going back to it', () => {
+    const { session } = loaded()
+    const { prepare } = session
+    prepare.open('aois', 0)
+    const first = prepare.front?.id
+    prepare.push('stimuli', 1)
+    expect(prepare.uis.stimuli.place.key).toBe('item:1')
+    prepare.push('aois', 1)
+    expect(libraries(session)).toEqual(['Areas of Interest'])
+    expect(prepare.front).toMatchObject({ id: first, stimulus: 1 })
+  })
+
+  it('a task that waits in a library keeps its place when the library is opened from another', () => {
+    const { session } = loaded()
+    const { prepare } = session
+    prepare.uis.stimuli.start(new RenameNamesTask())
+    prepare.open('aois', 0)
+    prepare.push('stimuli', 1)
+    expect(prepare.uis.stimuli.task).not.toBe(null)
+  })
+
+  it('Esc leaves from the place a library was opened on, and climbs from anywhere else', () => {
+    const { session } = loaded()
+    const ui = session.prepare.uis.stimuli
+    ui.open(1)
+    const home = ui.place.key
+    expect(ui.escape(home)).toBe(false)
+    ui.open(0)
+    expect(ui.escape(home)).toBe(true)
+    expect(ui.place.key).toBe('list')
+    expect(ui.escape(home)).toBe(false)
   })
 
   it('a load closes every library', () => {

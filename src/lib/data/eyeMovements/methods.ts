@@ -6,7 +6,7 @@ import { sourceBits, type GazeSource } from '$lib/data/media/screens'
 import { PART_ROW, rowsPatch } from '$lib/data/parts/library'
 import { NONE, type PartPatch, type PartTable } from '$lib/data/parts/table'
 import { FIXATION_SEED_NAME } from '$lib/data/binary/schema'
-import { MOVEMENT_NAMES, type GazeInput, type MovementResult } from './gaze'
+import { concat, MOVEMENT_NAMES, type GazeInput, type MovementResult } from './gaze'
 import { I2MC_AUTHORS_SPLIT_HZ, I2MC_DEFAULTS, I2MC_VERSION, I2mcBuffers, i2mcAuthorsAt, i2mcParamsOf, i2mcParamsProblem, i2mcRefusal, i2mcTrace, i2mcValuesAt, runI2mc } from './i2mc/i2mc'
 import { i2mcMethods } from './i2mc/methods'
 import { i2mcRefusalText, i2mcRefusedWords, samplesIn, type I2mcRefusal } from './i2mc/refusals'
@@ -319,14 +319,42 @@ export function parseClassifier(method: string, words: readonly string[]): Class
   return { error: `the eye movements come from file, ${Object.keys(CLASSIFIERS).join(' or ')}` }
 }
 
-/** Classifies one recording's input with the setting's method on `buffers`. */
-export function runClassifier<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }, input: GazeInput, buffers: ClassifyBuffers): MovementResult {
-  return methodOf(setting).run(input, setting.params, buffers)
+/**
+ * Classifies one recording with the setting's method on `buffers`: each
+ * stretch on its own geometry by itself (`gazeInputs`), so no velocity,
+ * window or fixation spans two screens.
+ */
+export function runClassifier<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }, inputs: readonly GazeInput[], buffers: ClassifyBuffers): MovementResult {
+  const method = methodOf(setting)
+  if (inputs.length === 1) return method.run(inputs[0], setting.params, buffers)
+  // Copied out: the next stretch works in the same buffers.
+  const parts = inputs.map(input => {
+    const { intervals: i, fixations: f } = method.run(input, setting.params, buffers)
+    const cut = <T extends Float64Array | Uint8Array>(a: T, n: number) => a.slice(0, n) as T
+    return {
+      intervals: { count: i.count, startUs: cut(i.startUs, i.count), endUs: cut(i.endUs, i.count), kind: cut(i.kind, i.count) },
+      fixations: { count: f.count, startUs: cut(f.startUs, f.count), endUs: cut(f.endUs, f.count), x: cut(f.x, f.count), y: cut(f.y, f.count) },
+    }
+  })
+  const sum = (of: (p: (typeof parts)[number]) => number) => parts.reduce((n, p) => n + of(p), 0)
+  return {
+    intervals: { count: sum(p => p.intervals.count), startUs: concat(parts.map(p => p.intervals.startUs)), endUs: concat(parts.map(p => p.intervals.endUs)), kind: concat(parts.map(p => p.intervals.kind)) },
+    fixations: {
+      count: sum(p => p.fixations.count),
+      startUs: concat(parts.map(p => p.fixations.startUs)),
+      endUs: concat(parts.map(p => p.fixations.endUs)),
+      x: concat(parts.map(p => p.fixations.x)),
+      y: concat(parts.map(p => p.fixations.y)),
+    },
+  }
 }
 
-/** The setting's signal of one recording's input, for drawing. */
-export function traceClassifier<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }, input: GazeInput, buffers: ClassifyBuffers): MovementTrace {
-  return methodOf(setting).trace(input, setting.params, buffers)
+/** The setting's signal of one recording, for drawing: its stretches end to end, each thresholded at its own cutoff, the first one's drawn. */
+export function traceClassifier<M extends ClassifierMethod>(setting: { method: M; params: ClassifierParams[M] }, inputs: readonly GazeInput[], buffers: ClassifyBuffers): MovementTrace[] {
+  return inputs.map(input => {
+    const trace = methodOf(setting).trace(input, setting.params, buffers)
+    return { ...trace, timeUs: trace.timeUs.slice(), signal: trace.signal.slice(), found: trace.found.slice() }
+  })
 }
 
 /** The methods paragraph of the setting's recordings at `rates`, naming the release that made them. */

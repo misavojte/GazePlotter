@@ -4,7 +4,9 @@ import type { KitOutcome } from './kit/libraryData'
 import type { LibraryUi } from './kit/libraryUi.svelte'
 import type { IntervalsDraft } from './intervalsDraft.svelte'
 import type { EventDeleteTask } from './eventDelete.svelte'
+import type { Trial } from '$lib/data/media/screenChange'
 import type { AttachTask } from './attachTask.svelte'
+import type { AnotherScreenTask } from './surfaces/anotherScreen.svelte'
 import type { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 
 /** The Events library's own tasks: derive interval channels, or delete an imported one. Their answers and their step (`place`) outlive the dialog. */
@@ -14,8 +16,14 @@ export type IntervalsTask = { kind: 'intervals'; draft: IntervalsDraft; place: S
 /** What the Events library shows: the channels, study-wide. */
 export type EventLibraryUi = LibraryUi<NamedItem, NamedCommand | ColourCommand | EventChannelCommand, EventTask, KitOutcome, number, EventLibraryData>
 
-/** What the Participants or Stimuli library shows; Stimuli's own task attaches several files. */
-export type AxisLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, AttachTask, KitOutcome, number, AxisLibraryData, AxisScreen>
+/** What the Participants or Stimuli library shows; Stimuli's own tasks attach several files, or say what was on another screen. */
+export type AxisLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, AxisTask, KitOutcome, number, AxisLibraryData, AxisScreen>
+export type AxisTask = AttachTask | AnotherScreenTask
 
-/** The Stimuli library's own screen: the screen the gaze was measured on. */
-export type AxisScreen = 'screen'
+/**
+ * The Stimuli library's own screens, where a surface's checks are answered:
+ * the `surface` a trial's gaze was measured on (the study's first without
+ * one; a trial, as a screen is its values and those change here), how some
+ * stimuli's pictures were placed, or how some people's gaze is counted.
+ */
+export type AxisScreen = { view: 'surface'; at: Trial | null } | { view: 'placement'; stimuli: readonly number[] } | { view: 'coordinates'; participants: readonly number[] }

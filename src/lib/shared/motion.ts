@@ -1,8 +1,8 @@
 import type { Action } from 'svelte/action'
+import type { Attachment } from 'svelte/attachments'
 import { flip } from 'svelte/animate'
 import type { AnimationConfig } from 'svelte/animate'
 import type { TransitionConfig } from 'svelte/transition'
-import { cubicOut } from 'svelte/easing'
 import { colorToRgb } from '$lib/color/conversions'
 
 /**
@@ -18,23 +18,25 @@ import { colorToRgb } from '$lib/color/conversions'
  * next press or key. Under reduced motion nothing moves.
  */
 
-export type Span = 'short' | 'medium'
-export type Curve = 'standard' | 'emphasized' | 'decelerate' | 'accelerate'
+export type Span = 'short' | 'medium' | 'drill'
+export type Curve = 'standard' | 'emphasized' | 'drill' | 'decelerate' | 'accelerate'
 type Points = [number, number, number, number]
 
 const CURVE_TOKENS: Record<Curve, string> = {
   standard: '--ease-standard',
   emphasized: '--ease-emphasized',
+  drill: '--ease-drill',
   decelerate: '--ease-emphasized-decelerate',
   accelerate: '--ease-emphasized-accelerate',
 }
 const CURVE_FALLBACK: Record<Curve, Points> = {
   standard: [0.2, 0, 0, 1],
   emphasized: [0.2, 0, 0, 1],
+  drill: [0.33, 1, 0.68, 1],
   decelerate: [0.05, 0.7, 0.1, 1],
   accelerate: [0.3, 0, 0.8, 0.15],
 }
-const SPAN_FALLBACK: Record<Span, number> = { short: 150, medium: 300 }
+const SPAN_FALLBACK: Record<Span, number> = { short: 150, medium: 300, drill: 200 }
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 
@@ -202,7 +204,24 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 export function drill(_node: Element, { way }: { way: Way }): TransitionConfig {
   if (reducedMotion()) return STILL
   const from = way === 'forward' ? 16 : -16
-  return { duration: 200, easing: cubicOut, css: (t, u) => `opacity: ${t}; transform: translateX(${from * u}px)` }
+  return { duration: ms('drill'), easing: ease('drill'), css: (t, u) => `opacity: ${t}; transform: translateX(${from * u}px)` }
+}
+
+/**
+ * What waits mounted under another view (the panel's view and the board
+ * under a library, a library under one opened from it) drills back when it
+ * shows again, as a new view would. `translate`, not `transform`: the board
+ * has a transform of its own.
+ */
+export function comesBack(covered: () => boolean): Attachment<HTMLElement> {
+  let was = false
+  return node => {
+    const now = covered()
+    if (was && !now && !reducedMotion()) {
+      node.animate([{ opacity: 0, translate: '-16px 0' }, { opacity: 1, translate: '0 0' }], { duration: ms('drill'), easing: `cubic-bezier(${points('drill').join(', ')})` })
+    }
+    was = now
+  }
 }
 
 /**

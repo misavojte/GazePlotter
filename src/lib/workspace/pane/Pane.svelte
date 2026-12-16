@@ -15,7 +15,7 @@
   import PaneTitle from './PaneTitle.svelte'
   import PaneFoot from './PaneFoot.svelte'
   import WorkspaceControls from '../controls/WorkspaceControls.svelte'
-  import { drill } from '$lib/shared/motion'
+  import { comesBack, drill } from '$lib/shared/motion'
   import { PLOT_GLYPHS } from '$lib/plots/glyphs'
   import Download from 'lucide-svelte/icons/download'
   import { exportFiguresModal } from '$lib/modals/definitions'
@@ -102,6 +102,7 @@
   // A library opened over the study or a plot: the panel holds it, the view
   // under it waits as it was (its scroll, and the control that opened it).
   const library = $derived(prepare.isOpen)
+  const viewsBack = comesBack(() => prepare.isOpen)
   // Only the study folds to a rail: a plot's settings and a library are what
   // the panel is opened for, so they come out at full width and the rail returns after.
   const rail = $derived(!grid.inspectorShown && !showsPlot && !library)
@@ -195,7 +196,7 @@
     <div class="inner">
       <div class="main">
       <!-- Under an open library the study or the plot waits, out of sight: back returns to it as it was. -->
-      <div class="views" class:covered={library} inert={library}>
+      <div class="views" class:covered={library} inert={library} {@attach viewsBack}>
       {#if showsPlot}
         <!-- The way back up, where the study's name stays: the panel's
              first line is the same line in both views. -->
@@ -259,7 +260,7 @@
       {/if}
       </div>
       {#if library}
-        <div class="library" in:drill|global={{ way: 'forward' }}>{@render libraries()}</div>
+        <div class="library">{@render libraries()}</div>
       {/if}
       </div>
       <!-- One sequence at both widths: left to right, or top to bottom in
@@ -333,18 +334,10 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    /* Coming back from a library, as from a plot: the view returns from the
-       left (as `drill`: 200 ms, cubic out). */
-    transition:
-      opacity 200ms cubic-bezier(0.33, 1, 0.68, 1),
-      transform 200ms cubic-bezier(0.33, 1, 0.68, 1);
   }
 
   .views.covered {
     visibility: hidden;
-    opacity: 0;
-    transform: translateX(-16px);
-    transition: none;
   }
 
   .library {
@@ -499,7 +492,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .views,
     .pane,
     .top.study,
     .who,

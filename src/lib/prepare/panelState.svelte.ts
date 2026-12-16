@@ -4,9 +4,9 @@ import type { StepLibrary, TakenStep } from '$lib/data/library/stepLog'
 /**
  * The data libraries, each opened from the Prepare menu or a plot pane's
  * Edit link in the workspace's own panel, as a plot's settings are, with its
- * data on the grey surface over the board. Opening one from the workspace replaces the one
- * open; a library opened from another sits over it, and closing it returns
- * there.
+ * data on the grey surface over the board. Back returns to where a library
+ * was opened from: the study, or the library it was opened in. Each library
+ * is open once, so going to one already open under this one is going back to it.
  */
 export const LIBRARIES = ['stimuli', 'aois', 'participants', 'events', 'eyeMovements'] as const
 export type Library = (typeof LIBRARIES)[number]
@@ -82,24 +82,45 @@ export class LibraryPanelState {
   open(library: Library, stimulus: LibraryStimulus | null = this.stimulus): void {
     if (library === this.current) return
     this.stimulus = stimulus
+    if (library === 'stimuli' && typeof stimulus === 'number') this.uis.stimuli.picked = stimulus
     this.stack = [this.#entry(library, stimulus)]
   }
 
-  /** Opens a library on a stimulus over the library in front (Stimuli from
-   *  an AOI's page); closing it returns there as it was. */
-  push(library: Library, stimulus: LibraryStimulus): void {
-    this.stimulus = stimulus
-    this.stack = [...this.stack, this.#entry(library, stimulus)]
+  /** Puts a library in front of the one open, or goes back to it when it waits under; null: on the stimulus it shows, or the last one used. Whether it is new in the stack. */
+  #over(library: Library, stimulus: LibraryStimulus | null): boolean {
+    if (stimulus !== null) this.stimulus = stimulus
+    const at = this.stack.findIndex(open => open.library === library)
+    if (at < 0) {
+      this.stack = [...this.stack, this.#entry(library, this.stimulus)]
+      return true
+    }
+    const waiting = this.stack[at]
+    this.stack = [...this.stack.slice(0, at), stimulus === null ? waiting : { ...waiting, stimulus }]
+    return false
   }
 
-  /** An Undo or Redo inside Prepare took a step another library made: that library opens, landed on the step. */
+  /** Goes from the library in front to another, on a stimulus: Stimuli on that
+   *  stimulus's page, another library on its list (one waiting under, as it was
+   *  left). A running task there keeps its place. Back returns here as it was. */
+  push(library: Library, stimulus: LibraryStimulus): void {
+    const fresh = this.#over(library, stimulus)
+    const ui = this.uis[library]
+    if (ui.busy) return
+    if (library === 'stimuli' && typeof stimulus === 'number') this.uis.stimuli.open(stimulus)
+    else if (fresh) {
+      ui.selections.close()
+      ui.closePage()
+    }
+  }
+
+  /** An Undo or Redo inside Prepare took a step another library made: that library comes in front, landed on the step; Back returns to where it was taken. */
   land(step: TakenStep): void {
     if (step.library === null) return
     const library = LIBRARY_OF[step.library]
     // Stimuli opens on its stimulus's page, the AOIs on the step's stimulus.
     const focus = step.focus
-    const on = typeof focus === 'number' ? (library === 'stimuli' ? focus : this.stimulus) : (focus?.stimulus ?? this.stimulus)
-    this.open(library, on)
+    const on = typeof focus === 'number' ? (library === 'stimuli' ? focus : null) : (focus?.stimulus ?? null)
+    this.#over(library, on)
     this.uis[library].land(step)
   }
 

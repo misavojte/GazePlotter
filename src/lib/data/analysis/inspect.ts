@@ -4,6 +4,8 @@
  * the metrics will range over. The metrics are `metricInstances`.
  */
 import { positionsText } from '$lib/data/library/placementOpen'
+import { surfaceGroups, type CheckState } from '$lib/data/library/surfaces'
+import { quote } from './words'
 import { fileRows } from '../aois/catalog'
 import type { DataEngine } from '../engine/dataEngine.svelte'
 import {
@@ -16,11 +18,12 @@ import {
   getParticipantEndTime,
   getParticipantsIds,
   getStimuli,
+  getStimulus,
 } from '../engine/selectors'
 import { lastingEvents } from '../engine/lastingEvents'
 import { countText } from '$lib/shared/format'
 import type { DataType, DatasetHistoryEntry, StudyDesign } from '../types'
-import { bitOf, capability, lacking, type CapabilitiesDocument, type CapabilityKey } from '../capabilities'
+import { bitOf, capability, type CapabilitiesDocument, type CapabilityKey } from '../capabilities'
 import { getMetric, getRecipe, listMetrics } from '$lib/metrics/core/defineMetric'
 import { SUMMARY_STATISTIC_OPTIONS } from '$lib/metrics/core/params'
 import { soundReductions } from '$lib/metrics/core/measurement'
@@ -40,7 +43,7 @@ import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { acceptedProjections, exportAnalysis, partRows, type Analysis } from './analysis'
 import { printMetric, scopesFor } from './metricWords'
 import { classificationSources, eyesFound } from '../eyeMovements/provenance'
-import { CLASSIFIERS, presetOf, recordingRefusal, refusalText, requiredMask } from '../eyeMovements/methods'
+import { CLASSIFIERS, presetOf, recordingRefusal, refusalText } from '../eyeMovements/methods'
 import type { Classifier, ClassifierMethod } from '../eyeMovements/setting'
 import { summarizeComparison, type ComparedMeasures, type SideMeasures } from '../eyeMovements/compare'
 import { classificationLine } from './classificationWords'
@@ -49,6 +52,11 @@ export interface Inspection {
   gazeplotter: string
   /** What the data can feed: totals of participants, stimuli, recordings and trials, then per capability who has it, who lacks it and how to get it. */
   capabilities: CapabilitiesDocument
+  /**
+   * What the gaze was measured on, one entry per screen (or the real
+   * pictures it was mapped onto), the one with the most trials first. Empty without gaze positions.
+   */
+  surfaces: SurfaceInspection[]
   participants: string[]
   /** The AOIs and the event channels, once, when every stimulus has the same; else each stimulus lists its own. */
   aois?: string[]
@@ -91,6 +99,33 @@ export interface Inspection {
   history?: DatasetHistoryEntry[]
   /** Who classified the eye movements, recording by recording, and the gaze samples behind them. */
   classification: ClassificationInspection
+}
+
+/** A surface as `inspect` prints it: the same checks as the Stimuli page shows above its pictures. */
+export interface SurfaceInspection {
+  /** The stimuli on it; left out when it is all of them. */
+  stimuli?: string[]
+  /** The people recorded on it; left out when it is all of them. */
+  participants?: string[]
+  /** Gaze pixels per degree at the centre, one value or the least and the most; left out without visual angle for everyone. */
+  pxPerDegree?: number | [number, number]
+  checks: {
+    check: string
+    /** `known`; `needed`: results using it may be wrong until it is said; `optional`: only degrees of visual angle need it; `unknown`: said to be unknowable, what needs it is missing. */
+    state: CheckState
+    value: string
+    /** `tracker` or `typed`; `assumed` for coordinates nobody stated. */
+    from?: string
+    /** The least and the most where the value is their median. */
+    spread?: string
+    /** The stimuli it is open on, when not all of the surface's. */
+    stimuli?: string[]
+  }[]
+  /**
+   * The operations that answer what is open, for `set --do`, with … where a value goes or the choices
+   * between bars; left out when nothing is open. Ask the person who ran the study: never guess from the gaze.
+   */
+  operations?: string[]
 }
 
 /** The classification as `inspect` prints it. */
@@ -183,7 +218,6 @@ async function comparedOf(engine: DataEngine, data: DataType, compared: Classifi
   const summary = summarizeComparison(comparisons)
   const { evidence } = data
   const samples = new Map(engine.gazeSources.map(source => [source.record.recording, source]))
-  const bits = engine.recordingCapabilities
   return {
     setting: classificationLine(compared),
     note: COMPARED_NOTE,
@@ -196,7 +230,7 @@ async function comparedOf(engine: DataEngine, data: DataType, compared: Classifi
             ? { lacking: 'eyeMovements' as const }
             : record
               ? recordingRefusal(compared, record)
-              : { lacking: lacking(bits[recording] ?? 0, requiredMask(compared))?.key ?? ('gazeSamples' as const), refusal: null }
+              : { lacking: 'gazeSamples' as const, refusal: null }
       return {
         participant: participantName(evidence.recordings[recording].participant),
         ...comparedRow(measures),
@@ -216,7 +250,7 @@ async function comparedOf(engine: DataEngine, data: DataType, compared: Classifi
  */
 async function classificationOf(engine: DataEngine, data: DataType, compareWith?: { setting: Classifier | null }): Promise<ClassificationInspection> {
   const { evidence, classification: setting } = data
-  const sources = classificationSources(evidence, engine.gazeSources, setting, engine.recordingCapabilities)
+  const sources = classificationSources(evidence, engine.gazeSources, setting)
   const methods = [sources.methods, positionsText(engine, getStimuli(engine).map(s => s.id))].filter(Boolean).join(' ')
   const participantName = (row: number) => data.participants.itemName[data.participants.partItem[row]] ?? data.participants.partName[row] ?? ''
   const samples = new Map(evidence.samples.map(record => [record.recording, record]))
@@ -342,6 +376,7 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
   return {
     gazeplotter: GAZEPLOTTER_VERSION,
     capabilities: engine.capabilities,
+    surfaces: surfacesOf(engine),
     participants: participants.map(p => p.name),
     ...(sharedAois && stimuli[0].aois.length > 0 ? { aois: stimuli[0].aois } : {}),
     ...(sharedEvents && stimuli[0].events.length > 0 ? { events: stimuli[0].events } : {}),
@@ -354,6 +389,28 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
     ...(data.history ? { history: data.history } : {}),
     classification,
   }
+}
+
+function surfacesOf(engine: DataEngine): SurfaceInspection[] {
+  const name = (id: number) => getStimulus(engine, id).name
+  const all = { stimuli: getStimuli(engine).length, participants: getAllParticipants(engine).length }
+  return surfaceGroups(engine, names => names.map(quote).join(' ')).map(({ stimuli, participants, pxPerDegree, checks, operations }) => {
+    const [least, most] = pxPerDegree?.map(v => Number(v.toFixed(1))) ?? []
+    return {
+      ...(stimuli.length < all.stimuli ? { stimuli: stimuli.map(name) } : {}),
+      ...(participants.length < all.participants ? { participants: participants.map(p => getParticipant(engine, p).name) } : {}),
+      ...(pxPerDegree ? { pxPerDegree: least === most ? least : [least, most] } : {}),
+      checks: checks.map(c => ({
+        check: c.label,
+        state: c.state,
+        value: c.value.replaceAll(' × ', ' x '),
+        ...(c.from ? { from: c.from } : {}),
+        ...(c.spread ? { spread: c.spread } : {}),
+        ...(c.stimuli.length > 0 && c.stimuli.length < stimuli.length ? { stimuli: c.stimuli.map(name) } : {}),
+      })),
+      ...(operations.length > 0 ? { operations } : {}),
+    }
+  })
 }
 
 /** `renamed`: each name shown with the names in the file under it, where those are not just itself. */

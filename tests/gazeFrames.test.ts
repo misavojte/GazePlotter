@@ -9,14 +9,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { placedRegion, fitOf } from '$lib/data/media/placement'
-import { geometryOf, hasVisualAngle, pxPerDegree, resolveScreen, screenDegrees, toOwnFrame, unitsLike, type RecordingScreen, type ScreenRecord } from '$lib/data/media/screens'
+import { EVERY, geometryOf, hasVisualAngle, pxPerDegree, readingOf, resolvePicture, resolveScreen, surfaceDegrees, toOwnFrame, unitsOf, type Coordinates, type ScreenRecord, type Surface } from '$lib/data/media/screens'
 import { MediaTable, SHARED, inverseMediaPatch, readMedia, writeMedia } from '$lib/data/media/table'
 import { tobiiPlacement } from '$lib/data/ingest/formats/tobiiProject/format'
 import type { SampleDisplay, SampleRecord } from '$lib/data/evidence/types'
 import type { TobiiPlacement } from '$lib/data/ingest/formats/tobiiProject/experiment'
 import { SampleBuffers, originColumns } from '$lib/data/evidence/samples'
-import { implausible } from '$lib/prepare/screenPage'
-import { planPlacement, planScreen } from '$lib/data/media/mediaChange'
+import { implausible } from '$lib/data/library/implausible'
+import { planPlacement } from '$lib/data/media/mediaChange'
 
 const FULL_HD = { width: 1920, height: 1080 }
 
@@ -54,6 +54,10 @@ describe('placement rules', () => {
     expect(placedRegion('fit', null, Number.NaN, 600, FULL_HD)).toBeNull()
   })
 
+  it('puts a picture whose place is not known nowhere', () => {
+    expect(placedRegion('unknown', null, 800, 600, FULL_HD)).toBeNull()
+  })
+
   it('reads an unknown rule as the corner', () => {
     expect(fitOf('fit')).toBe('fit')
     expect(fitOf('sideways')).toBe('corner')
@@ -61,81 +65,87 @@ describe('placement rules', () => {
 })
 
 const typedRow = (over: Partial<ScreenRecord> = {}): ScreenRecord => ({
+  stimulus: EVERY,
   recording: SHARED,
   widthPx: Number.NaN,
   heightPx: Number.NaN,
   widthMm: Number.NaN,
   heightMm: Number.NaN,
   distanceMm: Number.NaN,
-  coordinates: null,
   ...over,
 })
 
+/** A screen from what the tracker recorded, its stimulus's row and its recording's. */
+const resolved = (display: SampleDisplay | null, eyeMm: number | null, stated: ScreenRecord | null, base: ScreenRecord | null): Surface => resolveScreen({ display, eyeMm }, { stated, base })
+
 const DISPLAY: SampleDisplay = { corners: [0, 0, 0, 510, 0, 0, 0, 290, 0], widthPx: 1920, heightPx: 1080 }
 
-describe('a recording\'s screen', () => {
-  it('takes what the tracker recorded over anything typed, and keeps a stated frame', () => {
-    const s = resolveScreen(DISPLAY, 640, 'screen', null, typedRow({ widthPx: 1280, heightPx: 1024, widthMm: 400, heightMm: 300, distanceMm: 700, coordinates: 'share-bottom-left' }))
-    expect(s).toMatchObject({ widthPx: 1920, heightPx: 1080, pxFrom: 'tracker', widthMm: 510, heightMm: 290, mmFrom: 'tracker', distanceFrom: 'tracker', coordinates: 'px-top-left' })
+describe('the screen of a trial', () => {
+  const own = typedRow({ widthPx: 1280, heightPx: 1024, widthMm: 400, heightMm: 300, distanceMm: 700 })
+
+  it('takes what the tracker recorded over a typed row of the recording or the study, value by value', () => {
+    expect(resolved(DISPLAY, 640, null, own)).toMatchObject({ widthPx: 1920, pxFrom: 'tracker', widthMm: 510, mmFrom: 'tracker', distanceMm: 640, distanceFrom: 'tracker' })
+    expect(resolved(DISPLAY, null, null, own)).toMatchObject({ widthPx: 1920, pxFrom: 'tracker', distanceMm: 700, distanceFrom: 'typed' })
   })
 
-  it('applies typed coordinates only where the format does not state them', () => {
-    const row = typedRow({ coordinates: 'norm' })
-    expect(resolveScreen(null, null, 'unknown', null, row).coordinates).toBe('norm')
-    expect(resolveScreen(null, null, 'screen', null, row).coordinates).toBe('px-top-left')
-    expect(resolveScreen(null, null, 'unknown', typedRow({ recording: 0 }), row).coordinates).toBe('norm')
+  it('takes a stimulus\'s row whole, in place of what the tracker recorded', () => {
+    expect(resolved(DISPLAY, 640, own, null)).toMatchObject({ widthPx: 1280, pxFrom: 'typed', widthMm: 400, mmFrom: 'typed', distanceMm: 700, distanceFrom: 'typed' })
+    // One row is one whole screen: what it leaves out is not taken from another.
+    const part = typedRow({ widthPx: 1280, heightPx: 1024 })
+    expect(resolved(DISPLAY, 640, part, own)).toMatchObject({ widthPx: 1280, mmFrom: null, distanceFrom: null })
   })
 
-  it('fills each unknown from the recording\'s own row first, then the row for every recording', () => {
-    const own = typedRow({ recording: 3, widthPx: 1280, heightPx: 1024 })
-    const all = typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 })
-    const s = resolveScreen(null, null, 'unknown', own, all)
-    expect(s).toMatchObject({ widthPx: 1280, heightPx: 1024, pxFrom: 'typed', widthMm: 531, heightMm: 299, mmFrom: 'typed', distanceMm: 650, distanceFrom: 'typed' })
-    expect(hasVisualAngle(s)).toBe(true)
+  it('needs both sides of a size, only positive values, and every part for visual angle', () => {
+    expect(resolved(null, null, null, typedRow({ widthPx: 1920, widthMm: 531, heightMm: 299, distanceMm: 650 }))).toMatchObject({ pxFrom: null, mmFrom: 'typed' })
+    expect(resolved(null, null, null, typedRow({ widthPx: 1920, heightPx: 0, distanceMm: -5 }))).toMatchObject({ pxFrom: null, distanceFrom: null })
+    expect(hasVisualAngle(resolved(DISPLAY, null, null, null))).toBe(false)
+    expect(hasVisualAngle(resolved(DISPLAY, null, null, typedRow({ distanceMm: 600 })))).toBe(true)
   })
 
-  it('needs both sides of a size, and every part for visual angle', () => {
-    const half = resolveScreen(null, null, 'unknown', null, typedRow({ widthPx: 1920, widthMm: 531, heightMm: 299, distanceMm: 650 }))
-    expect(half.pxFrom).toBeNull()
-    expect(hasVisualAngle(half)).toBe(false)
-    // A size is one row's pair: an own width never meets another row's height.
-    const mixed = resolveScreen(null, null, 'unknown', typedRow({ recording: 0, widthPx: 1280 }), typedRow({ widthPx: 1920, heightPx: 1080 }))
-    expect([mixed.widthPx, mixed.heightPx]).toEqual([1920, 1080])
-    // Only positive values count.
-    expect(resolveScreen(null, null, 'unknown', null, typedRow({ widthPx: 1920, heightPx: 0, distanceMm: -5 }))).toMatchObject({ pxFrom: null, distanceFrom: null })
-    expect(hasVisualAngle(resolveScreen(DISPLAY, null, 'unknown', null, null))).toBe(false)
-    expect(hasVisualAngle(resolveScreen(DISPLAY, null, 'unknown', null, typedRow({ distanceMm: 600 })))).toBe(true)
+  it('gives a mapped picture degrees from its real width and distance, its height from its proportions', () => {
+    const picture = resolvePicture({ width: 4000, height: 2000 }, typedRow({ stimulus: 0, widthMm: 8000, distanceMm: 4000 }))
+    expect(picture).toMatchObject({ kind: 'picture', pxFrom: 'picture', heightMm: 4000, mmFrom: 'typed' })
+    expect(surfaceDegrees(picture)).toBeCloseTo(90, 6)
+    expect(pxPerDegree(picture)).toBeCloseTo(34.9, 1)
+    expect(pxPerDegree(resolvePicture({ width: 4000, height: 2000 }, null))).toBeNull()
   })
 })
 
-const screen = (over: Partial<RecordingScreen>): RecordingScreen => ({ ...resolveScreen(null, null, 'unknown', null, typedRow({ widthPx: 1000, heightPx: 500 })), ...over })
-
-describe('gaze coordinates in GazePlotter\'s frame', () => {
-  const move = (s: RecordingScreen, x: number, y: number) => {
+describe('how gaze coordinates count', () => {
+  const PX = { width: 1000, height: 500 }
+  const move = (c: Coordinates, x: number, y: number, px: typeof PX | null = PX) => {
     const xs = Float32Array.of(x)
     const ys = Float32Array.of(y)
-    const ok = toOwnFrame(s, xs, ys, 0, 1)
-    return ok ? [xs[0], ys[0]] : null
+    return toOwnFrame(c, px, xs, ys, 0, 1) ? [xs[0], ys[0]] : null
   }
 
+  it('is typed only where the format does not state it, a recording\'s own before everyone\'s', () => {
+    const t = MediaTable.empty().apply({ coordinates: [{ id: 0, row: { recording: SHARED, coordinates: 'norm' } }, { id: 1, row: { recording: 2, coordinates: 'height' } }] })
+    expect(readingOf('unknown', false, t, 0)).toEqual({ coordinates: 'norm', from: 'typed' })
+    expect(readingOf('unknown', false, t, 2)).toEqual({ coordinates: 'height', from: 'typed' })
+    expect(readingOf('screen', false, t, 2)).toEqual({ coordinates: 'px-top-left', from: 'file' })
+    expect(readingOf('unknown', true, t, 2).from).toBe('file')
+    expect(readingOf('unknown', false, MediaTable.empty(), 0)).toEqual({ coordinates: 'px-top-left', from: null })
+  })
+
   it('flips y from the bottom left, and moves the origin from the centre', () => {
-    expect(move(screen({ coordinates: 'px-bottom-left' }), 100, 100)).toEqual([100, 400])
-    expect(move(screen({ coordinates: 'px-centre-down' }), -100, 50)).toEqual([400, 300])
-    expect(move(screen({ coordinates: 'px-centre-up' }), -100, 50)).toEqual([400, 200])
+    expect(move('px-bottom-left', 100, 100)).toEqual([100, 400])
+    expect(move('px-centre-down', -100, 50)).toEqual([400, 300])
+    expect(move('px-centre-up', -100, 50)).toEqual([400, 200])
   })
 
   it('scales shares, norm and height units to the screen\'s pixels', () => {
-    expect(move(screen({ coordinates: 'share-top-left' }), 0.25, 0.5)).toEqual([250, 250])
-    expect(move(screen({ coordinates: 'share-bottom-left' }), 0.25, 0.2)).toEqual([250, 400])
+    expect(move('share-top-left', 0.25, 0.5)).toEqual([250, 250])
+    expect(move('share-bottom-left', 0.25, 0.2)).toEqual([250, 400])
     // PsychoPy norm: -1 to 1, y up; (0.5, 0.5) is a quarter in from the top right.
-    expect(move(screen({ coordinates: 'norm' }), 0.5, 0.5)).toEqual([750, 125])
+    expect(move('norm', 0.5, 0.5)).toEqual([750, 125])
     // PsychoPy height: screen heights from the centre, y up; 0.5 up is the top edge.
-    expect(move(screen({ coordinates: 'height' }), 0.5, 0.5)).toEqual([750, 0])
+    expect(move('height', 0.5, 0.5)).toEqual([750, 0])
   })
 
   it('leaves its own frame untouched, and changes nothing without a size', () => {
-    expect(move(screen({}), 3, 4)).toEqual([3, 4])
-    expect(move(screen({ coordinates: 'px-bottom-left', widthPx: Number.NaN, heightPx: Number.NaN, pxFrom: null }), 3, 4)).toBeNull()
+    expect(move('px-top-left', 3, 4, null)).toEqual([3, 4])
+    expect(move('px-bottom-left', 3, 4, null)).toBeNull()
   })
 })
 
@@ -143,13 +153,16 @@ describe('gaze coordinates in GazePlotter\'s frame', () => {
 const record = (display: SampleDisplay | null): Pick<SampleRecord, 'display' | 'eyes' | 'columns'> => ({ display, eyes: 'both', columns: [] })
 
 describe('gaze nobody described', () => {
-  const like = (points: [number, number][]) => unitsLike(Float32Array.from(points, p => p[0]), Float32Array.from(points, p => p[1]), [[0, points.length]])
+  const like = (points: [number, number][]) => unitsOf(Float32Array.from(points, p => p[0]), Float32Array.from(points, p => p[1]), [[0, points.length]])
   it('tells shares and units counted from the centre from pixels, per recording', () => {
     expect(like([[0.2, 0.9], [1.05, -0.02]])).toBe('share')
     // Height units on a 16:9 screen reach 0.89 by 0.5, as norm units may: one answer for both, the user tells them apart.
     expect(like([[0.89, 0.5], [-0.89, -0.5]])).toBe('centred')
     expect(like([[1.17, 0.5], [-1.17, -0.5]])).toBe('centred')
-    expect(like([[0.5, 0.5], [960, 540]])).toBeNull()
+    expect(like([[0.5, 0.5], [960, 540]])).toBe('px')
+    // From the centre about half of the gaze is below zero on both axes; a few glances off the screen are not.
+    expect(like([[-400, 200], [300, -100], [-20, -30], [500, 250]])).toBe('centred-px')
+    expect(like([...Array.from({ length: 9 }, (): [number, number] => [960, 540]), [-30, -20]])).toBe('px')
     // One code for missing data among many positions does not make shares pixels.
     expect(like([...Array.from({ length: 99 }, (): [number, number] => [0.4, 0.6]), [-9999, -9999]])).toBe('share')
     // A lost eye written as 0, 0 tells nothing.
@@ -159,7 +172,7 @@ describe('gaze nobody described', () => {
 })
 
 describe('the geometry of typed screens', () => {
-  const typed = resolveScreen(null, null, 'unknown', null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 }))
+  const typed = resolved(null, null, null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 }))
 
   it('puts the eye straight in front of the screen\'s centre at the typed distance', () => {
     const g = geometryOf(record(null), typed)
@@ -169,7 +182,7 @@ describe('the geometry of typed screens', () => {
     expect(Math.abs(g?.eye?.[2] ?? 0)).toBeCloseTo(650)
   })
 
-  it('makes one degree at the centre span the pixels the Screen page says', () => {
+  it('makes one degree at the centre span the pixels the page of the screen says', () => {
     const g = geometryOf(record(null), typed)
     const eye = g?.eye
     if (!g || !eye) throw new Error('no geometry')
@@ -181,11 +194,11 @@ describe('the geometry of typed screens', () => {
     const cos = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b))
     expect((Math.acos(cos) * 180) / Math.PI).toBeCloseTo(1, 4)
     expect(deg).toBeCloseTo(41.0, 0)
-    expect(screenDegrees(typed)).toBeCloseTo(44.4, 1)
+    expect(surfaceDegrees(typed)).toBeCloseTo(44.4, 1)
   })
 
   it('has no geometry, and no visual angle, without a distance', () => {
-    const none = resolveScreen(null, null, 'unknown', null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299 }))
+    const none = resolved(null, null, null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299 }))
     expect(geometryOf(record(null), none)).toBeNull()
     expect(pxPerDegree(none)).toBeNull()
   })
@@ -194,7 +207,7 @@ describe('the geometry of typed screens', () => {
 describe('a typed screen with eye positions the tracker recorded', () => {
   it('keeps the recorded eyes, on the typed plane in the tracker\'s display frame', () => {
     const withEyes: Pick<SampleRecord, 'display' | 'eyes' | 'columns'> = { display: null, eyes: 'both', columns: originColumns('both').map(name => ({ name, type: 'f32' as const, unit: 'mm', offset: 0, size: 0 })) }
-    const typed = resolveScreen(null, 640, 'screen', null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299 }))
+    const typed = resolved(null, 640, null, typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299 }))
     expect(typed).toMatchObject({ distanceFrom: 'tracker', distanceMm: 640 })
     const g = geometryOf(withEyes, typed)
     expect(g).toEqual({ display: { corners: [0, 0, 0, 531, 0, 0, 0, 299, 0], widthPx: 1920, heightPx: 1080 }, eye: null })
@@ -227,22 +240,31 @@ describe('a typed screen with eye positions the tracker recorded', () => {
 })
 
 describe('typed screens in the file form', () => {
-  const row = typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: 'share-bottom-left' })
+  const row = typedRow({ widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 })
 
-  it('reads back what it writes, the row for every recording and a recording\'s own', () => {
-    const t = MediaTable.empty().apply({ screens: [{ id: 0, row }, { id: 1, row: typedRow({ recording: 2, widthPx: 1280, heightPx: 1024 }) }] })
+  it('reads back what it writes: the study\'s row, a recording\'s, a stimulus\'s, and coordinates', () => {
+    const t = MediaTable.empty().apply({
+      screens: [{ id: 0, row }, { id: 1, row: typedRow({ recording: 2, widthPx: 1280, heightPx: 1024 }) }, { id: 2, row: typedRow({ stimulus: 1, widthMm: 600 }) }],
+      coordinates: [{ id: 0, row: { recording: SHARED, coordinates: 'share-bottom-left' } }],
+    })
     const { form } = writeMedia(t)
     expect(form.screens).toEqual([
-      [-1, 1920, 1080, 531, 299, 650, 'share-bottom-left'],
-      [2, 1280, 1024, null, null, null, null],
+      [-1, -1, 1920, 1080, 531, 299, 650],
+      [-1, 2, 1280, 1024, null, null, null],
+      [1, -1, null, null, 600, null, null],
     ])
-    const back = readMedia(form, 0, 3)
-    expect(back.screenRecord(back.screenAt(SHARED))).toEqual(row)
-    expect(back.screenRecord(back.screenAt(2))).toMatchObject({ recording: 2, widthPx: 1280, distanceMm: Number.NaN })
+    expect(form.coordinates).toEqual([[-1, 'share-bottom-left']])
+    const back = readMedia(form, 2, 3)
+    expect(back.coordinatesOf(1)).toBe('share-bottom-left')
+    expect(back.screenRecord(back.screenAt(1, SHARED))).toMatchObject({ stimulus: 1, widthMm: 600 })
+    expect(back.screenRecord(back.screenAt(EVERY, SHARED))).toEqual(row)
+    expect(back.screenRecord(back.screenAt(EVERY, 2))).toMatchObject({ recording: 2, widthPx: 1280, distanceMm: Number.NaN })
   })
 
-  it('refuses two screens for one recording', () => {
-    expect(() => readMedia({ screens: [[1, 1, 1, null, null, null, null], [1, 2, 2, null, null, null, null]] }, 0, 2)).toThrow()
+  it('refuses two rows of one key', () => {
+    expect(() => readMedia({ screens: [[-1, 1, 1, 1, null, null, null], [-1, 1, 2, 2, null, null, null]] }, 0, 2)).toThrow()
+    expect(() => readMedia({ screens: [[-1, 1, 1, 1, null, null, null], [0, 1, 2, 2, null, null, null]] }, 1, 2)).not.toThrow()
+    expect(() => readMedia({ coordinates: [[-1, 'norm'], [-1, 'height']] }, 0, 2)).toThrow()
   })
 
   it('undoes a typed screen to none', () => {
@@ -250,7 +272,7 @@ describe('typed screens in the file form', () => {
     const patch = { screens: [{ id: 0, row }] }
     const typedTable = t.apply(patch)
     const undone = typedTable.apply(inverseMediaPatch(t, patch, () => null))
-    expect(undone.screenAt(SHARED)).toBe(t.screenAt(SHARED))
+    expect(undone.screenAt(EVERY, SHARED)).toBe(t.screenAt(EVERY, SHARED))
     expect(undone.isEmpty).toBe(true)
   })
 })
@@ -275,26 +297,6 @@ describe('Pro Lab placements as rules', () => {
   })
 })
 
-describe('the Screen page as one step', () => {
-  const values = { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650, coordinates: null }
-
-  it('types the row for every recording, then changes it in place', () => {
-    const first = planScreen(MediaTable.empty(), values, false, 'test')
-    expect(first?.screens).toEqual([{ id: 0, row: { recording: SHARED, ...values } }])
-    const t = MediaTable.empty().apply({ screens: first?.screens })
-    expect(planScreen(t, values, false, 'test')).toBeNull()
-    expect(planScreen(t, { ...values, distanceMm: 700 }, false, 'test')?.screens).toEqual([{ id: 0, row: { recording: SHARED, ...values, distanceMm: 700 } }])
-  })
-
-  it('takes the row away when nothing is typed in it, and single recordings\' rows on request', () => {
-    const own = typedRow({ recording: 4, widthPx: 1280, heightPx: 1024 })
-    const t = MediaTable.empty().apply({ screens: [{ id: 0, row: { recording: SHARED, ...values } }, { id: 1, row: own }] })
-    const blank = { widthPx: Number.NaN, heightPx: Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: null }
-    expect(planScreen(t, blank, false, 'test')?.screens).toEqual([{ id: 0, row: null }])
-    expect(planScreen(t, values, true, 'test')?.screens).toEqual([{ id: 1, row: null }])
-  })
-})
-
 describe('typed values that look wrong', () => {
   const values = { widthPx: 1920, heightPx: 1080, widthMm: 531, heightMm: 299, distanceMm: 650 }
 
@@ -302,12 +304,10 @@ describe('typed values that look wrong', () => {
     expect(implausible(values)).toEqual({ size: [], distance: [] })
   })
 
-  it('says a distance in the wrong unit, a size of 0, half a size, and a density off any screen', () => {
-    expect(implausible({ ...values, distanceMm: 65 }).distance[0]).toContain('outside the usual 300 to 1500 mm')
-    expect(implausible({ ...values, distanceMm: 0 }).distance[0]).toContain('above 0')
-    expect(implausible({ ...values, heightPx: Number.NaN }).size).toContain('A size needs both its width and its height.')
-    expect(implausible({ ...values, widthMm: 53.1, heightMm: 29.9 }).size[0]).toContain('36.2 px per mm')
-    expect(implausible({ ...values, heightMm: 400 }).size[0]).toContain('differ by more than 10 %')
+  it('says a distance or a size in the wrong unit, and proportions that differ', () => {
+    expect(implausible({ ...values, distanceMm: 65 }).distance[0]).toContain('6.5 cm')
+    expect(implausible({ ...values, widthMm: 53.1, heightMm: 29.9 }).size[0]).toContain('362 px per cm')
+    expect(implausible({ ...values, heightMm: 400 }).size[0]).toContain('other proportions')
   })
 })
 

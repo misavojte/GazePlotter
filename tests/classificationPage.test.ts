@@ -42,7 +42,7 @@ interface Rec {
 
 function studyOf(setting: Classifier | null, recs: Rec[]): ClassificationStudy {
   const bits = Uint8Array.from(recs, r => (r.hz === undefined ? 0 : SAMPLES | (r.angle === false ? 0 : ANGLE)))
-  const samples = recs.map(r => (r.hz === undefined ? null : { hz: r.hz, eyes: r.eyes ?? ('both' as SampleEyes) }))
+  const samples = recs.map((r, i) => (r.hz === undefined ? null : { hz: r.hz, eyes: r.eyes ?? ('both' as SampleEyes), bits: bits[i] }))
   const recordings = recs.map((r, id): ClassificationSource => {
     const file = r.software === null ? null : ('file' as const)
     if (!setting) return { from: file, software: r.software, lacking: file ? null : 'eyeMovements', refusal: null }
@@ -53,7 +53,7 @@ function studyOf(setting: Classifier | null, recs: Rec[]): ClassificationStudy {
     const refusal = refusalOf(setting, sample.hz, sample.eyes) ?? (setting.version !== CLASSIFIERS[setting.method].version ? { kind: 'older' as const } : null)
     return { from: file, software: r.software, lacking: null, refusal }
   })
-  return { setting, sources: { setting, recordings, methods: '' }, samples, bits }
+  return { setting, sources: { setting, recordings, methods: '' }, samples }
 }
 
 const many = (n: number, rec: Rec): Rec[] => Array.from({ length: n }, () => ({ ...rec }))
@@ -92,7 +92,7 @@ describe('the Classification page, state by state', () => {
     expect(word(study)).toBe('SMI BeGaze')
   })
 
-  it('gaze samples without visual angle: both methods need it, and the Screen page gives it', () => {
+  it('gaze samples without visual angle: both methods need it, and the page of the screen gives it', () => {
     const study = studyOf(null, many(3, { software: 'Tobii Pro Lab', hz: 300, angle: false }))
     expect(radio(study)).toMatchInlineSnapshot(`
       [
@@ -224,7 +224,7 @@ describe('the Classification page, state by state', () => {
     expect(word(study)).toBe('2 sources')
   })
 
-  it('without visual angle under a method: kept or left out, both pointing at the Screen page', () => {
+  it('without visual angle under a method: kept or left out, both pointing at the page of the screen', () => {
     const study = studyOf(IVT, [{ software: 'Tobii Pro Lab', hz: 300, angle: false }, { software: null, hz: 300, angle: false }, { software: null, hz: 300, classified: true }])
     expect(lines(study)).toMatchInlineSnapshot(`
       [

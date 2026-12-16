@@ -11,7 +11,6 @@ import { mediumRange, type TrackTable } from '../aois/tracks'
 import { SHARED, type MappingRecord, type MediaFileRecord, type MediaPatch, type MediaTable, type MediumRecord } from './table'
 import type { MediaKind, VideoTiming } from './stimulusMedia'
 import type { Placement } from './placement'
-import type { ScreenRecord } from './screens'
 
 /**
  * The one planner of what a stimulus shows: attach, replace or remove a
@@ -475,25 +474,4 @@ export function mediaLabel(verb: MediaVerb, word: string, reach: string): string
     case 'start':
       return `Video start of ${reach}`
   }
-}
-
-/** What the Screen page types for every recording: a screen row without its recording. */
-export type ScreenValues = Omit<ScreenRecord, 'recording'>
-
-/**
- * The screen typed for every recording, as one step: the row for every
- * recording (SHARED) set to `values`, or taken away where nothing is typed
- * in it; with `dropOwn`, the rows of single recordings (a combined study's)
- * go too, so the values reach every recording. Null when nothing changes.
- */
-export function planScreen(media: MediaTable, values: ScreenValues, dropOwn: boolean, source: string): MediaPutCommand | null {
-  const screens: { id: number; row: ScreenRecord | null }[] = []
-  const g = media.screenAt(SHARED)
-  const was = media.screenRecord(g)
-  const empty = [values.widthPx, values.heightPx, values.widthMm, values.heightMm, values.distanceMm].every(v => !Number.isFinite(v)) && values.coordinates === null
-  const row: ScreenRecord | null = empty ? null : { recording: SHARED, ...values }
-  const same = (a: ScreenRecord | null, b: ScreenRecord | null) => JSON.stringify(a) === JSON.stringify(b)
-  if (!same(was, row)) screens.push({ id: was ? g : media.screenIds, row })
-  if (dropOwn) for (let id = 0; id < media.screenIds; id++) if (media.isScreen(id) && media.scrRecording[id] !== SHARED) screens.push({ id, row: null })
-  return screens.length > 0 ? { type: 'media.put', screens, stimuli: 0, source } : null
 }

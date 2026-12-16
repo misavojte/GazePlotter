@@ -531,7 +531,7 @@ export async function exportMetrics(
     return [...cells, window.occurrence?.toString() ?? '', bound(window.spans[0]), bound(window.spans.at(-1))]
   }
   // Per recording, who classified its eye movements ('' for a cell without a recording), and the methods paragraph the codebook carries.
-  const sources = engine.evidence && engine.metadata ? classificationSources(engine.evidence, engine.gazeSources, engine.metadata.classification, engine.recordingCapabilities) : null
+  const sources = engine.evidence && engine.metadata ? classificationSources(engine.evidence, engine.gazeSources, engine.metadata.classification) : null
   const classifiedBy = sources ? sources.recordings.map(source => recordingClassifiedBy(source, sources.setting)) : []
   const classifiedByOf = (stimulusId: number, participantId: number) => classifiedBy[engine.cells?.recording(stimulusId, participantId) ?? -1] ?? ''
   const includeCodebook = !!options.includeCodebook

@@ -13,15 +13,18 @@ import type { Rect } from './mediaAlignment'
  * - `centre`: its own pixels, centred;
  * - `fit`: as large as fits, proportions kept, centred;
  * - `stretch`: stretched over the whole screen;
- * - `custom`: a rectangle typed in the screen's pixels, kept as typed.
+ * - `custom`: a rectangle typed in the screen's pixels, kept as typed;
+ * - `unknown`: it moved, as while scrolling, or nobody knows: the picture
+ *   has no place among the gaze, so it is not drawn under it, nothing is
+ *   Outside it, and hits of outlines drawn on it are missing, not zero.
  *
  * The rules that need the screen's size fall back to `corner` on a screen of
  * unknown size, and say so where they are chosen.
  */
-export type Fit = 'corner' | 'centre' | 'fit' | 'stretch' | 'custom'
+export type Fit = 'corner' | 'centre' | 'fit' | 'stretch' | 'custom' | 'unknown'
 
 /** Every rule, by its code in the table's column: `corner` is 0. */
-export const FITS: readonly Fit[] = ['corner', 'centre', 'fit', 'stretch', 'custom']
+export const FITS: readonly Fit[] = ['corner', 'centre', 'fit', 'stretch', 'custom', 'unknown']
 
 /** A rule, with the custom rule's rectangle in the screen's pixels (null under the others). */
 export interface Placement {
@@ -41,9 +44,10 @@ export const needsScreen = (fit: Fit): boolean => fit === 'centre' || fit === 'f
 /**
  * Where a picture of `width` by `height` px sits on `screen` under the rule,
  * in the screen's pixels; `rect` is the custom rule's. Null where neither the
- * picture's size nor a custom rectangle is known.
+ * picture's size nor a custom rectangle is known, and under `unknown`.
  */
 export function placedRegion(fit: Fit, rect: Rect | null, width: number, height: number, screen: ScreenPx | null): Rect | null {
+  if (fit === 'unknown') return null
   if (fit === 'custom') return rect
   if (!(width > 0 && height > 0)) return null
   if (fit === 'corner' || !screen) return { x: 0, y: 0, width, height }

@@ -115,7 +115,7 @@ function implicationsHold(engine: DataEngine): void {
 
 const SAMPLES_REMEDY = 'Import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with the gaze point of each eye.'
 const ANGLE_REMEDY =
-  "Type the screen's size in pixels and millimetres and the viewing distance on the Screen page of Stimuli. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution."
+  "Type the screen's size and the viewing distance in Prepare, Stimuli, or say them with a screen operation. Or import the recordings again from a Tobii Pro Lab project, or Tobii Pro Lab exports with each eye's position and gaze point in millimetres, and the recording resolution."
 
 describe('masks', () => {
   it('a key is one bit in registry order; a requirement is the OR of its keys', () => {
@@ -157,7 +157,7 @@ describe('the words', () => {
       ['gazePositions', null],
       ['events', { text: 'Import the event files in Prepare, Events.' }],
       ['gazeSamples', { text: SAMPLES_REMEDY }],
-      ['visualAngle', { text: ANGLE_REMEDY, needs: 'gazeSamples' }],
+      ['visualAngle', { text: ANGLE_REMEDY, needs: 'gazePositions' }],
       ['stimulusSize', { text: 'Set the picture or video in Prepare, Media.' }],
     ])
   })
@@ -176,7 +176,7 @@ describe('the document of a mixed study', () => {
       { key: 'gazePositions', scope: 'recording', meaning: meaning('gazePositions'), remedy: null, trials: 17, recordings: 17 },
       { key: 'events', scope: 'recording', meaning: meaning('events'), remedy: 'Import the event files in Prepare, Events.', trials: 11, recordings: 11, lacking: names(['B01', 'B02']) },
       { key: 'gazeSamples', scope: 'recording', meaning: meaning('gazeSamples'), remedy: SAMPLES_REMEDY, trials: 11, recordings: 11, lacking: names(['B01', 'B02']) },
-      { key: 'visualAngle', scope: 'recording', meaning: meaning('visualAngle'), remedy: ANGLE_REMEDY, trials: 8, recordings: 8, lacking: names(['P03', 'B01', 'B02']) },
+      { key: 'visualAngle', scope: 'trial', meaning: meaning('visualAngle'), remedy: ANGLE_REMEDY, trials: 8, recordings: 8, lacking: names(['P03', 'B01', 'B02']) },
       { key: 'stimulusSize', scope: 'trial', meaning: meaning('stimulusSize'), remedy: 'Set the picture or video in Prepare, Media.', trials: 11, recordings: 11, lacking: ['Instructions'] },
     ])
     implicationsHold(engine)

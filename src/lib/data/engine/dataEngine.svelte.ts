@@ -18,16 +18,17 @@ import type { MovementResult } from '../eyeMovements/gaze'
 import { CLASSIFIERS, classifiable, derivedSetName, movementCategories, sameRows } from '../eyeMovements/methods'
 import type { Classifier } from '../eyeMovements/setting'
 import type { RecordingComparison } from '../eyeMovements/compare'
-import { compareTrials } from '../eyeMovements/provenance'
+import { compareTrials, withoutStaleRows } from '../eyeMovements/provenance'
 import { derivedRecordings, derivedRows, movementRows, replaceDerivedRows, withoutDerivedRows, type MovementRows } from '../evidence/derivedRows'
 import { readRows } from '../evidence/store'
-import { gazeSources, geometryKey, hasVisualAngle, sourceBits, type GazeSource } from '../media/screens'
+import { gazeSources, type GazeSource } from '../media/screens'
 import { CAPABILITIES, bitOf, meets, type CapabilitiesDocument, type CapabilityCount } from '../capabilities'
 import { remedyOf } from '../ingest/formats/registry'
 
 const EYE_MOVEMENTS = bitOf('eyeMovements')
 const GAZE_POSITIONS = bitOf('gazePositions')
 const EVENTS = bitOf('events')
+const GAZE_SAMPLES = bitOf('gazeSamples')
 const STIMULUS_SIZE = bitOf('stimulusSize')
 const VISUAL_ANGLE = bitOf('visualAngle')
 
@@ -195,7 +196,7 @@ export class DataEngine {
     const evidence = this._evidence
     if (!meta || !evidence) return
     this._cells = new CellView(evidence, meta.stimuli, meta.participants, meta.media)
-    this._sources = gazeSources(evidence, this._cells.screens)
+    this._sources = gazeSources(evidence, meta.media)
     this.mediaVersion++
     const hits: HitIndex = new HitIndex(this._cells, evidence, meta.aois, meta.media, this.hitCompute.runner, epoch => {
       // A recount of an index a reload replaced lands nowhere.
@@ -213,10 +214,7 @@ export class DataEngine {
    * `eyeMovements`: the rows the cells read (GazePlotter's classified rows
    * included) are not empty. `gazePositions`: one of those rows has a
    * finite point (a row that lost tracking holds NaN). `gazeSamples`: the
-   * recording has a sample record; `visualAngle`: its screen's size in px
-   * and mm and the viewing distance are known, from the tracker or typed
-   * (`media/screens.ts`), for gaze samples and for gaze positions imported
-   * without them alike; never for gaze an export mapped onto a picture.
+   * recording has a sample record. `visualAngle` is a trial's ({@link bitsOf}).
    * `events`: see {@link deriveEventBits}.
    */
   private deriveRecordingBits(evidence: Evidence) {
@@ -236,12 +234,10 @@ export class DataEngine {
           break
         }
       }
-      const screen = this._cells?.screens[r]
-      if ((b & GAZE_POSITIONS) !== 0 && screen && evidence.recordings[r].frame !== 'picture' && hasVisualAngle(screen)) b |= VISUAL_ANGLE
       bits[r] = b
     }
     for (const source of this._sources) {
-      if (source.record.recording < R) bits[source.record.recording] |= sourceBits(source)
+      if (source.record.recording < R) bits[source.record.recording] |= GAZE_SAMPLES
     }
     this.recordingBits = bits
     this.deriveEventBits()
@@ -309,7 +305,7 @@ export class DataEngine {
     meta[key] = meta[key].apply(patch)
     if (recipes.length > 0) meta.intervalRecipes = withRecipes(meta.intervalRecipes, recipes)
     const regather = (key === 'stimuli' || key === 'participants') && patch.parts !== undefined
-    if (regather) this.installEvidence()
+    if (regather) this.installGeometry()
     // The view lists a stimulus's channels in channel order and gathers by part: a rename or recolour alone leaves it as it is.
     const moved = regather || (key === 'channels' && (patch.parts !== undefined || patch.order !== undefined))
     if (moved || (key === 'channels' && (patch.items !== undefined || recipes.length > 0))) this.installEvents(new Set(), moved)
@@ -500,7 +496,7 @@ export class DataEngine {
    * the bytes a file row brings (a removed file's go). The cells read their
    * media anew in place, and the hit index recounts what the change moved:
    * outlines sit in a medium's pixels and time, Outside needs its extent.
-   * A screen row builds the cells, hits and capabilities anew, as a load.
+   * A screen or coordinates row builds the cells, hits and capabilities anew, as a load.
    */
   applyMedia(patch: MediaPatch) {
     const meta = this.metadata
@@ -511,31 +507,29 @@ export class DataEngine {
       else if (blob) this.files.setBlob(id, blob)
     }
     // A screen moves gaze points, places pictures anew and decides visual angle: everything derived is built again.
-    if (patch.screens && patch.screens.length > 0) return this.applyScreens()
+    if ((patch.screens?.length ?? 0) > 0 || (patch.coordinates?.length ?? 0) > 0) return this.installGeometry()
     this._cells?.fillMedia(meta.media)
     this.mediaVersion++
     this.refreshHits()
   }
 
   /**
-   * After a typed screen changed: everything derived is built again, and
+   * After a typed screen changed, or which recordings a stimulus holds (a
+   * join brings its screen): everything derived is built again, and
    * the recordings whose angles it changed (a size, a distance) lose the
    * rows GazePlotter classified on the old geometry and are classified
    * again; rows held for another setting go too, as they were made on it.
    */
-  private applyScreens() {
+  private installGeometry() {
     const evidence = this._evidence
-    const before = new Map(this._sources.map(source => [source.record.recording, geometryKey(source.geometry)]))
+    const before = this._sources
     this.installEvidence()
-    if (!evidence) return
-    const changed = this._sources.filter(source => before.get(source.record.recording) !== geometryKey(source.geometry)).map(source => source.record.recording)
-    if (changed.length === 0) return
+    const kept = evidence && withoutStaleRows(evidence, before, this._sources, this.metadata?.classification ?? null)
+    if (!kept) return
     this.held = null
-    const has = derivedRecordings(evidence)
-    const drop = new Map(changed.filter(r => has[r]).map(r => [r, null]))
     this.classifyGeneration++
-    if (drop.size > 0) {
-      this._evidence = replaceDerivedRows(evidence, drop, new Uint32Array(0), '')
+    if (kept !== evidence) {
+      this._evidence = kept
       this.installEvidence()
     }
     this.classifyMissing()
@@ -627,14 +621,18 @@ export class DataEngine {
   // ==========================================
 
   /**
-   * A trial's capability bits: its recording's, and `stimulusSize` where
-   * the medium it reads has a known size. 0 when no recording holds it.
+   * A trial's capability bits: its recording's, `visualAngle` where its
+   * surface's size in px and mm and the viewing distance are known
+   * (`media/screens.ts`), and `stimulusSize` where the medium it reads has a
+   * known size. 0 when no recording holds it.
    * Non-reactive: hot paths call it per trial.
    */
   bitsOf(stimulus: number, participant: number): number {
     const r = this._cells?.recording(stimulus, participant) ?? -1
     if (r < 0) return 0
-    return this.recordingBits[r] | (this._hits?.outsideKnown(stimulus, participant) ? STIMULUS_SIZE : 0)
+    const bits = this.recordingBits[r]
+    const angle = (bits & (GAZE_POSITIONS | GAZE_SAMPLES)) !== 0 && this._cells?.hasVisualAngle(stimulus, participant)
+    return bits | (angle ? VISUAL_ANGLE : 0) | (this._hits?.outsideKnown(stimulus, participant) ? STIMULUS_SIZE : 0)
   }
 
   /** The OR of the bits of the trials on `stimuli`, of one participant when given: what a control scoped to them can offer. Reactive. */
@@ -712,10 +710,16 @@ export class DataEngine {
       const bit = 1 << i
       const have = held.filter(t => (t.bits & bit) !== 0)
       const haveRecordings = new Set(have.map(t => t.r))
+      const named = (r: number) => evidence?.recordings[r]?.name ?? String(r)
+      const without = held.filter(t => (t.bits & bit) === 0)
+      // A trial key is lost by a whole stimulus, or by some of the recordings on it.
       const lacking =
         c.scope === 'recording'
-          ? recordings.filter(r => !haveRecordings.has(r)).map(r => evidence?.recordings[r]?.name ?? String(r))
-          : [...new Set(held.filter(t => (t.bits & bit) === 0).map(t => t.s))].map(s => meta?.stimuli.itemName[s] ?? String(s))
+          ? recordings.filter(r => !haveRecordings.has(r)).map(named)
+          : stimuli.flatMap(s => {
+              const rows = without.filter(t => t.s === s)
+              return rows.length > 0 && rows.length === held.filter(t => t.s === s).length ? [meta?.stimuli.itemName[s] ?? String(s)] : rows.map(t => named(t.r))
+            })
       const remedy = remedyOf(c)
       const applicable = lacking.length > 0 && remedy !== null && (remedy.needs === undefined || (study & bitOf(remedy.needs)) !== 0)
       return {

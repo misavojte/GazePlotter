@@ -169,6 +169,9 @@
     --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
     --ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
     --motion-short: 150ms;
+    /* A view drilling in or coming back: the panel, the board, a library (`drill`). */
+    --motion-drill: 200ms;
+    --ease-drill: cubic-bezier(0.33, 1, 0.68, 1);
     --motion-medium: 300ms;
 
     /* State layer: every interactive surface darkens by the ink at these

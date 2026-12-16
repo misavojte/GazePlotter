@@ -5,7 +5,7 @@ import { getRecipe } from './defineMetric'
 import { fillWindowFrame, segmentInRange } from './dsl'
 import { coveredLength } from '$lib/data/engine/timeRange'
 import { cacheGetRaw, cacheSetRaw, makeScanCursor, runSingleWindow, scanCtx } from './runtime'
-import type { InitCtx, MetricRecipe, OutputShape } from './dsl'
+import type { InitCtx, MetricRecipe } from './dsl'
 import type { MetricInstance } from '../instances'
 
 /**
@@ -39,7 +39,7 @@ export function scanBatch(
     /** See MetricRecipe.firstSpanOnly. */
     firstSpanOnly: boolean
     finalize: NonNullable<MetricRecipe<any, any>['finalize']>
-    rawShape: OutputShape
+    recipe: MetricRecipe<any, any>
     acc: any
     ctx: InitCtx<Record<string, unknown>>
   }
@@ -78,7 +78,7 @@ export function scanBatch(
     // the statistic-keyed raw cache.
     const ctx = scanCtx(recipe, inst, slots, scopeDurationMs, 0, scopeVisibility(slots, inst, participantId, spans, rEnd))
     active.push({
-      inst, onFixation, finalize, rawShape: recipe.rawShape, acc: init(ctx), ctx,
+      inst, onFixation, finalize, recipe, acc: init(ctx), ctx,
       ownWindowOnly: recipe.windowMembership === 'own',
       firstSpanOnly: recipe.firstSpanOnly === true,
     })
@@ -129,7 +129,7 @@ export function scanBatch(
 
   for (const a of active) {
     const raw = a.finalize(a.acc, slots, a.ctx)
-    maskAbsent(a.rawShape, raw, slots, participantId)
+    maskAbsent(a.recipe, raw, slots, participantId)
     cacheSetRaw(engine, a.inst, stimulusId, participantId, spans, raw, aoiSelectionId)
     results.set(a.inst.id, raw)
   }

@@ -31,6 +31,7 @@ defineMetric({
   // window: per-window visit counts are intentionally not additive.
   windowMembership: 'own',
   accumulation: 'stateful',
+  restsOnAois: true,
   init: ({ slots }): Acc => ({
     entries: new Float64Array(slots.totalSlots),
     previousAois: new Set(),

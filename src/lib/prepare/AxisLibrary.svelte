@@ -7,9 +7,8 @@
   import PaneFactRow from '$lib/workspace/pane/PaneFactRow.svelte'
   import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
-  import InputRadio from '$lib/shared/components/InputRadio.svelte'
   import { untrack } from 'svelte'
-  import { fitOf, needsScreen, type Fit } from '$lib/data/media/placement'
+  import { needsScreen, type Fit } from '$lib/data/media/placement'
   import { getGazePlotterSession } from '$lib/session'
   import { getAois, getStimuli, mediumOfCell, stimulusMedium } from '$lib/data/engine'
   import { NONE } from '$lib/data/parts/table'
@@ -26,18 +25,25 @@
   import RowText from './kit/RowText.svelte'
   import type { PageLink } from './kit/PageLinks.svelte'
   import type { JoinPreview } from './kit/libraryUi.svelte'
-  import type { AxisLibraryUi, AxisScreen } from './colouredLibraryUi'
-  import PlacementMark from './PlacementMark.svelte'
-  import ScreenPage from './ScreenPage.svelte'
-  import Rows from './kit/Rows.svelte'
-  import { screenSummary } from './screenPage'
-  import ScreenFigure from './ScreenFigure.svelte'
-  import { PLACEMENT_ORDER, PLACEMENT_WORDS } from './placementWords'
+  import type { AxisLibraryUi, AxisScreen, AxisTask } from './colouredLibraryUi'
+  import CheckMark from './surfaces/CheckMark.svelte'
+  import SurfacePage from './surfaces/SurfacePage.svelte'
+  import SurfaceFigure from './surfaces/SurfaceFigure.svelte'
+  import PlacementGrid from './surfaces/PlacementGrid.svelte'
+  import PlacementPage from './surfaces/PlacementPage.svelte'
+  import PlacementCandidates from './surfaces/PlacementCandidates.svelte'
+  import CoordinatesPage from './surfaces/CoordinatesPage.svelte'
+  import CoordinatesFigure from './surfaces/CoordinatesFigure.svelte'
+  import AnotherScreen from './surfaces/AnotherScreenTask.svelte'
+  import AnotherScreenFigure from './surfaces/AnotherScreenFigure.svelte'
+  import { screenName } from './surfaces/surfaceWords'
+  import { surfaceGroups, type Check, type SurfaceGroup } from '$lib/data/library/surfaces'
+  import type { Trial } from '$lib/data/media/screenChange'
+  import { PLACEMENT_ORDER, PLACEMENT_WORDS } from '$lib/data/library/placementWords'
   import ParticipantRecordings from './ParticipantRecordings.svelte'
   import StimulusScreens from './StimulusScreens.svelte'
   import { screenLanes } from '$lib/data/library/ownScreens'
-  import StimuliOverview, { type Placing } from './StimuliOverview.svelte'
-  import { placementOpen } from '$lib/data/library/placementOpen'
+  import StimuliOverview from './StimuliOverview.svelte'
   import StimuliJoin from './StimuliJoin.svelte'
   import AttachFilesTask from './AttachFilesTask.svelte'
   import AttachFigure from './AttachFigure.svelte'
@@ -66,6 +72,7 @@
   }
 
   let { ui, axis, onaois }: Props = $props()
+  const SCREEN_LABEL: Record<AxisScreen['view'], string> = { surface: 'The eye and the screen', placement: 'How it was shown', coordinates: 'The gaze, read each way' }
   const { engine, ingest, toastState } = getGazePlotterSession()
   const stimuli = $derived(axis === 'stimulus')
   const label = $derived(stimuli ? 'Stimuli' : 'Participants')
@@ -105,18 +112,32 @@
     }
     return out
   })
-  /** What is still open on each stimulus, in list order (`placementOpen`). */
-  const openPlacements = $derived.by((): ReadonlyMap<number, 'rule' | 'screen'> => {
+  /** What the study's gaze was measured on, with its checks: the one source of them all (`surfaceGroups`). */
+  const groups = $derived.by((): SurfaceGroup[] => {
     void ui.version
     void engine.mediaVersion
-    const out = new Map<number, 'rule' | 'screen'>()
-    if (!stimuli) return out
-    for (const { id } of ui.items) {
-      const what = placementOpen(engine, id)
-      if (what) out.set(id, what)
-    }
-    return out
+    void engine.hitEpoch
+    return stimuli ? surfaceGroups(engine, names => names.join(', ')) : []
   })
+  const groupOf = (trial: Trial | null) => (trial === null ? undefined : groups.find(g => g.trials.some(([s, p]) => s === trial[0] && p === trial[1])))
+  /** The stimuli whose placement nobody has said. */
+  const unplaced = $derived(new Set(groups.flatMap(g => g.checks.filter(c => c.key === 'placement' && c.state === 'needed').flatMap(c => c.stimuli))))
+
+  /** The trial whose surface is open: the one its page was opened on, until another screen is picked there. */
+  let at = $derived(ui.screen?.view === 'surface' ? ui.screen.at : null)
+  const surface = $derived(ui.screen?.view === 'surface' ? (groupOf(at) ?? groups[0] ?? null) : null)
+  /** Opens where a check is answered. One stimulus alone is placed on its own page. */
+  function openCheck(group: SurfaceGroup, check: Check) {
+    if (check.key === 'placement') {
+      const ids = check.stimuli.length > 0 ? check.stimuli : group.stimuli
+      if (ids.length === 1) ui.open(ids[0])
+      else ui.showScreen({ view: 'placement', stimuli: ids })
+    } else if (check.key === 'coordinates') ui.showScreen({ view: 'coordinates', participants: group.participants })
+    else ui.showScreen({ view: 'surface', at: group.trials[0] })
+  }
+  /** Back from a screen of the library: to the stimulus's page it was opened on, or the list. */
+  const back = $derived({ label: ui.pageOpen ? (ui.shown?.name ?? label) : label, onselect: () => ui.closeScreen() })
+
   /** The placement rules as a menu: each, picked, counts for every one of `ids`, one undo step. Those that need the screen's size wait for it. */
   function placementItems(ids: readonly number[]): MenuItem[] {
     const cells = untrack(() => engine.cells)
@@ -124,27 +145,10 @@
     return PLACEMENT_ORDER.filter(fit => fit !== 'custom').map(fit => ({
       label: PLACEMENT_WORDS[fit].label,
       disabled: needsScreen(fit) && !known,
-      disabledReason: "The screen's size is unknown. Set it on the Screen page.",
+      disabledReason: "The screen's size is not known.",
       onAction: () => ui.run({ kind: 'placement', stimuli: [...ids], placement: { fit, rect: null } }),
     }))
   }
-  /**
-   * The line above the tiles while something is still open; null without
-   * one. The screen comes first, as the rules rest on it; then one menu
-   * sets the rule for every picture without one.
-   */
-  const placing = $derived.by((): Placing | null => {
-    const needScreen = [...openPlacements].filter(([, what]) => what === 'screen').map(([id]) => id)
-    const ids = needScreen.length > 0 ? needScreen : [...openPlacements.keys()]
-    if (ids.length === 0) return null
-    const one = ids.length === 1
-    const what = one ? (ui.items.find(i => i.id === ids[0])?.name ?? '') : `${count(ids.length)} ${mediaWord(ids.map(id => mediaOf.get(id)?.kind ?? 'image'))}`
-    if (needScreen.length > 0) return { text: `Where gaze fell on ${what} is not known until you set the screen, so AOI hits may be wrong.`, onscreen: () => ui.showScreen('screen') }
-    return {
-      text: `How did your experiment show ${what}? Until you choose, ${one ? 'it sits' : 'they sit'} at the screen's top left, so AOI hits may be wrong. If people could pan or zoom, no choice fits: open the stimulus.`,
-      items: placementItems(ids),
-    }
-  })
   /** "Each participant's own video, 24 of 25 people": of those recorded on it, who has a video here. */
   function ownLine(id: number): string | null {
     const lanes = lanesOf.get(id)
@@ -269,38 +273,14 @@
   const aoiCount = $derived(shown && stimuli && engine.metadata ? getAois(engine, shown.id).length : 0)
   const media = $derived(shown && stimuli ? (mediaOf.get(shown.id) ?? null) : null)
 
-  /** The open stimulus's screens, by size, the most people first, and whether an export mapped its gaze onto the picture. */
-  const measured = $derived.by(() => {
+  /** The surfaces the open stimulus was shown on: one, or one per screen size. */
+  const shownOn = $derived(shown && stimuli ? groups.filter(g => g.stimuli.includes(shown.id)) : [])
+  const mapped = $derived(shownOn.some(g => g.kind === 'picture'))
+  const commonScreen = $derived.by(() => {
     void engine.mediaVersion
-    void ui.version
-    const cells = untrack(() => engine.cells)
-    if (!stimuli || !shown || !cells) return null
-    return { screens: cells.screensOn(shown.id), mapped: cells.isMapped(shown.id) }
+    return shown && stimuli ? (untrack(() => engine.cells)?.commonScreen(shown.id) ?? null) : null
   })
-  /** The "Measured on" lines: each screen size and, with more than one, how many people had it. */
-  const measuredLines = $derived.by((): string[] => {
-    if (!measured) return []
-    if (measured.mapped) return ['The picture itself', 'The export mapped the gaze onto it']
-    const size = (e: (typeof measured.screens)[number]) => (e.size ? `${e.size.width} × ${e.size.height} px` : 'Size unknown')
-    if (measured.screens.length <= 1) return [measured.screens[0] ? size(measured.screens[0]) : 'Size unknown']
-    return measured.screens.map(e => `${size(e)}, ${plural(e.people, 'person', 'people')}`)
-  })
-  /** How the experiment showed the stimulus, as options: those that need the screen's size wait for it. */
-  const placementOptions = $derived.by(() => {
-    const known = measured?.screens.some(e => e.size !== null) ?? false
-    return PLACEMENT_ORDER.map(fit => {
-      const off = needsScreen(fit) && !known
-      const { label, description } = PLACEMENT_WORDS[fit]
-      return { value: fit, label, description, disabled: off, reason: off ? description : null }
-    })
-  })
-
-  /** The Screen row's word: what is known of the study's screens. */
-  const screenWord = $derived.by(() => {
-    void engine.mediaVersion
-    const cells = untrack(() => engine.cells)
-    return cells ? screenSummary(cells).word : null
-  })
+  const unsaid = $derived(shown !== null && unplaced.has(shown.id))
 
   /** A placement rule picked on the stimulus's page; the typed position starts where the picture sits now. */
   function choosePlacement(id: number, fit: Fit) {
@@ -324,8 +304,9 @@
     {@const m = mediaOf.get(item.id) ?? null}
     <span class="lines">
       <span class="first"><RowText name={item.name} parts={item.parts.length} /></span>
-      <span class="second">{ownLine(item.id) ?? `${openPlacements.has(item.id) ? `${m?.kind === 'video' ? 'Video' : 'Picture'}, ${openPlacements.get(item.id) === 'rule' ? 'placement not set' : 'screen not set'}` : mediaLine(m)}, ${peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)}`}</span>
+      <span class="second">{ownLine(item.id) ?? `${mediaLine(m)}, ${peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)}`}</span>
     </span>
+    {#if unplaced.has(item.id)}<span role="img" aria-label="Placement not said"><CheckMark state="needed" /></span>{/if}
   {:else}
     <RowText name={item.name} parts={item.parts.length} />
   {/if}
@@ -343,13 +324,13 @@
         {/if}
         <PaneFactRow label="AOIs" lines={[plural(aoiCount, 'AOI', 'AOIs')]} />
         <PaneFactRow label="Recorded by" lines={[peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)]} />
-        {#if measuredLines.length > 0}
-          <PaneFactRow label="Measured on" lines={measuredLines}>
-            {#snippet door()}{#if measured?.screens.some(e => e.size !== null)}<PaneEditLink onclick={() => ui.showScreen('screen')}>Screen…</PaneEditLink>{/if}{/snippet}
+        {#each shownOn as g (g.key)}
+          <PaneFactRow label={g.kind === 'picture' ? 'Measured on' : 'Shown on'} lines={[g.kind === 'picture' ? 'The picture itself' : screenName(g)]}>
+            {#snippet door()}<PaneEditLink onclick={() => ui.showScreen({ view: 'surface', at: g.trials.find(([s]) => s === item.id) ?? g.trials[0] })}>{g.kind === 'picture' ? 'Size…' : 'Screen…'}</PaneEditLink>{/snippet}
           </PaneFactRow>
-        {/if}
+        {/each}
       {:else}
-        {@const groups = ui.selections.list.filter(s => s.rows.includes(item.id)).map(s => s.name)}
+        {@const selections = ui.selections.list.filter(s => s.rows.includes(item.id)).map(s => s.name)}
         {#if recorded}
           <PaneFactRow label="Recorded on" lines={[`${count(recorded.on)} of ${plural(recorded.of, 'stimulus', 'stimuli')}`]} />
           <PaneFactRow label="Recorded for" lines={[formatPlaybackTime(recorded.ms)]} />
@@ -357,33 +338,27 @@
         {#if item.parts.length === 1 && item.parts[0].originalName !== item.name}
           <PaneFactRow label="Name in your file" lines={[item.parts[0].originalName]} />
         {/if}
-        {#if groups.length > 0}
-          <PaneFactRow label="In selections" lines={[groups.join(', ')]} wrap />
+        {#if selections.length > 0}
+          <PaneFactRow label="In selections" lines={[selections.join(', ')]} wrap />
         {/if}
       {/if}
     {/snippet}
-    {#if stimuli && media && !ownLine(item.id) && measured && !measured.mapped}
-      {@const shownMedia = media}
-      <PaneSection>
-        {#if !measured.screens.some(e => e.size !== null)}
-          <p class="needs">Three rules need the screen's size. <PaneEditLink flush onclick={() => ui.showScreen('screen')}>Set the screen…</PaneEditLink></p>
+    {#if stimuli && media && !ownLine(item.id) && shownOn.length > 0 && !mapped}
+      <div class="placement">
+        <h3><CheckMark state={unsaid ? 'needed' : media.unplaced ? 'unknown' : 'known'} />Placement</h3>
+        <PlacementGrid value={media.fit} picture={media} screen={commonScreen} rect={media.fit === 'custom' ? media.region : null} typed onchange={fit => choosePlacement(item.id, fit)} />
+        {#if media.unplaced}
+          <PaneEditLink flush onclick={() => addFiles(item.id)}>Attach each person's screen recording…</PaneEditLink>
         {/if}
-        {#key shownMedia.fit}
-          <InputRadio layout="list" legend="How the experiment showed it" options={placementOptions} value={shownMedia.fit ?? ''} onchange={e => choosePlacement(item.id, fitOf(e.detail))}>
-            {#snippet figure(value: string)}
-              <PlacementMark fit={fitOf(value)} width={shownMedia.width} height={shownMedia.height} screen={measured.screens.find(e => e.size !== null)?.size ?? null} rect={value === 'custom' ? shownMedia.region : null} />
-            {/snippet}
-          </InputRadio>
-        {/key}
-        <p class="moved">If the {shownMedia.kind === 'video' ? 'video' : 'picture'} moved on the screen (scrolled, panned or zoomed), no rule fits: attach each participant's screen recording, or import gaze that your eye-tracking software already mapped onto the {shownMedia.kind === 'video' ? 'video' : 'picture'}.</p>
-        <div class="moved-link"><PaneEditLink flush onclick={() => addFiles(item.id)}>Attach screen recordings…</PaneEditLink></div>
-      </PaneSection>
+      </div>
     {/if}
   </ItemPage>
 {/snippet}
 
 {#snippet data(item: NamedItem)}
-  {#if stimuli}
+  {#if stimuli && unsaid && commonScreen}
+    <PlacementCandidates stimulus={item.id} screen={commonScreen} />
+  {:else if stimuli}
     <StimulusScreens
       bind:this={stage}
       stimulus={item.id}
@@ -417,34 +392,47 @@
   <StimuliJoin {ids} into={join.into} nameOf={id => ui.item(id)?.name ?? ''} note={ui.join?.note ?? null} />
 {/snippet}
 
-{#snippet ownTask(task: AttachTask)}
-  {#key task}<AttachFilesTask {ui} {task} />{/key}
+{#snippet ownTask(task: AxisTask)}
+  {#key task}
+    {#if task.kind === 'attach'}<AttachFilesTask {ui} {task} />{:else}<AnotherScreen {ui} {task} {groups} />{/if}
+  {/key}
 {/snippet}
 
-{#snippet taskView(task: AttachTask)}
-  {#key task}<AttachFigure {task} stimuli={ui.items} version={ui.version} />{/key}
+{#snippet taskView(task: AxisTask)}
+  {#key task}
+    {#if task.kind === 'attach'}<AttachFigure {task} stimuli={ui.items} version={ui.version} />{:else}<AnotherScreenFigure {task} {groups} />{/if}
+  {/key}
 {/snippet}
 
-{#snippet screenRow()}
-  <RowText name="Screen" word={screenWord} />
-{/snippet}
-
-{#snippet foot()}
-  <div class="dock">
-    <Rows rows={[{ id: 0, name: 'Screen' }]} label="Screen" row={screenRow} onopen={() => ui.showScreen('screen')} />
-  </div>
-{/snippet}
-
-{#snippet screenView(_screen: AxisScreen)}
-  <ScreenPage {ui} />
+{#snippet screenView(screen: AxisScreen)}
+  {#if screen.view === 'placement'}
+    <PlacementPage {ui} stimuli={screen.stimuli} {back} />
+  {:else if screen.view === 'coordinates'}
+    <CoordinatesPage {ui} participants={screen.participants} {back} />
+  {:else if surface}
+    <SurfacePage {ui} {groups} group={surface} {back} onselect={trial => (at = trial)} />
+  {/if}
 {/snippet}
 
 {#snippet screenPane()}
-  <ScreenFigure />
+  {#if ui.screen?.view === 'placement'}
+    {@const ids = ui.screen.stimuli}
+    {@const open = ids.find(id => unplaced.has(id))}
+    {@const size = open === undefined ? null : (engine.cells?.commonScreen(open) ?? null)}
+    {#if open !== undefined && size}
+      <PlacementCandidates stimulus={open} screen={size} />
+    {:else}
+      <StimuliOverview stimuli={ui.items.filter(i => ids.includes(i.id))} groups={[]} {unplaced} lit={null} onhover={() => undefined} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
+    {/if}
+  {:else if ui.screen?.view === 'coordinates'}
+    <CoordinatesFigure participants={ui.screen.participants} />
+  {:else if surface}
+    <SurfaceFigure {groups} group={surface} />
+  {/if}
 {/snippet}
 
 {#snippet overview()}
-  <StimuliOverview stimuli={ui.items} {placing} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
+  <StimuliOverview stimuli={ui.items} {groups} {unplaced} oncheck={openCheck} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
 {/snippet}
 
 {#if stimuli}
@@ -488,35 +476,28 @@
   taskView={stimuli ? taskView : undefined}
   lit={hovered}
   onhover={id => (hovered = id)}
-  foot={stimuli ? foot : undefined}
   screenView={stimuli ? screenView : undefined}
-  pane={stimuli && ui.screen === 'screen' ? screenPane : undefined}
-  paneLabel={stimuli && ui.screen === 'screen' ? 'Screen and eye' : undefined}
-  dataName={ui.screen === 'screen' ? 'the screen' : stimuli ? 'stimuli' : 'recordings'}
+  pane={stimuli && ui.screen !== null && ui.task === null ? screenPane : undefined}
+  paneLabel={stimuli && ui.screen !== null ? SCREEN_LABEL[ui.screen.view] : undefined}
+  dataName={stimuli ? (ui.screen === null ? 'stimuli' : 'the drawing') : 'recordings'}
 />
 
 <style>
-  /* The study's screen, always in view under the stimuli. */
-  .dock {
-    flex: none;
-    padding: 4px 0 8px;
+  .placement {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px var(--edge);
     border-top: 1px solid var(--c-border);
-    background: var(--c-white);
   }
-  .moved {
-    margin: 8px 0 0;
-    font-size: var(--text-sm);
-    line-height: 17px;
-    color: var(--c-darkgrey);
-  }
-  .moved-link {
-    margin-top: 4px;
-  }
-  .needs {
-    margin: 0 0 8px;
-    font-size: var(--text-sm);
-    line-height: 17px;
-    color: var(--c-darkgrey);
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 20px;
   }
   .files {
     display: none;

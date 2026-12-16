@@ -51,8 +51,9 @@ export const noAoiParam = (defaultValue: NoAoiHandling) =>
  * No AOI unless Skip, Outside only under Keep. Taking out comes before
  * anything else a measure does with the sequence (visits, collapse,
  * recurrence, encoding), so A, x, B reads as A, B. Where Outside cannot occur
- * no fixation has its slot, so Skip Outside the stimulus acts as Keep.
+ * no fixation has its slot, so Skip Outside the stimulus acts as Keep. A
+ * fixation nobody can judge (`MISSING`) is in no sequence.
  */
 export const inSequence = (h: NoAoiHandling, slot: number, noAoiSlot: number): boolean =>
-  slot < noAoiSlot || (slot === noAoiSlot ? h !== 'skip' : h === 'keep')
+  slot >= 0 && (slot < noAoiSlot || (slot === noAoiSlot ? h !== 'skip' : h === 'keep'))
 

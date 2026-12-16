@@ -34,6 +34,7 @@
     min-width: 0;
     height: 22px;
     font-size: 11px;
+    line-height: 16px;
     color: var(--c-darkgrey);
     font-variant-numeric: tabular-nums;
   }

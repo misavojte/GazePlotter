@@ -54,6 +54,7 @@ defineMetric({
   // note has always described — now declared instead of implied by an absent gate.
   windowMembership: 'all',
   accumulation: 'stateful',
+  restsOnAois: true,
   sampleSummary: true,
   init: ({ slots }): Acc => ({
     dwells: Array.from({ length: slots.totalSlots }, () => []),

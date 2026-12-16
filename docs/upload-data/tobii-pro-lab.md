@@ -137,7 +137,7 @@ In Pro Lab the columns are ticked in **Data Export** (the **Analyze** menu), in 
 - One eye's columns alone give that eye's samples.
 - The sample rate is the median step between samples, to the whole Hz.
 - The screen's size in mm comes from the gaze in mm against the gaze in px. When the two are not one scale apart (every valid point within 1 px of it), the recording has no screen position, so no visual angle, with a note.
-- Without the eye positions, the gaze in mm or the resolution, the samples still come in, and a note names the missing columns: GazePlotter classifies them once the screen's size and the viewing distance are typed on the [Screen page](/docs/workspace/stimuli-library#the-screen).
+- Without the eye positions, the gaze in mm or the resolution, the samples still come in, and a note names the missing columns: GazePlotter classifies them once the screen's size and the viewing distance are typed in [Stimuli](/docs/workspace/stimuli-library#screens-real-pictures-and-distance).
 
 A gaze sample takes 56 bytes in the workspace file with both eyes: about 4 MB for 20 minutes at 60 Hz, 242 MB for one hour at 1200 Hz. Leave the per-eye columns out when GazePlotter need not classify the eye movements.
 

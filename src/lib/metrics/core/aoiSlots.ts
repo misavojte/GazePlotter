@@ -13,7 +13,7 @@ import { PART_DRAWN } from '$lib/data/aois/table'
 import { pairRange } from '$lib/data/aois/tracks'
 import { shownSpans, UNTIL_END_US } from '$lib/data/aois/outlines'
 import { US_PER_MS } from '$lib/data/evidence/store'
-import { maskSlots, type AoiSlotInfo, type FixationEvent, type MetricNeed, type OutputShape, type VisibleSpans } from './dsl'
+import { maskSlots, type AoiSlotInfo, type FixationEvent, type MetricNeed, type MetricRecipe, type OutputShape, type VisibleSpans } from './dsl'
 import type { MetricInstance } from '../instances'
 import { instanceNeeds } from '../filters'
 
@@ -124,8 +124,9 @@ const NO_SLOTS = new Int32Array(0)
  * participant's screen) has no value there, never 0; Outside has none on a
  * cell that cannot tell it (`HitIndex.outsideKnown`), so it is absent, not 0,
  * also where no cell of the stimulus can (a matrix mean then reads the 1.11
- * cells). Empty on a cell that tells Outside, of a stimulus whose cells all
- * read one medium.
+ * cells). Where nobody knows where the picture lay (`HitIndex.placeUnknown`),
+ * neither has an AOI that counts outlines, nor No AOI. Empty on a cell that
+ * tells Outside, of a stimulus whose cells all read one medium.
  */
 export function absentSlots(resolved: ResolvedAoiSlots, participantId: number): Int32Array {
   const { cells, hits, stimulusId, itemToSlot, noAoiSlot, outsideSlot } = resolved
@@ -134,14 +135,21 @@ export function absentSlots(resolved: ResolvedAoiSlots, participantId: number): 
   if (known) return known
   const m = cells.mediumOf(stimulusId, p)
   const media = hits.mediaOn(stimulusId)
-  const absent: number[] = []
+  const gone = new Set<number>()
   if (media.length > 1 || (media.length === 1 && media[0] !== m)) {
     const present = new Uint8Array(resolved.totalSlots)
     for (const part of hits.cellPartsOn(stimulusId, p)) for (let j = itemToSlot.start[part] ?? 0; j < (itemToSlot.start[part + 1] ?? 0); j++) present[itemToSlot.slots[j]] = 1
-    for (let slot = 0; slot < noAoiSlot; slot++) if (!present[slot]) absent.push(slot)
+    for (let slot = 0; slot < noAoiSlot; slot++) if (!present[slot]) gone.add(slot)
   }
-  if (!hits.outsideKnown(stimulusId, p)) absent.push(outsideSlot)
-  const out = absent.length > 0 ? Int32Array.from(absent) : NO_SLOTS
+  if (isUnjudged(resolved, p)) {
+    for (const part of hits.cellPartsOn(stimulusId, p)) {
+      if (hits.aois.parts.partKind[part] !== PART_DRAWN) continue
+      for (let j = itemToSlot.start[part] ?? 0; j < (itemToSlot.start[part + 1] ?? 0); j++) gone.add(itemToSlot.slots[j])
+    }
+    gone.add(noAoiSlot)
+  }
+  if (!hits.outsideKnown(stimulusId, p)) gone.add(outsideSlot)
+  const out = gone.size > 0 ? Int32Array.from(gone).sort() : NO_SLOTS
   resolved.absent.set(p, out)
   return out
 }
@@ -149,9 +157,21 @@ export function absentSlots(resolved: ResolvedAoiSlots, participantId: number): 
 /** Whether a raw result of `shape` is by AOI slot: an AOI vector (one value per slot) or an AOI pair matrix (a row and a column per slot). */
 export const isBySlot = (shape: OutputShape): boolean => shape === 'aoi-vector' || shape === 'aoi-pair-matrix'
 
-/** Takes one participant's slots without a value ({@link absentSlots}) out of a raw result of `shape` ({@link maskSlots}). */
-export function maskAbsent(shape: OutputShape, values: number[], resolved: ResolvedAoiSlots, participantId: number): void {
-  if (isBySlot(shape)) maskSlots(shape, values, absentSlots(resolved, participantId))
+/** Whether outlines count among the AOIs and nobody knows where the cell's picture lay: no fixation of it can be told its AOI. */
+export const isUnjudged = (resolved: ResolvedAoiSlots, participantId: number): boolean => resolved.itemToSlot.judgesPoints && resolved.hits.placeUnknown(resolved.stimulusId, participantId)
+
+/**
+ * Takes what one participant's cell cannot tell out of a raw result of
+ * `recipe`: the slots without a value ({@link absentSlots}, {@link maskSlots}),
+ * and where no fixation can be told its AOI, what the recipe makes of all of
+ * them together (`MetricRecipe.restsOnAois`).
+ */
+export function maskAbsent(recipe: Pick<MetricRecipe<never, never>, 'rawShape' | 'restsOnAois'>, values: number[], resolved: ResolvedAoiSlots, participantId: number): void {
+  const { rawShape } = recipe
+  if (isBySlot(rawShape)) maskSlots(rawShape, values, absentSlots(resolved, participantId))
+  if (!recipe.restsOnAois || !isUnjudged(resolved, participantId)) return
+  if (rawShape === 'scalar') values.fill(Number.NaN)
+  else values[resolved.anyFixationSlot] = Number.NaN
 }
 
 /** A cache of answers by hit index, then by key, each kept while its stimulus reads the same ({@link HitIndex.versionOf}). */
@@ -526,6 +546,8 @@ export class CellHitReader {
   private readonly rowHits = new RowHits()
   private readonly block
   private readonly r0: number
+  /** Outlines count here and nobody knows where their picture lay: no fixation has a label. */
+  private readonly unjudged: boolean
   private readonly slots: number[]
   private readonly hitMs: number[]
 
@@ -538,6 +560,7 @@ export class CellHitReader {
   ) {
     this.block = resolved.hits.block(stimulusId, participantId)
     this.r0 = resolved.cells.rowStart(stimulusId, participantId)
+    this.unjudged = isUnjudged(resolved, participantId)
     this.slots = slots
     this.hitMs = hitMs
   }
@@ -545,7 +568,10 @@ export class CellHitReader {
   /**
    * Fills `fix` for evidence row `row`, clipped to [lo, hi). Returns false
    * for a missing unit (no point where an outline must judge it), which
-   * leaves numerator and denominator.
+   * leaves numerator and denominator. Where no unit of the cell can be judged
+   * (`HitIndex.placeUnknown`) each still counts as a fixation, with the
+   * label MISSING, which is in no sequence (`inSequence`); the AOIs it cannot
+   * tell are taken out by {@link absentSlots}.
    */
   read(fix: FixationEvent, row: number, lo: number, hi: number): boolean {
     const { cells } = this.resolved
@@ -555,7 +581,7 @@ export class CellHitReader {
     const hitMs = this.hitMs
     slots.length = 0
     hitMs.length = 0
-    if (rh.label === MISSING) return false
+    if (rh.label === MISSING && !this.unjudged) return false
     for (let k = 0; k < rh.count; k++) {
       slots.push(rh.slots[k])
       hitMs.push(rh.ms[k])
@@ -571,7 +597,7 @@ export class CellHitReader {
       fix.restMs = rh.restMs
     }
     // NO_AOI (-1) to the No AOI slot, OUTSIDE (-2) to the outside slot after it.
-    fix.label = rh.label >= 0 ? rh.label : this.resolved.noAoiSlot - 1 - rh.label
+    fix.label = this.unjudged ? MISSING : rh.label >= 0 ? rh.label : this.resolved.noAoiSlot - 1 - rh.label
     return true
   }
 }

@@ -46,8 +46,8 @@ export interface Recording {
  *   screen, nothing to place. Such a recording is a stream of its own beside
  *   the participant's recording, on the same clock, as the same fixations
  *   sit elsewhere on each surface;
- * - `unknown`: a generic file that does not say; the coordinates typed on
- *   the Screen page say (top left pixels until typed).
+ * - `unknown`: a generic file that does not say; the coordinates set in
+ *   Stimuli say (top left pixels until set).
  */
 export type GazeFrame = 'screen' | 'picture' | 'unknown'
 

@@ -82,7 +82,7 @@
   }
 </script>
 
-<div class="toaster" role="status" aria-live="polite" style:bottom={toastState.lift}>
+<div class="toaster" data-overlay role="status" aria-live="polite" style:bottom={toastState.lift}>
   {#each toastState.current as { id, type, message, link, action, duration } (id)}
     <div
       class="toast toast-{type}"

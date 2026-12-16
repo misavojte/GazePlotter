@@ -442,6 +442,12 @@ export interface MetricRecipe<P, A> {
    *   'event-vector'` and `accumulation: 'stateful'`.
    */
   scanSource?: ScanSource
+  /**
+   * Whether its one value, or its any-fixation entry, depends on which AOIs
+   * the fixations hit (visits, how many AOIs), not only on the fixations: it
+   * has no value where nobody knows where the picture lay.
+   */
+  restsOnAois?: boolean
   /** Defaults to false. True opens `pick-any-fixation` for the metric. */
   providesAnyFixation?: boolean
   /** Opt in to `aggregate-aoi` by naming each extreme, e.g.

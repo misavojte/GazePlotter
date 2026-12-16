@@ -13,7 +13,9 @@ import type { WorkspaceCommand } from '$lib/workspace/commands/types'
 import { andList, count, mediaWord, plural } from '$lib/data/library/format'
 import { REFUSE, capital, paletteSwatches } from '$lib/data/library/words'
 import { LoggedLibraryData, type LibraryBus, type StepFocus, type StepLibrary } from '$lib/data/library/stepLog'
-import { mediaLabel, ownMedium, planMediaChanges, planPlacement, planScreen, planStart, type ScreenChange, type ScreenValues } from '$lib/data/media/mediaChange'
+import { mediaLabel, ownMedium, planMediaChanges, planPlacement, planStart, type ScreenChange as MediaScreenChange } from '$lib/data/media/mediaChange'
+import { planCoordinates, planScreens, surfacePut, type ScreenChange } from '$lib/data/media/screenChange'
+import type { Coordinates } from '$lib/data/media/screens'
 import { SHARED } from '$lib/data/media/table'
 import { detectJoinOverlap } from '$lib/data/library/overlap'
 import { eyeMovementTotalsFor, typeShare } from '$lib/data/library/eyeMovementSummary'
@@ -210,11 +212,13 @@ export type AxisKind = 'participant' | 'stimulus'
  * when its video starts on the cell clock (`start`, µs).
  */
 export type AxisMediaCommand =
-  | { kind: 'media'; changes: readonly ScreenChange[] }
+  | { kind: 'media'; changes: readonly MediaScreenChange[] }
   /** How the experiment showed the picture or video for everyone on each stimulus. */
   | { kind: 'placement'; stimuli: readonly number[]; placement: Placement }
-  /** The screen typed for every recording (`planScreen`); `dropOwn` takes single recordings' rows away. */
-  | { kind: 'screen'; values: ScreenValues; dropOwn: boolean }
+  /** The screen some trials' gaze was measured on, or a mapped picture's real width, and the viewing distance (`planScreens`). */
+  | { kind: 'screen'; change: ScreenChange }
+  /** How some recordings' gaze coordinates count (`planCoordinates`). */
+  | { kind: 'coordinates'; recordings: readonly number[]; coordinates: Coordinates | null }
   /** A screen's video start: the stimulus's for everyone (`participant` null), or one participant's own. */
   | { kind: 'start'; stimulus: number; participant: number | null; startUs: number }
 
@@ -325,15 +329,19 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
 
   protected planOwn(command: AxisMediaCommand, table: PartTable): Planned {
     const meta = this.engine.metadata
-    if (command.kind === 'screen') {
-      const step = meta && this.kind === 'stimulus' ? planScreen(meta.media, command.values, command.dropOwn, SOURCE) : null
-      return step ? { ok: true, patch: null, recipes: [], follow: [step], focus: null } : { ok: false, reason: REFUSE.notApplied }
+    const cells = this.engine.cells
+    if (command.kind === 'screen' || command.kind === 'coordinates') {
+      if (!meta || !cells) return { ok: false, reason: REFUSE.notApplied }
+      const screens = command.kind === 'screen' ? planScreens(meta.media, cells, command.change) : null
+      const coordinates = command.kind === 'coordinates' ? planCoordinates(meta.media, cells, command.recordings, command.coordinates) : null
+      if (!screens && !coordinates) return { ok: false, reason: REFUSE.notApplied }
+      const stimuli = command.kind === 'screen' ? new Set(command.change.trials.map(t => t[0])).size : 0
+      return { ok: true, patch: null, recipes: [], follow: [surfacePut({ ...(screens ? { screens } : {}), ...(coordinates ? { coordinates } : {}) }, stimuli, SOURCE)], focus: null }
     }
     const stimuli = command.kind === 'media' ? command.changes.map(c => c.stimulus) : command.kind === 'placement' ? command.stimuli : [command.stimulus]
     if (this.kind !== 'stimulus' || !meta || stimuli.length === 0 || stimuli.some(s => !table.isItem(s))) return { ok: false, reason: REFUSE.notApplied }
     // One stimulus lands on it; several stay where the list is.
     const focus = stimuli.length === 1 ? stimuli[0] : null
-    const cells = this.engine.cells
     if (command.kind === 'media') {
       if (!cells) return { ok: false, reason: REFUSE.notApplied }
       return { ok: true, patch: null, recipes: [], follow: planMediaChanges(meta, cells, command.changes, SOURCE), focus }
@@ -353,7 +361,11 @@ export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
   protected labelOwn(command: AxisMediaCommand): string {
     const table = this.table()
     const reach = (ids: readonly number[]) => (ids.length === 1 && table ? (table.itemName[ids[0]] ?? '') : plural(ids.length, 'stimulus', 'stimuli'))
-    if (command.kind === 'screen') return 'Screen'
+    if (command.kind === 'screen') {
+      const stimuli = [...new Set(command.change.trials.map(t => t[0]))]
+      return stimuli.length === 1 ? `Screen of ${reach(stimuli)}` : 'Screen'
+    }
+    if (command.kind === 'coordinates') return 'Gaze coordinates'
     if (command.kind === 'placement') return mediaLabel('place', '', reach(command.stimuli))
     if (command.kind === 'start') return mediaLabel('start', '', reach([command.stimulus]))
     const { changes } = command

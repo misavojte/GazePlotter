@@ -60,12 +60,12 @@ export function seconds(ms: number): string {
   return s < 10 ? String(Math.round(s * 10) / 10) : String(Math.round(s))
 }
 
-/** "Seen for 4.2 to 12 s", or "Not recorded". */
+/** "4.2 to 12 s each", or "Not recorded". */
 export function seenLine(seen: ScreenTile['seen']): string {
   if (!seen) return 'Not recorded'
   const a = seconds(seen.from)
   const b = seconds(seen.to)
-  return a === b ? `Seen for ${a} s` : `Seen for ${a} to ${b} s`
+  return a === b ? `${a} s each` : `${a} to ${b} s each`
 }
 
 /** The stimulus `id` as its tile shows it; `cells` null before the data has any. */
@@ -104,12 +104,17 @@ export function screenTile(engine: DataEngine, cells: CellView | null, id: numbe
   const size = cells ? cells.commonScreen(id) : null
   if (!media) return { id, name, marks: null, screen: { size, region: null, picture: null, dots: null }, note: 'Drop a picture here', label: undefined, people, seen }
   const still = media.kind === 'image'
+  // Said to have no one place: the picture alone, without a screen it would claim to lie on.
+  if (media.unplaced) {
+    const screen = { size: null, region: { x: 0, y: 0, width: media.width, height: media.height }, picture: { file: media.file, kind: media.kind ?? 'image' }, dots: null }
+    return { id, name, marks: mediaMarks(media.kind ?? 'image', media.width, media.height, media.lengthUs), screen, note: undefined, label: undefined, people, seen }
+  }
   return {
     id,
     name,
     marks: mediaMarks(media.kind ?? 'image', media.width, media.height, media.lengthUs),
     screen: { size, region: media.region, picture: { file: media.file, kind: media.kind ?? 'image' }, dots: still && cells ? stimulusFixations(cells, id, THUMB_DOTS).points : null },
-    note: media.region ? undefined : 'Not placed on the screen',
+    note: undefined,
     label: undefined,
     people,
     seen,

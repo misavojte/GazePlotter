@@ -17,9 +17,11 @@
    * place and size. On a still picture `dots`, its fixations in gaze units,
    * are dark where they fall on the picture and orange where they fall off
    * it (Outside the stimulus). The screen is drawn only where its size is
-   * known (from the tracker or typed on the Screen page); elsewhere the
-   * picture and its fixations stand alone. Everything drawn is fitted
-   * together into the box, centred.
+   * known; elsewhere the picture and its fixations stand alone. A picture
+   * whose placement nobody has said (`open`) is drawn dashed at its assumed
+   * place, with every fixation dark: on or off it is not known yet.
+   * Everything drawn is fitted together into the box, centred; with `clip`
+   * the screen fills the box and what is beyond it is cut off.
    */
   interface Props {
     width: number
@@ -31,9 +33,11 @@
     /** The stored picture or video; null when none is. */
     picture: { blob: Blob | null; kind: 'image' | 'video' } | null
     dots: Float64Array | null
+    open?: boolean
+    clip?: boolean
   }
 
-  let { width, height, screen, region, picture, dots }: Props = $props()
+  let { width, height, screen, region, picture, dots, open = false, clip = false }: Props = $props()
   let canvas = $state<HTMLCanvasElement | null>(null)
   const still = $derived(picture?.blob ? stillOf(picture.blob, picture.kind) : null)
 
@@ -46,7 +50,7 @@
     let y0 = frame ? 0 : Infinity
     let x1 = frame ? frame.width : -Infinity
     let y1 = frame ? frame.height : -Infinity
-    if (region) {
+    if (region && !(clip && frame)) {
       x0 = Math.min(x0, region.x)
       y0 = Math.min(y0, region.y)
       x1 = Math.max(x1, region.x + region.width)
@@ -104,6 +108,12 @@
         ctx.fillRect(rx, ry, region.width * k, region.height * k)
       }
     }
+    if (region && open) {
+      ctx.setLineDash([4, 3])
+      ctx.strokeStyle = `rgb(${ON_RGB.join(', ')})`
+      ctx.strokeRect(ox + region.x * k + 0.5, oy + region.y * k + 0.5, region.width * k - 1, region.height * k - 1)
+      ctx.setLineDash([])
+    }
     if (!dots || dots.length === 0) return
     const x1 = region ? region.x + region.width : -Infinity
     const y1 = region ? region.y + region.height : -Infinity
@@ -112,7 +122,7 @@
     for (let i = 0; i < dots.length; i += 2) {
       const gx = dots[i]
       const gy = dots[i + 1]
-      const inside = region !== null && gx >= region.x && gx <= x1 && gy >= region.y && gy <= y1
+      const inside = open || region === null || (gx >= region.x && gx <= x1 && gy >= region.y && gy <= y1)
       const path = inside ? on : off
       const x = ox + gx * k
       const y = oy + gy * k

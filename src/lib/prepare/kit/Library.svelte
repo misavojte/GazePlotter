@@ -38,10 +38,8 @@
     menu?: MenuItem[]
     /** An item's own links after Join into another (Open AOIs, Delete): its row's right-click. */
     links?: (item: I) => readonly PageLink[]
-    /** An item's page, where the list was; it also draws a page within it (`subpage`). */
+    /** An item's page, where the list was; it also draws a page within it (`ui.subpage`). */
     page?: Snippet<[I]>
-    /** A page within the item's page (an AOI's outline), by key: it comes in one level deeper. */
-    subpage?: string | null
     /** The library's own screen (`ui.screen`), where the list was. */
     screenView?: Snippet<[S]>
     /** Under the rows, fixed above the list's end. */
@@ -71,7 +69,7 @@
     onkey?: (event: KeyboardEvent) => void
   }
 
-  let { ui, label, row, rowSize = 'regular', menu = [], links, page, subpage = null, screenView, foot, onhover, data, pane, overview, scope = null, lit = null, paneLabel, dataName, ownTask, taskView, joinView, onkey }: Props = $props()
+  let { ui, label, row, rowSize = 'regular', menu = [], links, page, screenView, foot, onhover, data, pane, overview, scope = null, lit = null, paneLabel, dataName, ownTask, taskView, joinView, onkey }: Props = $props()
   const overviewShown = $derived(overview !== undefined && !ui.pageOpen && ui.task === null && ui.peek === null)
   const words = $derived(ui.data.words)
   const shown = $derived(ui.shown)
@@ -83,21 +81,7 @@
   })
 
   /** What the left shows, for Swap: deeper screens come in from the right, shallower ones from the left. */
-  const view = $derived.by((): { key: string; depth: number } => {
-    const screen = ui.screen
-    const under =
-      screen !== null
-        ? { key: `screen:${JSON.stringify(screen)}`, depth: 1 }
-        : ui.pageOpen && shown && page
-          ? subpage !== null
-            ? { key: `item:${shown.id}:${subpage}`, depth: 2 }
-            : { key: `item:${shown.id}`, depth: 1 }
-          : { key: 'list', depth: 0 }
-    if (ui.task) return { key: `task:${ui.task.kind}`, depth: under.depth + 1 }
-    if (ui.selections.task) return { key: 'selection-task', depth: 2 }
-    if (openSelection) return { key: `selection:${openSelection.id}`, depth: 1 }
-    return under
-  })
+  const view = $derived(ui.place)
 
   /** What the right shows, and on which stimulus, for Swap: it drills with the left, and between siblings swaps at once. */
   const paneKey = $derived.by((): string => {

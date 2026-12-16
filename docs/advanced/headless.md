@@ -67,7 +67,10 @@ or replaces the one of that key, `remove <noun> <key>` removes it, and
 | `metric <id> = <base> [of <scope>] ...` | Adds a metric instance to the library, or replaces the one of that id. See [Metrics](#metrics) |
 | `noaoi = <name> [color]` | Name and colour of the No AOI treatment |
 | `classification = <file, ivt or i2mc> [<name>=<value>...]` | Who classifies the eye movements: the files' software, or GazePlotter's I-VT or I2MC on the gaze samples. See [Classification](#classification) |
-| `remove selection <axis> <name>`, `remove metric <id>`, `remove design stimuli` | Removes what such a line made. Recordings stay; leave them out of a table with `run --participants`, `--stimuli`, `--aois` |
+| `screen [of <stimuli...>] [for <participants...>] = <size and distance>` | What gaze was measured on: the screen, or the real width of a picture gaze was mapped onto. See [Screens and placement](#screens-and-placement) |
+| `placement of <stimuli...> = <how it was shown>` | Where the picture lay on the screen |
+| `coordinates [of <stimuli...>] [for <participants...>] = <origin and unit>` | Where gaze coordinates count from, when the file does not say |
+| `remove selection <axis> <name>`, `remove metric <id>`, `remove design stimuli`, `remove screen`, `remove placement`, `remove coordinates` | Removes what such a line made. Recordings stay; leave them out of a table with `run --participants`, `--stimuli`, `--aois` |
 
 Pass operations with `set --do`: one line per `--do` (repeatable), a file of
 lines (`--do analysis.txt`, with `#` comments, UTF-8 or UTF-16), or `--do -`
@@ -363,6 +366,65 @@ It adds `compared` to the block:
   summed, mean duration over every fixation, time over all recorded time,
   kappa from the summed sample tables.
 
+### Screens and placement
+
+`inspect` prints `surfaces`: what gaze was measured on, with the same checks
+the app shows in **Prepare**, **Stimuli**. One entry per screen, or for the
+real pictures gaze was mapped onto:
+
+```
+"surfaces": [
+  {
+    "stimuli": ["Map A", "Map B"],
+    "checks": [
+      {"check": "Screen", "state": "needed", "value": "Not known"},
+      {"check": "Real size", "state": "optional", "value": "Not known"},
+      {"check": "Eye distance", "state": "optional", "value": "Not known"},
+      {"check": "Placement", "state": "needed", "value": "Not said", "stimuli": ["Map A"]}
+    ],
+    "operations": ["screen of 'Map A' 'Map B' = … x … px, … x … cm, … cm", "placement of 'Map A' = …"]
+  }
+]
+```
+
+- `state`: `known`; `needed`, AOI hits or positions may be wrong without it;
+  `optional`, it adds visual angle; `unknown`, it cannot be known.
+- `from`: where a known value comes from (the tracker, the file, typed or
+  assumed). `pxPerDegree` is there once the surface has visual angle.
+- `operations`: the lines that answer the open checks, with … where a value
+  goes. Each reaches exactly the people and stimuli it is about, and holds
+  what was typed for them already. Take the values from the paper, the lab's notes or the person, never
+  from how the gaze looks: a placement fitted to the gaze decides its own
+  AOI hits.
+
+```
+screen = 1920 x 1080 px, 53.1 x 29.9 cm, 64 cm
+screen of 'Tablet *' = 1280 x 800 px, 21.7 x 13.6 cm, 45 cm
+screen for P21 P22 = 1280 x 1024 px, 37.6 x 30.1 cm, 60 cm
+screen of 'Wall map' = 118 cm wide, 180 cm
+screen of Scene.mp4 = unknown
+placement of * = fitted
+placement of 'Web map' = unknown
+coordinates for P31 = norm
+```
+
+- `screen` without `of` is the screen of the recordings: what the tracker
+  recorded stays, the line fills in the rest. With `of` it is another screen
+  those stimuli were shown on, and replaces what the tracker recorded there.
+  Pixels, size and distance come in any order, and each can be left out.
+- A picture gaze was mapped onto takes its real width, `... cm wide`, and
+  the distance. Its pixels and proportions are known.
+- `screen of ... = unknown`: no screen of a known size, as for gaze over the
+  video of worn glasses; no visual angle there, and no hits of AOIs drawn on
+  a picture placed by the screen's size (`fitted`, `centred`, `stretched`).
+- `placement`: `fitted`, `centred`, `top-left`, `stretched`,
+  `at <x> <y> <width> <height>` in screen pixels, or `unknown` for a picture
+  that moved or that nobody can place; hits of AOIs drawn on it are then
+  missing, not zero.
+- `coordinates` is a fact of a recording: `for` names people, and `of`
+  stimuli tells one person's recordings apart. A choice the values rule out
+  is refused, with whom it does fit. `help operations` lists the words.
+
 ### Capabilities
 
 What the data must have before a plot, metric or export can use it, per
@@ -376,7 +438,7 @@ formats that bring them. `inspect` prints the study's document:
 "capabilities": {
   "of": {"participants": 24, "stimuli": 4, "recordings": 24, "trials": 96, "notRecorded": 0, "withoutFixation": 2},
   "keys": [
-    {"key": "visualAngle", "scope": "recording", "meaning": "...", "remedy": "Import the recordings again from ...", "trials": 88, "recordings": 22, "lacking": ["P15", "P16"]}
+    {"key": "visualAngle", "scope": "trial", "meaning": "...", "remedy": "Import the recordings again from ...", "trials": 88, "recordings": 22, "lacking": ["P15", "P16"]}
   ]
 }
 ```
@@ -450,7 +512,7 @@ npx gazeplotter@2.0.0 run study.gazeplotter --metrics scalar --out metrics.csv
 | --- | --- |
 | `set <study> [files...]` | Makes the study from recordings and their CSV event files, or changes it in place. The only command that reads recordings or writes. `--do` applies operations. A study made in the app keeps its plots and media. Every call is logged in the study. Prints a short overview when it makes the study |
 | `plan <study>` | What `set --do` would do, as JSON, writing nothing: per line what it does or why not, and for an AOI change the fixations each AOI gains and loses |
-| `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, and the source record |
+| `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, the [`surfaces`](#screens-and-placement) gaze was measured on with their checks, and the source record |
 | `run <study>` | The metrics table as CSV, to stdout or `--out` |
 | `plot <study>` | One plot as a figure, from a [plot line](#plots): drawn by the same engine as the app, on a white page with a margin. An SVG, whose marks stay shapes and whose text is outlines, or a PNG |
 | `help` | Commands and options, in short |
@@ -773,6 +835,6 @@ metrics = pd.read_csv("metrics.csv")
 
 ## Not headless
 
-Figures need a browser canvas, so they stay in the app. Reference media is
-not loaded headlessly; metrics do not use it. Legacy XML and JSON event
+Pictures and videos are attached to stimuli in the app; those a study already
+holds stay in it, and count for AOIs drawn on them. Legacy XML and JSON event
 files are mapped in the app's dialog; CSV event files work headlessly.

@@ -4,11 +4,11 @@ import { packColumns, viewColumn } from '../evidence/layouts'
 import type { FrameRuns } from './frameRuns'
 import type { Rect } from './mediaAlignment'
 import { IDENTITY_TRANSFORM, mediaKindOf, regionTransform, type MediaKind, type MediumTransform } from './stimulusMedia'
-import { FITS, placedRegion, type Fit, type ScreenPx } from './placement'
-import { COORDINATES, type Coordinates, type ScreenRecord } from './screens'
+import { FITS, needsScreen, placedRegion, type Fit, type ScreenPx } from './placement'
+import { COORDINATES, EVERY, type Coordinates, type CoordinatesRecord, type ScreenRecord } from './screens'
 
 /**
- * What the study showed, as four small tables:
+ * What the study showed, as five small tables:
  *
  * - A media file is the bytes and their name. Its kind (picture or video)
  *   is its mime type's. A video's file carries its frame times as read
@@ -27,14 +27,15 @@ import { COORDINATES, type Coordinates, type ScreenRecord } from './screens'
  *   like a medium: a rule ({@link Fit}), the rectangle read off each
  *   recording's screen size, or a custom rectangle. A missing row means the
  *   medium's own pixels at the screen's top left.
- * - A screen row is what the user typed about the screen a recording's gaze
- *   was measured on (`screens.ts`): its size, the viewing distance, where
- *   the gaze coordinates start. Keyed by recording, or SHARED for every
- *   recording; what the tracker recorded always wins over it.
+ * - A screen row is a screen as typed, or a mapped picture's real width:
+ *   its size and the viewing distance (`screens.ts`). Keyed like a medium,
+ *   with EVERY for the stimulus where it holds on all of them.
+ * - A coordinates row says how a recording's gaze coordinates count, or
+ *   every recording's (SHARED), where the file does not.
  *
  * Every row has a Uint32 id, allocated per session and never reused: a
  * removed row keeps its id as a gap (a file or a screen is marked gone, a
- * medium or a mapping takes stimulus {@link NONE}), so an undo restores it
+ * medium or a mapping takes stimulus {@link NONE}, a coordinates row code 0), so an undo restores it
  * exactly.
  * File positions, never ids, are written. The table is an immutable value:
  * `apply` returns a new table.
@@ -105,6 +106,7 @@ export interface MediaPatch {
   media?: readonly { id: number; row: MediumRecord | null }[]
   mappings?: readonly { id: number; row: MappingRecord | null }[]
   screens?: readonly { id: number; row: ScreenRecord | null }[]
+  coordinates?: readonly { id: number; row: CoordinatesRecord | null }[]
 }
 
 /** A medium as plots and the stage draw it: plain values read off the tables. */
@@ -124,6 +126,8 @@ export interface ShownMedium {
   height: number
   /** The gaze rectangle it covers on its screen; null when its size is unknown and no custom rectangle places it. */
   region: Rect | null
+  /** Whether nobody knows where it lay: said so, or by a rule that rests on a screen said not to be known. Hits of outlines on it are missing. */
+  unplaced: boolean
   startUs: number
   timed: boolean
   frameUs: number
@@ -139,7 +143,7 @@ const EMPTY_F64 = new Float64Array(0)
 const EMPTY_U8 = new Uint8Array(0)
 const RECORDING_SPAN = 0x100000000
 
-/** Row ids by (stimulus row, recording or SHARED): one lookup for media, mappings and screens (stimulus 0). */
+/** Row ids by (stimulus row, recording or SHARED): one lookup for media and mappings. */
 class RowKeys {
   readonly #map = new Map<number, number>()
   constructor(stimulus: Uint32Array, recording: Uint32Array) {
@@ -177,10 +181,12 @@ export interface MediaColumns {
   mapRecording: Uint32Array
   mapRect: Float64Array
   mapFit: Uint8Array
+  scrStimulus: Uint32Array
   scrRecording: Uint32Array
   scrLive: Uint8Array
   scrValues: Float64Array
-  scrCoordinates: Uint8Array
+  crdRecording: Uint32Array
+  crdCode: Uint8Array
 }
 
 /** Screen values per row: width and height in px, in mm, distance in mm. */
@@ -210,14 +216,17 @@ export class MediaTable implements MediaColumns {
   readonly mapRect: Float64Array
   /** The rule per mapping, its index in {@link FITS}. */
   readonly mapFit: Uint8Array
-  /** Screen columns by id: the recording or SHARED; 1 for a live row; {@link SCREEN_VALUES} values; the coordinates' code + 1, 0 where not typed. */
+  /** Screen columns by id: the stimulus row or EVERY; the recording or SHARED; 1 for a live row; {@link SCREEN_VALUES} values. */
+  readonly scrStimulus: Uint32Array
   readonly scrRecording: Uint32Array
   readonly scrLive: Uint8Array
   readonly scrValues: Float64Array
-  readonly scrCoordinates: Uint8Array
+  /** Coordinates columns by id: the recording or SHARED; the code in {@link COORDINATES} + 1, 0 for a removed row. */
+  readonly crdRecording: Uint32Array
+  readonly crdCode: Uint8Array
   #media: RowKeys | null = null
   #mappings: RowKeys | null = null
-  #screens: Map<number, number> | null = null
+  #screens: Map<string, number> | null = null
 
   constructor(fields: MediaColumns) {
     this.fileName = fields.fileName
@@ -237,10 +246,12 @@ export class MediaTable implements MediaColumns {
     this.mapRecording = fields.mapRecording
     this.mapRect = fields.mapRect
     this.mapFit = fields.mapFit
+    this.scrStimulus = fields.scrStimulus
     this.scrRecording = fields.scrRecording
     this.scrLive = fields.scrLive
     this.scrValues = fields.scrValues
-    this.scrCoordinates = fields.scrCoordinates
+    this.crdRecording = fields.crdRecording
+    this.crdCode = fields.crdCode
   }
 
   static empty(): MediaTable {
@@ -262,10 +273,12 @@ export class MediaTable implements MediaColumns {
       mapRecording: EMPTY_U32,
       mapRect: EMPTY_F64,
       mapFit: EMPTY_U8,
+      scrStimulus: EMPTY_U32,
       scrRecording: EMPTY_U32,
       scrLive: EMPTY_U8,
       scrValues: EMPTY_F64,
-      scrCoordinates: EMPTY_U8,
+      crdRecording: EMPTY_U32,
+      crdCode: EMPTY_U8,
     })
   }
 
@@ -282,6 +295,9 @@ export class MediaTable implements MediaColumns {
   get screenIds(): number {
     return this.scrRecording.length
   }
+  get coordinatesIds(): number {
+    return this.crdRecording.length
+  }
 
   isFile(id: number): boolean {
     return id < this.fileLive.length && this.fileLive[id] === 1
@@ -295,10 +311,13 @@ export class MediaTable implements MediaColumns {
   isScreen(id: number): boolean {
     return id < this.scrLive.length && this.scrLive[id] === 1
   }
+  isCoordinates(id: number): boolean {
+    return id < this.crdCode.length && this.crdCode[id] !== 0
+  }
 
   /** Whether the tables hold no live row. */
   get isEmpty(): boolean {
-    return this.fileLive.every(v => v === 0) && this.stimulus.every(v => v === NONE) && this.mapStimulus.every(v => v === NONE) && this.scrLive.every(v => v === 0)
+    return this.fileLive.every(v => v === 0) && this.stimulus.every(v => v === NONE) && this.mapStimulus.every(v => v === NONE) && this.scrLive.every(v => v === 0) && this.crdCode.every(v => v === 0)
   }
 
   /** The medium of (stimulus row, recording or SHARED), or NONE. */
@@ -313,13 +332,25 @@ export class MediaTable implements MediaColumns {
     return this.#mappings.at(stimulus, recording)
   }
 
-  /** The screen row of a recording or SHARED, or NONE. */
-  screenAt(recording: number): number {
+  /** The screen row of (stimulus row or EVERY, recording or SHARED), or NONE. */
+  screenAt(stimulus: number, recording: number): number {
     if (!this.#screens) {
       this.#screens = new Map()
-      for (let id = 0; id < this.scrLive.length; id++) if (this.scrLive[id] === 1) this.#screens.set(this.scrRecording[id], id)
+      for (let id = 0; id < this.scrLive.length; id++) if (this.scrLive[id] === 1) this.#screens.set(`${this.scrStimulus[id]} ${this.scrRecording[id]}`, id)
     }
-    return this.#screens.get(recording) ?? NONE
+    return this.#screens.get(`${stimulus} ${recording}`) ?? NONE
+  }
+
+  /** The live coordinates row of exactly this recording, or of SHARED; NONE without one. */
+  coordinatesAt(recording: number): number {
+    for (let id = 0; id < this.crdCode.length; id++) if (this.crdCode[id] !== 0 && this.crdRecording[id] === recording) return id
+    return NONE
+  }
+
+  /** How a recording's coordinates count as typed: its own row, else the one for every recording; null where not typed. */
+  coordinatesOf(recording: number): Coordinates | null {
+    const own = this.coordinatesAt(recording)
+    return this.coordinatesRecord(own !== NONE ? own : this.coordinatesAt(SHARED))?.coordinates ?? null
   }
 
   /** The live media of a stimulus row, shared and own, by id. */
@@ -373,14 +404,19 @@ export class MediaTable implements MediaColumns {
     const v = this.scrValues
     const at = id * SCREEN_VALUES
     return {
+      stimulus: this.scrStimulus[id],
       recording: this.scrRecording[id],
       widthPx: v[at],
       heightPx: v[at + 1],
       widthMm: v[at + 2],
       heightMm: v[at + 3],
       distanceMm: v[at + 4],
-      coordinates: COORDINATES[this.scrCoordinates[id] - 1] ?? null,
     }
+  }
+
+  coordinatesRecord(id: number): CoordinatesRecord | null {
+    const coordinates = this.isCoordinates(id) ? COORDINATES[this.crdCode[id] - 1] : undefined
+    return coordinates ? { recording: this.crdRecording[id], coordinates } : null
   }
 
   /** The live file a medium shows, or NONE. */
@@ -398,14 +434,16 @@ export class MediaTable implements MediaColumns {
   /**
    * The medium and the mapping that places it, as plain values, on a screen
    * of `screen` px (null where unknown: the rules that need it put the
-   * medium at its own pixels, top left); null for no medium.
+   * medium at its own pixels, top left, or nowhere where the screen was
+   * said not to be known, `unknown`); null for no medium.
    */
-  shown(medium: number, mapping: number, screen: ScreenPx | null): ShownMedium | null {
+  shown(medium: number, mapping: number, screen: ScreenPx | null, unknown = false): ShownMedium | null {
     const rec = this.mediumRecord(medium)
     if (!rec) return null
     const file = this.fileOf(medium)
     const placed = this.mappingRecord(mapping)
     const fit = placed ? placed.fit : null
+    const unplaced = fit === 'unknown' || (unknown && screen === null && fit !== null && needsScreen(fit))
     const rect = placed && fit === 'custom' ? { x: placed.x, y: placed.y, width: placed.width, height: placed.height } : null
     return {
       medium,
@@ -416,7 +454,8 @@ export class MediaTable implements MediaColumns {
       name: file === NONE ? '' : this.fileName[file],
       width: rec.width,
       height: rec.height,
-      region: placedRegion(fit ?? 'corner', rect, rec.width, rec.height, screen),
+      region: unplaced ? null : placedRegion(fit ?? 'corner', rect, rec.width, rec.height, screen),
+      unplaced,
       startUs: rec.startUs,
       timed: rec.frameSource !== null,
       frameUs: rec.frameUs,
@@ -429,7 +468,7 @@ export class MediaTable implements MediaColumns {
   /** The tables with `patch` made. */
   apply(patch: MediaPatch): MediaTable {
     let { fileName, fileMime, fileLength, fileLive, fileFrames, stimulus, recording, file, startUs, width, height, frameUs, frameSource, mapStimulus, mapRecording, mapRect, mapFit } = this
-    let { scrRecording, scrLive, scrValues, scrCoordinates } = this
+    let { scrStimulus, scrRecording, scrLive, scrValues, crdRecording, crdCode } = this
     if (patch.files && patch.files.length > 0) {
       const size = Math.max(fileName.length, ...patch.files.map(c => c.id + 1))
       const names = [...fileName]
@@ -492,16 +531,25 @@ export class MediaTable implements MediaColumns {
     }
     if (patch.screens && patch.screens.length > 0) {
       const size = Math.max(scrRecording.length, ...patch.screens.map(c => c.id + 1))
+      scrStimulus = grown(scrStimulus, size, EVERY)
       scrRecording = grown(scrRecording, size, SHARED)
       scrLive = grown(scrLive, size, 0)
       scrValues = grown(scrValues, size * SCREEN_VALUES, Number.NaN)
-      scrCoordinates = grown(scrCoordinates, size, 0)
       for (const { id, row } of patch.screens) {
         scrLive[id] = row ? 1 : 0
         if (!row) continue
+        scrStimulus[id] = row.stimulus
         scrRecording[id] = row.recording
         scrValues.set([row.widthPx, row.heightPx, row.widthMm, row.heightMm, row.distanceMm], id * SCREEN_VALUES)
-        scrCoordinates[id] = row.coordinates === null ? 0 : COORDINATES.indexOf(row.coordinates) + 1
+      }
+    }
+    if (patch.coordinates && patch.coordinates.length > 0) {
+      const size = Math.max(crdRecording.length, ...patch.coordinates.map(c => c.id + 1))
+      crdRecording = grown(crdRecording, size, SHARED)
+      crdCode = grown(crdCode, size, 0)
+      for (const { id, row } of patch.coordinates) {
+        crdCode[id] = row ? COORDINATES.indexOf(row.coordinates) + 1 : 0
+        if (row) crdRecording[id] = row.recording
       }
     }
     return new MediaTable({
@@ -522,10 +570,12 @@ export class MediaTable implements MediaColumns {
       mapRecording,
       mapRect,
       mapFit,
+      scrStimulus,
       scrRecording,
       scrLive,
       scrValues,
-      scrCoordinates,
+      crdRecording,
+      crdCode,
     })
   }
 }
@@ -564,6 +614,7 @@ export function inverseMediaPatch(table: MediaTable, patch: MediaPatch, blobOf: 
     ...(patch.media ? { media: patch.media.map(({ id }) => ({ id, row: table.mediumRecord(id) })) } : {}),
     ...(patch.mappings ? { mappings: patch.mappings.map(({ id }) => ({ id, row: table.mappingRecord(id) })) } : {}),
     ...(patch.screens ? { screens: patch.screens.map(({ id }) => ({ id, row: table.screenRecord(id) })) } : {}),
+    ...(patch.coordinates ? { coordinates: patch.coordinates.map(({ id }) => ({ id, row: table.coordinatesRecord(id) })) } : {}),
   }
 }
 
@@ -575,7 +626,8 @@ export function inverseMediaPatch(table: MediaTable, patch: MediaPatch, blobOf: 
  * - `media`: `[stimulus row, recording | -1, file position | -1, startUs, width | null, height | null, frameUs | null, frameSource | null]`
  * - `mappings`: `[stimulus row, recording | -1, x | null, y | null, width | null, height | null, rule]`, the rectangle the custom rule's;
  *   a row without a rule, written by a build before rules, is a custom rectangle
- * - `screens`: `[recording | -1, width px, height px, width mm, height mm, distance mm, coordinates]`, a value null where not typed
+ * - `screens`: `[stimulus row | -1, recording | -1, width px, height px, width mm, height mm, distance mm]`, a value null where not typed
+ * - `coordinates`: `[recording | -1, how they count]`, a name of {@link COORDINATES}
  * - `mediaFrames`: the descriptor of the entry holding every file's frame
  *   runs ({@link MEDIA_FRAMES_PATH}); on open, the columns read from it.
  *
@@ -587,7 +639,8 @@ export interface MediaForm {
   mediaFiles?: [string, string, number | null][]
   media?: [number, number, number, number, number | null, number | null, number | null, FrameSource | null][]
   mappings?: [number, number, number | null, number | null, number | null, number | null, Fit][]
-  screens?: [number, number | null, number | null, number | null, number | null, number | null, Coordinates | null][]
+  screens?: [number, number, number | null, number | null, number | null, number | null, number | null][]
+  coordinates?: [number, Coordinates][]
   mediaFrames?: EntryDescriptor
 }
 
@@ -689,12 +742,18 @@ export function writeMedia(table: MediaTable): { form: MediaForm; fileAt: Int32A
   const screens: NonNullable<MediaForm['screens']> = []
   for (let id = 0; id < table.screenIds; id++) {
     const r = table.screenRecord(id)
-    if (r) screens.push([r.recording === SHARED ? -1 : r.recording, orNull(r.widthPx), orNull(r.heightPx), orNull(r.widthMm), orNull(r.heightMm), orNull(r.distanceMm), r.coordinates])
+    if (r) screens.push([r.stimulus === EVERY ? -1 : r.stimulus, r.recording === SHARED ? -1 : r.recording, orNull(r.widthPx), orNull(r.heightPx), orNull(r.widthMm), orNull(r.heightMm), orNull(r.distanceMm)])
+  }
+  const coordinates: NonNullable<MediaForm['coordinates']> = []
+  for (let id = 0; id < table.coordinatesIds; id++) {
+    const r = table.coordinatesRecord(id)
+    if (r) coordinates.push([r.recording === SHARED ? -1 : r.recording, r.coordinates])
   }
   if (files.length > 0) form.mediaFiles = files
   if (media.length > 0) form.media = media
   if (mappings.length > 0) form.mappings = mappings
   if (screens.length > 0) form.screens = screens
+  if (coordinates.length > 0) form.coordinates = coordinates
   return { form, fileAt, mediumAt, frames }
 }
 
@@ -732,13 +791,14 @@ function framesByFile(form: unknown, files: number): (FrameRuns | null)[] {
 /**
  * The tables from their file form: ids are positions. `stimuli` and
  * `recordings` bound the rows a medium or a mapping may name. Throws on a
- * malformed form, and on two rows of one (stimulus row, recording).
+ * malformed form, and on two rows of one key in a table.
  */
-export function readMedia(form: { mediaFiles?: unknown; media?: unknown; mappings?: unknown; screens?: unknown; mediaFrames?: unknown }, stimuli: number, recordings: number): MediaTable {
+export function readMedia(form: { mediaFiles?: unknown; media?: unknown; mappings?: unknown; screens?: unknown; coordinates?: unknown; mediaFrames?: unknown }, stimuli: number, recordings: number): MediaTable {
   const files = listOf(form.mediaFiles, 'mediaFiles')
   const media = listOf(form.media, 'media')
   const mappings = listOf(form.mappings, 'mappings')
   const screens = listOf(form.screens, 'screens')
+  const coordinates = listOf(form.coordinates, 'coordinates')
   const frames = framesByFile(form.mediaFrames, files.length)
   const key = (s: unknown, r: unknown, what: string): [number, number] => {
     if (!isIndex(s, stimuli) || s < 0) throw new Error(`${what} names no stimulus`)
@@ -783,43 +843,38 @@ export function readMedia(form: { mediaFiles?: unknown; media?: unknown; mapping
     }),
     screens: screens.map((v, id) => {
       const row = rowOf(v, 7, 'screens')
-      if (!isIndex(row[0], recordings)) throw new Error('a screen names no recording')
-      const coordinates = row[6] === null ? null : COORDINATES.find(c => c === row[6])
-      if (coordinates === undefined) throw new Error('a screen has unknown coordinates')
+      if (!isIndex(row[0], stimuli)) throw new Error('a screen names no stimulus')
+      if (!isIndex(row[1], recordings)) throw new Error('a screen names no recording')
       return {
         id,
         row: {
-          recording: row[0] === -1 ? SHARED : row[0],
-          widthPx: fromNull(row[1]),
-          heightPx: fromNull(row[2]),
-          widthMm: fromNull(row[3]),
-          heightMm: fromNull(row[4]),
-          distanceMm: fromNull(row[5]),
-          coordinates,
+          stimulus: row[0] === -1 ? EVERY : row[0],
+          recording: row[1] === -1 ? SHARED : row[1],
+          widthPx: fromNull(row[2]),
+          heightPx: fromNull(row[3]),
+          widthMm: fromNull(row[4]),
+          heightMm: fromNull(row[5]),
+          distanceMm: fromNull(row[6]),
         },
       }
     }),
+    coordinates: coordinates.map((v, id) => {
+      const row = rowOf(v, 2, 'coordinates')
+      if (!isIndex(row[0], recordings)) throw new Error('gaze coordinates name no recording')
+      const how = COORDINATES.find(c => c === row[1])
+      if (!how) throw new Error('gaze coordinates count in an unknown way')
+      return { id, row: { recording: row[0] === -1 ? SHARED : row[0], coordinates: how } }
+    }),
   }
   const table = MediaTable.empty().apply(patch)
-  const seen = new Set<number>()
-  for (const { row } of patch.media ?? []) {
-    if (!row) continue
-    const k = row.stimulus * RECORDING_SPAN + row.recording
-    if (seen.has(k)) throw new Error('a stimulus has two media for one recording')
-    seen.add(k)
+  const once = (keys: readonly (string | null)[], what: string) => {
+    const live = keys.filter(k => k !== null)
+    if (new Set(live).size < live.length) throw new Error(what)
   }
-  seen.clear()
-  for (const { row } of patch.mappings ?? []) {
-    if (!row) continue
-    const k = row.stimulus * RECORDING_SPAN + row.recording
-    if (seen.has(k)) throw new Error('a stimulus has two mappings for one recording')
-    seen.add(k)
-  }
-  seen.clear()
-  for (const { row } of patch.screens ?? []) {
-    if (!row) continue
-    if (seen.has(row.recording)) throw new Error('a recording has two screens')
-    seen.add(row.recording)
-  }
+  const keyOf = ({ row }: { row: { stimulus: number; recording: number } | null }) => (row ? `${row.stimulus} ${row.recording}` : null)
+  once((patch.media ?? []).map(keyOf), 'a stimulus has two media for one recording')
+  once((patch.mappings ?? []).map(keyOf), 'a stimulus has two mappings for one recording')
+  once((patch.screens ?? []).map(keyOf), 'a stimulus has two screens for one recording')
+  once((patch.coordinates ?? []).map(({ row }) => (row ? String(row.recording) : null)), 'a recording has two kinds of gaze coordinates')
   return table
 }

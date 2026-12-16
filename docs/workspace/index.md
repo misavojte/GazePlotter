@@ -126,11 +126,11 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 
 ### Closing a library
 
-- The **back arrow** at the top left of the panel or `Esc` closes the library and returns to the workspace, which stays as you left it.
+- The **back arrow** at the top left of the panel or `Esc` closes the library and returns to where you opened it from: the workspace, or another library, such as Stimuli after **Open AOIs**. The line beside the arrow says where it goes, and what you return to is as you left it.
 - `Esc` goes back one level at a time, and closes the library only when there is nothing left to go back from:
   - during a drag, it cancels the drag and puts back what was dragged, and does nothing else;
   - in a task with nothing chosen yet, it leaves the task. Once a task holds something you typed, picked or drew, `Esc` moves to its **Cancel** instead, so a stray key loses nothing;
-  - then it closes an open page and returns to the list.
+  - then it closes an open page and returns to the list. A page that another library opened, such as a stimulus's page after **Attach picture or video** in AOIs, goes straight back to that library.
 - In a text or number field, `Enter` keeps what you typed and leaves the field; `Esc` puts back what was there and leaves the field. **Find** keeps the focus, since it changes nothing.
 - Closing a library ends a running task as **Done** would: what the task already changed stays, and anything unfinished, such as a polygon not yet closed, is dropped.
 - The browser's Back button, or the back gesture on a phone, closes the open library or dialog instead of leaving the app.

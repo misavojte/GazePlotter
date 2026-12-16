@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { EventStore } from '$lib/data/events/store'
 import { RowHits } from '$lib/data/hits/rowHits'
-import { query } from '$lib/metrics'
+import { query, queryGroup, queryPooledIndividuals } from '$lib/metrics'
+import { extractFixationSequence } from '$lib/metrics/core/fixations'
 import { changeOf, keyShape, setShapeAt, stillTrack, trackOf } from '$lib/data/aois/outlines'
 import type { Track } from '$lib/data/hits/types'
 import { joinIntents, planAoi, type AoiIntent } from '$lib/data/aois/plan'
@@ -15,6 +16,7 @@ import { processAndValidateData } from '$lib/data/ingest/workspace/validator'
 import type { DataType, OutlineShape, RawIngestPayload } from '$lib/data/types'
 import { planMediaChanges, type ReadMediaFile } from '$lib/data/media/mediaChange'
 import { stimulusMedium } from '$lib/data/engine'
+import { SHARED } from '$lib/data/media/table'
 import { NONE } from '$lib/data/parts/table'
 import { blankScreens, mediaTable } from './helpers/media'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
@@ -25,7 +27,7 @@ import { evidenceOf, nestedOf } from './helpers/evidenceFixtures'
 import { testInstance } from './helpers/testEngine'
 import { createMockGridStore } from './helpers/workspaceCommandFixtures'
 import { box as boxShape, key, plain } from './helpers/outlines'
-import { wholeRecording } from '../src/lib/data/engine/timeRange'
+import { sharedRanges, wholeRecording } from '../src/lib/data/engine/timeRange'
 
 // AOI hits from outlines, per AOI: an AOI counted by its outline counts from
 // it on every stimulus (none where it has no outline), one counted by the
@@ -280,6 +282,45 @@ describe('gaze to medium', () => {
     // Gaze x 90 is medium x -20: left of the picture, even under a box reaching there.
     put(0, 'Cup', [box(-100, 0, 400, 200)])
     expect(named(engine, 0)).toEqual([['Cup'], ['Cup'], []])
+  })
+
+  it('a picture whose place nobody knows leaves the hits of its outlines missing, never zero, and nothing outside', () => {
+    const evidence = evidenceOf([[[[0, 100, 0], [100, 200, 0]]]], [[[[150, 75], [105, 55]]]])
+    const { engine, put } = setup(
+      makeDataType([], {
+        stimuli: tableOfRows([['S0', 'S0']]),
+        participants: tableOfRows([['P0', 'P0']]),
+        ...aoisFromRows([[]], [], evidence, { catalog: [{ name: 'Cup', color: '#ff0000', countBy: 'outline' }] }),
+        events: EventStore.empty(),
+        media: placed,
+      })
+    )
+    put(0, 'Cup', [box(95, 45, 10, 10)])
+    const read = (baseId: string) => {
+      const r = query(testInstance(baseId, { kind: 'identity-aoi-vector' }), { engine, stimulusId: 0, participantId: 0, spans: wholeRecording() })
+      return r.shape === 'aoi-vector' ? r.values : null
+    }
+    const fixated = () => {
+      const r = query(testInstance('fixatedAoiCount', { kind: 'identity-scalar' }), { engine, stimulusId: 0, participantId: 0, spans: wholeRecording() })
+      return r.shape === 'scalar' ? r.value : null
+    }
+    expect(fixated()).toBe(1)
+    // Cup, No AOI, Outside, every fixation.
+    expect(read('fixationCount')).toEqual([1, 1, 0, 2])
+    engine.applyMedia({ mappings: [{ id: engine.metadata?.media.mappingAt(0, SHARED) ?? 0, row: { stimulus: 0, recording: SHARED, x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN, fit: 'unknown' } }] })
+    expect(read('fixationCount')).toEqual([Number.NaN, Number.NaN, Number.NaN, 2])
+    expect(read('absoluteTime')).toEqual([Number.NaN, Number.NaN, Number.NaN, 200])
+    expect(read('relativeTime')).toEqual([Number.NaN, Number.NaN, Number.NaN, 100])
+    // Visits and the number of AOIs fixated are made of the AOIs hit, all of them together too.
+    for (const id of ['visitCount', 'visitDuration']) expect(read(id)).toEqual([Number.NaN, Number.NaN, Number.NaN, Number.NaN])
+    expect(fixated()).toBeNaN()
+    expect(extractFixationSequence(engine, 0, 0, { noAoi: 'keep', spans: wholeRecording() }).seq).toEqual([])
+    // Nor do the single values a distribution draws, or a scanpath made of AOIs.
+    const dots = (id: string) => queryPooledIndividuals(testInstance(id, { kind: 'identity-aoi-vector' }), [{ engine, stimulusId: 0, participantId: 0, spans: wholeRecording() }], ['P0'], [0, 1, 2, 3]).values
+    expect(dots('fixationDuration')).toEqual([[], [], [], [100, 100]])
+    expect(dots('visitDuration')).toEqual([[], [], [], []])
+    const pair = queryGroup(testInstance('scanpathLevenshteinSimilarity', { kind: 'identity-participant-pair-matrix' }), { engine, stimulusId: 0, ranges: sharedRanges([0]), range: {} })
+    expect(pair.shape === 'participant-pair-matrix' && pair.matrix).toEqual([Number.NaN])
   })
 })
 

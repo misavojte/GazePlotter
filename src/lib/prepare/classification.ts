@@ -27,6 +27,7 @@ import {
 } from '$lib/data/eyeMovements/methods'
 import { sourceCounts, UNNAMED_SOFTWARE, type ClassificationSource, type ClassificationSources } from '$lib/data/eyeMovements/provenance'
 import type { Classifier, ClassifierMethod } from '$lib/data/eyeMovements/setting'
+import { sourceBits, type GazeSource } from '$lib/data/media/screens'
 import { bringerExports } from '$lib/data/ingest/formats/registry'
 import { count } from '$lib/data/library/format'
 import { farFromOthers, medianSorted } from '$lib/metrics/core/numeric'
@@ -35,16 +36,16 @@ import { farFromOthers, medianSorted } from '$lib/metrics/core/numeric'
 export interface ClassificationStudy {
   setting: Classifier | null
   sources: ClassificationSources
-  /** Per recording id: its gaze samples' nominal rate and eyes, or null without samples. */
-  samples: readonly ({ hz: number; eyes: SampleEyes } | null)[]
-  /** Per recording id: its capability bits (`DataEngine.recordingCapabilities`). */
-  bits: Uint8Array
+  /** Per recording id: its gaze samples' nominal rate, eyes and the capability bits a method finds in them (`sourceBits`); null without samples. */
+  samples: readonly StudySamples[]
 }
 
-export function classificationStudy(evidence: Evidence, sources: ClassificationSources, bits: Uint8Array): ClassificationStudy {
-  const samples: ({ hz: number; eyes: SampleEyes } | null)[] = evidence.recordings.map(() => null)
-  for (const record of evidence.samples) samples[record.recording] = { hz: record.nominalHz, eyes: record.eyes }
-  return { setting: sources.setting, sources, samples, bits }
+type StudySamples = { hz: number; eyes: SampleEyes; bits: number } | null
+
+export function classificationStudy(evidence: Evidence, sources: ClassificationSources, gaze: readonly GazeSource[]): ClassificationStudy {
+  const samples: StudySamples[] = evidence.recordings.map(() => null)
+  for (const source of gaze) samples[source.record.recording] = { hz: source.record.nominalHz, eyes: source.record.eyes, bits: sourceBits(source) }
+  return { setting: sources.setting, sources, samples }
 }
 
 const METHODS = Object.keys(CLASSIFIERS) as ClassifierMethod[]
@@ -93,7 +94,7 @@ export interface Choice {
 /** Whether a setting's method classifies one recording: it has what the method needs and no refusal. */
 function reads(study: ClassificationStudy, setting: Classifier, id: number): boolean {
   const samples = study.samples[id]
-  return samples !== null && lacking(study.bits[id] ?? 0, requiredMask(setting)) === null && refusalOf(setting, samples.hz, samples.eyes) === null
+  return samples !== null && lacking(samples.bits, requiredMask(setting)) === null && refusalOf(setting, samples.hz, samples.eyes) === null
 }
 
 const of = (n: number, total: number): string | null => (n < total ? `${count(n)} of ${count(total)}` : null)
@@ -166,7 +167,7 @@ export function methodLacks(study: ClassificationStudy, method: ClassifierMethod
   const mask = requiredMask(presetSetting(method, Object.keys(CLASSIFIERS[method].presets)[0]))
   let first: CapabilityKey | null = null
   for (let id = 0; id < study.sources.recordings.length; id++) {
-    const missing = lacking(study.samples[id] ? (study.bits[id] ?? 0) : 0, mask)
+    const missing = lacking(study.samples[id]?.bits ?? 0, mask)
     if (!missing) return null
     if (first === null || missing.key === 'visualAngle') first = missing.key
   }
@@ -181,7 +182,7 @@ export type LineAction =
   | { kind: 'again' }
   /** Open the import records, which name the missing columns. */
   | { kind: 'records' }
-  /** Open the Screen page: the screen's size and the viewing distance give visual angle. */
+  /** Open the screen's page in Stimuli: the screen's size and the viewing distance give visual angle. */
   | { kind: 'screen' }
   /** Compare with this radio row in the right side. */
   | { kind: 'compare'; value: string }
@@ -315,7 +316,7 @@ export interface CanDo {
   text: string
   /** The import records name the missing columns. */
   records: boolean
-  /** Typing the screen and the distance on the Screen page gives what is missing. */
+  /** Typing the screen and the distance on the screen's page gives what is missing. */
   screen: boolean
 }
 
@@ -388,7 +389,7 @@ function shortRefusal(refusal: Refusal): string {
 export function notClassifiedWords(study: ClassificationStudy, setting: Classifier | null, id: number): string {
   if (!setting) return 'No fixations in the file'
   const samples = study.samples[id]
-  const missing = samples ? lacking(study.bits[id] ?? 0, requiredMask(setting)) : null
+  const missing = samples ? lacking(samples.bits, requiredMask(setting)) : null
   if (!samples || missing?.key === 'gazeSamples') return 'No gaze samples'
   if (missing) return 'No visual angle'
   const own = study.setting !== null && sameRows(study.setting, setting) ? study.sources.recordings[id]?.refusal : null

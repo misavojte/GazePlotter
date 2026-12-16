@@ -5,6 +5,8 @@ import { instanceMatchesContract, queryGroup, type PlotMetricContract } from '..
 import { resolvedThreshold } from '../src/lib/plots/scanpath-similarity/core/transformer'
 import type { ScanpathSimilarityData } from '../src/lib/plots/scanpath-similarity/types'
 import type { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
+import { EVERY } from '../src/lib/data/media/screens'
+import { SHARED } from '../src/lib/data/media/table'
 import { mediaPatch } from './helpers/media'
 import { overlap, sparseOf } from '../src/lib/metrics/definitions/spatial/heatmapOverlap'
 import { exportMetrics } from '../src/lib/data/export/mappers/metrics'
@@ -200,15 +202,18 @@ describe('the codebook of a metric export', () => {
   it('gives the radius Auto stood for, once where it is the same and per stimulus where it differs', async () => {
     const { engine, text } = await codebook([people, people], 0, [0, 1])
     const radius = autoRadiusText(engine, 0) ?? 'none'
-    expect(radius).toMatch(/^[0-9.]+ \(5 % of the fixations' extent\)$/)
+    expect(radius).toMatch(/^[0-9.]+ \(5 % of the fixations' extent, as this stimulus has no visual angle for everyone\)$/)
     expect(text).toContain(`auto radius = ${radius}`)
     expect(text).not.toContain(' on S0')
 
-    const mapped = await codebook([people, near], 0, [0, 1])
-    Object.defineProperty(mapped.engine.cells, 'isMapped', { value: () => true })
-    const own = [0, 1].map(id => autoRadiusText(mapped.engine, id))
+    // Two screens, so a radius in degrees differs by stimulus.
+    const other = await codebook([people, near], 0, [0, 1])
+    const row = { stimulus: EVERY, recording: SHARED, widthPx: 1000, heightPx: 600, widthMm: 500, heightMm: 300, distanceMm: 600 }
+    other.engine.applyMedia({ screens: [{ id: 0, row }, { id: 1, row: { ...row, stimulus: 1, widthPx: 2000, heightPx: 1200 } }] })
+    const own = [0, 1].map(id => autoRadiusText(other.engine, id))
+    expect(own[0]).toContain("3° at the stimulus's median of")
     expect(own[0]).not.toBe(own[1])
-    const again = await exportMetrics(mapped.engine, { fileName: 'm', participantIds: [0, 1], stimulusIds: [0, 1], metricInstanceIds: ['overlap'], format: 'long', includeCodebook: true })
+    const again = await exportMetrics(other.engine, { fileName: 'm', participantIds: [0, 1], stimulusIds: [0, 1], metricInstanceIds: ['overlap'], format: 'long', includeCodebook: true })
     expect(again.codebookContent).toContain(`auto radius = ${own[0]} on S0; ${own[1]} on S1`)
   })
 

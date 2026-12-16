@@ -22,6 +22,7 @@ defineMetric({
   // A presence question, as `fixated`: any overlap with the window counts.
   windowMembership: 'all',
   accumulation: 'stateful',
+  restsOnAois: true,
   init: ({ slots }) => new Uint8Array(slots.totalSlots),
   onFixation: (acc, { slots }, { slots: info }) => {
     // AOI slots only: No AOI and Outside are not AOIs.

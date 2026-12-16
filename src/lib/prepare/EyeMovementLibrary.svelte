@@ -42,7 +42,7 @@
     ui: EyeMovementLibraryUi
     /** The stimulus shown, or null for all of them. */
     scope: number | null
-    /** Opens the Screen page over this library: the screen's size and the viewing distance give visual angle. */
+    /** Opens the screen's page over this library: the screen's size and the viewing distance give visual angle. */
     onscreen: () => void
   }
 
@@ -69,8 +69,8 @@
     const evidence = untrack(() => engine.evidence)
     void engine.capabilityVersion
     if (!meta || !evidence) return null
-    const bits = untrack(() => engine.recordingCapabilities)
-    return { evidence, study: classificationStudy(evidence, classificationSources(evidence, untrack(() => engine.gazeSources), meta.classification, bits), bits) }
+    const gaze = untrack(() => engine.gazeSources)
+    return { evidence, study: classificationStudy(evidence, classificationSources(evidence, gaze, meta.classification), gaze) }
   })
   const classificationOpen = $derived(ui.screen !== null && classification !== null)
 

@@ -4,6 +4,7 @@ import { originColumns } from '$lib/data/evidence/samples'
 import type { GazeFrame, SampleDisplay, SampleRecord } from '$lib/data/evidence/types'
 import { placementOpen, positionsText } from '$lib/data/library/placementOpen'
 import { needsScreen, type Fit } from '$lib/data/media/placement'
+import { EVERY } from '$lib/data/media/screens'
 import { SHARED, type MediaPatch } from '$lib/data/media/table'
 import { getFixationHeatmapData } from '$lib/plots/fixation-heatmap/core/transformer'
 import { heatmapLegendTitle } from '$lib/plots/fixation-heatmap/core/view'
@@ -49,21 +50,22 @@ const at = (kind: Given) => {
 interface Typed { px: boolean; mm: boolean; distance: boolean; coordinates: boolean }
 const BOTH = [false, true]
 const TYPED: readonly Typed[] = BOTH.flatMap(px => BOTH.flatMap(mm => BOTH.flatMap(distance => BOTH.map(coordinates => ({ px, mm, distance, coordinates })))))
-const FITS: readonly (Fit | null)[] = [null, 'corner', 'centre', 'fit', 'stretch', 'custom']
+const FITS: readonly (Fit | null)[] = [null, 'corner', 'centre', 'fit', 'stretch', 'custom', 'unknown']
 
 const screenRow = (t: Typed): MediaPatch => ({
   screens: [{
     id: 0,
-    row: !t.px && !t.mm && !t.distance && !t.coordinates ? null : {
+    row: !t.px && !t.mm && !t.distance ? null : {
+      stimulus: EVERY,
       recording: SHARED,
       widthPx: t.px ? 1920 : Number.NaN,
       heightPx: t.px ? 1080 : Number.NaN,
       widthMm: t.mm ? 531 : Number.NaN,
       heightMm: t.mm ? 299 : Number.NaN,
       distanceMm: t.distance ? 650 : Number.NaN,
-      coordinates: t.coordinates ? 'share-top-left' : null,
     },
   }],
+  coordinates: [{ id: 0, row: t.coordinates ? { recording: SHARED, coordinates: 'share-top-left' } : null }],
 })
 const fitRow = (fit: Fit | null): MediaPatch => {
   const [width, height, at] = fit === 'custom' ? [1000, 800, 0] : [Number.NaN, Number.NaN, Number.NaN]
@@ -156,10 +158,12 @@ describe('whatever a study lacks', () => {
           const px = gaze.every(f => f.px)
           const open =
             gaze.length === 0 ? null
+            : fit === 'unknown' ? null
             : gaze.some(f => !f.inPixels) || ((fit === null || needsScreen(fit)) && !px) ? 'screen'
             : fit === null && width !== 1920 ? 'rule' : null
           expect(o.open, at).toBe(open)
-          expect(o.text.includes('For 1 stimulus (S0)'), at).toBe(open !== null)
+          expect(o.text.includes('For 1 stimulus (S0), how the picture'), at).toBe(open !== null)
+          expect(o.text.includes('hits of AOIs drawn on it are missing'), at).toBe(fit === 'unknown' && gaze.length > 0)
           expect(o.text.includes('does not state how gaze coordinates count'), at).toBe(gaze.some(f => f.undescribed))
 
           // And the answers settle it: at most the screen, then the rule, neither asked twice.
@@ -181,15 +185,15 @@ describe('whatever a study lacks', () => {
     const engine = engineFor(['csv', 'csv'], 800, 600)
     engine.applyMedia(fitRow('corner'))
     expect(placementOpen(engine, 0)).toBeNull()
-    expect(positionsText(engine, [0])).toBe('The file does not state how gaze coordinates count for 2 recordings; they were read as pixels from the top left, y down (assumed).')
-    const pick = (px: boolean): MediaPatch => ({ screens: [{ id: 0, row: { recording: SHARED, widthPx: px ? 1920 : Number.NaN, heightPx: px ? 1080 : Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN, coordinates: 'px-bottom-left' } }] })
+    expect(positionsText(engine, [0])).toBe('The file does not state how gaze coordinates count for 2 recordings; they were read as pixels from the top left (assumed).')
+    const pick = (px: boolean): MediaPatch => ({ screens: [{ id: 0, row: { stimulus: EVERY, recording: SHARED, widthPx: px ? 1920 : Number.NaN, heightPx: px ? 1080 : Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN } }], coordinates: [{ id: 0, row: { recording: SHARED, coordinates: 'px-bottom-left' } }] })
     engine.applyMedia(pick(false))
     expect(placementOpen(engine, 0)).toBe('screen')
-    expect(positionsText(engine, [0])).toContain('pixels from the bottom left, y up (set by hand, but not converted')
+    expect(positionsText(engine, [0])).toContain('pixels from the bottom left (set by hand, but not converted')
     engine.applyMedia(pick(true))
     expect(placementOpen(engine, 0)).toBeNull()
     expect(engine.cells?.y?.[0]).toBe(980)
-    expect(positionsText(engine, [0])).toContain('pixels from the bottom left, y up (set by hand).')
+    expect(positionsText(engine, [0])).toContain('pixels from the bottom left (set by hand).')
   })
 
   it('ends the same whatever order the answers came in', () => {

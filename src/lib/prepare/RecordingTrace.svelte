@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { ClassifyBuffers, recordingRefusal, refusalText, runClassifier, traceClassifier } from '$lib/data/eyeMovements/methods'
-  import { gazeInput } from '$lib/data/eyeMovements/gaze'
+  import { concat, gazeInputs } from '$lib/data/eyeMovements/gaze'
   import type { Classifier } from '$lib/data/eyeMovements/setting'
   import type { ClassificationSource } from '$lib/data/eyeMovements/provenance'
   import { readRows, rowRanges } from '$lib/data/evidence/store'
@@ -80,15 +80,18 @@
   /** The trace, copied out of the reused buffers, and the compared method's fixations while comparing with one. */
   const loaded = $derived(
     gaze && !problem
-      ? gazeInput(gaze).then(input => {
-          const t = traceClassifier(setting, input, buffers)
-          const signal = Float64Array.from(t.signal)
+      ? gazeInputs(gaze).then(inputs => {
+          const traces = traceClassifier(setting, inputs, buffers)
+          const t = traces[0]
+          const signal = concat(traces.map(part => Float64Array.from(part.signal)))
+          // A stretch on another screen has its own line; one stretch's runs across.
+          const lines = traces.map((part, i) => ({ cutoff: part.cutoff, from: i === 0 ? -Infinity : part.timeUs[0], to: traces[i + 1]?.timeUs[0] ?? Infinity }))
           // A linear signal's axis reaches its highest value and the cutoff, to the next half.
-          let top = t.cutoff
+          let top = Math.max(...lines.map(l => l.cutoff))
           for (const v of signal) if (v > top) top = v
-          const trace = { ...t, timeUs: t.timeUs.slice(), signal, found: t.found.slice(), top: Math.max(0.5, Math.ceil(top * 2) / 2) }
+          const trace = { ...t, timeUs: concat(traces.map(part => part.timeUs)), signal, found: concat(traces.map(part => part.found)), lines, top: Math.max(0.5, Math.ceil(top * 2) / 2) }
           if (!compared) return { ...trace, comparedSpans: null }
-          const f = runClassifier(compared, input, buffers).fixations
+          const f = runClassifier(compared, inputs, buffers).fixations
           const spans: number[] = []
           for (let i = 0; i < f.count; i++) if (f.endUs[i] > span.from && f.startUs[i] < span.to) spans.push(f.startUs[i], f.endUs[i])
           return { ...trace, comparedSpans: spans }
@@ -174,7 +177,7 @@
   let width = $state(0)
   const ticks = $derived(timeTicks(extentMs))
 
-  function paintSignal(v: Trace & Axis, cutoff: number, w: number) {
+  function paintSignal(v: Trace & Axis & { lines: { cutoff: number; from: number; to: number }[] }, w: number) {
     return (canvas: HTMLCanvasElement) => {
       if (w <= 0) return
       const ctx = laneContext(canvas, w, HEIGHT)
@@ -207,11 +210,14 @@
       }
       ctx.strokeStyle = '#c2410c'
       ctx.lineWidth = 1.5
-      const y = yOf(cutoff, v)
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(w, y)
-      ctx.stroke()
+      const xOf = (us: number) => Math.min(w, Math.max(0, ((us - span.from) / (span.to - span.from)) * w))
+      for (const line of v.lines) {
+        const y = yOf(line.cutoff, v)
+        ctx.beginPath()
+        ctx.moveTo(xOf(line.from), y)
+        ctx.lineTo(xOf(line.to), y)
+        ctx.stroke()
+      }
     }
   }
 
@@ -279,7 +285,7 @@
           {#await loaded}
             <p class="wait">Reading the samples</p>
           {:then v}
-            <canvas style:width="{width}px" style:height="{HEIGHT}px" {@attach paintSignal(v, v.cutoff, width)} aria-label="{v.signalName} of {name}, {v.cutoffName}"></canvas>
+            <canvas style:width="{width}px" style:height="{HEIGHT}px" {@attach paintSignal(v, width)} aria-label="{v.signalName} of {name}, {v.cutoffName}"></canvas>
           {:catch error}
             <p class="problem">{error instanceof Error ? error.message : String(error)}</p>
           {/await}

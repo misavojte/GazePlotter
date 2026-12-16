@@ -183,10 +183,11 @@ export class HitIndex {
         const m = cells.medium[s * P + p]
         const g = cells.mapping[s * P + p]
         const screen = cells.screenOf(s, p)
-        const pair = `${m} ${g} ${screen ? `${screen.width}x${screen.height}` : ''}`
+        const unknown = cells.surface(s, p)?.unknown ?? false
+        const pair = `${m} ${g} ${screen ? `${screen.width}x${screen.height}` : unknown ? '?' : ''}`
         let read = keyed.get(pair)
         if (!read) {
-          const shown = this.media.shown(m, g, screen)
+          const shown = this.media.shown(m, g, screen, unknown)
           read = { shown, key: this.keyOf(shown) }
           keyed.set(pair, read)
         }
@@ -211,6 +212,18 @@ export class HitIndex {
     const p = this.cells.participantOf(participant)
     const P = this.cells.participantCount
     return p >= 0 && p < P && this.outsideCell[s * P + p] === 1
+  }
+
+  /**
+   * Whether nobody knows where the picture or video lay for a cell
+   * (`ShownMedium.unplaced`): no outline on it can be
+   * judged there, so what counts outlines has no value, never 0.
+   */
+  placeUnknown(row: number, participantRow: number): boolean {
+    const s = this.cells.stimulusOf(row)
+    const p = this.cells.participantOf(participantRow)
+    const was = this.recounts[s]?.was.get(p)
+    return (was ? was.shown : this.shown[s * this.cells.participantCount + p])?.unplaced ?? false
   }
 
   /**
@@ -247,7 +260,7 @@ export class HitIndex {
 
   /** {@link tellsOutside} on a cell reading `shown`; its gaze positions are looked for only on a medium of known size. */
   private tellsOn(stimulus: number, participant: number, shown: ShownMedium | null): boolean {
-    return tellsOutside(shown, hasExtent(shown) && this.hasPoints(stimulus, participant))
+    return tellsOutside(shown, hasExtent(shown) && !shown.unplaced && this.hasPoints(stimulus, participant))
   }
 
   /** Whether some fixation of the cell carries a gaze position (x and y). */
@@ -275,6 +288,7 @@ export class HitIndex {
       r ? r.y : Number.NaN,
       r ? r.width : Number.NaN,
       r ? r.height : Number.NaN,
+      shown.unplaced ? 1 : 0,
       shown.startUs,
       shown.lengthUs,
       shown.frameUs
@@ -607,6 +621,8 @@ export class HitIndex {
     const { outlines, shown } = state
     const transform = transformOf(shown)
     const extent = extentOf(shown)
+    // A picture whose place is not known has no gaze point on it: hits of its outlines are missing.
+    const placed = !shown?.unplaced
     const shownUs = shown?.timed ? videoWindowUs(shown) : null
     const outline: OutlineInput | null =
       outlines.parts.length > 0
@@ -620,8 +636,8 @@ export class HitIndex {
     return {
       startMs: cells.startMs.subarray(r0, r1),
       endMs: cells.endMs.subarray(r0, r1),
-      x: cells.x ? cells.x.subarray(r0, r1) : null,
-      y: cells.y ? cells.y.subarray(r0, r1) : null,
+      x: cells.x && placed ? cells.x.subarray(r0, r1) : null,
+      y: cells.y && placed ? cells.y.subarray(r0, r1) : null,
       given,
       outline,
       extent: hasExtent(shown) ? extent : null,

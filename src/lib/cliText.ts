@@ -44,12 +44,12 @@ export const COMMAND_TEXT = {
   inspect: {
     synopsis: ['<study>', 'Participants, stimuli, AOIs, events, metrics, and the history of the study (JSON)'],
     help: `  The classification block says who classified each recording's eye movements (from: file, ivt, i2mc, or null for none), its samples' rate and eyes,
-  what it lacks or why the method refused it, and the methods paragraph to cite. capabilities lists what each recording has.
+  what it lacks or why it was refused, and the methods paragraph to cite. capabilities: what each recording has. surfaces: what gaze was measured on, and the lines for set still open
   --classification <line>  Compare another classification with the study's, recording by recording: "i2mc", "ivt preset=attention", "file"
                            (or the whole line, "classification = i2mc"). Fixations, mean duration, time in fixations, sample kappa; nothing changes
 `,
     example: 'gazeplotter inspect study.gazeplotter',
-    agent: 'the names to use; take them from here, never guess them',
+    agent: 'the names to use; take them from here, never guess them. surfaces holds the lines that say the screen and where pictures were shown: fill them from what the person says, never guess a size, a distance or a placement',
   },
   run: {
     synopsis: ['<study>', 'The metrics table (CSV)'],

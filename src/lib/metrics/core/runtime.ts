@@ -4,7 +4,7 @@ import { getAois, getParticipantEndTime, getParticipantStartTime, mediumOfCell, 
 import type { CellView } from '$lib/data/engine/cellView'
 import type { MediaTable, ShownMedium } from '$lib/data/media/table'
 import type { PartTable } from '$lib/data/parts/table'
-import { absentSlots, buildAoiSlots, CellHitReader, isBySlot, maskAbsent, scopeVisibility } from './aoiSlots'
+import { absentSlots, buildAoiSlots, CellHitReader, isBySlot, isUnjudged, maskAbsent, scopeVisibility } from './aoiSlots'
 import {
   categoryCacheToken,
   categoryGroupNames,
@@ -348,6 +348,13 @@ export function runIndividualsAllSlots(
   if (!out) return null
   recipe.flush?.(out.acc, out.ctx.slots)
   const sample = recipe.individuals(out.acc)
+  if (isBySlot(recipe.rawShape)) {
+    const slots = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
+    if (slots) {
+      for (const slot of absentSlots(slots, scope.participantId)) sample[slot] = []
+      if (recipe.restsOnAois && isUnjudged(slots, scope.participantId)) sample[slots.anyFixationSlot] = []
+    }
+  }
   if (shelf) shelfSet(shelf, scope.participantId, scope.spans, sample)
   return sample
 }
@@ -725,7 +732,7 @@ function computeTimeWindowed(
     // over an empty range would produce.
     const acc = accs[w] ?? init(ctx)
     const raw = finalize(acc, slots, ctx)
-    maskAbsent(recipe.rawShape, raw, resolved, scope.participantId)
+    maskAbsent(recipe, raw, resolved, scope.participantId)
     accs[w] = undefined // free the accumulator and anything it retained
     run.emit(w, raw)
   }
@@ -1116,18 +1123,18 @@ export function runSingleWindow(
   const out = scanAccumulator(recipe, instance, scope)
   if (!out) return []
   const result = recipe.finalize(out.acc, out.ctx.slots, out.ctx)
-  maskOf(recipe.rawShape, result, scope)
+  maskOf(recipe, result, scope)
   cacheSetRaw(scope.engine, instance, scope.stimulusId, scope.participantId, scope.spans, result, scope.aoiSelectionId)
   return result
 }
 
 const NO_ABSENT = new Int32Array(0)
 
-/** Presence per cell: a raw result by AOI slot of one participant loses the slots its cell has no value for (`absentSlots`). */
-function maskOf(shape: OutputShape, raw: number[], scope: Scope): void {
-  if (!isBySlot(shape)) return
+/** Presence per cell: a raw result of one participant loses what its cell cannot tell (`maskAbsent`). */
+function maskOf(recipe: MetricRecipe<any, any>, raw: number[], scope: Scope): void {
+  if (!isBySlot(recipe.rawShape) && !recipe.restsOnAois) return
   const slots = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
-  if (slots) maskAbsent(shape, raw, slots, scope.participantId)
+  if (slots) maskAbsent(recipe, raw, slots, scope.participantId)
 }
 
 /**

@@ -6,6 +6,8 @@
  *   design stimuli = {task}_{difficulty}
  *   metric medianFixation = fixationDuration of any fixation stat median across mean
  *   noaoi = 'No AOI' #cccccc
+ *   screen = 1920 x 1080 px, 53.1 x 29.9 cm, 60 cm
+ *   placement of * = fitted
  *   remove selection participants Experts          (remove metric <id>, remove design stimuli)
  *
  * One shape: `<noun> <key> = <definition>` defines a thing, or replaces the
@@ -34,7 +36,8 @@ import { fileRows } from '../aois/catalog'
 import { countText } from '$lib/shared/format'
 import { quote, tokens, words, type Tok } from './words'
 import { CLASSIFICATION_GRAMMAR, classificationLine, parseClassification } from './classificationWords'
-import { gazeSources, screensOf } from '../media/screens'
+import { gazeSources } from '../media/screens'
+import { applyCoordinates, applyPlacement, applyScreen, COORDINATES_GRAMMAR, PLACEMENT_GRAMMAR, SCREEN_GRAMMAR, surfaceLines } from './surfaceOperations'
 import { CLASSIFIERS, categoryPatch, sameRows, settingRefusal } from '../eyeMovements/methods'
 import { withoutDerivedRows } from '../evidence/derivedRows'
 
@@ -488,7 +491,7 @@ export const OPERATIONS: readonly Verb[] = [
       const normal = classificationLine(next)
       const said = next ? `from ${CLASSIFIERS[next.method].name}` : 'from the files'
       if (sameRows(data.classification, next)) return { data, unmatched: [], said, normal }
-      const refusal = next ? settingRefusal(next, gazeSources(data.evidence, screensOf(data.evidence, data.media))) : null
+      const refusal = next ? settingRefusal(next, gazeSources(data.evidence, data.media)) : null
       if (refusal) return fail(data, refusal)
       // Another setting: GazePlotter's rows go, and the engine classifies every recording again when the study loads.
       const types = next ? categoryPatch(data.categories, next) : null
@@ -502,12 +505,51 @@ export const OPERATIONS: readonly Verb[] = [
     },
   },
   {
+    verb: 'screen',
+    grammar: SCREEN_GRAMMAR,
+    does:
+      "The screen the gaze was measured on: its size in px and cm and the eye's distance from it, which give degrees of visual angle. " +
+      'One line is one whole screen: a value left out is not known. Without `of`, the screen of the recordings; what the tracker recorded stays. ' +
+      "`of` names stimuli shown on another screen, in place of what the tracker recorded; they keep it when a line without `of` follows. `for` limits it to some participants. " +
+      'For gaze mapped onto a picture (a painting, a map on a table): its real width and the distance, as <w> cm wide, <distance> cm. ' +
+      'unknown: nobody knows the size, or there is no one screen, as in the scene video of worn glasses; no visual angle there.',
+    examples: ['screen = 1920 x 1080 px, 53.1 x 29.9 cm, 60 cm', "screen of 'Cycling map' 'Bus lines*' = 2048 x 1536 px, 19.7 x 14.8 cm, 40 cm", 'screen for P31 P32 = 2560 x 1440 px, 59.7 x 33.6 cm, 65 cm', 'screen of Guernica = 776 cm wide, 400 cm', 'screen of Scene.mp4 = unknown'],
+    apply(data, toks) {
+      return applyScreen(data, toks, false, `usage: ${this.grammar}${pointer('screen')}`)
+    },
+  },
+  {
+    verb: 'placement',
+    grammar: PLACEMENT_GRAMMAR,
+    does:
+      'How the experiment showed a picture or video on the screen, which hits of AOIs drawn on it rest on: what the experiment did, never what looks best over the gaze. ' +
+      'fitted: as large as fits, centred; centred and top-left: in its own pixels; at: a position in screen pixels; ' +
+      'unknown: it moved (scrolling), or nobody knows, so hits of AOIs drawn there are missing, not zero.',
+    examples: ['placement of * = fitted', "placement of 'Cycling map' = at 320 60 1280 960", "placement of 'News page' = unknown"],
+    apply(data, toks) {
+      return applyPlacement(data, toks, false, `usage: ${this.grammar}${pointer('placement')}`)
+    },
+  },
+  {
+    verb: 'coordinates',
+    grammar: COORDINATES_GRAMMAR,
+    does:
+      'How gaze coordinates count, where the file does not say: in pixels (px), in shares of the screen from 0 to 1 (share), from -1 to 1 (norm, PsychoPy) or in screen heights (height, PsychoPy), and from where. ' +
+      'Pupil Labs surfaces are share-bottom-left, the Tobii Pro SDK share-top-left. A choice the values rule out is refused. All but px-top-left need the size of the screen in px. It is a fact of a recording, so `of` a stimulus reaches all the stimuli recorded with it.',
+    examples: ['coordinates = share-bottom-left', 'coordinates for P31 P32 = norm'],
+    apply(data, toks) {
+      return applyCoordinates(data, toks, false, `usage: ${this.grammar}${pointer('coordinates')}`)
+    },
+  },
+  {
     verb: 'remove',
-    grammar: 'remove selection <axis> <name> | remove metric <id> | remove design stimuli',
-    does: 'Removes what a selection, metric or design line made. The recordings stay: a participant, stimulus or AOI is left out with run --participants, --stimuli, --aois.',
+    grammar: 'remove selection <axis> <name> | remove metric <id> | remove design stimuli | remove screen [of <stimuli...>] [for <participants...>] | remove placement of <stimuli...> | remove coordinates [of <stimuli...>] [for <participants...>]',
+    does: 'Removes what a selection, metric, design, screen, placement or coordinates line made. The recordings stay: a participant, stimulus or AOI is left out with run --participants, --stimuli, --aois.',
     examples: ['remove selection participants Experts', 'remove metric logoDwell', 'remove design stimuli'],
     apply(data, toks) {
       const [noun, ...key] = toks.map(t => t.text)
+      const surface = { screen: applyScreen, placement: applyPlacement, coordinates: applyCoordinates }[noun ?? '']
+      if (surface) return surface(data, toks.slice(1), true, `usage: ${this.grammar}${pointer('remove')}`)
       if (noun === 'selection') {
         const [axis, name, ...extra] = key
         if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('remove'))
@@ -531,8 +573,8 @@ export const OPERATIONS: readonly Verb[] = [
         return { data: after, unmatched: [], said: 'removed', normal: 'remove design stimuli' }
       }
       if (isAxis(noun))
-        return fail(data, `the recordings stay as they are: leave ${NOUN[noun]} out of a table with run --${noun === 'categories' || noun === 'events' ? 'aois' : noun}; remove takes selection, metric or design`)
-      return fail(data, `${noun === undefined ? 'remove what?' : `no ${noun} to remove.${didYouMean(noun, ['selection', 'metric', 'design'])}`} usage: ${this.grammar}`)
+        return fail(data, `the recordings stay as they are: leave ${NOUN[noun]} out of a table with run --${noun === 'categories' || noun === 'events' ? 'aois' : noun}; remove takes selection, metric, design, screen, placement or coordinates`)
+      return fail(data, `${noun === undefined ? 'remove what?' : `no ${noun} to remove.${didYouMean(noun, ['selection', 'metric', 'design', 'screen', 'placement', 'coordinates'])}`} usage: ${this.grammar}`)
     },
   },
 ]
@@ -633,6 +675,7 @@ export function analysisToOperations(analysis: Analysis, data?: DataType): strin
   for (const axis of AXES) for (const s of selections[axis]) out.push(selectionLine(axis, s.name, s.members))
   out.push(`noaoi = ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
   for (const m of analysis.metrics) out.push(printMetric(m))
+  if (data) out.push(...surfaceLines(data))
   // The setting whenever there is a choice: a study with gaze samples, or one set to a method.
   if (data && (data.classification || data.evidence.samples.length > 0)) out.push(classificationLine(data.classification))
   return out

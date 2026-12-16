@@ -13,7 +13,7 @@ import type { TakenStep } from '$lib/data/library/stepLog'
 import type { TaskSteps } from '$lib/workspace/commands/historyRouter.svelte'
 import { isKitTask, LibraryUi, type ChangeWords, type KitTask, type Notices } from '../kit/libraryUi.svelte'
 import type { PageLink } from '../kit/PageLinks.svelte'
-import { afterDraw, afterUndraw, isSketch, redrawBlock, sketch, withCorner, withCornerAgain, withoutCorner, withTool, type SketchTask, type Task, type Tool } from './steps'
+import { afterDraw, afterUndraw, canOutline, isSketch, redrawBlock, sketch, withCorner, withCornerAgain, withoutCorner, withTool, type SketchTask, type Task, type Tool } from './steps'
 import type { OutlineShape } from '$lib/data/types'
 import type { Track } from '$lib/data/hits/types'
 import { isShownAt, isStill, keyIndexAt, keyShape, stillTrack } from '$lib/data/aois/outlines'
@@ -508,6 +508,16 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
     if (isSketch(task)) this.history.beginTask(this.#sketchSteps)
     else this.history.endTask()
     if (task.kind === 'new-aoi') this.selected = null
+  }
+
+  /** The outline whose page stands over its AOI's; null when none does. */
+  get shownOutline(): number | null {
+    return this.openAoi !== null && this.outlinePage && canOutline(this.stimulus) ? this.selected : null
+  }
+
+  override get subpage(): string | null {
+    const outline = this.shownOutline
+    return outline === null ? null : `outline:${outline}`
   }
 
   /** The outline page goes back to its AOI page, then the kit's levels. */

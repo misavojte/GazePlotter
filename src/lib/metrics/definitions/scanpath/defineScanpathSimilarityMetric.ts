@@ -2,7 +2,7 @@ import { defineMetric } from '../../core/defineMetric'
 import { boolParam } from '../../core/params'
 import { noAoiParam } from '../../core/noAoi'
 import { collectAllScanpaths } from '../../core/scanpathEncoding'
-import { buildAoiSlots } from '../../core/aoiSlots'
+import { buildAoiSlots, isUnjudged } from '../../core/aoiSlots'
 import { pairMatrix } from '../../core/pairMatrix'
 import { spansAt } from '$lib/data/engine/timeRange'
 import { prepareScanpath, SIMILARITY, type SimilarityMethod } from '../../core/scanpathSimilarity'
@@ -38,7 +38,7 @@ export function defineScanpathSimilarityMetric(spec: {
     id: spec.id,
     label: spec.label,
     description: spec.description,
-    emptyWhen: 'Both scanpaths of the pair are empty (within the time range): nothing to compare.',
+    emptyWhen: 'Both scanpaths of the pair are empty (within the time range), or nobody knows where the picture lay for one of them: nothing to compare.',
     unit: '',
     category: 'scanpath',
     // A scanpath is one AOI symbol per fixation.
@@ -63,7 +63,7 @@ export function defineScanpathSimilarityMetric(spec: {
         index => spansAt(scope.ranges, index),
       )
       return {
-        matrix: pairMatrix(entries.map(e => prepareScanpath(e.scanpath)), SIMILARITY[spec.method]),
+        matrix: pairMatrix(entries.map(e => (slots && isUnjudged(slots, e.participantId) ? null : prepareScanpath(e.scanpath))), SIMILARITY[spec.method]),
         participantIds: entries.map(e => e.participantId),
       }
     },

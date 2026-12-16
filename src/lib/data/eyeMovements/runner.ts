@@ -1,7 +1,7 @@
 import type { Section } from '$lib/data/evidence/types'
 import type { GazeSource } from '$lib/data/media/screens'
 import { sectionCounts, type FixationSpans, type LostSamples } from './compare'
-import { eyeValid, gazeInput, type GazeInput, type MovementResult } from './gaze'
+import { concat, eyeValid, gazeInputs, type GazeInput, type MovementResult } from './gaze'
 import { ClassifyBuffers, runClassifier } from './methods'
 import type { Classifier } from './setting'
 
@@ -67,18 +67,16 @@ export async function classifyAll(
 ): Promise<MovementResult[]> {
   const out: MovementResult[] = []
   for (const source of sources) {
-    out.push(rowsOf(runClassifier(setting, await gazeInput(source), buffers)))
+    out.push(rowsOf(runClassifier(setting, await gazeInputs(source), buffers)))
     progress(out.length)
   }
   return out
 }
 
 /** Per sample, 1 where none of the recording's eyes was found. */
-function lostSamples(input: GazeInput): LostSamples {
-  const { timeUs, left, right } = input
-  const lost = new Uint8Array(timeUs.length)
-  for (let i = 0; i < timeUs.length; i++) lost[i] = (left && eyeValid(left, i)) || (right && eyeValid(right, i)) ? 0 : 1
-  return { timeUs, lost }
+function lostSamples(inputs: readonly GazeInput[]): LostSamples {
+  const lost = inputs.map(({ timeUs, left, right }) => Uint8Array.from(timeUs, (_, i) => ((left && eyeValid(left, i)) || (right && eyeValid(right, i)) ? 0 : 1)))
+  return { timeUs: concat(inputs.map(input => input.timeUs)), lost: concat(lost) }
 }
 
 /** A comparison on the calling thread, one trial at a time. */
@@ -91,10 +89,10 @@ export async function compareAll(
   const counts: Float64Array[] = []
   const results: (MovementResult | null)[] = []
   for (const trial of trials) {
-    const input = trial.source && (trial.classify || trial.table) ? await gazeInput(trial.source) : null
-    const result = input && trial.classify && compared ? rowsOf(runClassifier(compared, input, buffers)) : null
+    const inputs = trial.source && (trial.classify || trial.table) ? await gazeInputs(trial.source) : null
+    const result = inputs && trial.classify && compared ? rowsOf(runClassifier(compared, inputs, buffers)) : null
     const side = result ? result.fixations : trial.given
-    counts.push(sectionCounts(trial.sections, trial.current, side, input && trial.table ? lostSamples(input) : null))
+    counts.push(sectionCounts(trial.sections, trial.current, side, inputs && trial.table ? lostSamples(inputs) : null))
     results.push(result)
     progress(counts.length)
   }

@@ -143,5 +143,7 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
   const { of } = seen.capabilities
   const without = of.withoutFixation + of.notRecorded
   if (without > 0) io.stderr(`note: ${without}/${of.trials + of.notRecorded} recordings without fixation\n`)
+  const open = seen.surfaces.filter(s => s.checks.some(c => c.state === 'needed')).flatMap(s => s.operations ?? [])
+  if (open.length > 0) io.stderr(`note: not known yet, for AOIs drawn on pictures and visual angle; set it with:\n${open.map(line => `  ${line}\n`).join('')}`)
   io.stderr(`note: per-recording metrics: ${seen.metrics.filter(m => m.shape === 'scalar' && m.table !== false).map(m => m.id).join(', ')}\n`)
 }

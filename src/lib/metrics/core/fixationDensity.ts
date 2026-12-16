@@ -517,6 +517,10 @@ const ROBUST_QUANTILE = 0.01
     extent past each of its edges. */
 const OUTLIER_MARGIN = 0.5
 
+/** Whether a cell's gaze lies on a screen, in its pixels: not mapped onto a picture, not in units nobody described. */
+const countsInScreenPixels = (cells: CellView, stimulus: number, participant: number): boolean =>
+  cells.surface(stimulus, participant)?.kind === 'screen' && cells.unframedOn(stimulus, participant) === null
+
 interface PointExtent {
   /** Exact bounding box of every located fixation. */
   bbox: Rect
@@ -524,8 +528,8 @@ interface PointExtent {
   robust: Rect
 }
 
-/** Every participant's located fixations on `stimuli`, all times: one bbox + one robust extent. */
-function fixationExtent(cells: CellView, stimuli: number[], onScreens: boolean): PointExtent | null {
+/** Every participant's located fixations on `stimuli`, all times: one bbox + one robust extent; `inScreenPixels` leaves out gaze that does not count in a screen's pixels. */
+function fixationExtent(cells: CellView, stimuli: number[], inScreenPixels: boolean): PointExtent | null {
   const xs = cells.x
   const ys = cells.y
   if (!xs || !ys) return null
@@ -539,7 +543,7 @@ function fixationExtent(cells: CellView, stimuli: number[], onScreens: boolean):
   const eachPoint = (visit: (x: number, y: number) => void) => {
     for (const s of stimuli) {
       for (const p of cells.participantItems) {
-        if (onScreens && cells.frames[cells.recording(s, p)] === 'picture') continue
+        if (inScreenPixels && !countsInScreenPixels(cells, s, p)) continue
         const { startIndex, endIndex } = cells.fixationRange(s, p)
         for (let k = startIndex; k < endIndex; k++) {
           const i = fixIdx[k]
@@ -589,7 +593,7 @@ function fixationExtent(cells: CellView, stimuli: number[], onScreens: boolean):
 /** Per cell view extents: the rows under a cell view never change (a join builds a new one). */
 const extentCache = new WeakMap<
   CellView,
-  { dataset?: PointExtent | null; stimuli: Map<number, PointExtent | null>; degree?: number | null }
+  { dataset?: PointExtent | null; stimuli: Map<number, PointExtent | null> }
 >()
 
 function cacheOf(cells: CellView) {
@@ -617,53 +621,40 @@ function stimulusExtent(cells: CellView, row: number): PointExtent | null {
 }
 
 /**
- * The study's screen pixels per degree of visual angle at the screen's
- * centre: the median over the recordings with fixations on a screen
- * (`pxPerDegree`), so one kernel serves every stimulus and selection. Null
- * when any of them has no visual angle, so a map never mixes two rules.
- * Recordings whose gaze lies on a picture already are passed over.
+ * A stimulus's gaze pixels per degree of visual angle at the centre of what
+ * it was shown on (`pxPerDegree`): the median over everyone with fixations
+ * on it, so no selection moves the kernel. Null when any of them has no
+ * visual angle, so a map never mixes two rules. Read anew each time: a
+ * mapped picture's surface changes with its file, in place.
  */
-function studyPxPerDegree(cells: CellView): number | null {
-  const cache = cacheOf(cells)
-  if (cache.degree === undefined) {
-    const seen = new Set<number>()
-    const values: number[] = []
-    let missing = false
-    for (let s = 0; s < cells.stimuliCount && !missing; s++) {
-      if (cells.stimulusOf(s) !== s) continue
-      for (const p of cells.participantItems) {
-        const { startIndex, endIndex } = cells.fixationRange(s, p)
-        const r = cells.recording(s, p)
-        if (endIndex <= startIndex || r < 0 || seen.has(r) || cells.frames[r] === 'picture') continue
-        seen.add(r)
-        const degree = cells.pxPerDegree(r)
-        if (degree === null) {
-          missing = true
-          break
-        }
-        values.push(degree)
-      }
-    }
-    values.sort((a, b) => a - b)
-    cache.degree = missing || values.length === 0 ? null : medianSorted(values)
+function stimulusPxPerDegree(cells: CellView, row: number): number | null {
+  const stimulus = cells.stimulusOf(row)
+  const values: (number | null)[] = []
+  for (const p of cells.participantItems) {
+    const { startIndex, endIndex } = cells.fixationRange(stimulus, p)
+    if (endIndex > startIndex) values.push(cells.pxPerDegree(stimulus, p))
   }
-  return cache.degree
+  const all = values.filter(v => v !== null).sort((a, b) => a - b)
+  return all.length === 0 || all.length < values.length ? null : medianSorted(all)
 }
 
 /**
- * Auto kernel radius, one for every stimulus and selection of a study (it
+ * Auto kernel radius, one for every selection on a stimulus (it
  * describes the eye and tracker, not the picture): AUTO_RADIUS_DEG where the
- * study's gaze has visual angle (`studyPxPerDegree`), else a share of the
- * robust extent of all the study's fixations on a screen. Gaze an export mapped onto
- * a picture counts in that picture's pixels, where no screen's degree holds:
- * its stimulus takes the share of its own extent. Falls back to the media
+ * stimulus's gaze has visual angle (`stimulusPxPerDegree`), so stimuli shown
+ * at other sizes or distances keep one angle; else a share of the
+ * robust extent of all the study's fixations on a screen, or of the
+ * stimulus's own where its gaze counts in other units: a picture's pixels,
+ * or units nobody described. Falls back to the media
  * size, then to 1, when the fixations have no extent.
  */
 export function autoRadius(cells: CellView, stimulus: number, picture: Rect | null): number {
-  const mapped = cells.isMapped(cells.stimulusOf(stimulus))
-  const degree = mapped ? null : studyPxPerDegree(cells)
+  const degree = stimulusPxPerDegree(cells, stimulus)
   if (degree !== null) return AUTO_RADIUS_DEG * degree
-  const robust = (mapped ? stimulusExtent(cells, stimulus) : datasetExtent(cells))?.robust
+  const s = cells.stimulusOf(stimulus)
+  const held = Array.from(cells.participantItems).filter(p => cells.recording(s, p) >= 0)
+  const own = held.length > 0 && held.every(p => !countsInScreenPixels(cells, s, p))
+  const robust = (own ? stimulusExtent(cells, stimulus) : datasetExtent(cells))?.robust
   const side = robust ? Math.max(robust.width, robust.height) : 0
   if (side > 0) return side * AUTO_RADIUS_SHARE
   if (picture) return Math.max(picture.width, picture.height) * AUTO_RADIUS_SHARE
@@ -671,17 +662,16 @@ export function autoRadius(cells: CellView, stimulus: number, picture: Rect | nu
 }
 
 /**
- * A radius in degrees of visual angle on the screens of these participants'
- * recordings of a stimulus, the least and the most; null where any of them
- * has no visual angle or holds gaze mapped onto the picture.
+ * A radius in degrees of visual angle where these participants saw a
+ * stimulus, the least and the most; null where any of them
+ * has no visual angle.
  */
 export function radiusDegrees(cells: CellView, stimulus: number, participants: readonly number[], radius: number): readonly [number, number] | null {
   let least = Infinity
   let most = -Infinity
   for (const p of participants) {
-    const r = cells.recording(stimulus, p)
-    if (r < 0) continue
-    const degree = cells.pxPerDegree(r)
+    if (cells.recording(stimulus, p) < 0) continue
+    const degree = cells.pxPerDegree(stimulus, p)
     if (degree === null) return null
     least = Math.min(least, radius / degree)
     most = Math.max(most, radius / degree)
@@ -694,8 +684,8 @@ export function autoRadiusText(engine: DataEngine, stimulusId: number): string |
   const radius = autoRadiusFor(engine, stimulusId)
   const cells = engine.cells
   if (radius === null || !cells) return null
-  const degree = cells.isMapped(cells.stimulusOf(stimulusId)) ? null : studyPxPerDegree(cells)
-  const rule = degree === null ? `${AUTO_RADIUS_SHARE * 100} % of the fixations' extent` : `${AUTO_RADIUS_DEG}° at the study's median of ${degree.toFixed(2)} px per degree`
+  const degree = stimulusPxPerDegree(cells, stimulusId)
+  const rule = degree === null ? `${AUTO_RADIUS_SHARE * 100} % of the fixations' extent, as this stimulus has no visual angle for everyone` : `${AUTO_RADIUS_DEG}° at the stimulus's median of ${degree.toFixed(2)} px per degree`
   return `${Number(radius.toPrecision(7))} (${rule})`
 }
 
