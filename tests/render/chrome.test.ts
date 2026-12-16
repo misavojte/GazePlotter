@@ -23,7 +23,7 @@ import {
 } from '$lib/render/chrome/playback'
 import {
   BARE_FRAME, BOX, CHANNEL, declareFrame, FADE, fitFrame, frameBoxes, giveWay, insideBox, KIT_BOX, KIT_CHANNEL, legendHeightAt,
-  placeFrame, boxValue, SIDE_SHARE, type FrameLayout,
+  NAME_STRIDES, placeFrame, boxValue, SIDE_SHARE, type FrameLayout,
 } from '$lib/render/chrome/frame'
 import { emitRing, hitChrome, overlayTimeCursor, type ChromeTarget, type PlotHit } from '$lib/render/chrome/hover'
 import {
@@ -114,7 +114,7 @@ function decideShow(input: ShowInput, frame: DecideFrame): ShowDecision {
     rows: input.y === null && input.names !== null ? namesBand(input.names, frame.text) : null,
     columns: c === null ? null : namesBand(c, frame.text),
     aspect: input.aspect,
-    maxDataHeight: input.maxDataHeight,
+    maxDataHeight: input.maxDataHeight / frame.height,
     minDataHeight: input.minDataHeight,
     colorbar: input.colorbar === null ? null : decideColorbar(input.colorbar, frame.text),
     legend: input.legend === null ? null : legendBand(input.legend, frame.text),
@@ -663,7 +663,7 @@ describe('chrome: the frame under zoom', () => {
 describe('chrome: titles', () => {
   it('shows a title without its qualifiers where the whole one does not fit', () => {
     const title = 'Fixation duration share / % (R = 75; N = 13)'
-    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, bar: true }
+    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, bar: true, title: 30 }
     const layout: FrameLayout = { ...BARE_FRAME, colorbar, titles: { bottom: title, left: title, colorbar: 'Count' } }
     const at = (w: number, h: number) => {
       const fades = new Float32Array(FADE_CHANNELS)
@@ -682,17 +682,17 @@ describe('chrome: titles', () => {
 })
 
 describe('chrome: names', () => {
-  it('turns to numbered indices by a fade where names cannot all stand, the first labelled', () => {
+  it('shows every name where they all stand, and every k-th of NAME_STRIDES where they crowd', () => {
     const spec = participants(64)
     const fades = new Float32Array(FADE_CHANNELS)
     const roomy = decideNames(spec, 64 * 16, text, fades, FADE.Y)
-    expect(roomy.names).toBe(true)
+    expect(roomy.stride).toBe(1)
     expect(fades[FADE.Y]).toBe(1)
-    expect(Array.from(fades.subarray(FADE.Y + 1, FADE.Y + NAMES_CHANNELS)).every(v => v === 0)).toBe(true)
     const dense = decideNames(spec, 64 * 4, text, fades, FADE.Y)
-    expect(dense.names).toBe(false)
-    expect(fades[FADE.Y]).toBe(0)
-    expect(Array.from(fades.subarray(FADE.Y + 1, FADE.Y + NAMES_CHANNELS)).some(v => v === 1)).toBe(true)
+    expect(dense.stride).toBeGreaterThan(1)
+    expect(NAME_STRIDES).toContain(dense.stride)
+    expect(fades[FADE.Y]).toBe(1)
+    expect(dense.key).not.toBe(roomy.key)
   })
 
   it('reserves at most NAME_MAX for a name and a share of the plot', () => {
@@ -800,18 +800,18 @@ describe('chrome: stills', () => {
     expect(inkIn(img, boxOf(placement, BOX.LEFT))).toBeGreaterThan(400)
   })
 
-  it('draws the index axis where names are too dense', async () => {
-    const { img, placement } = await still('names-index', showInput({ y: null, names: participants(120), legend: null, colorbar: null }), 480, 320, 2)
+  it('draws every k-th name where names are too dense, never order indices', async () => {
+    const { img, placement } = await still('names-thinned', showInput({ y: null, names: participants(120), legend: null, colorbar: null }), 480, 320, 2)
     expect(inkIn(img, boxOf(placement, BOX.LEFT))).toBeGreaterThan(200)
     const svg = await svgOf(showInput({ y: null, names: participants(120), legend: null, colorbar: null }), 480, 320)
-    expect(svg).toContain('aria-label="Participants (order indices)"')
-    expect(svg).toContain('aria-label="1"')
+    expect(svg).not.toContain('order indices')
   })
 
   it('draws turned column names on top and at the bottom', async () => {
     const top = await still('columns-top', showInput({ x: null, columns: aois(24, 'top'), aspect: 1, legend: null, colorbar: null }), 480, 480, 2)
     expect(inkIn(top.img, boxOf(top.placement, BOX.TOP))).toBeGreaterThan(300)
-    const bottom = await still('columns-bottom', showInput({ x: null, y: null, names: participants(24), columns: aois(24, 'bottom'), aspect: 1, legend: null, colorbar: null }), 480, 480, 2)
+    // Rows and turned columns together hold their room only from a larger plot.
+    const bottom = await still('columns-bottom', showInput({ x: null, y: null, names: participants(24), columns: aois(24, 'bottom'), aspect: 1, legend: null, colorbar: null }), 720, 720, 2)
     expect(inkIn(bottom.img, boxOf(bottom.placement, BOX.BOTTOM))).toBeGreaterThan(300)
     await still('columns-wide', showInput({ x: null, columns: aois(6, 'top'), aspect: 1, legend: null, colorbar: null }), 640, 480, 2)
     const named = await still('columns-bottom-names', showInput({ x: null, y: null, names: participants(8), columns: aois(8, 'bottom'), aspect: 1, legend: null, colorbar: null }), 640, 560, 2)
@@ -842,20 +842,19 @@ describe('chrome: stills', () => {
     near(pixel(lit.img, ...swatch(0)), c.map(v => v + (255 - v) * 0.85), 2)
   })
 
-  it('draws the slim gradient bar centred under DATA with its ends and caps', async () => {
+  it('draws the slim gradient bar centred on the plot with its ends and caps', async () => {
     const { img, placement } = await still('colorbar', showInput({ legend: null, aspect: 1 }), 480, 400, 2)
     const bar = boxOf(placement, BOX.COLORBAR)
-    const data = boxOf(placement, BOX.DATA)
     expect(bar.w).toBeGreaterThan(60)
     near(pixel(img, bar.x + 2, bar.y + bar.h / 2), cssBytes('#f7fbff'), 3)
     near(pixel(img, bar.x + bar.w / 2, bar.y + bar.h / 2), cssBytes('#6baed6'), 3)
     near(pixel(img, bar.x + bar.w - 2, bar.y + bar.h / 2), cssBytes('#08306b'), 3)
     near(pixel(img, bar.x + bar.w + 15, bar.y + bar.h / 2), cssBytes('#d62728'), 2)
-    // The bar with its values and cap: one group centred on DATA's middle.
+    // The bar with its values and cap: one group centred on the plot (on the ink, which stands centred).
     const band = decideColorbar(colorbarSpec(), text)
     const from = bar.x - (band.low + 6) * 2
     const to = bar.x + bar.w + (band.high + 6 + 15) * 2
-    expect((from + to) / 2).toBeCloseTo(data.x + data.w / 2, 3)
+    expect((from + to) / 2).toBeCloseTo(480, 3)
     expect(inkIn(img, { x: bar.x - 80, y: bar.y - 8, w: 70, h: bar.h + 16 })).toBeGreaterThan(20)
   })
 

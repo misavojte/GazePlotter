@@ -9,6 +9,12 @@ export const typographicMinus = (text: string): string => text.replace(/^-/, '�
 export const toFixedMinus = (value: number, decimals: number): string =>
   typographicMinus(value.toFixed(decimals).replace(/^-(?=0(\.0+)?$)/, ''))
 
+/**
+ * A value that cannot pass 1 in size (a correlation, a similarity) at a fixed number of decimals,
+ * without the leading zero and with the typographic minus (APA 7, section 6.36): ".71", "−.63".
+ */
+export const unitFraction = (value: number, decimals: number): string => toFixedMinus(value, decimals).replace(/^(−?)0\./, '$1.')
+
 /** A count with its noun: `countText(1, 'row')` -> "1 row", `countText(0, 'stimulus', 'stimuli')` -> "0 stimuli". */
 export const countText = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 

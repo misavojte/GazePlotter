@@ -1,8 +1,8 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
-import { INACTIVE_COLOR, smoothRamp } from '$lib/color'
+import { smoothRamp } from '$lib/color'
 import { sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
-import { toFixedMinus } from '$lib/shared/format'
+import { toFixedMinus, unitFraction } from '$lib/shared/format'
 import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import { matrixSceneKit, MIN_LEGIBLE_SPLOM_CELL, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
@@ -59,6 +59,7 @@ export function deriveMetricCorrelationView(
     labels,
     xAxisTitle: 'Metric',
     yAxisTitle: 'Metric',
+    formatCellValue: (r: number) => unitFraction(r, 2),
     placeholder:
       result.refusal ?? (result.noMetric || labels.length < 2 ? METRIC_MISSING_MULTI_MESSAGE : null),
     fitSteps: ['Select fewer metrics in Plot Settings > Metrics'],
@@ -99,7 +100,6 @@ export function deriveMetricCorrelationView(
       matrix: flatMatrix,
       colorRamp: SPLOM_COLOR_RAMP,
       colorValueRange: [-1, 1],
-      nonFiniteColor: INACTIVE_COLOR,
       maskDiagonal: true,
       // The method and N under the figure, as the heatmap view has them; no
       // bar, as the faint tint only echoes the r values printed in the cells.
@@ -115,7 +115,6 @@ export function deriveMetricCorrelationView(
     matrix: flatMatrix,
     colorRamp: HEATMAP_COLOR_RAMP,
     colorValueRange: [-1, 1],
-    nonFiniteColor: INACTIVE_COLOR,
     // A metric's correlation with itself is 1 by definition.
     maskDiagonal: true,
     legendTitle: buildLegendTitle(result),

@@ -531,13 +531,13 @@ describe('evolving metrics kit: modes, overlay and semantics', () => {
     expect(sceneOf(nobody, e).markCount).toBe(0)
   })
 
-  it('names the heatmap rows, falls back to indices where they get too thin, and gives the overlay a value axis', () => {
+  it('names the heatmap rows, thins them where they get too thin, and gives the overlay a value axis', () => {
     const heat = decideAt(SMALL_HEAT, 600, 400)
-    expect(heat.names?.names).toBe(true)
+    expect(heat.names?.stride).toBe(1)
     expect(heat.y).toBeNull()
     expect(heat.frame.colorbar).not.toBeNull()
     const many = input(small({ participants: Array.from({ length: 120 }, (_, p) => ({ id: p, label: `Participant ${p}`, windows: [win(0, 1000, p % 8)] })) }))
-    expect(decideAt(many, 600, 600).names?.names).toBe(false)
+    expect(decideAt(many, 600, 600).names?.stride).toBeGreaterThan(1)
     const over = decideAt(input(many.data, { presentation: 'overlay' }), 600, 600)
     expect(over.names).toBeNull()
     expect(over.y).not.toBeNull()

@@ -6,7 +6,6 @@ import { formatCompact } from '$lib/plots/shared/labels'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
 import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
-import { INACTIVE_COLOR } from '$lib/color/palettes'
 import { getMetricMatrixData } from './transformer'
 import { getMetricMatrixLegendTitle, METRIC_MATRIX_DEFAULTS } from '../const'
 import type { CellState, MetricMatrixData, MetricMatrixPlotSettings } from '../types'
@@ -32,7 +31,7 @@ const REFUSED_LABEL: Record<MetricNeed, string> = {
 /**
  * Single source of truth for what a metric matrix draws: a matrix kit
  * input. Rows = participants, columns = stimuli or events. Every NA bucket stores NaN, so
- * the matrix kit paints it via `nonFiniteColor` and suppresses the cell
+ * the matrix kit leaves it without ink and suppresses the cell
  * value; the tooltip (`STATE_LABEL`) still discloses the exact NA reason.
  */
 export function deriveMetricMatrixView(
@@ -83,7 +82,6 @@ export function deriveMetricMatrixView(
     colorValueRange,
     // NA buckets (state !== null) store NaN — never the scale minimum: a
     // missing recording must not read as a low value.
-    nonFiniteColor: INACTIVE_COLOR,
     belowMinColor: settings.belowMinColor,
     aboveMaxColor: settings.aboveMaxColor,
     showBelowMinLabels: settings.showBelowMinLabels,

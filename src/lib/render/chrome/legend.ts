@@ -28,7 +28,7 @@ import { withoutQualifiers } from '$lib/plots/shared/labels'
 import type { Typesetter } from '../font'
 import { BOX_STRIDE, GRID_SMOOTH, PLACE_CHANNELS, RAMP_CLAMP, ROLE, type SceneBuilder } from '../scene'
 import {
-  BOX, COLORBAR_CAP, COLORBAR_TITLE_BELOW, COLORBAR_TITLE_LINE, COLORBAR_VALUE_GAP, FADE,
+  BOX, colorbarShift, COLORBAR_CAP, COLORBAR_TITLE_BELOW, COLORBAR_TITLE_LINE, COLORBAR_VALUE_GAP, FADE,
   type ColorbarBand, type LegendBand,
 } from './frame'
 import { FACE, INK, PAD_SIDE, TEXT_SIZE, ascent, capHeight, cssRgba, descent, formatNumber, rampStops } from './tokens'
@@ -450,6 +450,7 @@ export function decideColorbar(spec: ColorbarSpec, text: Typesetter): ColorbarBa
     below: bar && spec.below !== null,
     above: bar && spec.above !== null,
     bar,
+    title: spec.title === '' ? 0 : text.measure(withoutQualifiers(spec.title), FACE.REGULAR) * TEXT_SIZE,
   }
 }
 
@@ -460,7 +461,7 @@ export function decideColorbar(spec: ColorbarSpec, text: Typesetter): ColorbarBa
  */
 export function emitColorbar(b: SceneBuilder, spec: ColorbarSpec, band: ColorbarBand, region = 0): number {
   const stopCount = spec.stops.length / 4
-  if (!band.bar || stopCount < 2) return emitColorbarTitle(b, spec.title, spec.titleInk, region)
+  if (!band.bar || stopCount < 2) return emitColorbarTitle(b, spec.title, spec.titleInk, band, region)
   const half = (capHeight(b.text, FACE.REGULAR) * TEXT_SIZE) / 2
   const first = b.colors(spec.stops)
   const ramp = b.ramp(first, stopCount, 0, 1, RAMP_CLAMP, RAMP_CLAMP, RAMP_CLAMP, spec.stepped)
@@ -490,34 +491,36 @@ export function emitColorbar(b: SceneBuilder, spec: ColorbarSpec, band: Colorbar
   b.label(band.highText, FACE.REGULAR, TEXT_SIZE, BOX.COLORBAR, 1, 0.5, highAt, half, INK.SCALE, 0)
   b.end()
   b.end()
-  return emitColorbarTitle(b, spec.title, spec.titleInk, region)
+  return emitColorbarTitle(b, spec.title, spec.titleInk, band, region)
 }
 
 /**
- * The colour bar's title (layout.titles.colorbar), centred on its line above the bar, in `ink`:
+ * The colour bar's title (layout.titles.colorbar), centred on the plot (the bar drawn back by its
+ * shift, colorbarShift of `band`) on its line under the bar, in `ink`:
  * whole and without its qualifiers, each under its fade (fitTitles), so the form that fits shows.
  * With a `region` id the title shown is a hit region too. Returns its width, content px.
  */
-export function emitColorbarTitle(b: SceneBuilder, title: string, ink: number, region = 0): number {
+export function emitColorbarTitle(b: SceneBuilder, title: string, ink: number, band: ColorbarBand, region = 0): number {
   if (title === '') return 0
   const bare = withoutQualifiers(title)
-  const whole = colorbarTitleText(b, title, ink, PLACE_CHANNELS + FADE.TITLE_COLORBAR)
-  const short = bare === title ? whole : colorbarTitleText(b, bare, ink, PLACE_CHANNELS + FADE.TITLE_COLORBAR + 1)
+  const dx = -colorbarShift(band)
+  const whole = colorbarTitleText(b, title, ink, dx, PLACE_CHANNELS + FADE.TITLE_COLORBAR)
+  const short = bare === title ? whole : colorbarTitleText(b, bare, ink, dx, PLACE_CHANNELS + FADE.TITLE_COLORBAR + 1)
   if (region > 0) {
     // A region has no fade: it is as wide as the whole title, the wider form.
-    b.region(ROLE.ANNOTATION, region, BOX.COLORBAR, 0.5, 0, 0.5, 0, -whole / 2, COLORBAR_TITLE_BELOW - COLORBAR_TITLE_LINE / 2, whole / 2, COLORBAR_TITLE_BELOW + COLORBAR_TITLE_LINE / 2)
+    b.region(ROLE.ANNOTATION, region, BOX.COLORBAR, 0.5, 0, 0.5, 0, dx - whole / 2, COLORBAR_TITLE_BELOW - COLORBAR_TITLE_LINE / 2, dx + whole / 2, COLORBAR_TITLE_BELOW + COLORBAR_TITLE_LINE / 2)
   }
   return Math.max(whole, short)
 }
 
-/** One form of the colour bar's title under the fade channel `fade`. Returns its width, content px. */
-function colorbarTitleText(b: SceneBuilder, title: string, ink: number, fade: number): number {
+/** One form of the colour bar's title, `dx` content px off the bar's centre, under the fade channel `fade`. Returns its width, content px. */
+function colorbarTitleText(b: SceneBuilder, title: string, ink: number, dx: number, fade: number): number {
   const half = (capHeight(b.text, FACE.REGULAR) * TEXT_SIZE) / 2
   // The title line's centre under the bar's top, then half a cap down to the baseline.
   b.begin(ROLE.TITLE)
   b.fade(fade)
   b.clip(BOX.PLOT, true)
-  const width = b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.COLORBAR, 0.5, 0, 0, COLORBAR_TITLE_BELOW + half, ink, 0.5)
+  const width = b.label(title, FACE.REGULAR, TEXT_SIZE, BOX.COLORBAR, 0.5, 0, dx, COLORBAR_TITLE_BELOW + half, ink, 0.5)
   b.plain()
   b.end()
   return width

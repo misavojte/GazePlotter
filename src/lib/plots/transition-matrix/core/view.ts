@@ -52,12 +52,8 @@ export function deriveTransitionMatrixView(
       yAxisTitle: TRANSITION_MATRIX_DEFAULTS.yLabel,
       colorRamp: resolveScale(settings.colorScale, 'ylorrd'),
       colorValueRange: currentStimulusColorRange,
-      autoMaxDecimals: 0,
       belowMinColor: settings.belowMinColor,
       aboveMaxColor: settings.aboveMaxColor,
-      // Non-finite marks an undefined cell (e.g. transitionProbability with no
-      // outgoing transitions) — render out-of-bounds, distinct from a real zero.
-      nonFiniteColor: settings.belowMinColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
       formatCellValue: formatCompact,

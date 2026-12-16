@@ -22,7 +22,7 @@ import { DECIDE_STEP, dataAt, unitAt } from '$lib/render/placement'
 import { BOX_STRIDE, FADE_CHANNELS, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
 import { axisReserve, decideAxis, emitAxis, emitGrid, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
 import {
-  BARE_FRAME, BOX, cannotFit, FADE, KIT_BOX, declareFrame, frameBoxes, boxValue, placeFrame, type FrameLayout,
+  BARE_FRAME, BOX, cannotFit, FADE, KIT_BOX, declareFrame, fitFrame, frameBoxes, boxValue, placeFrame, type FrameLayout,
 } from '$lib/render/chrome/frame'
 import { hitChrome, overlayStrip, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideNames, emitNames, namesBand, namesReserve, namesSpill, type NamesDecision, type NamesSpec } from '$lib/render/chrome/names'
@@ -166,7 +166,7 @@ function decide(input: BeeswarmInput, frame: DecideFrame): BeeswarmDecision | Re
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const [length, across] = lengths(boxes)
   const axis = decideAxis(chrome.valueSpec, length, frame.text, fades, valueFade(horizontal))
-  const names = decideNames(chrome.names, across, frame.text, fades, nameFade(horizontal))
+  const names = decideNames(chrome.names, across, frame.text, fades, nameFade(horizontal), fitFrame(layout, frame.width, frame.height).columns)
   fitGuard(fades, frame, fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, layout.minDataWidth, layout.minDataHeight))
   let swarm: Swarm | null = null
   if (!input.proportion) {

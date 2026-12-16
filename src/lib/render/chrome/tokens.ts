@@ -322,7 +322,14 @@ export const TICK_LENGTH = 5
 export const JOIN_TICK = 6
 /** A line of a title: the text size and the room under its descenders. */
 export const TITLE_LINE = TEXT_SIZE * 1.25
-/** The least pitch at which names stand one per row or column; below it an axis shows indices. */
+/** The least pitch at which names stand one per row or column; below it an axis names every k-th item (names.ts). */
 export const NAME_PITCH = TEXT_SIZE + 2
-/** The longest a name may run before its end fades (truncateTextToPixelWidth's budget, 150 to 160). */
+/** The longest a name may run; a longer one is cut with an ellipsis (names.ts). */
 export const NAME_MAX = 160
+/**
+ * The shortest run a names band cuts its names to (NamesBand.cut), content px, or their whole run
+ * when shorter: a plot that cannot give them that keeps the axis's title alone.
+ */
+export const NAME_LEAST = 48
+/** The room an upright column name keeps beside its neighbour's. */
+export const COLUMN_PAD = 6

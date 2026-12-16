@@ -122,7 +122,7 @@ export function highlightRows(name: string, highlighted: boolean): TooltipRow[] 
 
 /**
  * The chrome under the pointer, or null: a legend item or its count of left-out items (inside the
- * legend's box), a name or index of each names axis, an out-of-range cap of the colour bar. Ask it in a kit's hit before
+ * legend's box), a name of each names axis, an out-of-range cap of the colour bar. Ask it in a kit's hit before
  * the data. A legend item toggles its ref (pass `legend` only when its refs are HighlightRefs), as
  * does a name of an axis with refs.
  */
@@ -151,7 +151,7 @@ export function hitChrome(probe: HitProbe, parts: ChromeHitParts): PlotHit<Chrom
     if (item < 0) continue
     const label = n.spec.labels[item]
     if (n.refs) return { target: { kind: 'name', axis, item }, rows: [], x, y, toggle: { ref: n.refs[item], name: label } }
-    return { target: { kind: 'name', axis, item }, rows: [{ key: n.decision.names ? '' : String(item + 1), value: label }], x, y }
+    return { target: { kind: 'name', axis, item }, rows: [{ key: '', value: label }], x, y }
   }
   const band = parts.colorbar
   const side = band ? colorbarCapAt(band, placement.boxes, placement.contentScale, x, y) : null

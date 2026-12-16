@@ -132,7 +132,7 @@ function decideScarf(input: ScarfInput, frame: DecideFrame): ScarfDecision | Ref
     left: n > 0 ? namesReserve(prep.names, text) : 0,
     rows: n > 0 ? namesBand(prep.names, text) : null,
     bottom: axisReserve(s.axis, text),
-    maxDataHeight: rowsCap,
+    maxDataHeight: rowsCap / frame.height,
     minDataHeight: Math.min(Math.max(n * namedPitch(prep.overlay, prep.lanes), least), rowsCap),
     legend: prep.legend.labels.length > 0 ? legendBand(prep.legend, text) : null,
     titles: { ...BARE_FRAME.titles, bottom: s.axis.title },

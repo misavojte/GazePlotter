@@ -4,11 +4,12 @@
 //   CELLS    one grid field over the cells. Its values are each cell's position on the colour
 //            scale, computed in float64 by the app's own rule (getColorForValue), so the classes
 //            below range, above range and undefined fall into the ramp's below, above and missing
-//            entries. A masked diagonal is a hole.
-//   values   one label per cell, at two sizes, each under a place channel that fades it in as the
-//            cell grows past the widest value's room.
+//            entries. An undefined cell has no ink, so it never reads as a zero (the ramp's floor);
+//            a masked diagonal is a hole the same way.
+//   values   one label per cell, whole or absent: decide picks the larger of two sizes whose
+//            widest value fits the cell at its stepped size, or none.
 //   names    the chrome's names axes: rows at the left, columns on top standing on CELLS, each
-//            with its axis title, turning into an index axis where the names cannot all stand.
+//            with its axis title, every k-th name where they cannot all stand.
 //   legend   the chrome's gradient bar under the grid; the SPLOM has its title alone.
 //
 // Highlights dim cell pairs (a cell whose row and column are both off the highlight), which no
@@ -24,13 +25,13 @@ import { toFixedMinus } from '$lib/shared/format'
 import type { Typesetter } from '$lib/render/font'
 import type { DecideFrame, Decision, HitProbe } from '$lib/render/kit'
 import { BOX_LIMIT, BOX_STRIDE, FADE_CHANNELS, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { BARE_FRAME, BOX, cannotFit, COLUMN_PAD, declareFrame, FADE, KIT_BOX, KIT_CHANNEL, placeFrame, TURN_RAMP, type FrameLayout } from '$lib/render/chrome/frame'
+import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, KIT_BOX, placeFrame, STAGE_STEP, type FrameLayout } from '$lib/render/chrome/frame'
 import { hitChrome, unitIn, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideColorbar, emitColorbar, emitHeatRamp, heatPosition, heatScale, type ColorbarSpec, type HeatScale } from '$lib/render/chrome/legend'
-import { alignLeft, decideNames, emitNames, namesBand, namesReserve, namesSpill, type NamesDecision, type NamesSpec } from '$lib/render/chrome/names'
+import { alignLeft, decideNames, emitNames, namesBand, namesReserve, type NamesDecision, type NamesSpec } from '$lib/render/chrome/names'
 import { defineSceneKit, fitGuard, refuse, type Refusal, type SceneDecision } from '$lib/render/chrome/placeholder'
 import { dimExcept, drawnHighlights } from '$lib/render/chrome/tint'
-import { capHeight, chromeInks, cssRgba, emitChromeColors, FACE, INK, NAME_PITCH } from '$lib/render/chrome/tokens'
+import { capHeight, chromeInks, cssRgba, emitChromeColors, FACE, INK } from '$lib/render/chrome/tokens'
 import { splomRanges, type SplomCells } from './sceneSplom'
 
 /**
@@ -59,9 +60,8 @@ export interface MatrixInput {
   readonly xAxisTitle: string
   readonly yAxisTitle: string
   readonly colorRamp: ColorRamp
-  /** [min, max]; max 0 = auto (data max, ceiled to `autoMaxDecimals`). */
+  /** [min, max]; max 0 = auto: the data's exact max, so the darkest colour is a cell's value. */
   readonly colorValueRange?: readonly [number, number]
-  readonly autoMaxDecimals?: number
   /**
    * The metric's upper bound (a [0, 1] score: 1). Auto then means this bound, not the data max, so
    * a colour means the same value in every stimulus and study; nothing can exceed it.
@@ -71,8 +71,6 @@ export interface MatrixInput {
   readonly belowMinColor?: string
   /** Cells above an explicit range max take this colour instead of clamping. */
   readonly aboveMaxColor?: string
-  /** Fill of non-finite (undefined) cells; the scale minimum by default. */
-  readonly nonFiniteColor?: string
   readonly showBelowMinLabels?: boolean
   readonly showAboveMaxLabels?: boolean
   readonly formatCellValue?: (value: number) => string
@@ -86,7 +84,8 @@ export interface MatrixInput {
   readonly legendTitleOnly?: boolean
   /**
    * `square`: rows and columns are the same kind of thing, cells are square. `fit`: they differ
-   * (participants by stimuli), a column is as wide as its upright name needs, within its share.
+   * (participants by stimuli), a cell is as many times wider than high as there are more rows than
+   * columns, up to FIT_ELONGATION, so a long thin matrix stands closer to a square.
    */
   readonly cells?: 'square' | 'fit'
   /** Data-level placeholder; null draws the matrix. */
@@ -113,22 +112,17 @@ export type MatrixTarget = { readonly kind: 'cell'; readonly row: number; readon
 /** The host's state: the hovered target, the highlights and the PLOT CURSOR. */
 export type MatrixState = PlotState<MatrixTarget>
 
-/** What place needs: the frame and the grid. */
-interface MatrixLayout extends SceneDecision {
-  readonly rows: number
-  readonly cols: number
-  readonly square: boolean
-  /** A `fit` column's width: what its widest name needs to stand upright. Content px. */
-  readonly colNeed: number
-  /** Widest value text in em; widest coefficient and the diagonal texts' class widths (SPLOM) in content px. */
-  readonly valueEm: number
-  readonly rText: number
-  readonly unitText: Float64Array
-}
+/** What place needs: the frame. CELLS is DATA, which the frame holds at the grid's aspect. */
+type MatrixLayout = SceneDecision
 
 export interface MatrixDecision extends MatrixLayout {
-  /** Whether the value labels are emitted at this size (they may still be faded out). */
-  readonly values: boolean
+  /** Text size of the value labels at this size, content px; 0 for none. */
+  readonly valueSize: number
+  /** Width of the sheet's gaps between cells at this size, content px; 0 for none. */
+  readonly gutter: number
+  /** SPLOM: whether the coefficients stand, and per diagonal width class whether its units do (bits). */
+  readonly coefficients: boolean
+  readonly units: number
   readonly rowNames: NamesDecision
   readonly colNames: NamesDecision
 }
@@ -136,27 +130,43 @@ export interface MatrixDecision extends MatrixLayout {
 /** The box of the cells. */
 export const CELLS = KIT_BOX
 
-// Place channels of the kit.
-export const CH_VALUE = KIT_CHANNEL
-export const CH_VALUE_SMALL = KIT_CHANNEL + 1
-export const CH_R = KIT_CHANNEL + 2
-export const CH_UNIT = KIT_CHANNEL + 3
-/** Diagonal texts of the SPLOM fall in this many width classes, each with its own channel. */
+/** Diagonal texts of the SPLOM fall in this many width classes, each shown or not on its own. */
 const UNIT_CLASSES = 4
+/**
+ * How far a square matrix's cells part from square, a factor (frame's stretch): a wide plot widens
+ * them, a tall one heightens them, so the matrix fills its room and a column's name has the width.
+ */
+const STRETCH = 2
+
+/** The most a `fit` cell is wider than high. */
+const FIT_ELONGATION = 4
 
 /** Fade channels of the names axes: rows at the left, columns on top. */
 export const FADE_ROWS = FADE.Y
 export const FADE_COLS = FADE.X
 
-/** The cell the frame's bands give way for, content px. */
-const MIN_LABELLED_CELL = 8
-/** Value text: the full and the reduced size, with the room each keeps. */
-const VALUE_SIZE = 9
-const VALUE_PAD = 6
-const VALUE_SMALL = 7
-const VALUE_SMALL_PAD = 4
-/** Content px over which a text fades in once its cell holds it. */
-const TEXT_FADE = 4
+/** The cell the frame's bands give way for, content px: names stand while each cell keeps this. */
+const MIN_LABELLED_CELL = 5
+/**
+ * Value text: the sizes a cell's value may take, largest first, each with the room it keeps across
+ * and along the cell. The largest is the names' size: a value never outranks the names.
+ */
+const VALUE_SIZES: readonly (readonly [size: number, pad: number])[] = [[12, 10], [10, 6]]
+/**
+ * The most a cell grows, as a share of the plot's width across and of its height along: a matrix of a
+ * few cells stands as a block of readable cells with margins round it, never slabs of colour that
+ * carry no more than their value. Wider than tall, as the names over its columns are.
+ */
+const CELL_WIDE = 0.3
+const CELL_TALL = 0.25
+/**
+ * The sheet's gaps between cells, content px, by the least side of the cells the plot holds without
+ * names (which only grows with the plot, so a gap never goes as names come): none under GUTTER_FROM,
+ * one from it, two from GUTTER_WIDE. They part the cells, so a zero (the scale's floor) reads as a
+ * cell and a missing value (no ink) as a hole.
+ */
+const GUTTER_FROM = 20
+const GUTTER_WIDE = 64
 /** SPLOM marks: dot radius and alpha, the cell's inner pad, text sizes. */
 const DOT_R = 1.8
 const DOT_ALPHA = 0.65
@@ -191,7 +201,6 @@ interface Prepared {
   readonly t: Float32Array
   readonly masked: boolean
   readonly heat: HeatScale
-  readonly missing: Float32Array
   /** Cells that print their value: flat index, text, value, and 1 for white ink on a dark cell. */
   readonly valueCells: Uint32Array
   readonly valueTexts: readonly string[]
@@ -221,7 +230,7 @@ function prepare(input: MatrixInput): Prepared {
   const masked = input.maskDiagonal ?? false
   const isMasked = (r: number, c: number) => masked && r === c
 
-  // The effective max: the range's, the metric's bound, or the data's ceiled.
+  // The effective max: the range's, the metric's bound, or the data's exact max.
   let max = rangeMax
   if (max === 0 && input.boundedMax !== undefined) {
     max = input.boundedMax
@@ -230,8 +239,6 @@ function prepare(input: MatrixInput): Prepared {
       if (C > 0 && isMasked(Math.floor(i / C), i % C)) continue
       if (matrix[i] > max) max = matrix[i]
     }
-    const scale = 10 ** (input.autoMaxDecimals ?? 2)
-    max = Math.ceil(max * scale) / scale
   }
 
   const title = input.legendTitle ?? null
@@ -288,7 +295,7 @@ function prepare(input: MatrixInput): Prepared {
     const rInk = new Uint8Array(R * C)
     for (let i = 0; i < R * C; i++) {
       const r = matrix[i]
-      rTexts.push(Number.isFinite(r) ? toFixedMinus(r, 2) : NO_VALUE)
+      rTexts.push(Number.isFinite(r) ? format(r) : NO_VALUE)
       rInk[i] = !Number.isFinite(r) || Math.abs(r) < 0.5 ? 0 : r > 0 ? 1 : 2
     }
     splom = { cells: input.splom, ranges: splomRanges(input.splom, R), rTexts, rInk }
@@ -303,7 +310,6 @@ function prepare(input: MatrixInput): Prepared {
     t,
     masked,
     heat,
-    missing: cssRgba(input.nonFiniteColor ?? ramp.colors[0]),
     valueCells: Uint32Array.from(valueIndex),
     valueTexts,
     valueValues: Float64Array.from(valueValues),
@@ -359,41 +365,21 @@ function measure(input: MatrixInput, prep: Prepared, text: Typesetter): Measured
 // The kit
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Writes the frame, CELLS and the kit's channels. CELLS is DATA for square cells; a `fit` column is
- * as wide as its upright name needs, never narrower than a square and never wider than its share,
- * the grid centred across DATA and standing at its top, the row names moved with it.
- */
+/** Writes the frame and CELLS, which is DATA: the frame holds DATA at the grid's aspect, centred with its bands. */
 function placeMatrix(d: MatrixLayout, width: number, height: number, cs: number, boxes: Float32Array, channels: Float32Array): void {
   placeFrame(d, width, height, cs, boxes, channels)
   const o = BOX.DATA * BOX_STRIDE
-  const dx = boxes[o]
-  const dw = boxes[o + 2]
-  const shareW = dw / d.cols
-  const shareH = boxes[o + 3] / d.rows
-  const side = Math.min(shareW, shareH)
-  const cw = d.square ? shareW : Math.min(Math.max(d.colNeed * cs, side), shareW)
-  const ch = d.square ? shareH : side
-  const gx = dx + (dw - cw * d.cols) / 2
   const b = CELLS * BOX_STRIDE
-  boxes[b] = gx
+  boxes[b] = boxes[o]
   boxes[b + 1] = boxes[o + 1]
-  boxes[b + 2] = cw * d.cols
-  boxes[b + 3] = ch * d.rows
-  boxes[BOX.LEFT * BOX_STRIDE] += gx - dx
+  boxes[b + 2] = boxes[o + 2]
+  boxes[b + 3] = boxes[o + 3]
   alignLeft(boxes, CELLS, cs)
+}
 
-  const cwc = cw / cs
-  const chc = ch / cs
-  const big = Math.min(Math.max(Math.min(cwc - d.valueEm * VALUE_SIZE - VALUE_PAD, chc - VALUE_SIZE - VALUE_PAD + 2) / TEXT_FADE, 0), 1)
-  const small = Math.min(Math.max(Math.min(cwc - d.valueEm * VALUE_SMALL - VALUE_SMALL_PAD, chc - VALUE_SMALL - VALUE_SMALL_PAD + 2) / TEXT_FADE, 0), 1)
-  channels[CH_VALUE] = big
-  channels[CH_VALUE_SMALL] = small * (1 - big)
-  const cell = Math.min(cwc, chc)
-  channels[CH_R] = Math.min(Math.max((cell - d.rText - SPLOM_TEXT_PAD) / TEXT_FADE, 0), 1)
-  for (let k = 0; k < UNIT_CLASSES; k++) {
-    channels[CH_UNIT + k] = Math.min(Math.max((cell - d.unitText[k] - SPLOM_TEXT_PAD) / TEXT_FADE, 0), 1)
-  }
+/** Width over height of a cell: 1 for square cells, else as many times wider as there are more rows than columns, within FIT_ELONGATION. */
+function cellAspect(square: boolean, R: number, C: number): number {
+  return square ? 1 : Math.min(Math.max(R / C, 1), FIT_ELONGATION)
 }
 
 function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | Refusal {
@@ -405,60 +391,52 @@ function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | 
   const m = measure(input, prep, frame.text)
   const fades = new Float32Array(FADE_CHANNELS)
   const square = (input.cells ?? 'square') === 'square'
-  const columns = namesBand(prep.colNames, frame.text)
-  const frameLayout: FrameLayout = {
+  const columns = namesBand(prep.colNames, frame.text, Infinity)
+  const layout: FrameLayout = {
     ...BARE_FRAME,
     left: namesReserve(prep.rowNames, frame.text),
-    rows: namesBand(prep.rowNames, frame.text),
+    rows: namesBand(prep.rowNames, frame.text, Infinity),
     top: namesReserve(prep.colNames, frame.text),
-    spillRight: namesSpill(prep.colNames, frame.text),
+    spillRight: columns.spill,
     columns,
-    aspect: square ? C / R : 0,
+    aspect: (C * cellAspect(square, R, C)) / R,
     colorbar: prep.colorbar === null ? null : decideColorbar(prep.colorbar, frame.text),
     titles: { ...BARE_FRAME.titles, colorbar: prep.colorbar?.title ?? '' },
     minDataWidth: prep.minCell * C,
     minDataHeight: prep.minCell * R,
-  }
-  const name = columns.name
-  const partial: MatrixLayout = {
-    emitKey: '',
-    fades,
-    frame: frameLayout,
-    fit: prep.fit,
-    rows: R,
-    cols: C,
-    square,
-    // Upright from here on (columnTurn): the name and its pad, past the turn's ramp.
-    colNeed: Math.sqrt(name * name + NAME_PITCH * NAME_PITCH) + COLUMN_PAD + TURN_RAMP,
-    valueEm: m.valueEm,
-    rText: m.rText,
-    unitText: m.unitText,
+    maxDataWidth: CELL_WIDE * C,
+    maxDataHeight: CELL_TALL * R,
+    stretchWide: square ? STRETCH : 1,
+    stretchTall: square ? STRETCH : 1,
   }
 
-  const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
-  placeMatrix(partial, frame.width, frame.height, 1, boxes, new Float32Array(PLACE_CHANNELS))
-  const gw = boxes[CELLS * BOX_STRIDE + 2]
-  const gh = boxes[CELLS * BOX_STRIDE + 3]
-  const cw = gw / C
-  const ch = gh / R
-  const rowNames = decideNames(prep.rowNames, gh, frame.text, fades, FADE_ROWS)
-  const colNames = decideNames(prep.colNames, gw, frame.text, fades, FADE_COLS)
+  // The cells at the frame that stands at this size.
+  const fitted = fitFrame(layout, frame.width, frame.height)
+  const boxes = frameBoxes(layout, frame.width, frame.height)
+  const cw = boxValue(boxes, BOX.DATA, 2) / C
+  const ch = boxValue(boxes, BOX.DATA, 3) / R
+  // Each axis names every k-th item its own pitch holds: strides nest, so the finer one names every item the coarser does.
+  const rowNames = decideNames(prep.rowNames, ch * R, frame.text, fades, FADE_ROWS, fitted.rows)
+  const colNames = decideNames(prep.colNames, cw * C, frame.text, fades, FADE_COLS, fitted.columns)
   const fit = prep.fit
-  if (fit !== null) {
-    fitGuard(fades, frame, fit, (w, h) => {
-      const at = new Float32Array(BOX_LIMIT * BOX_STRIDE)
-      placeMatrix(partial, w, h, 1, at, new Float32Array(PLACE_CHANNELS))
-      return cannotFit(at, CELLS, prep.minCell * C, prep.minCell * R)
-    })
-  }
+  if (fit !== null) fitGuard(fades, frame, fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, prep.minCell * C, prep.minCell * R))
 
-  // The values are emitted while the small size could show at an exact size of this step: the
-  // exact cell is at most DECIDE_STEP / count larger than the stepped one.
-  const margin = 8 / Math.min(R, C) + 1
-  const slack = Math.min(cw - m.valueEm * VALUE_SMALL - VALUE_SMALL_PAD, ch - VALUE_SMALL - VALUE_SMALL_PAD + 2)
-  const values = prep.valueCells.length > 0 && slack > -margin
-  const emitKey = `${values ? 'values' : 'plain'}|${rowNames.key}|${colNames.key}`
-  return { ...partial, values, rowNames, colNames, emitKey }
+  // Texts in the cells, whole or absent, only under names on both axes (a value means nothing
+  // without its pair), and a stage after them (both stand at a plot STAGE_STEP smaller), so the
+  // names and the values never make one morph: the exact cell of this decision is at least the stepped one.
+  const size = VALUE_SIZES.find(([sz, pad]) => cw >= m.valueEm * sz + pad && ch >= 1.5 * sz)
+  const before = fitFrame(layout, frame.width / STAGE_STEP, frame.height / STAGE_STEP)
+  const named = rowNames.stride > 0 && colNames.stride > 0 && (before.rows?.cut ?? 0) > 0 && (before.columns?.cut ?? 0) > 0
+  const valueSize = prep.valueCells.length === 0 || size === undefined || !named ? 0 : size[0]
+  const cell = Math.min(cw, ch)
+  const bare = frameBoxes({ ...layout, rows: null, columns: null, colorbar: null, left: 0, top: 0, bottom: 0, spillRight: 0 }, frame.width, frame.height)
+  const sheet = Math.min(boxValue(bare, BOX.DATA, 2) / C, boxValue(bare, BOX.DATA, 3) / R)
+  const gutter = sheet >= GUTTER_WIDE ? 2 : sheet >= GUTTER_FROM ? 1 : 0
+  const coefficients = prep.splom !== null && cell >= m.rText + SPLOM_TEXT_PAD
+  let units = 0
+  if (prep.splom !== null) for (let k = 0; k < UNIT_CLASSES; k++) if (cell >= m.unitText[k] + SPLOM_TEXT_PAD) units |= 1 << k
+  const emitKey = `${valueSize}|${gutter}|${coefficients ? 'r' : ''}${units}|${rowNames.key}|${colNames.key}`
+  return { emitKey, fades, frame: layout, fit, valueSize, gutter, coefficients, units, rowNames, colNames }
 }
 
 function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): void {
@@ -467,8 +445,8 @@ function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): voi
   const R = prep.rowNames.labels.length
   const C = prep.colNames.labels.length
   // The kit's colours: the ramp's stops and its three special entries, value inks.
-  const missing = b.colors(prep.missing)
-  const black = b.color(0, 0, 0, 1)
+  const missing = b.color(0, 0, 0, 0)
+  const black = b.color(0x26 / 255, 0x26 / 255, 0x26 / 255, 1)
   const white = b.color(1, 1, 1, 1)
   declareFrame(b)
   b.box(CELLS, ROLE.DATA)
@@ -476,13 +454,14 @@ function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): voi
   const ramp = emitHeatRamp(b, prep.heat, 0, 1, missing)
   b.begin(ROLE.DATA)
   b.gridMark(CELLS, 0, 0, 1, 1, 0, 0, 0, 0, b.grid(prep.t, C, R, ramp))
-  // A masked cell carries no value: a hole of the sheet's colour over the missing entry.
-  if (prep.masked) for (let i = 0; i < Math.min(R, C); i++) b.rect(CELLS, i / C, i / R, (i + 1) / C, (i + 1) / R, 0, 0, 0, 0, INK.SHEET)
+  if (d.gutter > 0) {
+    for (let c = 1; c < C; c++) b.line(CELLS, c / C, 0, c / C, 1, 0, 0, 0, 0, d.gutter, INK.SHEET)
+    for (let r = 1; r < R; r++) b.line(CELLS, 0, r / R, 1, r / R, 0, 0, 0, 0, d.gutter, INK.SHEET)
+  }
   if (prep.splom) {
-    emitSplom(b, prep.splom, measure(input, prep, b.text), R, C)
-  } else if (d.values) {
-    emitValues(b, prep, (_, k) => (prep.valueWhite[k] === 1 ? white : black), VALUE_SIZE, CH_VALUE, true)
-    emitValues(b, prep, (_, k) => (prep.valueWhite[k] === 1 ? white : black), VALUE_SMALL, CH_VALUE_SMALL, false)
+    emitSplom(b, prep.splom, measure(input, prep, b.text), d, R, C)
+  } else if (d.valueSize > 0) {
+    emitValues(b, prep, (_, k) => (prep.valueWhite[k] === 1 ? white : black), d.valueSize, true)
   }
   b.plain()
   b.end()
@@ -493,14 +472,13 @@ function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): voi
 }
 
 /**
- * One size of the value labels, each value's ink from `ink` (cell, value index), skipping cells
+ * The value labels at one size, each value's ink from `ink` (cell, value index), skipping cells
  * for which it gives -1. With `semantic` each value is a semantic entry.
  */
-function emitValues(b: SceneBuilder, prep: Prepared, ink: (cell: number, k: number) => number, size: number, channel: number, semantic: boolean): void {
+function emitValues(b: SceneBuilder, prep: Prepared, ink: (cell: number, k: number) => number, size: number, semantic: boolean): void {
   const R = prep.rowNames.labels.length
   const C = prep.colNames.labels.length
   const half = (capHeight(b.text, FACE.REGULAR) * size) / 2
-  b.fade(channel)
   for (let k = 0; k < prep.valueCells.length; k++) {
     const i = prep.valueCells[k]
     const color = ink(i, k)
@@ -511,7 +489,6 @@ function emitValues(b: SceneBuilder, prep: Prepared, ink: (cell: number, k: numb
     b.label(prep.valueTexts[k], FACE.REGULAR, size, CELLS, (c + 0.5) / C, (r + 0.5) / R, 0, half, color, 0.5)
     if (semantic) b.end()
   }
-  b.fade(NONE8)
 }
 
 /** Where participant p's pair sits in a lower-triangle cell: unit position and offset, so the disc stays inside the cell's inner square. */
@@ -531,7 +508,7 @@ function splomPoint(s: SplomPrepared, r: number, c: number, p: number, R: number
 }
 
 /** Unit on the diagonal, coefficient above it, one disc per complete pair below it. */
-function emitSplom(b: SceneBuilder, s: SplomPrepared, m: Measured, R: number, C: number): void {
+function emitSplom(b: SceneBuilder, s: SplomPrepared, m: Measured, d: MatrixDecision, R: number, C: number): void {
   const dot = b.colors(cssRgba(UI_COLORS.INK, DOT_ALPHA))
   const positive = b.colors(cssRgba(CORRELATION_POSITIVE_TEXT_COLOR))
   const negative = b.colors(cssRgba(CORRELATION_NEGATIVE_TEXT_COLOR))
@@ -543,21 +520,17 @@ function emitSplom(b: SceneBuilder, s: SplomPrepared, m: Measured, R: number, C:
       const cx = (c + 0.5) / C
       const cy = (r + 0.5) / R
       if (r === c) {
-        b.fade(CH_UNIT + m.unitClass[r])
-        b.label(s.cells.units[r] ?? '', FACE.REGULAR, UNIT_SIZE, CELLS, cx, cy, 0, unitCap, INK.NAME, 0.5)
+        if (d.units & (1 << m.unitClass[r])) b.label(s.cells.units[r] ?? '', FACE.REGULAR, UNIT_SIZE, CELLS, cx, cy, 0, unitCap, INK.NAME, 0.5)
       } else if (r < c) {
         const ink = s.rInk[r * C + c]
-        b.fade(CH_R)
-        b.label(s.rTexts[r * C + c], FACE.SEMIBOLD, R_SIZE, CELLS, cx, cy, 0, rCap, ink === 1 ? positive : ink === 2 ? negative : INK.SCALE, 0.5)
+        if (d.coefficients) b.label(s.rTexts[r * C + c], FACE.SEMIBOLD, R_SIZE, CELLS, cx, cy, 0, rCap, ink === 1 ? positive : ink === 2 ? negative : INK.SCALE, 0.5)
       } else {
-        b.fade(NONE8)
         for (let p = 0; p < s.cells.participantCount; p++) {
           if (splomPoint(s, r, c, p, R, C, at)) b.disc(CELLS, at[0], at[1], at[2], at[3], DOT_R, dot)
         }
       }
     }
   }
-  b.fade(NONE8)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -627,13 +600,12 @@ function overlayMatrix(input: MatrixInput, d: MatrixDecision, state: MatrixState
     b.colors(cssRgba(UI_COLORS.SURFACE_SUBTLE))
     const ramp = b.ramp(clear, 2, 0, 1)
     b.gridMark(CELLS, 0, 0, 1, 1, 0, 0, 0, 0, b.grid(dimValues(input, prep, lit), C, R, ramp))
-    if (d.values) {
+    if (d.valueSize > 0) {
       const muted = (i: number) => {
         const r = Math.floor(i / C)
         return lit[r] || lit[i - r * C] ? -1 : INK.MUTED_MARK
       }
-      emitValues(b, prep, muted, VALUE_SIZE, CH_VALUE, false)
-      emitValues(b, prep, muted, VALUE_SMALL, CH_VALUE_SMALL, false)
+      emitValues(b, prep, muted, d.valueSize, false)
     }
   }
 

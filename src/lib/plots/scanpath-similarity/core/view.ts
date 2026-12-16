@@ -2,7 +2,7 @@ import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
-import { toFixedMinus } from '$lib/shared/format'
+import { toFixedMinus, unitFraction } from '$lib/shared/format'
 import {
   buildMetricLabel,
   formatInstanceLabel,
@@ -105,7 +105,7 @@ export function deriveScanpathSimilarityView(
       aboveMaxColor: settings.aboveMaxColor,
       showBelowMinLabels: settings.showBelowMinLabels,
       showAboveMaxLabels: settings.showAboveMaxLabels,
-      formatCellValue: (v: number) => toFixedMinus(v, 2),
+      formatCellValue: (v: number) => unitFraction(v, 2),
       // Self-similarity is 1 by definition: no information, and it would take
       // the darkest colour away from the pairs that differ.
       maskDiagonal: true,

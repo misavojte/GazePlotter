@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { getColorForValue, resolveScale, smoothRamp, type ColorRamp } from '$lib/color/scale'
+import { UI_COLORS } from '$lib/color/palettes'
 import { highlightRef } from '$lib/data/highlightRef'
 import type { MetricCorrelationResult } from '$lib/plots/metric-correlation/types'
 import {
@@ -24,6 +25,7 @@ import { BOX, CHANNEL, FADE } from '$lib/render/chrome/frame'
 import { NO_CURSOR } from '$lib/render/chrome/hover'
 import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
 import { capHeight, FACE, NAME_MAX, parseCssColor, TEXT_SIZE, TICK_LABEL_GAP } from '$lib/render/chrome/tokens'
+import { isRefusal } from '$lib/render/chrome/placeholder'
 
 const fontBytes = readFileSync(resolve(process.cwd(), 'src/lib/render/text/figtree.fonttable'))
 const font = openFont(new Uint8Array(fontBytes.buffer, fontBytes.byteOffset, fontBytes.byteLength))
@@ -84,11 +86,9 @@ function transitions(n: number, seed = 3, over: Partial<MatrixInput> = {}): Matr
     yAxisTitle: 'From AOI',
     colorRamp: YLORRD,
     colorValueRange: [0, 0],
-    autoMaxDecimals: 0,
-    belowMinColor: '#d9d9d9',
+      belowMinColor: '#d9d9d9',
     aboveMaxColor: '#4a1486',
-    nonFiniteColor: '#d9d9d9',
-    hideZeroValues: true,
+      hideZeroValues: true,
     formatCellValue: v => String(v),
     legendTitle: 'Transitions / count (sum of 24 participants)',
     fitSteps: ['Join some AOIs in Prepare'],
@@ -111,8 +111,7 @@ function metricMatrix(rows: number, cols: number, seed = 5): MatrixInput {
     yAxisTitle: 'Participant',
     colorRamp: YLORRD,
     colorValueRange: [0, 0],
-    nonFiniteColor: '#c8c8c8',
-    cells: 'fit',
+      cells: 'fit',
     legendTitle: 'Dwell time / ms (fixations on AOIs)',
     getCellTooltip: () => [],
   }
@@ -163,8 +162,7 @@ function correlationInput(result: MetricCorrelationResult, splom: boolean): Matr
     yAxisTitle: 'Metric',
     matrix,
     colorValueRange: [-1, 1] as [number, number],
-    nonFiniteColor: '#c8c8c8',
-    maskDiagonal: true,
+      maskDiagonal: true,
     legendTitle: 'Pearson correlation coefficient (N = 30)',
     fitSteps: ['Select fewer metrics in Plot Settings > Metrics'],
     getCellTooltip: () => [],
@@ -342,10 +340,17 @@ describe('matrix kit: nothing dropped', () => {
     expect(texts).toContain('Pearson correlation coefficient (N = 30)')
   })
 
-  it('holes the masked diagonal and keeps it out of the values', () => {
+  it('holes the masked diagonal and keeps it out of the values', async () => {
     const input = correlationInput(correlation(6, 30), false)
     const s = plotStill(matrixSceneKit, input, text, 700, 600, 1)
-    expect(marksOfKind(s.scene, MARK.RECT)).toBeGreaterThanOrEqual(6)
+    // A masked cell has no ink: the sheet shows through.
+    const { img, placement } = await still('masked', input, 700, 600, 1)
+    for (let i = 0; i < 6; i++) {
+      const [x, y] = cellCentre(placement, input, i, i)
+      const got = pixel(img, x, y)
+      const want = cssBytes(UI_COLORS.BG_PRIMARY)
+      for (let k = 0; k < 3; k++) expect(Math.abs(got[k] - want[k])).toBeLessThanOrEqual(2)
+    }
     // 30 off-diagonal cells, one undefined (1, 3).
     expect(valuedCount(s.scene, ROLE.ANNOTATION)).toBe(30 - 1)
   })
@@ -360,7 +365,8 @@ describe('matrix kit: colours, hits and highlights', () => {
     for (let row = 0; row < 6; row++) {
       for (let col = 0; col < 6; col++) {
         const v = input.matrix[row * 6 + col]
-        const css = !Number.isFinite(v) ? '#d9d9d9' : v < min ? '#d9d9d9' : v > max ? '#4a1486' : getColorForValue(v, min, max, YLORRD)
+        // An undefined cell has no ink: the sheet shows through, never the scale's floor.
+        const css = !Number.isFinite(v) ? UI_COLORS.BG_PRIMARY : v < min ? '#d9d9d9' : v > max ? '#4a1486' : getColorForValue(v, min, max, YLORRD)
         // A pixel off the centre, away from the value text.
         const [x, y] = cellCentre(placement, input, row, col)
         const got = pixel(img, x - (g.w / 6) * 0.4, y - (g.h / 6) * 0.4)
@@ -447,7 +453,9 @@ describe('matrix kit: colours, hits and highlights', () => {
       const theta = s.placement.channels[CHANNEL.COLUMN_TURN]
       const align = s.placement.channels[CHANNEL.COLUMN_TURN + 1]
       const label = (input.colLabels ?? input.labels ?? [])[cols - 1]
-      const run = Math.min(text.measure(label, FACE.REGULAR) * TEXT_SIZE, NAME_MAX) * scale
+      const d = matrixSceneKit.decide(input, { width: w, height: h, text })
+      if (isRefusal(d) || d.colNames.stride === 0) continue
+      const run = Math.min(text.measure(label, FACE.REGULAR) * TEXT_SIZE, d.colNames.cut) * scale
       const end = g.x + ((cols - 0.5) / cols) * g.w + (run - run * 0.5 * align) * Math.cos(theta)
       expect(end, `${label} at ${w}x${h}`).toBeLessThanOrEqual(w * scale)
     }
@@ -483,18 +491,25 @@ describe('matrix kit: colours, hits and highlights', () => {
     expect(s.overlay === null ? 0 : marksOfKind(s.overlay, MARK.RECT)).toBe(2 + 3)
   })
 
-  it('turns names into index axes once their cells are narrower than a line', () => {
+  it('thins names to every k-th once their cells are narrower than a line, never numbering them', () => {
     const input = transitions(80)
-    const d = drawn(matrixSceneKit.decide(input, { width: 1200, height: 800, text }))
-    expect(d.colNames.names).toBe(false)
-    expect(d.rowNames.names).toBe(false)
-    expect(d.fades[FADE_COLS]).toBe(0)
-    expect(d.fades[FADE_ROWS]).toBe(0)
-    const s = plotStill(matrixSceneKit, input, text, 1200, 800, 1)
-    expect(s.placement.channels[CHANNEL.COLUMN_TURN]).toBeCloseTo(-Math.PI / 2, 6)
-    const texts = runTexts(s.scene)
-    expect(texts.some(t => t.startsWith('To AOI') && t.includes('order indices'))).toBe(true)
-    expect(texts).toContain('1')
+    const d = drawn(matrixSceneKit.decide(input, { width: 900, height: 800, text }))
+    expect(d.colNames.stride).toBeGreaterThan(1)
+    expect(d.rowNames.stride).toBeGreaterThan(1)
+    const texts = runTexts(plotStill(matrixSceneKit, input, text, 900, 800, 1).scene)
+    expect(texts.some(t => t.includes('order indices'))).toBe(false)
+    expect(texts).not.toContain('1')
+  })
+
+  it('keeps the axis titles where the names give way, and shortens names before they go', () => {
+    const input = transitions(80)
+    // Cells under their least with names beside them: the names go, the titles stay.
+    const tight = drawn(matrixSceneKit.decide(input, { width: 440, height: 440, text }))
+    expect(tight.colNames.stride).toBe(0)
+    expect(tight.rowNames.stride).toBe(0)
+    const texts = runTexts(plotStill(matrixSceneKit, input, text, 440, 440, 1).scene)
+    expect(texts).toContain(input.xAxisTitle)
+    expect(texts).toContain(input.yAxisTitle)
   })
 })
 

@@ -489,18 +489,18 @@ describe('aoi stream kit: hit, overlay, tint, placeholders and semantics', { tim
     expect(found).toBe(true)
   })
 
-  it('names every heatmap row, or numbers them when they crowd, and tells a crowded name under the pointer', () => {
+  it('names every heatmap row, or every k-th when they crowd, and tells a crowded name under the pointer', () => {
     const i = dense('heatmap')
-    expect(decideAt(i, 1200, 760).names?.names).toBe(true)
+    expect(decideAt(i, 1200, 760).names?.stride).toBe(1)
     const crowded = decideAt(i, 720, 400)
     expect(crowded.fades[FADE.PLACEHOLDER]).toBe(0)
-    expect(crowded.names?.names).toBe(false)
+    expect(crowded.names?.stride).toBeGreaterThan(1)
     const s = plotStill(kit, i, text, 720, 400, 1)
     const left = boxOf(s.placement, BOX.LEFT)
     const data = boxOf(s.placement, BOX.DATA)
     const h = hitOf(i, crowded, { scene: s.scene, placement: s.placement, text, x: left.x + left.w - 2, y: data.y + data.h * (2.5 / 24) })
     expect(h?.target).toEqual({ kind: 'name', axis: 0, item: 2 })
-    expect(h?.rows).toEqual([{ key: '3', value: prepare(i).labels[2] }])
+    expect(h?.rows).toEqual([{ key: '', value: prepare(i).labels[2] }])
   })
 
   it('cuts a legend that does not fit with a count of what it leaves out', () => {

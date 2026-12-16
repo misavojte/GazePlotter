@@ -394,17 +394,17 @@ const RECORDED: Record<string, { compared: number; nearby: number; answers: Answ
     [0, 0, [{ key: 'AOI', value: 'AOI A' }, { key: 'At pointer', value: '291 ms' }, { key: 'Nearby', value: 'P5' }]],
     [1, 2, STATS_SMALL_C],
   ] },
-  'horizontal dense': { compared: 174, nearby: 29, answers: [
+  'horizontal dense': { compared: 175, nearby: 29, answers: [
     [0, 1, [{ key: 'AOI', value: 'AOI 2' }, { key: 'At pointer', value: '673 ms' }, { key: 'Nearby', value: 'Participant 8' }]],
     [1, 15, STATS_DENSE_16],
     [20, 2, [{ key: 'AOI', value: 'AOI 3' }, { key: 'At pointer', value: '499 ms' }, { key: 'Nearby', value: 'Participant 23 × 1' }, { key: '', value: 'Participant 24 × 1' }]],
   ] },
   'horizontal proportion': { compared: 200, nearby: 0, answers: [[1, 4, STATS_RATE_5]] },
-  'vertical small': { compared: 254, nearby: 82, answers: [
+  'vertical small': { compared: 255, nearby: 82, answers: [
     [1, 2, STATS_SMALL_C],
     [2, 1, [{ key: 'AOI', value: 'AOI B' }, { key: 'At pointer', value: '3113 ms' }, { key: 'Nearby', value: 'P8' }]],
   ] },
-  'vertical dense': { compared: 148, nearby: 16, answers: [
+  'vertical dense': { compared: 150, nearby: 18, answers: [
     [0, 1, [{ key: 'AOI', value: 'AOI 2' }, { key: 'At pointer', value: '673 ms' }, { key: 'Nearby', value: 'Participant 8' }]],
     [1, 15, STATS_DENSE_16],
     [228, 16, [

@@ -474,7 +474,7 @@ function overlayMap(input: FixationHeatmapInput, d: FixationHeatmapDecision, sta
     }
     b.plain()
     const [quantity, ...qualifiers] = input.legendTitleParts
-    if (d.frame.colorbar) emitColorbarTitle(b, withQualifiers(quantity ?? '', ...qualifiers, timeRangeQualifier(shown.window.start, shown.window.end)), INK.SCALE)
+    if (d.frame.colorbar) emitColorbarTitle(b, withQualifiers(quantity ?? '', ...qualifiers, timeRangeQualifier(shown.window.start, shown.window.end)), INK.SCALE, d.frame.colorbar)
   }
   const hover = state.hover
   if (shown && hover?.kind === 'cell' && hover.cell < shown.data.values.length) {
