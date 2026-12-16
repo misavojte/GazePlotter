@@ -33,6 +33,7 @@ import type {
 } from '../src/lib/plots/fixation-heatmap/types'
 import { DataEngine } from '../src/lib/data/engine/dataEngine.svelte'
 import { mediaPatch, mediaTable, type TestMedium } from './helpers/media'
+import { notDrawnText } from '../src/lib/plots/shared/stimulusBackground'
 import { placementOpen, positionsText } from '../src/lib/data/library/placementOpen'
 import { MediaTable, SHARED } from '../src/lib/data/media/table'
 import { EVERY } from '../src/lib/data/media/screens'
@@ -293,6 +294,11 @@ describe('getFixationHeatmapData', () => {
     expect(placementOpen(study(true, null, 1920), 1)).toBeNull()
     expect(positionsText(study(true, null), [1])).toContain('For 1 stimulus (S1), how the picture or video')
     expect(positionsText(study(true, 'fit'), [1])).not.toContain('For 1 stimulus')
+    // Without the size the map says why the picture is gone, and never draws it by another rule.
+    const drawn = (engine: DataEngine) => notDrawnText(engine, settings({ stimulusId: 1 }))
+    expect(drawn(study(false, 'fit'))).toBe("The picture is not drawn: the screen's size is not known")
+    expect(drawn(study(true, 'fit'))).toBeNull()
+    expect(drawn(study(false, 'corner'))).toBeNull()
   })
 
   /** The study with some recordings' gaze mapped onto their pictures, as a glasses export maps it. */

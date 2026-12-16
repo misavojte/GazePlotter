@@ -83,8 +83,9 @@ export function viewWorld(media: Rect | null, points: Float64Array): Rect {
     take(at(xs, 0.99), at(ys, 0.99))
   }
   if (!Number.isFinite(x0)) return { x: 0, y: 0, width: 1920, height: 1080 }
-  const width = Math.max(1, x1 - x0)
-  const height = Math.max(1, y1 - y0)
+  // Gaze in shares of the screen spans less than one.
+  const width = x1 - x0 || 1
+  const height = y1 - y0 || 1
   const pad = Math.max(width, height) * 0.04
   return { x: x0 - pad, y: y0 - pad, width: width + pad * 2, height: height + pad * 2 }
 }

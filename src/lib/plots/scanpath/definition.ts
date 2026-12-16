@@ -2,7 +2,7 @@ import { deriveScanpathView } from './core/view'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantSubtitle } from '$lib/plots/shared'
 import { paletteScale } from '$lib/color/scale'
-import { stimulusBackgroundField } from '$lib/plots/shared/stimulusBackground'
+import { stimulusBackgroundFields } from '$lib/plots/shared/stimulusBackground'
 import { playbackPaneFields } from '$lib/plots/shared/playbackFields'
 import { SCANPATH_COLORS } from './const'
 import type { ScanpathPlotSettings } from './types'
@@ -44,7 +44,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
           default: SCANPATH_COLORS.fixationFill,
           showWhen: commonIs(s => s.colorMode ?? 'time', 'solid'),
         },
-        stimulusBackgroundField(['image', 'video']),
+        ...stimulusBackgroundFields(['image', 'video']),
         { kind: 'boolean', key: 'showFixationOrder', label: 'Order line' },
         { kind: 'boolean', key: 'showNumbers', label: 'Fixation numbers' },
         ...playbackPaneFields,

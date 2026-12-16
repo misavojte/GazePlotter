@@ -1,6 +1,6 @@
 import type { ScreenPx } from '$lib/data/media/placement'
 import type { ColouredItemView, ItemView } from '$lib/data/types'
-import type { PartTable } from '$lib/data/parts/table'
+import { NONE, type PartTable } from '$lib/data/parts/table'
 import { SHARED, type ShownMedium } from '$lib/data/media/table'
 import type { DataEngine } from '../dataEngine.svelte'
 import { mediumRange } from '$lib/data/aois/tracks'
@@ -69,7 +69,10 @@ export function stimulusMedium(engine: DataEngine, row: number): ShownMedium | n
   const meta = engine.metadata
   if (!meta) return null
   const item = stimulusItemOf(engine, row)
-  return meta.media.shown(meta.media.mediumAt(item, SHARED), meta.media.mappingAt(item, SHARED), engine.cells?.commonScreen(item) ?? null, engine.cells?.unknownScreen(item))
+  const { cells } = engine
+  // Gaze mapped onto the picture is in its pixels already: nothing places it.
+  const mapping = cells?.isMapped(item) ? NONE : meta.media.mappingAt(item, SHARED)
+  return meta.media.shown(meta.media.mediumAt(item, SHARED), mapping, cells?.commonScreen(item) ?? null, cells?.isFramed(item))
 }
 
 /**
@@ -115,7 +118,7 @@ export function mediumOfCell(engine: DataEngine, stimulus: number, participant: 
  * every participant), with its mapping; a participant not recorded there
  * reads none and is passed over. Null when they read different media (each
  * participant's own video) or sit on screens of different sizes (a rule
- * places the picture apart on each), and a pooled plot then shows an empty
+ * places the picture apart on each), or count in different units, and a pooled plot then shows an empty
  * screen in gaze coordinates. With no such cell, the stimulus's own
  * ({@link stimulusMedium}).
  */
@@ -128,20 +131,21 @@ export function shownMedium(engine: DataEngine, row: number, participants?: read
   let medium = -1
   let mapping = -1
   let screen = null as ScreenPx | null
-  let unknown = false
+  let framed = true
   for (const p of participants ?? meta.participants.order) {
     if (cells.recording(item, p) < 0) continue
     const m = cells.mediumOf(item, p)
     const g = cells.mappingOf(item, p)
     const at = cells.screenOf(item, p)
+    const inPixels = cells.unframedOn(item, p) === null
     if (medium === -1) {
       medium = m
       mapping = g
       screen = at
-      unknown = cells.surface(item, p)?.unknown ?? false
-    } else if (m !== medium || g !== mapping || at?.width !== screen?.width || at?.height !== screen?.height) return null
+      framed = inPixels
+    } else if (m !== medium || g !== mapping || at?.width !== screen?.width || at?.height !== screen?.height || inPixels !== framed) return null
   }
-  return medium === -1 ? stimulusMedium(engine, row) : meta.media.shown(medium, mapping, screen, unknown)
+  return medium === -1 ? stimulusMedium(engine, row) : meta.media.shown(medium, mapping, screen, framed)
 }
 
 export const getStimuli = (engine: DataEngine): ItemView[] => {

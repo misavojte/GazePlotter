@@ -77,7 +77,7 @@ export class CellView {
   readonly units: readonly (Units | null)[]
   /** Per cell, the surface its gaze was measured on; null where no recording holds it. Cells on one screen share one object. */
   private readonly surfaces: (Surface | null)[]
-  /** Cells whose gaze is not in GazePlotter's frame, and why: their positions stay as imported, and hold no visual angle. */
+  /** Cells whose gaze is not in GazePlotter's frame, and why: their positions keep their own unit and origin, and hold no visual angle. */
   private readonly unframed = new Map<number, Unframed>()
   /** The rows that are fixations, cell after cell, in time order. */
   readonly fixationIndex: Uint32Array
@@ -355,9 +355,10 @@ export class CellView {
     return tracker !== undefined && (tracker.display !== null || tracker.eyeMm !== null)
   }
 
-  /** Whether some of a stimulus item's people were on a screen said not to be known, and nobody on one of known size. */
-  unknownScreen(stimulus: number): boolean {
-    return this.commonScreen(stimulus) === null && this.participantItems.some(p => this.surface(stimulus, p)?.unknown)
+  /** Whether a stimulus item's gaze counts in its screens' pixels, for some of its people at least; true without gaze on a screen. */
+  isFramed(stimulus: number): boolean {
+    const gaze = this.unframed.size > 0 ? this.gazeOn(stimulus) : []
+    return gaze.length === 0 || gaze.some(p => this.unframedOn(stimulus, p) === null)
   }
 
   /** Whether a picture of this size is exactly as large as every screen the stimulus item was shown on: every placement rule but a typed position then puts it in the same place. */
@@ -397,7 +398,7 @@ export class CellView {
 
   /** The medium the cell reads, placed on its screen; null without one. */
   shown(media: MediaTable, stimulus: number, participant: number): ShownMedium | null {
-    return media.shown(this.mediumOf(stimulus, participant), this.mappingOf(stimulus, participant), this.screenOf(stimulus, participant), this.surface(stimulus, participant)?.unknown)
+    return media.shown(this.mediumOf(stimulus, participant), this.mappingOf(stimulus, participant), this.screenOf(stimulus, participant), this.unframedOn(stimulus, participant) === null)
   }
 
   /** Where the cell's clock starts on its recording's clock, µs: the evidence times minus this are the cell's. */

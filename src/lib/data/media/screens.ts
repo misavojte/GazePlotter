@@ -250,15 +250,22 @@ export function surfaceDegrees(s: Surface): number | null {
   return (2 * Math.atan(s.widthMm / (2 * s.distanceMm)) * 180) / Math.PI
 }
 
+/** The choices whose y counts up. */
+const COUNTS_UP: ReadonlySet<Coordinates> = new Set<Coordinates>(['px-bottom-left', 'px-centre-up', 'share-bottom-left', 'norm', 'height'])
+
 /**
  * Moves gaze points from the recording's coordinates into GazePlotter's
  * frame in place (`x`, `y` from `start` to `end`): pixels from the top
- * left, y down. False, changing nothing, where that needs the size of the
- * screen (`px`) and it is unknown.
+ * left, y down. False where that needs the size of the screen (`px`) and it
+ * is unknown: then only y is turned to count down, so the gaze is the right
+ * way up, in its own unit from its own origin.
  */
 export function toOwnFrame(c: Coordinates, px: ScreenPx | null, x: Float32Array, y: Float32Array, start: number, end: number): boolean {
   if (c === 'px-top-left') return true
-  if (!px) return false
+  if (!px) {
+    if (COUNTS_UP.has(c)) for (let i = start; i < end; i++) y[i] = -y[i]
+    return false
+  }
   const { width: w, height: h } = px
   // x' = x * ax + bx, y' = y * ay + by.
   const [ax, bx, ay, by] =

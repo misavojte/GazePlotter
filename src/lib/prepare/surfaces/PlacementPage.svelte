@@ -4,6 +4,7 @@
   import { getStimulus, stimulusMedium } from '$lib/data/engine'
   import { placementOpen } from '$lib/data/library/placementOpen'
   import { PLACEMENT_WORDS } from '$lib/data/library/placementWords'
+  import type { SurfaceGroup } from '$lib/data/library/surfaces'
   import { stimuliWord } from '$lib/data/library/format'
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
   import PaneDivider from '$lib/workspace/pane/PaneDivider.svelte'
@@ -12,6 +13,7 @@
   import Screen from '../kit/Screen.svelte'
   import type { AxisLibraryUi } from '../colouredLibraryUi'
   import PlacementGrid from './PlacementGrid.svelte'
+  import ScreenAsk from './ScreenAsk.svelte'
 
   /**
    * How the experiment showed several stimuli at once: one rule for all of
@@ -21,18 +23,19 @@
    */
   interface Props {
     ui: AxisLibraryUi
+    groups: readonly SurfaceGroup[]
     stimuli: readonly number[]
     back: { label: string; onselect: () => void }
   }
 
-  let { ui, stimuli, back }: Props = $props()
+  let { ui, groups, stimuli, back }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   const rows = $derived.by(() => {
     void engine.mediaVersion
     return stimuli.flatMap(id => {
       const shown = stimulusMedium(engine, id)
-      return shown && shown.kind !== null ? [{ id, name: getStimulus(engine, id).name, shown, open: placementOpen(engine, id) !== null }] : []
+      return shown && shown.kind !== null ? [{ id, name: getStimulus(engine, id).name, shown, open: placementOpen(engine, id) }] : []
     })
   })
   const first = $derived(rows[0])
@@ -51,6 +54,7 @@
   {#if first}
     <PaneSection title="How were these {stimuliWord(rows.length)} shown?">
       <PlacementGrid value={fit} picture={first.shown} {screen} typed={false} onchange={next => ui.run({ kind: 'placement', stimuli: rows.map(r => r.id), placement: { fit: next, rect: null } }, { stay: true })} />
+      <ScreenAsk {ui} groups={groups.filter(g => rows.some(r => r.open === 'screen' && g.stimuli.includes(r.id)))} />
     </PaneSection>
     <div class="gap"></div>
     <PaneDivider />

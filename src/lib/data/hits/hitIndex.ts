@@ -168,7 +168,7 @@ export class HitIndex {
   /**
    * Reads what each item cell's medium is now (the cells read their media
    * anew before this, `CellView.fillMedia`), and the media each item reads.
-   * `keyed` shares one key between the cells of one (medium, mapping, screen size).
+   * `keyed` shares one key between the cells of one (medium, mapping, screen size, framed).
    */
   private readMedia(keyed: Map<string, { shown: ShownMedium | null; key: Float64Array | null }>): void {
     const { cells } = this
@@ -183,11 +183,11 @@ export class HitIndex {
         const m = cells.medium[s * P + p]
         const g = cells.mapping[s * P + p]
         const screen = cells.screenOf(s, p)
-        const unknown = cells.surface(s, p)?.unknown ?? false
-        const pair = `${m} ${g} ${screen ? `${screen.width}x${screen.height}` : unknown ? '?' : ''}`
+        const framed = cells.unframedOn(s, p) === null
+        const pair = `${m} ${g} ${screen ? `${screen.width}x${screen.height}` : ''} ${framed}`
         let read = keyed.get(pair)
         if (!read) {
-          const shown = this.media.shown(m, g, screen, unknown)
+          const shown = this.media.shown(m, g, screen, framed)
           read = { shown, key: this.keyOf(shown) }
           keyed.set(pair, read)
         }
@@ -215,7 +215,7 @@ export class HitIndex {
   }
 
   /**
-   * Whether nobody knows where the picture or video lay for a cell
+   * Whether the picture or video has no place among a cell's gaze
    * (`ShownMedium.unplaced`): no outline on it can be
    * judged there, so what counts outlines has no value, never 0.
    */
@@ -621,7 +621,7 @@ export class HitIndex {
     const { outlines, shown } = state
     const transform = transformOf(shown)
     const extent = extentOf(shown)
-    // A picture whose place is not known has no gaze point on it: hits of its outlines are missing.
+    // A picture without a place among the gaze has no gaze point on it: hits of its outlines are missing.
     const placed = !shown?.unplaced
     const shownUs = shown?.timed ? videoWindowUs(shown) : null
     const outline: OutlineInput | null =

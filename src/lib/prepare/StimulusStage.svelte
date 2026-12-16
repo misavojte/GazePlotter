@@ -11,6 +11,7 @@
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
   import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
   import { mediaWord, plural } from '$lib/data/library/format'
+  import { placementOpen, unplacedReason } from '$lib/data/library/placementOpen'
   import { recordedBy } from '$lib/data/library/participantSummary'
   import { placementCounts, stimulusFixations, viewWorld } from './aoiOutlines'
   import Figure from './kit/Figure.svelte'
@@ -161,8 +162,8 @@
   })
   const camera: Camera = new Camera({
     insets: () => STAGE_INSETS,
-    // Picture px are world units scaled by the placement.
-    maxZoom: () => (media && region ? (PIXEL_ZOOM * media.width) / region.width : PIXEL_ZOOM),
+    // Picture px are world units scaled by the placement; gaze alone may count in shares of the screen, so its span sets the scale.
+    maxZoom: () => (PIXEL_ZOOM * (media && region ? media.width : 1920)) / (region?.width ?? screen?.width ?? world.width),
     content: () => boundsOf(world),
   })
   /** The column's width, and the stage's height: the world at that width, within bounds. */
@@ -295,10 +296,12 @@
   // ── Words ─────────────────────────────────────────────────────────────────
   const word = $derived(media?.kind ? mediaWord([media.kind]) : 'picture')
   const whose = $derived(participant === null ? '' : (engine.metadata?.participants.itemName[participant] ?? ''))
+  /** What the picture's place still waits for; null where it has one, or nobody knows it. */
+  const waiting = $derived(media?.unplaced && placementOpen(engine, stimulus) ? unplacedReason(engine, stimulus) : null)
   const title = $derived(
     !media ? (participant === null ? 'No picture or video yet' : `No video for ${whose}`)
     : frame.mapped ? `Where the gaze landed on the ${word}`
-    : media.unplaced ? `The ${word} had no one place`
+    : media.unplaced && !waiting ? `The ${word} had no one place`
     : `Where the ${word} sat on the screen`
   )
   /** The farthest fixation on each axis: a picture far larger than the gaze reaches was likely shown scaled down. */
@@ -320,6 +323,7 @@
   })
   const lead = $derived(
     !media ? (participant === null ? 'Attach what participants saw, and plots draw it behind the gaze.' : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`)
+    : waiting ? `The ${word} is not drawn: ${waiting}.`
     : media.unplaced && participant === null ? `Nobody can say what lay under each fixation, so hits of AOIs drawn on the ${word} are missing.`
     : larger
   )

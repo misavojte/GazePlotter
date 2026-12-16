@@ -4,7 +4,7 @@
   /**
    * One length, or a width by a height: numbers that mean something only
    * together. They are given on as one change when the last field is left
-   * or Enter is pressed, never digit by digit, and only when all are filled
+   * (Enter leaves it), never digit by digit, and only when all are filled
    * in or all are empty; a half-typed pair waits where it was typed.
    */
   interface Props {
@@ -35,7 +35,7 @@
     if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) commit()
   }}
   onkeydown={e => {
-    if (e.key === 'Enter') commit()
+    if (e.key === 'Enter' && e.target instanceof HTMLElement) e.target.blur()
   }}
 >
   {#each labels as label, i (label)}

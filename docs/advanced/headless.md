@@ -420,7 +420,9 @@ coordinates for P31 = norm
 - `placement`: `fitted`, `centred`, `top-left`, `stretched`,
   `at <x> <y> <width> <height>` in screen pixels, or `unknown` for a picture
   that moved or that nobody can place; hits of AOIs drawn on it are then
-  missing, not zero.
+  missing, not zero. `fitted`, `centred` and `stretched` need the screen's
+  size in px: until `screen` gives it, the picture has no place and those
+  hits are missing too.
 - `coordinates` is a fact of a recording: `for` names people, and `of`
   stimuli tells one person's recordings apart. A choice the values rule out
   is refused, with whom it does fit. `help operations` lists the words.

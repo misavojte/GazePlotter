@@ -13,7 +13,8 @@ export type PlacementState = 'rule' | 'screen' | 'moved' | null
  * picture or video are known to line up, as AOI hits need: the `screen`
  * (its size, or how gaze coordinates count on it), asked first as the rules
  * rest on it, or the `rule` by which the experiment placed the picture.
- * Until then the picture counts at its own size from the screen's top left.
+ * Until a rule is said the picture counts at its own size from the screen's
+ * top left; until the screen it waits for is said it has no place (`ShownMedium.unplaced`).
  * `moved`: the user said it has no one place, or that nobody knows it, or
  * the rule rests on a screen said not to be known, for some of them at least.
  * Null when nothing is open: no picture, no gaze with a position on a
@@ -40,10 +41,23 @@ export function placementState(engine: DataEngine, stimulus: number, among?: rea
   return fit === null && sizes.some(size => size?.width !== width || size.height !== height) ? 'rule' : lost
 }
 
-/** Whether nobody knows where the picture lay for a participant (`ShownMedium.unplaced`). */
+/** Whether the picture has no place among a participant's gaze (`ShownMedium.unplaced`). */
 function isUnplaced(engine: DataEngine, stimulus: number, participant: number): boolean {
   const media = engine.metadata?.media
   return (media && engine.cells?.shown(media, stimulus, participant)?.unplaced) ?? false
+}
+
+/**
+ * Why a stimulus's picture or video has no place among the gaze
+ * (`ShownMedium.unplaced`), as a clause; null where nothing is missing.
+ * The one wording for the plots, the stimulus's page and its picture.
+ */
+export function unplacedReason(engine: DataEngine, stimulus: number): string | null {
+  const { cells } = engine
+  const state = placementState(engine, stimulus)
+  if (state === 'moved') return 'it had no one place on the screen'
+  if (state !== 'screen' || !cells) return null
+  return cells.gazeOn(stimulus).some(p => cells.unframedOn(stimulus, p) === 'start') ? 'nobody said where the gaze data start' : "the screen's size is not known"
 }
 
 /** {@link placementState}, only what the user still has to say. */
@@ -58,10 +72,15 @@ export function positionsText(engine: DataEngine, stimuli: readonly number[]): s
   if (!cells) return ''
   const out: string[] = []
   const named = (ids: readonly number[]) => `${plural(ids.length, 'stimulus', 'stimuli')} (${ids.map(id => getStimulus(engine, id).name).join(', ')})`
-  const open = stimuli.filter(id => placementOpen(engine, id) !== null)
-  if (open.length > 0)
-    out.push(`For ${named(open)}, how the picture or video and the gaze lay on the screen was not known for every recording; where unknown, the picture was taken at its own size from the screen's top left corner, which AOI hits depend on.`)
-  const moved = stimuli.filter(id => !showsOwnScreens(engine, id) && stimulusMedium(engine, id)?.kind && cells.gazeOn(id).some(p => isUnplaced(engine, id, p)))
+  const pictured = stimuli.filter(id => !showsOwnScreens(engine, id) && stimulusMedium(engine, id)?.kind)
+  // No rule said: taken at its own size, top left, wherever the gaze is in the screen's pixels.
+  const assumed = pictured.filter(id => stimulusMedium(engine, id)?.fit === null && placementOpen(engine, id) !== null && cells.gazeOn(id).some(p => !isUnplaced(engine, id, p)))
+  if (assumed.length > 0)
+    out.push(`For ${named(assumed)}, how the picture or video lay on the screen was not known for every recording; where unknown, it was taken at its own size from the screen's top left corner, which AOI hits depend on.`)
+  const lost = pictured.filter(id => cells.gazeOn(id).some(p => isUnplaced(engine, id, p)))
+  const waiting = lost.filter(id => placementOpen(engine, id) !== null)
+  if (waiting.length > 0) out.push(`For ${named(waiting)}, the screen's size or how gaze coordinates count on it was not known, for every recording or some, so the picture or video could not be placed and hits of AOIs drawn on it are missing there.`)
+  const moved = lost.filter(id => !waiting.includes(id))
   if (moved.length > 0) out.push(`For ${named(moved)}, the picture or video moved on the screen or its place was not known, for every recording or some, so hits of AOIs drawn on it are missing there.`)
 
   const people = (id: number) => Array.from(cells.participantItems).filter(p => cells.recording(id, p) >= 0)
@@ -88,7 +107,7 @@ export function positionsText(engine: DataEngine, stimuli: readonly number[]): s
       const why = cells.unframedOn(id, p)
       const label = COORDINATES_LABEL[coordinates].replace(/^[A-Z]/, c => c.toLowerCase())
       const note =
-        why === 'size' ? "set by hand, but not converted, as the screen's size is not known"
+        why === 'size' ? "set by hand, but not in pixels of the screen, as its size is not known"
         : why ? 'assumed, though the values do not look like it'
         : from === 'typed' ? 'set by hand' : 'assumed'
       const reading = `${label} (${note})`

@@ -18,8 +18,8 @@ import type { Rect } from './mediaAlignment'
  *   has no place among the gaze, so it is not drawn under it, nothing is
  *   Outside it, and hits of outlines drawn on it are missing, not zero.
  *
- * The rules that need the screen's size fall back to `corner` on a screen of
- * unknown size, and say so where they are chosen.
+ * A rule that needs the screen's size has no place on a screen of unknown
+ * size: never another rule's in its stead.
  */
 export type Fit = 'corner' | 'centre' | 'fit' | 'stretch' | 'custom' | 'unknown'
 
@@ -44,13 +44,15 @@ export const needsScreen = (fit: Fit): boolean => fit === 'centre' || fit === 'f
 /**
  * Where a picture of `width` by `height` px sits on `screen` under the rule,
  * in the screen's pixels; `rect` is the custom rule's. Null where neither the
- * picture's size nor a custom rectangle is known, and under `unknown`.
+ * picture's size nor a custom rectangle is known, where the rule needs a
+ * screen of unknown size, and under `unknown`.
  */
 export function placedRegion(fit: Fit, rect: Rect | null, width: number, height: number, screen: ScreenPx | null): Rect | null {
   if (fit === 'unknown') return null
   if (fit === 'custom') return rect
   if (!(width > 0 && height > 0)) return null
-  if (fit === 'corner' || !screen) return { x: 0, y: 0, width, height }
+  if (fit === 'corner') return { x: 0, y: 0, width, height }
+  if (!screen) return null
   if (fit === 'stretch') return { x: 0, y: 0, width: screen.width, height: screen.height }
   const k = fit === 'fit' ? Math.min(screen.width / width, screen.height / height) : 1
   const w = width * k

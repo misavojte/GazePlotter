@@ -1,10 +1,12 @@
 <script lang="ts">
   import { getGazePlotterSession } from '$lib/session'
   import { COORDINATES, COORDINATES_OF, type Coordinates, type Units } from '$lib/data/media/screens'
+  import type { SurfaceGroup } from '$lib/data/library/surfaces'
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
   import Screen from '../kit/Screen.svelte'
   import type { AxisLibraryUi } from '../colouredLibraryUi'
   import ChoiceGrid from './ChoiceGrid.svelte'
+  import ScreenAsk from './ScreenAsk.svelte'
   import { readingKinds } from './coordinatesFigure'
   import { COORDINATES_WORDS, originOf } from './coordinatesWords'
   import { peopleWord } from './surfaceWords'
@@ -12,17 +14,19 @@
   /** Where the gaze of some people's files counts from, asked only where the file does not say: the choices their values allow, a question for each kind of values. */
   interface Props {
     ui: AxisLibraryUi
+    groups: readonly SurfaceGroup[]
     participants: readonly number[]
     back: { label: string; onselect: () => void }
   }
 
-  let { ui, participants, back }: Props = $props()
+  let { ui, groups, participants, back }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   const kinds = $derived.by(() => {
     void engine.mediaVersion
     return readingKinds(engine, participants)
   })
+  const on = $derived(groups.filter(g => g.participants.some(p => participants.includes(p))))
   const optionsOf = (units: Units) => COORDINATES_OF[units].map(c => ({ value: c, label: COORDINATES_WORDS[c].label, detail: COORDINATES_WORDS[c].used }))
   /** What the values look like, where files differ in it. */
   const LOOKS: Record<Units, string> = { px: 'pixels', 'centred-px': 'pixels from the centre', share: 'values from 0 to 1', centred: 'values around 0' }
@@ -47,6 +51,9 @@
       <p>{peopleWord(kind.participants.length)} whose file does not say{kinds.length > 1 ? `, ${LOOKS[kind.units]}` : ''}.</p>
     </PaneSection>
   {/each}
+  <PaneSection>
+    <ScreenAsk {ui} groups={on} />
+  </PaneSection>
 </Screen>
 
 <style>

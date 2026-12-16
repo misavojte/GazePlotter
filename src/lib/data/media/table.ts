@@ -124,9 +124,13 @@ export interface ShownMedium {
   name: string
   width: number
   height: number
-  /** The gaze rectangle it covers on its screen; null when its size is unknown and no custom rectangle places it. */
+  /** The gaze rectangle it covers on its screen; null when it is `unplaced`, or its size is unknown and no custom rectangle places it. */
   region: Rect | null
-  /** Whether nobody knows where it lay: said so, or by a rule that rests on a screen said not to be known. Hits of outlines on it are missing. */
+  /**
+   * Whether it has no place among the gaze: nobody knows where it lay, its
+   * rule needs a screen of unknown size, or the gaze is not in the screen's
+   * pixels. It is not drawn under the gaze, and hits of outlines on it are missing.
+   */
   unplaced: boolean
   startUs: number
   timed: boolean
@@ -426,17 +430,16 @@ export class MediaTable implements MediaColumns {
 
   /**
    * The medium and the mapping that places it, as plain values, on a screen
-   * of `screen` px (null where unknown: the rules that need it put the
-   * medium at its own pixels, top left, or nowhere where the screen was
-   * said not to be known, `unknown`); null for no medium.
+   * of `screen` px (null where unknown); null for no medium. `framed`: the
+   * gaze it is shown with counts in that screen's pixels (`CellView.unframedOn`).
    */
-  shown(medium: number, mapping: number, screen: ScreenPx | null, unknown = false): ShownMedium | null {
+  shown(medium: number, mapping: number, screen: ScreenPx | null, framed = true): ShownMedium | null {
     const rec = this.mediumRecord(medium)
     if (!rec) return null
     const file = this.fileOf(medium)
     const placed = this.mappingRecord(mapping)
     const fit = placed ? placed.fit : null
-    const unplaced = fit === 'unknown' || (unknown && screen === null && fit !== null && needsScreen(fit))
+    const unplaced = fit === 'unknown' || !framed || (screen === null && fit !== null && needsScreen(fit))
     const rect = placed && fit === 'custom' ? { x: placed.x, y: placed.y, width: placed.width, height: placed.height } : null
     return {
       medium,

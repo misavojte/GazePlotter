@@ -3,7 +3,7 @@ import { autoRadiusFor } from '$lib/metrics/core/fixationDensity'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
 import { formatGaze, stimulusParticipantsGazeSubtitle } from '$lib/plots/shared'
 import { paletteScale } from '$lib/color/scale'
-import { stimulusBackgroundField } from '$lib/plots/shared/stimulusBackground'
+import { stimulusBackgroundFields } from '$lib/plots/shared/stimulusBackground'
 import { playbackPaneFields } from '$lib/plots/shared/playbackFields'
 import { FIXATION_HEATMAP_COLORS as C } from './const'
 import type { FixationHeatmapPlotSettings } from './types'
@@ -141,7 +141,7 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
           default: 90,
           showWhen: viewIs('opacity'),
         },
-        stimulusBackgroundField(['image', 'video']),
+        ...stimulusBackgroundFields(['image', 'video']),
         { kind: 'boolean', key: 'showFixations', label: 'Show fixations' },
         ...playbackPaneFields,
       ],

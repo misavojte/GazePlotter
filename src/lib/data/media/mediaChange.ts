@@ -221,7 +221,7 @@ export function planMediaChanges(meta: EngineMetadata, cells: CellView, changes:
     if (!('placement' in change)) continue
     reached.add(change.stimulus)
     const g = meta.media.mappingAt(change.stimulus, SHARED)
-    const row = mappingRow(change.stimulus, change.placement, null)
+    const row = mappingRow(change.stimulus, change.placement)
     if (row) draft.mappings.set(meta.media.isMapping(g) ? g : draft.newMapping(), row)
   }
   return draft.commands(reached.size, source)
@@ -389,15 +389,11 @@ function makeOwn(meta: EngineMetadata, cells: CellView, draft: Draft, stimulus: 
 
 /**
  * The mapping row of a placement for everyone on a stimulus: a chosen rule
- * is always a row (no row: not set). A custom rectangle that equals the
- * corner's (`own`, the medium's size, where known) is the corner rule; a
- * custom rule without its rectangle is no placement (null).
+ * is always a row (no row: not set). A custom rule without its rectangle is
+ * no placement (null).
  */
-function mappingRow(stimulus: number, placement: Placement, own: { width: number; height: number } | null): MappingRecord | null {
-  const { rect } = placement
-  if (placement.fit === 'custom' && !rect) return null
-  const corner = own && rect && rect.x === 0 && rect.y === 0 && rect.width === own.width && rect.height === own.height
-  const fit = corner ? 'corner' : placement.fit
+function mappingRow(stimulus: number, { fit, rect }: Placement): MappingRecord | null {
+  if (fit === 'custom' && !rect) return null
   if (fit !== 'custom' || !rect) return { stimulus, recording: SHARED, fit, x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN }
   return { stimulus, recording: SHARED, fit, x: rect.x, y: rect.y, width: rect.width, height: rect.height }
 }
@@ -419,7 +415,7 @@ export function planPlacement(meta: Pick<EngineMetadata, 'media'>, stimuli: read
     if (!media.isMedium(m)) continue
     const g = media.mappingAt(stimulus, SHARED)
     const was = media.mappingRecord(g)
-    const row = mappingRow(stimulus, placement, { width: media.width[m], height: media.height[m] })
+    const row = mappingRow(stimulus, placement)
     if (sameMapping(was, row)) continue
     mappings.push({ id: was ? g : next++, row })
   }

@@ -10,6 +10,8 @@ import { getParticipantsIds } from '$lib/data/engine/selectors/selectionSelector
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ShownMedium } from '$lib/data/media/table'
 import type { ParticipantScope } from '$lib/data/types'
+import { mediaWord } from '$lib/data/library/format'
+import { placementOpen, unplacedReason } from '$lib/data/library/placementOpen'
 
 export type StimulusBackground = 'image' | 'grayscale' | 'dimmed' | 'none'
 
@@ -26,9 +28,19 @@ export function plotMedium(
   return shownMedium(engine, stimulusId, typeof s.participantId === 'number' ? [s.participantId] : getParticipantsIds(engine, s, stimulusId))
 }
 
-/** The Background pane field, shown while every edited plot's medium is of `kinds`. */
-export function stimulusBackgroundField(kinds: readonly MediaKind[]): SectionField {
-  return {
+const plotStimulus = (s: { stimulusId?: unknown }): number => (typeof s.stimulusId === 'number' ? s.stimulusId : 0)
+
+/** Why a plot draws its gaze without the picture or video the stimulus has, as a sentence; null where it draws it, or has none. */
+export function notDrawnText(engine: DataEngine, s: { stimulusId?: number; participantId?: number } & ParticipantScope): string | null {
+  const medium = plotMedium(engine, s)
+  if (!medium?.kind || !medium.unplaced) return null
+  const reason = unplacedReason(engine, plotStimulus(s))
+  return `The ${mediaWord([medium.kind])} is not drawn${reason ? `: ${reason}` : ''}`
+}
+
+/** The Background pane fields, shown while every edited plot draws a medium of `kinds`; where every one has a medium without a place, why instead. */
+export function stimulusBackgroundFields(kinds: readonly MediaKind[]): SectionField[] {
+  const background: SectionField = {
     kind: 'enum',
     key: 'background',
     label: 'Background',
@@ -40,8 +52,18 @@ export function stimulusBackgroundField(kinds: readonly MediaKind[]): SectionFie
     ],
     // Every edited plot must show a medium, or the control would be dead on some.
     showWhen: commonIs((s, ctx) => {
-      const kind = plotMedium(ctx.engine, s)?.kind
-      return !!kind && kinds.includes(kind)
+      const medium = plotMedium(ctx.engine, s)
+      return !!medium?.kind && !medium.unplaced && kinds.includes(medium.kind)
     }, true),
   }
+  const missing: SectionField = {
+    kind: 'info',
+    description: ctx => {
+      const { value, mixed } = ctx.common(s => notDrawnText(ctx.engine, s))
+      const asked = placementOpen(ctx.engine, plotStimulus(ctx.settings)) !== null
+      return `${mixed || !value ? 'The pictures are not drawn' : value}.${asked ? ' Prepare, Stimuli asks for it.' : ''}`
+    },
+    showWhen: commonIs((s, ctx) => notDrawnText(ctx.engine, s) !== null, true),
+  }
+  return [background, missing]
 }

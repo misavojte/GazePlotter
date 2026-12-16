@@ -9,6 +9,7 @@ import { getParticipantsIds, mediumOfCell, shownMedium } from '$lib/data/engine'
 import { NONE } from '$lib/data/parts/table'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
+import { notDrawnText } from '$lib/plots/shared/stimulusBackground'
 import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
 import { fixationHeatmapSceneKit } from './sceneKit'
 import { getFixationHeatmapData } from './transformer'
@@ -136,11 +137,12 @@ export function heatmapLegendTitle(settings: FixationHeatmapPlotSettings, data: 
  * draws only at a shown moment, the resolution limit, and the fixations it
  * could not place.
  */
-export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean, ownScreens = false): string[] {
+export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean, ownScreens = false, notDrawn: string | null = null): string[] {
   const s = data.summary
   const notes = [
     isVideo && 'Video frame drawn only under a map of its moment',
     ownScreens && 'Each participant saw their own video',
+    notDrawn,
     data.coarse && 'R below grid resolution, peaks read low',
     s.outside > 0 && `${countText(s.outside, 'fixation')} outside the ${data.clip ? 'media' : 'view'}`,
     s.withoutCoordinates > 0 && `${countText(s.withoutCoordinates, 'fixation')} without coordinates`,
@@ -188,7 +190,7 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
     /** The title's parts without its time qualifier; a playback frame adds its window's. */
     legendTitleParts: data ? heatmapLegendTitleParts(settings, data) : [],
     /** What the map leaves out; shown on hovering the legend title. */
-    notes: data ? [...(playbackOff ? [playbackOff] : []), ...heatmapNotes(data, drawn?.kind === 'video', ownScreens)] : [],
+    notes: data ? [...(playbackOff ? [playbackOff] : []), ...heatmapNotes(data, drawn?.kind === 'video', ownScreens, notDrawnText(engine, settings))] : [],
   }
 }
 

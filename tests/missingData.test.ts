@@ -143,8 +143,8 @@ describe('whatever a study lacks', () => {
           const o = outcome(engine)
 
           // A plot wherever a fixation has a position, with a usable radius; else the reason.
-          // Positions not in pixels yet, or pixels picked as shares by mistake, can all miss the picture: said as that.
-          const misread = shown.every(f => !f.inPixels) || (typed.coordinates && kinds.every(k => k === 'csv' || k === 'nowhere'))
+          // Pixels picked as shares by mistake can all miss the picture: said as that.
+          const misread = typed.coordinates && kinds.every(k => k === 'csv' || k === 'nowhere')
           if (shown.length === 0) expect(o.reason, at).toBe('no-coordinates')
           else expect(misread ? [null, 'none-on-media'] : [null], at).toContain(o.reason)
           if (o.radius !== null) {
@@ -162,8 +162,13 @@ describe('whatever a study lacks', () => {
             : gaze.some(f => !f.inPixels) || ((fit === null || needsScreen(fit)) && !px) ? 'screen'
             : fit === null && width !== 1920 ? 'rule' : null
           expect(o.open, at).toBe(open)
-          expect(o.text.includes('For 1 stimulus (S0), how the picture'), at).toBe(open !== null)
-          expect(o.text.includes('hits of AOIs drawn on it are missing'), at).toBe(fit === 'unknown' && gaze.length > 0)
+          // The picture lies under a person's gaze only by a rule that can be worked out, and gaze in the screen's pixels; else hits are missing, never guessed.
+          const placed = gaze.map(f => f.inPixels && fit !== 'unknown' && (f.px || fit === null || !needsScreen(fit)))
+          const media = engine.metadata?.media
+          const regions = media ? kinds.flatMap((k, p) => (truth(k, typed).located && truth(k, typed).onScreen ? [engine.cells?.shown(media, 0, p)?.region ?? null] : [])) : []
+          expect(regions.map(r => r !== null), at).toEqual(placed)
+          expect(o.text.includes('For 1 stimulus (S0), how the picture'), at).toBe(open !== null && fit === null && placed.includes(true))
+          expect(o.text.includes('hits of AOIs drawn on it are missing'), at).toBe(placed.includes(false))
           expect(o.text.includes('does not state how gaze coordinates count'), at).toBe(gaze.some(f => f.undescribed))
 
           // And the answers settle it: at most the screen, then the rule, neither asked twice.
@@ -189,7 +194,7 @@ describe('whatever a study lacks', () => {
     const pick = (px: boolean): MediaPatch => ({ screens: [{ id: 0, row: { stimulus: EVERY, recording: SHARED, widthPx: px ? 1920 : Number.NaN, heightPx: px ? 1080 : Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm: Number.NaN } }], coordinates: [{ id: 0, row: { recording: SHARED, coordinates: 'px-bottom-left' } }] })
     engine.applyMedia(pick(false))
     expect(placementOpen(engine, 0)).toBe('screen')
-    expect(positionsText(engine, [0])).toContain('pixels from the bottom left (set by hand, but not converted')
+    expect(positionsText(engine, [0])).toContain('pixels from the bottom left (set by hand, but not in pixels of the screen')
     engine.applyMedia(pick(true))
     expect(placementOpen(engine, 0)).toBeNull()
     expect(engine.cells?.y?.[0]).toBe(980)

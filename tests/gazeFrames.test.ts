@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { placedRegion, fitOf } from '$lib/data/media/placement'
-import { EVERY, geometryOf, hasVisualAngle, pxPerDegree, readingOf, resolvePicture, resolveScreen, surfaceDegrees, toOwnFrame, unitsOf, type Coordinates, type ScreenRecord, type Surface } from '$lib/data/media/screens'
+import { COORDINATES, EVERY, geometryOf, hasVisualAngle, pxPerDegree, readingOf, resolvePicture, resolveScreen, surfaceDegrees, toOwnFrame, unitsOf, type Coordinates, type ScreenRecord, type Surface } from '$lib/data/media/screens'
 import { MediaTable, SHARED, inverseMediaPatch, readMedia, writeMedia } from '$lib/data/media/table'
 import { tobiiPlacement } from '$lib/data/ingest/formats/tobiiProject/format'
 import type { SampleDisplay, SampleRecord } from '$lib/data/evidence/types'
@@ -47,10 +47,11 @@ describe('placement rules', () => {
     expect(wide).toEqual({ x: 240, y: 0, width: 1440, height: 1080 })
   })
 
-  it('keeps a typed rectangle as typed, and falls back to the corner without a screen', () => {
+  it('keeps a typed rectangle as typed, and puts a picture nowhere where its rule needs a screen of unknown size', () => {
     const rect = { x: 12.5, y: 7, width: 300, height: 200 }
     expect(placedRegion('custom', rect, 800, 600, null)).toEqual(rect)
-    expect(placedRegion('fit', null, 800, 600, null)).toEqual({ x: 0, y: 0, width: 800, height: 600 })
+    for (const fit of ['fit', 'centre', 'stretch'] as const) expect(placedRegion(fit, null, 800, 600, null)).toBeNull()
+    expect(placedRegion('corner', null, 800, 600, null)).toEqual({ x: 0, y: 0, width: 800, height: 600 })
     expect(placedRegion('fit', null, Number.NaN, 600, FULL_HD)).toBeNull()
   })
 
@@ -143,9 +144,15 @@ describe('how gaze coordinates count', () => {
     expect(move('height', 0.5, 0.5)).toEqual([750, 0])
   })
 
-  it('leaves its own frame untouched, and changes nothing without a size', () => {
+  it('leaves its own frame untouched, and without a size only turns y the right way up', () => {
     expect(move('px-top-left', 3, 4, null)).toEqual([3, 4])
     expect(move('px-bottom-left', 3, 4, null)).toBeNull()
+    const turned = (c: Coordinates) => {
+      const y = Float32Array.of(0.25)
+      toOwnFrame(c, null, Float32Array.of(0.5), y, 0, 1)
+      return y[0]
+    }
+    expect(COORDINATES.filter(c => turned(c) < 0)).toEqual(['px-bottom-left', 'px-centre-up', 'share-bottom-left', 'norm', 'height'])
   })
 })
 
@@ -328,5 +335,8 @@ describe('a placement not set', () => {
     if (!put?.mappings) throw new Error('no mapping')
     const chosen = t.apply({ mappings: put.mappings })
     expect(chosen.shown(m, chosen.mappingAt(0, SHARED), FULL_HD)?.fit).toBe('corner')
+    // A typed position is a rule of its own, also where it starts at the corner.
+    const typedAt = planPlacement({ media: chosen }, [0], { fit: 'custom', rect: { x: 0, y: 0, width: 800, height: 600 } }, 'test')
+    expect(typedAt?.mappings?.[0].row?.fit).toBe('custom')
   })
 })

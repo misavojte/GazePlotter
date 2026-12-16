@@ -30,6 +30,7 @@
   import SurfacePage from './surfaces/SurfacePage.svelte'
   import SurfaceFigure from './surfaces/SurfaceFigure.svelte'
   import PlacementGrid from './surfaces/PlacementGrid.svelte'
+  import ScreenAsk from './surfaces/ScreenAsk.svelte'
   import PlacementPage from './surfaces/PlacementPage.svelte'
   import PlacementCandidates from './surfaces/PlacementCandidates.svelte'
   import CoordinatesPage from './surfaces/CoordinatesPage.svelte'
@@ -39,6 +40,7 @@
   import { screenName } from './surfaces/surfaceWords'
   import { surfaceGroups, type Check, type SurfaceGroup } from '$lib/data/library/surfaces'
   import type { Trial } from '$lib/data/media/screenChange'
+  import { placementOpen } from '$lib/data/library/placementOpen'
   import { PLACEMENT_ORDER, PLACEMENT_WORDS } from '$lib/data/library/placementWords'
   import ParticipantRecordings from './ParticipantRecordings.svelte'
   import StimulusScreens from './StimulusScreens.svelte'
@@ -281,11 +283,18 @@
     return shown && stimuli ? (untrack(() => engine.cells)?.commonScreen(shown.id) ?? null) : null
   })
   const unsaid = $derived(shown !== null && unplaced.has(shown.id))
+  /** What the open stimulus's place among the gaze still waits for: its rule, or its screen. */
+  const placeOpen = $derived.by(() => {
+    void engine.mediaVersion
+    return shown && stimuli ? placementOpen(engine, shown.id) : null
+  })
+  /** Its people whose gaze data start nobody said. */
+  const startOpen = $derived(shownOn.flatMap(g => (g.checks.some(c => c.key === 'coordinates' && c.stimuli.includes(shown?.id ?? -1)) ? g.participants : [])))
 
-  /** A placement rule picked on the stimulus's page; the typed position starts where the picture sits now. */
+  /** A placement rule picked on the stimulus's page; the typed position starts where the picture sits now, at its own size top left where it has no place. */
   function choosePlacement(id: number, fit: Fit) {
     if (!media || media.fit === fit) return
-    ui.run({ kind: 'placement', stimuli: [id], placement: { fit, rect: fit === 'custom' ? media.region : null } }, { stay: true })
+    ui.run({ kind: 'placement', stimuli: [id], placement: { fit, rect: fit === 'custom' ? (media.region ?? { x: 0, y: 0, width: media.width, height: media.height }) : null } }, { stay: true })
   }
 
   /** The open participant's page facts: on how many stimuli they were recorded, and for how long in all. */
@@ -345,9 +354,13 @@
     {/snippet}
     {#if stimuli && media && !ownLine(item.id) && shownOn.length > 0 && !mapped}
       <div class="placement">
-        <h3><CheckMark state={unsaid ? 'needed' : media.unplaced ? 'unknown' : 'known'} />Placement</h3>
+        <h3><CheckMark state={placeOpen ? 'needed' : media.unplaced ? 'unknown' : 'known'} />Placement</h3>
         <PlacementGrid value={media.fit} picture={media} screen={commonScreen} rect={media.fit === 'custom' ? media.region : null} typed onchange={fit => choosePlacement(item.id, fit)} />
-        {#if media.unplaced}
+        <ScreenAsk {ui} groups={placeOpen === 'screen' ? shownOn : []} />
+        {#if startOpen.length > 0}
+          <PaneEditLink flush onclick={() => ui.showScreen({ view: 'coordinates', participants: startOpen })}>Where the gaze data start…</PaneEditLink>
+        {/if}
+        {#if media.unplaced && !placeOpen}
           <PaneEditLink flush onclick={() => addFiles(item.id)}>Attach each person's screen recording…</PaneEditLink>
         {/if}
       </div>
@@ -356,7 +369,9 @@
 {/snippet}
 
 {#snippet data(item: NamedItem)}
-  {#if stimuli && unsaid && commonScreen}
+  {#if stimuli && startOpen.length > 0}
+    <CoordinatesFigure participants={startOpen} />
+  {:else if stimuli && unsaid && commonScreen}
     <PlacementCandidates stimulus={item.id} screen={commonScreen} />
   {:else if stimuli}
     <StimulusScreens
@@ -406,9 +421,9 @@
 
 {#snippet screenView(screen: AxisScreen)}
   {#if screen.view === 'placement'}
-    <PlacementPage {ui} stimuli={screen.stimuli} {back} />
+    <PlacementPage {ui} {groups} stimuli={screen.stimuli} {back} />
   {:else if screen.view === 'coordinates'}
-    <CoordinatesPage {ui} participants={screen.participants} {back} />
+    <CoordinatesPage {ui} {groups} participants={screen.participants} {back} />
   {:else if surface}
     <SurfacePage {ui} {groups} group={surface} {back} onselect={trial => (at = trial)} />
   {/if}
