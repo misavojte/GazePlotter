@@ -2,6 +2,7 @@
   import { formatPlaybackTime } from '$lib/shared/format'
   import { useTooltipAction } from '$lib/tooltip'
   import type { ScreenLane } from '$lib/data/library/ownScreens'
+  import MarkKey from './kit/MarkKey.svelte'
 
   /**
    * Every participant's own video on a stimulus, one lane each: the
@@ -54,10 +55,8 @@
 
 <div class="lanes" class:aoi>
   <div class="key" aria-hidden="true">
-    <span class="mark rec"></span>Recording
-    <span class="mark vid"></span>Video
-    {#if aoi}<span class="mark shown" style:background={color}></span>AOI shown{/if}
-    <span class="scale">{formatPlaybackTime(span.from)} to {formatPlaybackTime(span.to)}</span>
+    <MarkKey keys={[{ shape: 'line', colour: 'var(--c-darkgrey)', label: 'Recording' }, { shape: 'bar', colour: aoi ? 'var(--c-midgrey)' : undefined, label: 'Video' }, ...(color ? [{ shape: 'bar' as const, colour: color, label: 'AOI shown' }] : [])]} />
+    <span>{formatPlaybackTime(span.from)} to {formatPlaybackTime(span.to)}</span>
   </div>
   <ul>
     {#each lanes as lane (lane.participant)}
@@ -94,30 +93,10 @@
   .key {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 6px;
     font-size: var(--text-sm);
     color: var(--c-darkgrey);
-  }
-
-  .mark {
-    display: inline-block;
-    width: 16px;
-    border-radius: 1px;
-    background: var(--c-darkgrey);
-
-    &.rec {
-      height: 2px;
-    }
-
-    &.vid {
-      height: 6px;
-      margin-left: 10px;
-      background: var(--c-black);
-    }
-  }
-
-  .scale {
-    margin-left: auto;
   }
 
   ul {
@@ -175,7 +154,6 @@
     height: 6px;
   }
 
-  /* The key's swatches share these classes and stay in its line. */
   .track > .rec,
   .track > .vid,
   .track > .shown {
@@ -204,13 +182,7 @@
     height: 6px;
   }
 
-  .aoi .vid,
-  .aoi .mark.vid {
+  .aoi .vid {
     background: var(--c-midgrey);
-  }
-
-  .mark.shown {
-    height: 6px;
-    margin-left: 10px;
   }
 </style>

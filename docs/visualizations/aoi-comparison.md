@@ -44,8 +44,7 @@ Choose the stimulus to analyze. Each stimulus contains its own set of Areas of I
 
 ### Participants
 Filter the eye-tracking data by group or individual participant.
-- **Included**: *All* or a saved participant selection.
-  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out.
 - **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric

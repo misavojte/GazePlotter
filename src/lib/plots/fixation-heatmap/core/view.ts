@@ -5,7 +5,7 @@ import { formatGaze, formatQuantity, sampleQualifier, withQualifiers } from '$li
 import { countText } from '$lib/shared/format'
 import { hasEventBound, lockEventOf, noRangePlaceholder, rangeQualifierOf, takesEvery, timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveRanges, type Ranges } from '$lib/data/engine/timeRange'
-import { getParticipantsIds, mediumOfCell, shownMedium } from '$lib/data/engine'
+import { getRecordedParticipantsIds, mediumOfCell, shownMedium } from '$lib/data/engine'
 import { NONE } from '$lib/data/parts/table'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
@@ -157,7 +157,7 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
   const result = getFixationHeatmapData(engine, settings)
   const data = result.kind === 'ok' ? result.data : null
   // The one screen the selected participants saw; none when they saw different ones.
-  const selected = getParticipantsIds(engine, settings, settings.stimulusId)
+  const selected = getRecordedParticipantsIds(engine, settings, settings.stimulusId)
   const medium = shownMedium(engine, settings.stimulusId, selected)
   // Pooled over participants who each saw their own video: an empty screen, said in a note.
   const videos = new Set(selected.map(p => mediumOfCell(engine, settings.stimulusId, p)).filter(m => m?.timed).map(m => m?.medium))

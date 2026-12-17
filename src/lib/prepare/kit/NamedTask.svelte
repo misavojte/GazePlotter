@@ -45,11 +45,7 @@
   /** A locked item (Fixation) is never renamed by a pattern, nor joined. */
   const open = $derived(ui.items.filter(i => ui.data.lockedReason(i) === null))
   const nameOf = (id: number) => ui.item(id)?.name ?? ''
-  /** "Anna, Ben and 3 more" (at most eight names). */
-  function namesWord(ids: readonly number[]): string {
-    const names = ids.map(nameOf)
-    return names.length <= 8 ? andList(names) : `${names.slice(0, 8).join(', ')} and ${count(names.length - 8)} more`
-  }
+  const namesWord = (ids: readonly number[]) => andList(ids.map(nameOf), 8)
 
   // ── Join ──────────────────────────────────────────────────────────────────
 

@@ -50,11 +50,6 @@
   const nameOf = (key: number) => items.find(i => i.key === key)?.name ?? ''
   /** "3 participants", "No participants". */
   const sized = (n: number) => (n === 0 ? `No ${many}` : plural(n, one, many))
-  const SHOWN = 8
-  /** "Anna, Ben and 3 more". */
-  function namesWord(names: readonly string[]): string {
-    return names.length <= SHOWN ? andList(names) : `${names.slice(0, SHOWN).join(', ')} and ${count(names.length - SHOWN)} more`
-  }
 
   const pickTitle = $derived(`Pick the ${many}`)
   /** The name is filled in, so New selection opens at Pick; its step shows the name, with Change. */
@@ -118,15 +113,15 @@
 {#snippet check()}
   {#if task.kind === 'new-selection'}
     {#if picked.length > 0}
-      <p>A new selection named {typed}, with {plural(picked.length, one, many)}: {namesWord(picked.map(nameOf))}.</p>
+      <p>A new selection named {typed}, with {plural(picked.length, one, many)}: {andList(picked.map(nameOf), 8)}.</p>
       <p>Plots can then show only these {many}. Nothing else changes.</p>
     {:else}
       <p>A new selection named {typed}, with no {many}.</p>
       <p>Plots that show it show no {many}. Nothing else changes.</p>
     {/if}
   {:else if task.kind === 'members' && sel}
-    {#if added.length > 0}<p>Added to {sel.name}: {namesWord(added)}.</p>{/if}
-    {#if removed.length > 0}<p>Taken out of {sel.name}: {namesWord(removed)}.</p>{/if}
+    {#if added.length > 0}<p>Added to {sel.name}: {andList(added, 8)}.</p>{/if}
+    {#if removed.length > 0}<p>Taken out of {sel.name}: {andList(removed, 8)}.</p>{/if}
     <p>Plots that show {sel.name} then show {picked.length > 0 ? plural(picked.length, one, many) : `no ${many}`}.</p>
   {/if}
 {/snippet}

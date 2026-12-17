@@ -7,7 +7,7 @@ import type { ParticipantScope } from '$lib/data/types'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import type { HighlightRef } from '$lib/data/highlightRef'
 
-export type AoiStreamPlotSettings = ParticipantScope & OutOfBoundsColors & TimelineRangeSettings & {
+export type AoiStreamPlotSettings = Pick<ParticipantScope, 'participantSelectionId'> & OutOfBoundsColors & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number

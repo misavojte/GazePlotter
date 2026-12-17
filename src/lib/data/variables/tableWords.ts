@@ -32,7 +32,11 @@ export function leadWords(plan: TablePlan): string {
 }
 
 /** In place of the commit: the first row is a participant's. */
-export const headlessWords = (name: string): string => `The first row looks like ${name}, not like column names. Add a row of column names.`
+export const headlessWords = (name: string): string => `The first row looks like ${name}, not like names of columns. Add a row above it, for example: Name, Group.`
+
+/** A small table with names of the study, to show what one looks like. */
+export const exampleRows = (people: readonly { readonly name: string }[]) =>
+  people.slice(0, 3).map(({ name }, i) => ({ name, group: ['A', 'B', 'A'][i], age: [19, 28, 20][i] }))
 
 /** Beside the commit: the name that waits for its answer, else the rows that stay out. */
 export function noteWords({ rows, waits, leftOut }: TablePlan): string | null {

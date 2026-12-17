@@ -2,7 +2,7 @@
   import { agree, andList, count, plural } from '$lib/data/library/format'
   import { headName, type NamePick, type PlannedRow } from '$lib/data/variables/tablePlan'
   import { tableText } from '$lib/data/variables/readTable'
-  import { commitWords, headlessWords, noteWords, unnamedWords } from '$lib/data/variables/tableWords'
+  import { commitWords, exampleRows, headlessWords, noteWords, unnamedWords } from '$lib/data/variables/tableWords'
   import Button from '$lib/shared/components/Button.svelte'
   import InputCheck from '$lib/shared/components/InputCheck.svelte'
   import InputRadio from '$lib/shared/components/InputRadio.svelte'
@@ -83,25 +83,31 @@
     return value === ONE || value === ALL ? { to: row.fits, join: value === ONE } : { to: [Number(value)], join: false }
   }
 
+  const field = `table-${crypto.randomUUID()}`
+  /** How a typed table looks, with names of this study. */
+  const typed = $derived(['Name, Group, Age', ...exampleRows(ui.items).map(row => `${row.name}, ${row.group}, ${row.age}`)].join('\n'))
+
   // ── Reading ────────────────────────────────────────────────────────────────
   let picker = $state<HTMLInputElement | null>(null)
   async function readFile(file: File | undefined) {
     if (file) task.read(tableText(new Uint8Array(await file.arrayBuffer())), file.name)
   }
-  /** Text put in at once is read; typed text waits until the field is left. */
+  /** Text put in at once is read; typed text waits for its button. */
   function put(event: Event) {
     if (event instanceof InputEvent && /^insertFrom(Paste|Drop)/.test(event.inputType)) task.read(task.text, null)
   }
 </script>
 
 {#snippet source()}
-  <p>A table from Excel, Numbers, SPSS (as .csv) or anywhere else, with one row per participant.</p>
+  <p>The first row names the columns. Under it, one row per participant.</p>
   <div class="from">
+    <div><Button variant="primary" onclick={() => picker?.click()}>Choose a .csv file</Button></div>
+    <label for={field}>Or paste it from Excel, Numbers or SPSS, or type it:</label>
+    <textarea id={field} placeholder={typed} spellcheck="false" autocomplete="off" bind:value={task.text} oninput={put}></textarea>
     {#if task.refusal}<p class="warn" role="alert">{task.refusal}</p>{/if}
-    <div><Button variant="primary" onclick={() => picker?.click()}>Choose file</Button></div>
-    <textarea aria-label="Or paste it here" placeholder="Or paste it here" spellcheck="false" autocomplete="off" bind:value={task.text} oninput={put} onchange={() => task.text.includes('\n') && task.read(task.text, null)}></textarea>
+    {#if task.text.trim() !== ''}<div><Button variant="secondary" onclick={() => task.read(task.text, null)}>Read the table</Button></div>{/if}
   </div>
-  <p class="quiet">A row goes to the participant with the same name. Names that differ you match in the next step.</p>
+  <p class="quiet">Next you see which row goes to which participant. Nothing is added before that.</p>
 {/snippet}
 
 {#snippet body()}
@@ -113,7 +119,7 @@
       <div class="came">
         {#if task.refusal}<p class="warn" role="alert">{task.refusal}</p>{/if}
         <div class="again">
-          <p>{plural(table.rows.length, 'row', 'rows')} {task.file === null ? 'pasted' : `read from ${task.file}`}.</p>
+          <p>{plural(table.rows.length, 'row', 'rows')} read{task.file === null ? '' : ` from ${task.file}`}.</p>
           <PaneEditLink onclick={() => picker?.click()}>{task.file === null ? 'Paste again or choose a file' : 'Choose another file'}</PaneEditLink>
         </div>
         {#if plan.headless !== null}<p class="warn" role="alert">{headlessWords(plan.headless)}</p>{/if}

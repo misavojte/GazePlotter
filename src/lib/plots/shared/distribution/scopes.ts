@@ -1,4 +1,4 @@
-import { getNumberOfFixations, getParticipant, getParticipantsIds } from '$lib/data/engine'
+import { getParticipant, getRecordedParticipantsIds } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
 import type { DistributionAxis, DistributionSlot } from './types'
@@ -11,7 +11,8 @@ import { timeRangeOf, type TimelineRangeSettings } from '$lib/plots/shared/timeR
  * The participant dimension every comparison axis shares: one Scope and one
  * display name per participant of the plot's selection, bounded by its time
  * range. A plot's axis builder contributes only its slots and spreads this
- * in. `aoiSelectionId` rides along where the plot has one, so scopes compute
+ * in. `ids` are those recorded on the stimulus, unless the plot
+ * measures something else than gaze. `aoiSelectionId` rides along where the plot has one, so scopes compute
  * against its reduced AOI alphabet; elsewhere it is undefined, meaning all.
  */
 export function distributionParticipants(
@@ -20,13 +21,14 @@ export function distributionParticipants(
     TimelineRangeSettings & {
       stimulusId: number
       aoiSelectionId?: number
-    }
+    },
+  ids = getRecordedParticipantsIds(engine, settings, settings.stimulusId)
 ): Pick<DistributionAxis, 'scopes' | 'participantNames' | 'leftOut'> {
   // Each participant's own window: an event range differs per trial.
   const windows = resolveRanges(
     engine,
     settings.stimulusId,
-    getParticipantsIds(engine, settings, settings.stimulusId),
+    ids,
     timeRangeOf(settings)
   )
   const { participantIds, leftOut } = windows
@@ -55,7 +57,7 @@ export function columnAxis(engine: DataEngine, settings: ParticipantScope & Colu
   let leftOut: LeftOut | undefined
   const slotScopes = columns.map(column => {
     const { stimulusId } = column
-    const ids = getParticipantsIds(engine, settings, stimulusId).filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
+    const ids = getRecordedParticipantsIds(engine, settings, stimulusId)
     const windows = columnRanges(engine, column, ids)
     if (windows.leftOut)
       leftOut = { count: (leftOut?.count ?? 0) + windows.leftOut.count, reason: leftOut?.reason ?? windows.leftOut.reason }

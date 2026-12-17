@@ -7,7 +7,7 @@ import {
 import type { PartTable } from '$lib/data/parts/table'
 import type { DataEngine } from '../dataEngine.svelte'
 import { getStimuli, itemOfRow } from './entitySelectors'
-import { getNumberOfSegments, getParticipantEndTime } from './segmentSelectors'
+import { getNumberOfFixations, getNumberOfSegments, getParticipantEndTime } from './segmentSelectors'
 
 /**
  * Saved selections on the participants, stimuli and eye-movement types hold
@@ -90,6 +90,13 @@ export const getParticipantsIds = (
         getNumberOfSegments(engine, stimulusId, pid) > 0)
   )
 }
+
+/**
+ * The participants a plot pools or averages on a stimulus. One with no
+ * fixation there was not shown it, and is left out: a zero would read as data.
+ */
+export const getRecordedParticipantsIds = (engine: DataEngine, scope: ParticipantScope, stimulusId: number): number[] =>
+  getParticipantsIds(engine, scope, stimulusId).filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
 
 /** Latest end time on a stimulus across the participants a plot ranges over. */
 export const getParticipantsMaxEndTime = (

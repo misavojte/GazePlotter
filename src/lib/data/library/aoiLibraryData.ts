@@ -83,8 +83,8 @@ interface DotCells {
   end: Uint32Array
   rowStart: Uint32Array
   longestUs: Float64Array
-  /** Every dot, filled on the first unwindowed read. */
-  all: FixationTable | null
+  /** Every dot and the AOI in front it was filled for, on an unwindowed read. */
+  all: { table: FixationTable; front: number } | null
 }
 
 /** Whether a block row hits an item `wanted` says yes to. */
@@ -640,18 +640,19 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
    *
    * Unwindowed, the table is filled once per version and stimulus. Windowed
    * on a video (each played frame), only the fixations near the window are
-   * read. Each kind has two tables that take turns, so every fill hands its
+   * read. A fixation several AOIs count is that of the first of them in the
+   * catalog, or of `front` (its index there) where that is one of them. Each kind has two tables that take turns, so every fill hands its
    * reader a new table while the columns are reused: a table holds until
    * the second fill of its kind after it.
    */
-  fixations(stimulus: StimulusId, fromUs?: number, toUs?: number): FixationTable {
+  fixations(stimulus: StimulusId, fromUs?: number, toUs?: number, front = -1): FixationTable {
     const on = this.dotCells(stimulus)
     if (!on) return NO_FIXATIONS
     if (!on.video || fromUs === undefined || toUs === undefined) {
-      if (on.all === null) on.all = this.allDots(on, this.#alls[(this.#all ^= 1)])
-      return on.all
+      if (on.all?.front !== front) on.all = { table: this.allDots(on, front, this.#alls[(this.#all ^= 1)]), front }
+      return on.all.table
     }
-    return this.windowDots(on, fromUs, toUs, this.#frames[(this.#frame ^= 1)])
+    return this.windowDots(on, fromUs, toUs, front, this.#frames[(this.#frame ^= 1)])
   }
 
   /** What dots read on one stimulus, built once per version and stimulus. */
@@ -717,7 +718,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
   }
 
   /** Every fixation with a gaze point, its AOI at its midpoint. */
-  private allDots(on: DotCells, out: FixationTable): FixationTable {
+  private allDots(on: DotCells, front: number, out: FixationTable): FixationTable {
     out.count = 0
     const cells = this.engine.cells
     if (!cells?.x || !cells.y) return out
@@ -726,7 +727,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
       for (let k = on.first[i]; k < on.end[i]; k++) {
         const row = fixationIndex[k]
         if (Number.isNaN(x[row]) || Number.isNaN(y[row])) continue
-        this.addDot(out, on, i, row, -Infinity, Infinity)
+        this.addDot(out, on, i, row, -Infinity, Infinity, front)
       }
     }
     return out
@@ -738,7 +739,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
    * window is found by its start (rows are in start order; none lasts longer
    * than the participant's longest), and the read stops at the window's end.
    */
-  private windowDots(on: DotCells, fromUs: number, toUs: number, out: FixationTable): FixationTable {
+  private windowDots(on: DotCells, fromUs: number, toUs: number, front: number, out: FixationTable): FixationTable {
     out.count = 0
     const cells = this.engine.cells
     if (!cells?.x || !cells.y) return out
@@ -758,7 +759,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
         if (startMs[row] * US_PER_MS >= toUs) break
         if (Number.isNaN(x[row]) || Number.isNaN(y[row])) continue
         if (endMs[row] * US_PER_MS <= fromUs) continue
-        this.addDot(out, on, i, row, fromUs, toUs)
+        this.addDot(out, on, i, row, fromUs, toUs, front)
       }
     }
     return out
@@ -769,7 +770,7 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
    * the AOI it counts in at the midpoint of what [fromUs, toUs) shows of it
    * (-1 No AOI, -2 Outside).
    */
-  private addDot(out: FixationTable, on: DotCells, i: number, row: number, fromUs: number, toUs: number): void {
+  private addDot(out: FixationTable, on: DotCells, i: number, row: number, fromUs: number, toUs: number, front: number): void {
     const cells = this.engine.cells
     const hits = this.engine.hits
     if (!cells?.x || !cells.y || !hits) return
@@ -784,6 +785,10 @@ export class AoiLibraryData extends LoggedLibraryData<Focus> implements ListLibr
     if (rowHits.count === 0 && rowHits.label === OUTSIDE) countsIn = OUTSIDE
     for (let j = 0; j < rowHits.count; j++) {
       const slot = rowHits.slots[j]
+      if (slot === front) {
+        countsIn = slot
+        break
+      }
       if (on.isCategory[slot] === 1) {
         if (category < 0 || slot < category) category = slot
       } else if (countsIn < 0 || slot < countsIn) countsIn = slot

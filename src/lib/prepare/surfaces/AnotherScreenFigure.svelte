@@ -42,7 +42,7 @@
   </div>
 {/snippet}
 
-<Figure title="Two screens">
+<Figure title="Two screens" lead="What you pick moves to the second screen. The rest stays on the screen it has now.">
   <div class="two">
     {@render side(now, stay, 'stay', 4)}
     {@render side(next, task.picked, 'move', 2)}

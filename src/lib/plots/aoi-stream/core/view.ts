@@ -1,6 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { plotView, type PlotView, type PlotViewContext } from '$lib/plots/definePlot'
-import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
+import { getRecordedParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
 import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { columnBudgetForItem } from '$lib/plots/shared/displayBudget'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
@@ -42,7 +42,7 @@ export function aoiStreamInput(
   const { stimulusId } = settings
   const { min, max } = resolveTimeline(engine, settings)
   const range = hasEventBound(settings)
-    ? { locked: lockedRows(engine, stimulusId, getParticipantsIds(engine, settings, stimulusId), settings) }
+    ? { locked: lockedRows(engine, stimulusId, getRecordedParticipantsIds(engine, settings, stimulusId), settings) }
     : { timelineMin: min, timelineMax: max }
   const data = getAoiStreamPlotData(engine, { ...settings, ...range, maxColumns })
   return {

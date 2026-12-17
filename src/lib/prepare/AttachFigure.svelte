@@ -6,6 +6,8 @@
   import { andList, count, plural } from '$lib/data/library/format'
   import { sharedGoes, targetLabel, whyText } from '$lib/session/screenFileCheck'
   import type { ScreenTarget } from '$lib/data/ingest/screenFiles'
+  import ArrowRight from 'lucide-svelte/icons/arrow-right'
+  import Facts from './kit/Facts.svelte'
   import Figure from './kit/Figure.svelte'
   import type { AttachTask } from './attachTask.svelte'
 
@@ -56,11 +58,11 @@
   const files = $derived(rows.length)
   const byName = $derived(plan.matches.filter(m => m.target !== null).length)
   const byChoice = $derived(task.targets.filter(t => t !== null).length - byName)
-  const media = $derived(plan.read.some((r, i) => r.kind !== 'aoi' && task.targets[i] !== null))
+  const media = $derived(plan.read.some((r, i) => r.kind !== 'aoi' && task.targets[i]?.participant === null))
   const lead = $derived(
     [
       `${count(byName)} of ${plural(files, 'file', 'files')} found their stimulus by name${byChoice > 0 ? `, ${count(byChoice)} by your choice` : ''}.`,
-      media ? "A picture or video new to its screen sits at its own size from the screen's top left corner, one that replaces another takes its place; open a stimulus to move it." : '',
+      media ? "A new picture or video is drawn at its own size from the screen's top left corner until you say how it was shown. A replacement keeps the old place." : '',
     ]
       .filter(t => t !== '')
       .join(' ')
@@ -94,10 +96,6 @@
     })
   })
 
-  /** "S3, Rest screen and 12 more" (at most eight names). */
-  function names(list: readonly string[]): string {
-    return list.length <= 8 ? andList(list) : `${list.slice(0, 8).join(', ')} and ${count(list.length - 8)} more`
-  }
 </script>
 
 <Figure title="Which file goes to which stimulus" {lead}>
@@ -120,21 +118,18 @@
               <span class="text">{row.name}</span>
             </span>
           </td>
-          <td class="gap" aria-hidden="true">{#if row.goes}<span class="link"></span>{/if}</td>
+          <td class="gap" aria-hidden="true">{#if row.goes}<ArrowRight size={16} strokeWidth={1.5} />{/if}</td>
           <td><span class="text" class:warn={!row.goes}>{row.to}</span></td>
         </tr>
       {/each}
     </tbody>
   </table>
-  <div class="facts">
-    {#each ownNotes as own (own.name)}
-      <p class="fact"><span class="label warn">{own.name} becomes each participant's own</span> <span class="quiet">{own.note}</span></p>
-    {/each}
-    <p class="fact">
-      <span class="label">Still without a picture or video: {count(without.length)}</span>
-      {#if without.length > 0}<span class="quiet">{names(without.map(s => s.name))}</span>{/if}
-    </p>
-  </div>
+  <Facts
+    facts={[
+      ...ownNotes.map(own => ({ text: `${own.name} becomes each participant's own`, more: own.note, warn: true })),
+      { text: `Still without a picture or video: ${count(without.length)}`, more: andList(without.map(s => s.name), 8) },
+    ]}
+  />
 </Figure>
 
 <style>
@@ -156,6 +151,8 @@
   }
   .gap {
     width: 60px;
+    text-align: center;
+    color: var(--c-darkgrey);
   }
   td {
     height: 40px;
@@ -199,34 +196,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .link {
-    display: block;
-    height: 1px;
-    margin: 0 8px;
-    background: var(--c-darkgrey);
-    opacity: 0.6;
-  }
   .warn {
     color: var(--c-warning);
-  }
-  .facts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: 22px;
-  }
-  .fact {
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-md);
-    line-height: 20px;
-  }
-  .label {
-    font-weight: 600;
-  }
-  .quiet {
-    color: var(--c-darkgrey);
   }
 </style>

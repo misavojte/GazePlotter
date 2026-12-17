@@ -7,7 +7,7 @@
   import Figure from '../kit/Figure.svelte'
   import type { ParticipantLibraryUi } from './participantUi.svelte'
   import VariableRows from './VariableRows.svelte'
-  import { EXAMPLES, UNKNOWN, allStimuli, fitFigure, recordedSection, rowLabels, unknownSection, variableSection, type FigureSection } from './variableFigure'
+  import { EXAMPLES, UNKNOWN, allStimuli, dotWords, fitFigure, recordedSection, rowLabels, unknownSection, variableSection, type FigureSection } from './variableFigure'
 
   /**
    * The Participants library's right side while its list shows: who took
@@ -42,7 +42,7 @@
   {#if section.key === UNKNOWN}<div class="add"><Button variant="primary" onclick={() => ui.startTable()}>Add a table…</Button></div>{/if}
 {/snippet}
 
-<Figure title={ui.group?.label ?? 'Who took part'} lead={ui.listed.length === 0 ? 'No participant matches.' : 'Each dot is one participant.'}>
+<Figure title={ui.group?.label ?? 'Who took part'} lead={ui.listed.length === 0 ? 'No participant matches.' : dotWords(view.sections)}>
   <!-- Measured beside the rows, not around them: their height follows from this width. -->
   <div bind:clientWidth={width}></div>
   {#if width > 0 && ui.listed.length > 0}<VariableRows {ui} sections={view.sections} fit={view.fit} {under} />{/if}

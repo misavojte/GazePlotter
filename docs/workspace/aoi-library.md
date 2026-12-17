@@ -13,6 +13,7 @@ Or click **Prepare** in the header and pick **Areas of Interest**. The dropdown 
 
 - Every AOI is a row in plot order, with how many people looked at it on the open stimulus, out of every participant in the dataset (**14 of 15 people**; nobody, in grey). Under **All stimuli**, on any stimulus. An AOI not on the open stimulus stays in its place, greyed, with **Not here**.
 - Click a row for the [AOI's page](#an-aois-page). Pointing at a row lights its outline on the picture. Drag a row to change the order.
+- On the picture each dot is a fixation in the colour of the AOI it counts for, the first in plot order when it counts for several; grey in no AOI, an empty ring outside the stimulus. On an AOI's page the fixations it counts keep their full colour and the others fade. The line above the picture says the same.
 - Under the rows, in the same unit: **No AOI**, **Outside the stimulus** where it can occur, and **No gaze position** where some fixations lack one (see [below](#no-aoi-outside-the-stimulus-and-no-gaze-position)). Each opens its page, with its fixation counts. No AOI is renamed and recoloured there, in all plots.
 - Deleting an AOI keeps the names your file marked it with. They wait on the No AOI page under **Made from**; click one to [move it](#move) back into an AOI of its own or into another.
 - **Actions**: **Join several…**, **Rename several…**, **Sort A to Z**, **Sort Z to A**.

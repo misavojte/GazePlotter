@@ -180,7 +180,6 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
   },
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     accumulate: 'duration',
     normalization: 'share',
     radius: 0,

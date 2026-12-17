@@ -13,8 +13,8 @@
    */
   interface Props {
     title: string
-    /** What the figure shows, in one or two sentences. */
-    lead?: string
+    /** What the figure shows and how to read it, in one or two short sentences: on every screen, for those who read before they look. */
+    lead: string
     /** The end of the title row: one control that changes what the figure shows. */
     control?: Snippet
     /** The key line under the figure: how to read its marks. */
@@ -34,7 +34,7 @@
       <h2 class="title" use:tooltipAction={{ content: title, whenClipped: true }}>{title}</h2>
       {#if control}<div class="control">{@render control()}</div>{/if}
     </div>
-    {#if lead}<p class="lead">{lead}</p>{/if}
+    <p class="lead">{lead}</p>
     <div class="figure">{@render children()}</div>
     {#if key}<p class="key">{key}</p>{/if}
   </div>
@@ -56,15 +56,17 @@
     display: flex;
     flex-direction: column;
   }
+  /* A control that leaves the title no room goes under it. */
   .title-row {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 8px 16px;
     min-height: 32px;
   }
   .title {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
     margin: 0;
     font-size: 18px;
@@ -75,7 +77,7 @@
     white-space: nowrap;
   }
   .control {
-    flex: none;
+    flex: 0 1 auto;
   }
   .lead {
     margin: 4px 0 0;

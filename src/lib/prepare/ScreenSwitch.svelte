@@ -43,7 +43,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="screens" {onkeydown}>
+<div class="screens" class:whole={children} {onkeydown}>
   <div class="head" role="group" aria-label="Whose screen">
     <button type="button" class="tab" aria-pressed={screen === null} onclick={() => onscreen(null)}>All participants</button>
     <span class="who">
@@ -64,8 +64,11 @@
   .screens {
     display: flex;
     flex-direction: column;
-    height: 100%;
     min-height: 0;
+
+    &.whole {
+      height: 100%;
+    }
   }
 
   .head {

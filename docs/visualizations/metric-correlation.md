@@ -43,8 +43,7 @@ Choose the stimulus for which metrics are aggregated.
 
 ### Participants
 Filter the analysis to a participant selection. The correlation uses the values of the individual participants in it.
-- **Included**: *All* or a saved participant selection.
-  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out.
 - **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metrics

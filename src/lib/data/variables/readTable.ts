@@ -22,7 +22,7 @@ export interface ReadTable {
 
 type TableRead = ({ ok: true } & ReadTable) | { ok: false; reason: string }
 
-export const NOT_A_TABLE = 'This is not a table: it needs a row of column names and at least two columns.'
+export const NOT_A_TABLE = 'This is not a table yet. Start with a row that names at least two columns, for example: Name, Group. Then one row per participant.'
 export const TITLE_FIRST = 'The first row looks like a title. Delete the rows above the column names, then add the table again.'
 export const NOT_UTF8 = 'This file is not in UTF-8. Copy the cells in your spreadsheet and paste them here, or save it as CSV UTF-8.'
 

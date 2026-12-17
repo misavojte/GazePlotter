@@ -36,7 +36,7 @@ Selecting a plot card automatically opens its corresponding settings inside the 
 
 The Pane is structured into collapsible accordion sections:
 - **Stimulus**: Selects the target stimulus and provides access to edit the stimulus library and selections.
-- **Participants** / **Participant**: Selects the participant selection (**Included**) or the one participant (**Only**) for the analysis. Most plots with a selection offer **Hide empty**, which leaves out participants without a recording on the stimulus.
+- **Participants** / **Participant**: Selects the participant selection (**Included**) or the one participant (**Only**) for the analysis. Participants without a recording on the stimulus are left out; in plots with a row per participant (Scarf Plot, Metric Timeline, Metric Matrix) the row stays empty, and **Hide empty** removes it.
 - **Metric**: Configures the underlying metric to calculate and plot. This section integrates directly with the workspace's global Metric Library. Users can select default configurations or define custom metrics. Under the picker, a **Parameters** line lists the chosen metric's settings, separated by semicolons, wrapping when long. Where the AOIs shown cannot give the metric (see [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed)), the plot shows the reason and one step in place of the figure.
 - **Visualization**: Contains plot-specific parameters (e.g. orientation, scale ranges, rendering alignments, masking).
 - **Time range** or **Ordinal range**: The part of each recording the plot uses. See [Time range](#time-range) below.

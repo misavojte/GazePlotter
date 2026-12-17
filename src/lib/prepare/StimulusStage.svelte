@@ -15,7 +15,7 @@
   import { recordedBy } from '$lib/data/library/participantSummary'
   import { placementCounts, stimulusFixations, viewWorld } from './aoiOutlines'
   import Figure from './kit/Figure.svelte'
-  import DotLegend from './DotLegend.svelte'
+  import MarkKey from './kit/MarkKey.svelte'
   import { axisMarks, drawFixationDots, drawMedia, OFF_RGB, ON_RGB, PIXEL_ZOOM, prepareCanvas, screenRect, splitInside, STAGE_INSETS, type DotScratch } from './stage'
 
   /**
@@ -324,8 +324,9 @@
   const lead = $derived(
     !media ? (participant === null ? 'Attach what participants saw, and plots draw it behind the gaze.' : `Attach ${whose}'s screen recording, and plots draw it behind their gaze.`)
     : waiting ? `The ${word} is not drawn: ${waiting}.`
-    : media.unplaced && participant === null ? `Nobody can say what lay under each fixation, so hits of AOIs drawn on the ${word} are missing.`
-    : larger
+    : media.unplaced ? `Nobody can say what lay under each fixation, so hits of AOIs drawn on the ${word} are missing.`
+    : placementOpen(engine, stimulus) ? ['Its place on the screen is not known yet, so it is drawn at its own size from the top left.', larger].join(' ').trim()
+    : [frame.mapped ? `Each fixation is drawn where it fell on the ${word} itself.` : screen ? `The frame is the screen, with the ${word} where it was shown${points.length > 0 ? ' and the fixations over it' : ''}.` : `The ${word}${points.length > 0 ? ' with the fixations over it' : ''}. The screen around it is not drawn, as its size is not known.`, larger].join(' ').trim()
   )
   /** With screens of several sizes, whose is drawn. */
   const key = $derived.by(() => {
@@ -338,7 +339,7 @@
 </script>
 
 <Figure {title} {lead} {key}>
-  {#snippet control()}{#if points.length > 0}<DotLegend off={region !== null} />{/if}{/snippet}
+  {#snippet control()}{#if points.length > 0}<MarkKey keys={[{ shape: 'dot', label: 'Fixation' }, ...(region ? [{ shape: 'dot', colour: 'var(--c-stimuli)', label: `Off the ${word}` } as const] : [])]} />{/if}{/snippet}
   {#if switcher}<div class="switcher">{@render switcher()}</div>{/if}
 
   {#if !media}

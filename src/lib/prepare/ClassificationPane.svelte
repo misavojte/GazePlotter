@@ -11,6 +11,7 @@
   import PaneTable, { type PaneTableRow } from '$lib/workspace/pane/PaneTable.svelte'
   import { useTooltipAction } from '$lib/tooltip'
   import RecordingTrace from './RecordingTrace.svelte'
+  import Figure from './kit/Figure.svelte'
   import { MEASURES, choiceValue, choices, compareTable, fromWords, notClassifiedWords, sideName, type ClassificationState } from './classification'
   import type { EyeMovementLibraryUi } from './eyeMovementUi.svelte'
 
@@ -168,11 +169,11 @@
       : []
   )
 
-  const sub = $derived.by(() => {
-    if (!names) return 'One row per recording. Bold: far below the others.'
+  const lead = $derived.by(() => {
+    if (!names) return `One row is one recording${anySamples ? ', with how often each eye was found' : ''}. Bold is unusual here, worth a look. Pick a row to see its ${anySamples ? 'signal and ' : ''}fixations.`
     const progress = ui.comparison.progress
     return [
-      `Difference: ${task ? 'these values' : names.compared} minus ${names.current}. Neither is right by definition. Bold: far from the others.`,
+      `Difference: ${task ? 'these values' : names.compared} minus ${names.current}. Neither is the truth. Bold is unusual here, worth a look.`,
       ...(pending && progress && progress.total > 0 ? [`Classifying ${count(progress.done)} of ${count(progress.total)} recordings to compare.`] : []),
       ...(failure ? [`The comparison stopped: ${failure}`] : []),
     ].join(' ')
@@ -255,10 +256,6 @@
   const traced = $derived(ui.traced === null ? null : (rows.find(r => r.recording.id === ui.traced) ?? null))
 </script>
 
-{#snippet measureSelect()}
-  <span class="control"><Select compact label="Measure" options={MEASURES} value={ui.measure} onchange={event => (ui.measure = MEASURES.find(m => m.value === event.detail)?.value ?? ui.measure)} /></span>
-{/snippet}
-
 {#snippet plain(f: Found | null)}
   <PaneTable label={title} columns={plainColumns} summary={[plainSummary(f)]} groups={[{ rows: plainRows(f) }]} />
 {/snippet}
@@ -266,16 +263,10 @@
 {#if traced}
   <RecordingTrace {ui} {view} recording={traced.recording} record={traced.record} source={traced.source} name={traced.name} sections={traced.sections} {stimulusName} allStimuli={scope === null} compared={compared && !task ? compared.setting : undefined} />
 {:else}
-  <div class="pane">
-    <div class="head">
-      <div class="words">
-        <div class="title" use:tooltipAction={{ content: title, whenClipped: true }}>{title}</div>
-        <div class="sub">{sub}</div>
-      </div>
-      {#if task}
-        <div class="controls">{@render measureSelect()}</div>
-      {:else if offered.length > 0}
-        <div class="controls">
+  <Figure {title} {lead} key={task ? 'Compared with the fixations the plots use.' : undefined}>
+    {#snippet control()}
+      <div class="controls">
+        {#if !task && offered.length > 0}
           <span class="control">
             <Select
               compact
@@ -285,96 +276,33 @@
               onchange={event => ui.compareWithRow(typeof event.detail === 'string' && event.detail !== '' ? event.detail : null)}
             />
           </span>
-          {#if comparing}{@render measureSelect()}{/if}
-        </div>
-      {/if}
-    </div>
-    <div class="scroll">
-      {#if table && names}
-        <PaneTable label={title} columns={['Participant', names.current, names.compared, 'Difference']} summary={compareSummary} groups={compareGroups} />
-      {:else}
-        {#await found}
-          {@render plain(null)}
-        {:then f}
-          {@render plain(f)}
-        {:catch}
-          {@render plain(null)}
-        {/await}
-      {/if}
-    </div>
-    {#if task}
-      <div class="foot">Compared with the fixations the plots use.</div>
+        {/if}
+        {#if task || comparing}
+          <span class="control"><Select compact label="Measure" options={MEASURES} value={ui.measure} onchange={event => (ui.measure = MEASURES.find(m => m.value === event.detail)?.value ?? ui.measure)} /></span>
+        {/if}
+      </div>
+    {/snippet}
+    {#if table && names}
+      <PaneTable label={title} columns={['Participant', names.current, names.compared, 'Difference']} summary={compareSummary} groups={compareGroups} />
+    {:else}
+      {#await found}
+        {@render plain(null)}
+      {:then f}
+        {@render plain(f)}
+      {:catch}
+        {@render plain(null)}
+      {/await}
     {/if}
-  </div>
+  </Figure>
 {/if}
 
 <style>
-  /* Centred in the canvas at the figures' top offset, as every right side of Prepare. */
-  .pane {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 760px;
-    height: 100%;
-    min-height: 0;
-    margin: 0 auto;
-    padding: 56px 20px 0;
-    box-sizing: border-box;
-    color: var(--c-black);
-  }
-  .head {
-    flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px 16px;
-    margin-bottom: 12px;
-  }
-  .words {
-    flex: 1 1 260px;
-    min-width: 0;
-  }
-  .title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 24px;
-  }
-  .sub {
-    font-size: var(--text-sm);
-    color: var(--c-darkgrey);
-  }
   .controls {
-    flex: none;
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
     gap: 8px;
   }
   .control {
     min-width: 160px;
-  }
-  .scroll {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    margin-right: -20px;
-    padding-right: 20px;
-    padding-bottom: 16px;
-  }
-  .foot {
-    flex: none;
-    padding: 8px 0 12px;
-    border-top: 1px solid var(--c-border);
-    font-size: var(--text-sm);
-    color: var(--c-darkgrey);
-  }
-  @container library (max-width: 640px) {
-    .pane {
-      padding-top: 24px;
-    }
   }
 </style>

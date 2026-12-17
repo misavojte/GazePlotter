@@ -143,7 +143,6 @@ export const aoiStreamPlotDefinition = definePlot<
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     metricInstanceIds: ['absoluteTime-aoi-windowed-500'],
     stimuliColorValueRanges: [],
     ...OUT_OF_BOUNDS_COLORS,

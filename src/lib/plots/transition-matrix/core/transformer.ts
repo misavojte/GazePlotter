@@ -1,6 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { ParticipantScope } from '$lib/data/types'
-import { getAois, getParticipantsIds } from '$lib/data/engine'
+import { getAois, getRecordedParticipantsIds } from '$lib/data/engine'
 import {
   queryGroup,
   type GroupScope,
@@ -33,7 +33,7 @@ export function getTransitionMatrixData(
   const windows = resolveRanges(
     engine,
     stimulusId,
-    getParticipantsIds(engine, participants, stimulusId),
+    getRecordedParticipantsIds(engine, participants, stimulusId),
     range
   )
   const { participantIds, leftOut } = windows

@@ -62,7 +62,6 @@ export const transitionMatrixDefinition = definePlot<
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     stimuliColorValueRanges: [],
     metricInstanceIds: ['transitionCount-fix'],
     ...OUT_OF_BOUNDS_DEFAULTS,

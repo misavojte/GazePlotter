@@ -183,13 +183,24 @@ describe('while Participants is open', () => {
     session.prepare.open('participants')
     actions.loadFiles([csv('Who\nAnna')])
     await settled()
-    expect(task().refusal).toBe('This is not a table: it needs a row of column names and at least two columns.')
+    expect(task().refusal).toBe('This is not a table yet. Start with a row that names at least two columns, for example: Name, Group. Then one row per participant.')
     actions.loadFiles([csv(new Uint8Array([0x56, 0xec, 0x6b]))])
     await settled()
     expect(task().refusal).toContain('This file is not in UTF-8.')
     actions.loadFiles([csv('Who,Age\nAnna,20')])
     await settled()
     expect([task().refusal, task().table?.rows.length]).toEqual([null, 1])
+  })
+
+  it('rows typed without column names stay in the field, and read once they have them', () => {
+    const { session, task, ui } = loaded()
+    session.prepare.open('participants')
+    ui.startTable()
+    task().read('p01, a\np02, b', null)
+    expect([task().table, task().text]).toEqual([null, 'p01, a\np02, b'])
+    expect(task().refusal).toBe('The first row looks like P01, not like names of columns. Add a row above it, for example: Name, Group.')
+    task().read('Name, Group\np01, a\np02, b', null)
+    expect([task().refusal, task().table?.rows.length, task().text]).toEqual([null, 2, ''])
   })
 
   it('other files still wait for Prepare to close', async () => {

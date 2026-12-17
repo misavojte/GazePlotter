@@ -15,7 +15,7 @@
   import OutlineShapeRows from './OutlineShapeRows.svelte'
   import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
   import { copyTargets, isSketch, leavesWith, newAoiBlock, type SketchTask, type Task, type Tool } from './steps'
-  import { count, matches, plural, stimuliWord } from '$lib/data/library/format'
+  import { andList, count, matches, plural, stimuliWord } from '$lib/data/library/format'
   import {
     alsoIn,
     colorName,
@@ -164,11 +164,7 @@
   })
 
   /** "Shelf 1, Shelf 2 and 9 more". */
-  const tickedWords = $derived.by(() => {
-    const names = copyItems.filter(item => ticked.includes(item.key)).map(item => item.name)
-    if (names.length <= 2) return names.join(' and ')
-    return `${names.slice(0, 2).join(', ')} and ${count(names.length - 2)} more`
-  })
+  const tickedWords = $derived(andList(copyItems.filter(item => ticked.includes(item.key)).map(item => item.name), 2))
 
   // ── Move: where the name or the outline goes ──────────────────────────────
 

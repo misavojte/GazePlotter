@@ -407,7 +407,6 @@ function variety(texts: readonly string[]): string {
   return column.levels.length > 3 ? `${count(column.levels.length)} values` : column.levels.map(level => level.name).join(', ')
 }
 
-const few = (names: readonly string[]): string => (names.length <= 3 ? andList(names) : `${names.slice(0, 3).join(', ')} and ${count(names.length - 3)} more`)
 
 /** Why columns stay out whose values differ within the same people. */
 function differsWords(columns: readonly string[], people: readonly Person[], rows: readonly Found[]): string {
@@ -421,7 +420,7 @@ function differsWords(columns: readonly string[], people: readonly Person[], row
     const [it, them, one] = columns.length === 1 ? ['this differs', 'it', 'each row'] : ['these differ', 'them', 'each']
     return `The table has ${count(each)} rows per participant and ${it} between them. A participant has one value for the whole study. To use ${them}, give ${one} its own column in your table, such as ${columns[columns.length - 1]}_1.`
   }
-  return `${few(people.map(person => person.name))} ${people.length === 1 ? 'has' : 'have'} several rows that differ. Keep one row per participant.`
+  return `${andList(people.map(person => person.name), 3)} ${people.length === 1 ? 'has' : 'have'} several rows that differ. Keep one row per participant.`
 }
 
 /** What of a variable is no number once the table is in, where it nearly is one, looks like one (50 %), or was. */
@@ -435,7 +434,7 @@ function oddWords(name: string, now: ItemColumn | null, after: ItemColumn): stri
     const alike = [...after.of.values()].filter(digits).length
     return first && after.levels.length > MOST_GROUPS && alike * 2 > after.of.size ? `Counts as words: ${first.name} is not a number.` : null
   }
-  const names = few(odd.map(level => level.name))
+  const names = andList(odd.map(level => level.name), 3)
   return now ? `${name} is numbers now. ${names} would make it words.` : `${odd.length === 1 ? 'Not a number' : 'Not numbers'}: ${names}. Until corrected, ${name} counts as words.`
 }
 

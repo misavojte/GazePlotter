@@ -1,8 +1,8 @@
 <script lang="ts" module>
-  /** One entry of a lane view's key: the mark as the lanes draw it, and what it stands for. */
+  /** One entry of a figure's key: the mark as the figure draws it, and what it stands for. */
   export interface KeyEntry {
-    /** band: a recording's grey band (`colour` a CSS background, the band's grey by default); line: a plotted signal or a threshold. */
-    shape: 'band' | 'line'
+    /** band: a recording's grey band (`colour` a CSS background, the band's grey by default); line: a plotted signal, a threshold or a thin lane; bar: a thick lane; dot and square: one fixation or one person, an empty square without a colour. */
+    shape: 'band' | 'line' | 'bar' | 'dot' | 'square'
     colour?: string
     label: string
   }
@@ -11,14 +11,15 @@
 <script lang="ts">
   import { BAND } from './lane'
 
-  /** The key of a lane view (recordings, a trace, a timeline): each mark once, with its words, wrapping as the width allows. */
+  /** The key of a figure: each mark once, with its words, wrapping as the width allows. */
   let { keys }: { keys: readonly KeyEntry[] } = $props()
+  const DEFAULT = { band: BAND, line: 'var(--c-black)', bar: 'var(--c-black)', dot: 'var(--c-black)', square: 'none' }
 </script>
 
 <div class="keys">
   {#each keys as key, i (i)}
     <span class="k">
-      <span class="swatch {key.shape}" style:background={key.colour ?? (key.shape === 'band' ? BAND : 'var(--c-black)')}></span>
+      <span class="swatch {key.shape}" class:empty={key.shape === 'square' && !key.colour} style:background={key.colour ?? DEFAULT[key.shape]}></span>
       {key.label}
     </span>
   {/each}
@@ -47,5 +48,22 @@
   }
   .line {
     height: 2px;
+  }
+  .bar {
+    height: 6px;
+    border-radius: 1px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .square {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+  }
+  .empty {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-darkgrey) 55%, transparent);
   }
 </style>

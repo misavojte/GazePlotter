@@ -59,7 +59,6 @@ export const metricCorrelationDefinition = definePlot<
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     view: 'heatmap',
     correlationMethod: 'spearman',
     metricInstanceIds: [

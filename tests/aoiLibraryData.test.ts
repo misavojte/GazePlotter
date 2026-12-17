@@ -160,6 +160,18 @@ describe('reading', () => {
     expect(n.aois.get('B')?.shares).toEqual([{ name: 'A', fixations: 1 }])
   })
 
+  it('draws a fixation two AOIs share as the one in front, else as the first', () => {
+    const { library } = setup({ ...dataset(), ...aoisFromRows(
+      [[['a-file', 'A', '#ff0000'], ['b-file', 'B', '#00ff00']]],
+      [],
+      evidenceOf([[[[0, 100, 0, 0, 1], [100, 300, 0]], [[0, 100, 0]]]], [[[[10, 10], [50, 50]], [[500, 500]]]])
+    ) })
+    const inFront = (front?: number) => dotsOf(library.fixations(0, undefined, undefined, front)).map(dot => dot[3])
+    expect(inFront()).toEqual([0, -1, -2])
+    expect(inFront(1)).toEqual([1, -1, -2])
+    expect(inFront(0)).toEqual([0, -1, -2])
+  })
+
   it('draws fixations in picture pixels, each in its AOI, No AOI or Outside', () => {
     const { library } = setup()
     expect(dotsOf(library.fixations(0)).map(([, x, y, countsIn]) => [x, y, countsIn])).toEqual([

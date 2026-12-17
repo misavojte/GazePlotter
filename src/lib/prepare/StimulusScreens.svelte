@@ -54,7 +54,7 @@
 {:else if screen === null}
   <Figure
     title="Each person's own video"
-    lead="Everyone saw their own screen recording here. A lane is one person: the thin line is their recording, the thick one their video, so a video that starts late or ends early shows. Open a person to check their video against their fixations."
+    lead="Each row is one person. Where the video does not cover the recording, it starts late or ends early. Pick a person to check it against their fixations."
   >
     {@render switcher()}
     <div class="lanes"><ScreenLanes --lanes-pad="12px 0" {lanes} onopen={onscreen} /></div>

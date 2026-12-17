@@ -86,7 +86,7 @@ export interface StoredSelection<M> {
 export type ParticipantScope = {
   /** Per-plot participant SELECTION id; unset/0 = all participants. */
   participantSelectionId?: number
-  /** Drop participants with no recording on the stimulus. */
+  /** Drop participants with no recording on the stimulus; only in plots that give each participant a row. */
   hideEmptyParticipants?: boolean
 }
 

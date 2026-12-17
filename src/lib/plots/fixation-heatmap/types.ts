@@ -12,7 +12,7 @@ export type FixationHeatmapNormalization = 'share' | 'mean'
 /** Heatmap: colour rises with the value. Opacity map: a mask that clears as it rises. */
 export type FixationHeatmapViewKind = 'heatmap' | 'opacity'
 /** Playback: during it the map covers the trail ending at the playhead (All: from the range start). */
-export type FixationHeatmapPlotSettings = ParticipantScope & PlaybackSettings & TimelineRangeSettings & {
+export type FixationHeatmapPlotSettings = Pick<ParticipantScope, 'participantSelectionId'> & PlaybackSettings & TimelineRangeSettings & {
   /** What a fixation adds: its (clipped) duration, or 1 when its midpoint is in range. */
   accumulate: FixationHeatmapAccumulate
   /** Share: each participant's weights over their own total, in %, then averaged.

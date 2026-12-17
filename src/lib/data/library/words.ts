@@ -313,6 +313,18 @@ export function noPictureWords(stimulus: string): { fact: string; step: string }
   return { fact: `No picture or video for ${stimulus}, so outlines cannot be drawn.`, step: '' }
 }
 
+/**
+ * The band over a picture that shows its fixations: how to read the dots.
+ * In focus: the AOI, No AOI or Outside of the page or task open, whose dots
+ * keep their full colour; `dashed`: its outlines here are drawn but not counted.
+ */
+export function dotsWords(focus: string | null, video: boolean, dashed: boolean): { fact: string; step: string } {
+  const dot = `Each dot is a fixation${video ? ' at this moment' : ''}`
+  return focus === null
+    ? { fact: `${dot}, in the colour of the AOI it counts for.`, step: 'A grey dot is in no AOI, an empty one outside the stimulus.' }
+    : { fact: `${dot}, in full colour where it counts for ${focus}.`, step: `A pale dot does not.${dashed ? ' The dashed outline is not used: your file says what counts.' : ''}` }
+}
+
 /** The AOIs list footer note when New AOI is absent. */
 export function noNewAoiWords(reason: 'no-gaze' | 'no-picture' | 'all', stimulus: string): string {
   if (reason === 'all') return 'Pick a stimulus to create an AOI.'

@@ -10,7 +10,7 @@ export class FixationTable {
   /** Place in medium pixels. */
   x = new Float32Array(0)
   y = new Float32Array(0)
-  /** Catalog order index of the first AOI it counts in (on video: at the playhead), -1 = No AOI, -2 = Outside. */
+  /** Catalog order index of the AOI it counts in, the first of several (on video: at the playhead), -1 = No AOI, -2 = Outside. */
   countsIn = new Int32Array(0)
 
   /** Adds a row, doubling the columns when they are full. */

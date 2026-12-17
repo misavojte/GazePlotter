@@ -602,3 +602,10 @@ export function namesInLine(names: readonly string[], width: number): number {
   while (n < names.length && (used += textWidth(`${names[n]}, `, 13)) <= room) n++
   return Math.max(1, n)
 }
+
+/** How to read the dots of `sections`, the empty ones only where there are any. */
+export function dotWords(sections: readonly FigureSection[]): string {
+  const ringed = (recorded: boolean) => sections.some(s => (s.key === 'recorded') === recorded && [...s.rows, ...(s.foot ? [s.foot] : [])].some(r => r.drawing.dots.some(d => d.ring)))
+  const lacks = [ringed(false) ? 'value' : '', ringed(true) ? 'recording' : ''].filter(Boolean).join(' or ')
+  return `Each dot is one participant${lacks ? `, an empty one has no ${lacks} there` : ''}.`
+}

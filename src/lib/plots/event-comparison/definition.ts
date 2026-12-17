@@ -1,4 +1,4 @@
-import { resolveEventSelectionNames } from '$lib/data/engine'
+import { getNumberOfFixations, getParticipantsIds, resolveEventSelectionNames } from '$lib/data/engine'
 import { eventGroups } from '$lib/metrics'
 import { distributionParticipants, entitySlots } from '$lib/plots/shared/distribution'
 import {
@@ -52,6 +52,11 @@ export const eventComparisonDefinition = defineDistributionPlot<
     const axis = eventGroups(engine, settings.stimulusId).map((g, slot) => ({ ...g, slot }))
     const names = resolveEventSelectionNames(engine, settings.eventSelectionId)
     const kept = names ? axis.filter(g => names.has(g.name)) : axis
-    return { slots: entitySlots('event', kept), ...distributionParticipants(engine, settings) }
+    // Recorded here means gaze or any event: event-only data has no fixations.
+    const { stimulusId } = settings
+    const recorded = getParticipantsIds(engine, settings, stimulusId).filter(
+      p => getNumberOfFixations(engine, stimulusId, p) > 0 || axis.some(g => (engine.events?.occurrences(stimulusId, g.id, p).length ?? 0) > 0)
+    )
+    return { slots: entitySlots('event', kept), ...distributionParticipants(engine, settings, recorded) }
   },
 })

@@ -48,4 +48,24 @@ describe('distribution plots: empty category axis', () => {
     expect(result.refusal).toBeFalsy()
     expect(result.data).toEqual([])
   })
+
+  it('a participant not recorded on the stimulus has no value, one who missed the AOI a true 0', () => {
+    // Stimulus 1 is the one with AOIs.
+    const e = makeTestEngine([[], [[[0, 100, 0, 1]], [[0, 100, 0]], []]], { metricInstances: createDefaultMetricInstances() })
+    const def = plotRegistry.aoiComparison
+    const result = def.collect(e, { ...def.getDefaultSettings(), ...base, stimulusId: 1, orderBy: 'aoi', metricInstanceIds: ['absoluteTime'] })
+    expect(result.data[0].label).toBe('AOI 1')
+    expect([...(result.data[0].individualValues ?? [])].sort((a, b) => a - b)).toEqual([0, 100])
+  })
+
+  it('event comparison keeps participants with events and no gaze', () => {
+    const e = makeTestEngine([[[], [], []]], {
+      eventData: [[['blink', 'Blink']]],
+      events: [[[[10, 20], [], [5, 5, 40, 5]]]],
+      metricInstances: createDefaultMetricInstances(),
+    })
+    const def = plotRegistry.eventComparison
+    const result = def.collect(e, { ...def.getDefaultSettings(), ...base, orderBy: 'channel', metricInstanceIds: ['eventCount'] })
+    expect([...(result.data[0].individualValues ?? [])].sort((a, b) => a - b)).toEqual([1, 2])
+  })
 })

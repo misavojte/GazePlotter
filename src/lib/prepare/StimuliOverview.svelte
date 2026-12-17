@@ -4,7 +4,7 @@
   import { count } from '$lib/data/library/format'
   import { screenTile, seenLine } from './screenTile'
   import Figure from './kit/Figure.svelte'
-  import DotLegend from './DotLegend.svelte'
+  import MarkKey from './kit/MarkKey.svelte'
   import ScreenThumb from './ScreenThumb.svelte'
   import StimulusTile from './StimulusTile.svelte'
   import StimulusTiles from './StimulusTiles.svelte'
@@ -92,8 +92,8 @@
     if (files.length > 0) ondropfiles(files, tile ? Number(tile.dataset.stimulus) : null)
   }}
 >
-  <Figure title="What people saw">
-    {#snippet control()}<DotLegend />{/snippet}
+  <Figure title="What people saw" lead="Each tile is one stimulus with its fixations over it.{tiles.some(t => unplaced.has(t.id)) ? ' Dashed: its place on the screen is not known yet.' : ''} Pick one to see it up close.">
+    {#snippet control()}{#if tiles.some(t => t.screen?.dots?.length)}<MarkKey keys={[{ shape: 'dot', label: 'Fixation' }, { shape: 'dot', colour: 'var(--c-stimuli)', label: 'Off the picture' }]} />{/if}{/snippet}
     {#each sections as { key, group, tiles }, i (key)}
       {@const folded = group !== null && tiles.length > FOLD_OVER && !unfolded.has(key)}
       <section class:next={i > 0 && (group !== null || key === 'rest')}>

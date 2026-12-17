@@ -1,5 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipant, getParticipantsIds, shownMedium } from '$lib/data/engine'
+import { getParticipant, getRecordedParticipantsIds, shownMedium } from '$lib/data/engine'
 import { pictureRegion } from '$lib/data/media/table'
 import type { CellView } from '$lib/data/engine/cellView'
 import type { Rect } from '$lib/data/media/mediaAlignment'
@@ -54,7 +54,7 @@ export function getFixationHeatmapData(
   if (!cells?.hasSpatialData) return unavailable('no-spatial-data')
 
   const { stimulusId } = settings
-  const selected = getParticipantsIds(engine, settings, stimulusId)
+  const selected = getRecordedParticipantsIds(engine, settings, stimulusId)
   // The picture every selected participant saw; null when they saw different screens.
   const picture = pictureRegion(shownMedium(engine, stimulusId, selected))
   const radius = settings.radius > 0 ? settings.radius : autoRadius(cells, stimulusId, picture)

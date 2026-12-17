@@ -22,7 +22,6 @@ describe('gridItemFactory', () => {
     })
     expect(item.settings).toMatchObject({
       stimulusId: 3,
-      hideEmptyParticipants: false,
       metricInstanceIds: ['absoluteTime'],
     })
   })

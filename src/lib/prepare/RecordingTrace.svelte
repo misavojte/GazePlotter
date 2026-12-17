@@ -9,7 +9,8 @@
   import { FIXATION_CATEGORY_ID } from '$lib/data/types'
   import { getGazePlotterSession } from '$lib/session'
   import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
-  import { laneContext } from './kit/lane'
+  import Figure from './kit/Figure.svelte'
+  import { BAND, laneContext } from './kit/lane'
   import { timeTicks } from './kit/timeAxis'
   import TimeAxis from './kit/TimeAxis.svelte'
   import MarkKey from './kit/MarkKey.svelte'
@@ -183,7 +184,7 @@
       const ctx = laneContext(canvas, w, HEIGHT)
       if (!ctx) return
       const cols = columnsOf(v, Math.round(w))
-      ctx.fillStyle = '#e3e8ef'
+      ctx.fillStyle = BAND
       for (let x = 0; x < cols.lost.length; x++) if (cols.lost[x]) ctx.fillRect(x, 0, 1, HEIGHT)
       ctx.strokeStyle = '#d4d9e0'
       ctx.lineWidth = 1
@@ -246,27 +247,25 @@
   </div>
 {/snippet}
 
-<div class="trace" style:--label="112px">
-  <div class="head">
-    <PaneEditLink flush onclick={() => (ui.traced = null)}>All recordings</PaneEditLink>
-    <div class="title">{name} {allStimuli ? 'on all stimuli' : `on ${stimulusName}`}</div>
-    {#await loaded then v}
-      {#if v}
-        <div class="keys">
-          <MarkKey
-            keys={[
-              { shape: 'line', colour: '#334155', label: v.signalName },
-              { shape: 'line', colour: '#c2410c', label: v.cutoffName },
-              { shape: 'band', label: 'eyes not found' },
-            ]}
-          />
-        </div>
-      {/if}
-    {:catch}
-      <span></span>
-    {/await}
-  </div>
-  <div class="plot">
+<Figure
+  title="{name} {allStimuli ? 'on all stimuli' : `on ${stimulusName}`}"
+  lead={problem ? 'The pieces are the fixations, over the time of the recording.' : `The ${sideName(setting, null)} line rises when the eyes move and stays under the orange one while they rest, in a fixation.`}
+>
+  {#snippet control()}<PaneEditLink onclick={() => (ui.traced = null)}>All recordings</PaneEditLink>{/snippet}
+  {#await loaded then v}
+    {#if v}
+      <MarkKey
+        keys={[
+          { shape: 'line', colour: '#334155', label: v.signalName },
+          { shape: 'line', colour: '#c2410c', label: v.cutoffName },
+          { shape: 'band', label: 'eyes not found' },
+        ]}
+      />
+    {/if}
+  {:catch}
+    <span></span>
+  {/await}
+  <div class="plot" style:--label="112px">
     <div class="row velocity">
       <div class="yaxis" style:height="{HEIGHT}px">
         {#await loaded then v}
@@ -309,41 +308,11 @@
       <TimeAxis {ticks} extent={extentMs} />
     </div>
   </div>
-</div>
+</Figure>
 
 <style>
-  /* Centred in the canvas at the figures' top offset, as every right side of Prepare. */
-  .trace {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: 760px;
-    height: 100%;
-    min-height: 0;
-    margin: 0 auto;
-    padding: 56px 20px 16px;
-    box-sizing: border-box;
-    overflow-y: auto;
-    color: var(--c-black);
-  }
-  .head {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    margin-bottom: 14px;
-  }
-  .title {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 24px;
-  }
-  .keys {
-    margin-top: 8px;
+  .plot {
+    margin-top: 12px;
   }
   .row {
     display: grid;
@@ -400,10 +369,5 @@
   }
   .axis-row {
     margin-top: 6px;
-  }
-  @container library (max-width: 640px) {
-    .trace {
-      padding-top: 24px;
-    }
   }
 </style>

@@ -1,4 +1,4 @@
-import { getAois, getParticipantEndTime, getParticipantsMaxEndTime, getParticipantsIds } from '$lib/data/engine'
+import { getAois, getParticipantEndTime, getParticipantsMaxEndTime, getRecordedParticipantsIds } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { aoiOverlaps, buildAoiSlots, nonAoiEntries } from '$lib/metrics/core/aoiSlots'
 import { getRecipe } from '$lib/metrics/core/defineMetric'
@@ -122,7 +122,7 @@ export function getAoiStreamPlotData(
   const stackRefused = stackRefusal(engine, settings, instance)
   if (stackRefused) return emptyAoiStreamResult(stackRefused)
 
-  const participantIds = locked ? locked.participantIds : getParticipantsIds(engine, settings, stimulusId)
+  const participantIds = locked ? locked.participantIds : getRecordedParticipantsIds(engine, settings, stimulusId)
   if (participantIds.length === 0) return emptyAoiStreamResult(null, locked?.leftOut)
 
   // Locked: the axis runs from the range start (an offset from the event, or

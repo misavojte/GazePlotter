@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { plural, rangeText } from '$lib/data/library/format'
   import type { ItemColumn } from '$lib/data/variables/column'
   import Figure from '../kit/Figure.svelte'
   import Dots from './Dots.svelte'
   import type { ParticipantLibraryUi } from './participantUi.svelte'
   import { byMouse, personAt } from './pointing'
   import VariableRows from './VariableRows.svelte'
-  import { aloneFit, aloneRows, aloneScale, fitFigure, groupSections, indexColumns, isGrouping, isScale, medianTexts } from './variableFigure'
-  import { numberOf } from '$lib/data/variables/column'
+  import { aloneFit, aloneRows, aloneScale, dotWords, fitFigure, groupSections, indexColumns, isGrouping, isScale, medianTexts } from './variableFigure'
 
   /**
    * The right side of a variable's page. With 2 to 8 values its groups, each
@@ -30,12 +28,14 @@
 
   const lead = $derived.by(() => {
     if (variable.of.size === 0) return 'No participant has a value.'
-    if (scale) return `${plural(variable.of.size, 'participant', 'participants')}, ${rangeText(variable.levels.map(l => numberOf(l.name)))}.`
-    return `Each dot is one participant.${groups && others.some(isScale) ? ' The black line is the median.' : ''}`
+    if (scale) return 'Each dot is one participant, placed by their number.'
+    return `${dotWords(sections)}${groups && others.some(isScale) ? ' The black line is the median.' : ''}`
   })
 
   const fit = $derived(fitFigure(ui.items.length, width, groups ? variable.levels.map(l => l.name) : [], groups ? medianTexts(variable, others, ui.items) : []))
   const alone = $derived(aloneFit(fit))
+  /** The rows under the title; a scale is drawn on its own. */
+  const sections = $derived(width === 0 || scale ? [] : groups ? groupSections(fit, variable, others, ui.items) : [aloneRows(alone, variable, ui.items)])
   const index = $derived(scale && width > 0 ? indexColumns(fit, variable, ui.items) : [])
 
   function over(event: PointerEvent) {
@@ -54,7 +54,7 @@
   <div bind:clientWidth={width}></div>
   {#if width > 0 && variable.of.size > 0}
     {#if groups}
-      <VariableRows {ui} {fit} sections={groupSections(fit, variable, others, ui.items)} />
+      <VariableRows {ui} {fit} {sections} />
     {:else if scale}
       <div class="scale" role="presentation" onpointerover={over} onpointerleave={() => ui.point(null)} onclick={click}>
         <Dots drawing={aloneScale(fit, variable, ui.items)} marks={ui.pointed} />
@@ -74,7 +74,7 @@
         {/each}
       </div>
     {:else}
-      <VariableRows {ui} fit={alone} sections={[aloneRows(alone, variable, ui.items)]} />
+      <VariableRows {ui} fit={alone} {sections} />
     {/if}
   {/if}
 </Figure>

@@ -338,7 +338,7 @@ async function openTableTask() {
   await openLibrary('Participants')
   await page.getByRole('button', { name: 'Actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Add a table…' }).click()
-  await expect(libraryPage().getByRole('button', { name: 'Choose file', exact: true })).toBeVisible()
+  await expect(libraryPage().getByRole('button', { name: 'Choose a .csv file', exact: true })).toBeVisible()
   await settled()
 }
 
@@ -1001,7 +1001,7 @@ const views: { name: string; go: () => Promise<void>; after?: () => Promise<void
       await openVariables()
       await showVariable('Score')
       await showFigure()
-      await expect(libraryPage().getByText(/^40 participants, /)).toBeVisible()
+      await expect(libraryPage().getByText(/^Each dot is one participant, placed/)).toBeVisible()
     },
   },
   {

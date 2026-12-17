@@ -1,6 +1,7 @@
 import { nameKey } from '$lib/data/parts/table'
 import { readTable, NOT_UTF8, type ReadTable } from '$lib/data/variables/readTable'
 import { NO_ANSWERS, planTable, type NamePick, type TableAnswers, type TablePlan, type TableStudy } from '$lib/data/variables/tablePlan'
+import { headlessWords } from '$lib/data/variables/tableWords'
 import { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 
 /**
@@ -32,19 +33,24 @@ export class TableTask {
 
   /**
    * Reads a table, from a file by its name or pasted (`file` null); `text`
-   * null: a file that holds no text. One read in place of
+   * null: a file that holds no text. A table without a row of column names
+   * is refused too, so a typed one stays to be completed. One read in place of
    * another, a corrected file say, keeps the participants picked by name and
    * the column the names are in; whether close names are read is asked anew.
    */
   read(text: string | null, file: string | null): void {
     if (file === null) this.text = text ?? ''
     const read = text === null ? { ok: false as const, reason: NOT_UTF8 } : readTable(text)
-    // Over a table read before, the words say which one they are about.
-    this.refusal = read.ok ? null : this.table ? `${file ?? 'What was pasted'} was not read: ${read.reason.charAt(0).toLowerCase()}${read.reason.slice(1)}` : read.reason
-    if (!read.ok) return
     const { names, picks } = this.answers
-    const column = names === null || !this.table ? -1 : read.head.findIndex(name => nameKey(name) === nameKey(this.table?.head[names] ?? ''))
-    this.answers = { ...NO_ANSWERS, picks, names: column < 0 ? null : column }
+    const column = names === null || !this.table || !read.ok ? -1 : read.head.findIndex(name => nameKey(name) === nameKey(this.table?.head[names] ?? ''))
+    const answers = { ...NO_ANSWERS, picks, names: column < 0 ? null : column }
+    const study = this.#study()
+    const headless = read.ok && study ? planTable(read, study, answers).headless : null
+    const reason = !read.ok ? read.reason : headless === null ? null : headlessWords(headless)
+    // Over a table read before, the words say which one they are about.
+    this.refusal = reason !== null && this.table ? `${file ?? 'What was pasted'} was not read: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : reason
+    if (!read.ok || reason !== null) return
+    this.answers = answers
     this.table = { head: read.head, rows: read.rows }
     this.file = file
     this.text = ''

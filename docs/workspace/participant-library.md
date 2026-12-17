@@ -50,7 +50,7 @@ Variables are saved in the [workspace file](/docs/export/workspace/). Plots and 
 
 **Actions**, **Add a table…** takes a table from Excel, Numbers, SPSS or anywhere else: a row of column names first, with no title above it, then one row per participant. One column says who; every other column becomes a variable.
 
-1. Bring it in: **Choose file** (`.csv`, `.txt` or `.tsv` in UTF-8, cells separated by a tab, `;` or `,`), or copy the cells in your spreadsheet and paste them. An `.xlsx` file is not read: copy its cells, or save it as CSV UTF-8. With a study loaded, a table about its participants dropped on the workspace, picked in **Import** or pasted outside a field opens here too.
+1. Bring it in: **Choose a .csv file** (`.csv`, `.txt` or `.tsv` in UTF-8, cells separated by a tab, `;` or `,`), or copy the cells in your spreadsheet and paste them. You can also type it, with commas between the cells, and click **Read the table**. Without a row of column names it is not read, and what you typed stays in the field to be completed. An `.xlsx` file is not read: copy its cells, or save it as CSV UTF-8. With a study loaded, a table about its participants dropped on the workspace, picked in **Import** or pasted outside a field opens here too.
 2. See who gets what. The left side asks only what the table leaves open, and the right shows **Which row goes to which participant**: an arrow leads from each row to its participant; an orange one, with words such as *close to* beside the name, waits for your answer. Nothing changes yet.
 3. **Add to 40 participants** adds it all as one **Undo** step, and a message says what it did, with the rows it left out.
 

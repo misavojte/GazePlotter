@@ -36,6 +36,11 @@
     : screens.length > 1 ? (same ? `The same stimuli on ${count(screens.length)} screens` : `${count(screens.length)} screens`)
     : group.pxPerDegree ? `One degree of view is ${degreeText(group)} px here` : 'The eye and the screen'
   )
+  const lead = $derived(
+    group.kind === 'picture'
+      ? 'Pictures of known width are drawn to one scale. The wider one is and the closer the eyes, the more degrees it fills.'
+      : "A degree is an angle seen from the eye. Its size in pixels depends on the screen's pixels, its width in cm and its distance."
+  )
   /** The drawn height of each screen: to one scale where every one has its size in cm. */
   const tallest = $derived(screens.every(g => g.mm) ? Math.max(...screens.map(g => g.mm?.height ?? 0)) : null)
   const heightOf = (g: SurfaceGroup) => (screens.length === 1 ? 230 : tallest && g.mm ? (170 * g.mm.height) / tallest : 150)
@@ -63,7 +68,7 @@
   })
 </script>
 
-<Figure {title}>
+<Figure {title} {lead}>
   {#if group.kind === 'picture'}
     <div class="pictures" bind:clientWidth={width}>
       {#each pictures as p (p.id)}

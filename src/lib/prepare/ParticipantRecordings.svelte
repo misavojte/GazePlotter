@@ -46,7 +46,7 @@
 </script>
 
 {#if view}
-  <Figure {title} lead="Each dark piece is one fixation.">
+  <Figure {title} lead="Each band is one recording, as long as it ran. Each dark piece in it is one fixation.">
     <RecordingRows countLabel="Fixations" extent={view.extent} rows={view.rows} />
   </Figure>
 {/if}

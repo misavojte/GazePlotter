@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { ingest } from '$lib/data/ingest/ingest'
-import { getParticipantsIds } from '$lib/data/engine'
+import { getParticipantsIds, getRecordedParticipantsIds } from '$lib/data/engine'
 import { runMigrations } from '../src/lib/data/ingest/workspace/migrations'
 import { makeTestEngine } from './helpers/testEngine'
 
@@ -20,6 +20,11 @@ describe('getParticipantsIds', () => {
     expect(ids({ participantSelectionId: 1 })).toEqual([1, 2])
     expect(ids({ hideEmptyParticipants: true })).toEqual([0, 2])
     expect(ids({ participantSelectionId: 1, hideEmptyParticipants: true })).toEqual([2])
+  })
+
+  it('leaves out those with no fixation on the stimulus where a plot averages', () => {
+    expect(getRecordedParticipantsIds(engine, {}, 0)).toEqual([0, 2])
+    expect(getRecordedParticipantsIds(engine, { participantSelectionId: 1 }, 0)).toEqual([2])
   })
 })
 
@@ -46,13 +51,12 @@ describe('participant axis migration', () => {
     ])
   })
 
-  it('drops the empty-participant toggle from Scanpath Similarity only', () => {
-    const out = migrate([], [-2, -2])
-    out.gridItems[1].type = 'scanpathSimilarity'
-    out.gridItems[1].settings.hideEmptyParticipants = true
+  it('keeps the empty-participant toggle only where a participant has a row', () => {
+    const types = ['scarf', 'evolvingMetrics', 'metricMatrix', 'scanpathSimilarity', 'aoiComparison', 'fixationHeatmap']
+    const out = migrate([], types.map(() => -2))
+    types.forEach((type, i) => Object.assign(out.gridItems[i], { type }))
     const again = runMigrations(structuredClone(out)) as any
-    expect(again.gridItems[0].settings.hideEmptyParticipants).toBe(true)
-    expect(again.gridItems[1].settings).not.toHaveProperty('hideEmptyParticipants')
+    expect(again.gridItems.map((i: any) => i.settings.hideEmptyParticipants)).toEqual([true, true, true, undefined, undefined, undefined])
   })
 
   it('renumbers an id-0 row (now All) past every id in use, idempotently', () => {

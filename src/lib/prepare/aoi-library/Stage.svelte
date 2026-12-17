@@ -8,7 +8,7 @@
   import { FixationTable } from '$lib/data/library/fixationTable'
   import { canOutline, droppedCorner, isSketch } from './steps'
   import { BAND_HEIGHT, drawCanvasBand } from '$lib/plots/shared/placeholderContent'
-  import { noGazeFileWords, noGazeStimulusWords, noPictureWords, REFUSE } from '$lib/data/library/words'
+  import { dotsWords, noGazeFileWords, noGazeStimulusWords, noPictureWords, REFUSE } from '$lib/data/library/words'
   import * as P from './paint'
   import {
     fromCorners,
@@ -56,9 +56,10 @@
    * and stops counting (ink and darkgrey, never red); the Check's rings
    * sentence explains them.
    *
-   * Without gaze X and Y, or without a picture, one permanent band above
-   * the picture says why (the picture is fitted below it, so the band never
-   * covers it), painted on the canvas so it survives an export.
+   * One permanent band above the picture says how to read its dots or,
+   * without gaze X and Y or without a picture, what it lacks (the picture
+   * is fitted below it, so the band never covers it), painted on the canvas
+   * so it survives an export.
    *
    * The shared camera: Ctrl + scroll or two fingers zoom, a drag on empty
    * picture pans when no tool is armed, the middle button always pans,
@@ -81,13 +82,15 @@
 
   const media = $derived(ui.stimulus?.media ?? null)
 
-  /** The band above the picture (3.15): no gaze wins over no picture; the file words only when no stimulus has gaze X and Y. */
+  /** The band above the picture (3.15): how to read its dots, or why there are none to read. No gaze wins over no picture; the file words only when no stimulus has gaze X and Y. */
   const band = $derived.by((): { fact: string; step: string } | null => {
     const st = ui.stimulus
     if (st === null) return null
     if (!st.hasGazePositions) return ui.anyGaze ? noGazeStimulusWords(st.name) : noGazeFileWords(ui.software)
     if (st.media === null) return noPictureWords(st.name)
-    return null
+    const bucket = ui.screen?.kind === 'bucket' && ui.task === null ? ui.screen.bucket : null
+    const shown = focus === null ? null : ui.aoiNamed(focus)
+    return dotsWords(bucket === 'no-aoi' ? 'No AOI' : bucket === 'outside' ? 'Outside the stimulus' : focus, ui.isVideo, shown ? shown.countBy !== 'outline' && shown.outlined.includes(st.id) : false)
   })
   const scope = $derived(ui.scope)
   const url = $derived(scope === null ? null : ui.mediaUrl(scope))
@@ -118,16 +121,6 @@
     return out
   })
 
-  /** The fixations to draw: a table the library refills, read only while drawing. */
-  const noDots = new FixationTable()
-  const dots = $derived.by(() => {
-    void ui.version
-    const s = scope
-    if (s === null || !ui.stimulus?.hasGazePositions) return noDots
-    if (ui.isVideo) return ui.data.fixations(s, timeUs, timeUs + frameUs)
-    return ui.data.fixations(s)
-  })
-
   /** Each AOI's dot colour in catalog order: a colour being picked shows live. */
   const dotFills = $derived(ui.items.map(a => colorFor(a.name, a.color)))
 
@@ -143,6 +136,17 @@
     }
     if (task) return null
     return ui.openAoi?.name ?? ui.hovered
+  })
+
+  /** The AOI whose dots keep their full colour, by catalog index: a page's or a task's. */
+  const front = $derived(focus !== null && (ui.task !== null || ui.openAoi !== null) ? ui.items.findIndex(a => a.name === focus) : -1)
+  /** The fixations to draw: a table the library refills, read only while drawing. */
+  const noDots = new FixationTable()
+  const dots = $derived.by(() => {
+    void ui.version
+    const s = scope
+    if (s === null || !ui.stimulus?.hasGazePositions) return noDots
+    return ui.isVideo ? ui.data.fixations(s, timeUs, timeUs + frameUs, front) : ui.data.fixations(s, undefined, undefined, front)
   })
 
   /** An AOI's colour on the picture: a colour being picked shows live. */
@@ -655,7 +659,6 @@
     // Fixations, coloured by the AOI they count in.
     const fills = dotFills
     const noAoiFill = ui.noAoi.color
-    const focusIndex = focus ? ui.items.findIndex(a => a.name === focus) : -2
     const { count: dotCount, x: dotX, y: dotY, countsIn: dotIn, row: dotRow } = dots
     for (let i = 0; i < dotCount; i++) {
       const counts = dotIn[i]
@@ -663,9 +666,9 @@
       const qy = dotY[i] * scale + oy
       // A dot belongs to the focus by the focus AOI's rule, to a bucket by membership.
       let belongs: boolean | null = null
-      if (inTask) belongs = focusIndex >= 0 && counts === focusIndex
+      if (inTask) belongs = front >= 0 && counts === front
       else if (bucket !== null) belongs = bucket === 'no-aoi' ? counts === -1 : bucket === 'outside' ? counts === -2 : false
-      else if (aoiPage) belongs = counts === focusIndex
+      else if (aoiPage) belongs = counts === front
       ctx.globalAlpha = P.dotAlpha(belongs)
       if (counts === -2) {
         ctx.beginPath()
@@ -777,7 +780,7 @@
       }
     }
 
-    // No picture, or no gaze X and Y: one permanent band above the picture says why.
+    // One permanent band above the picture: how to read it, or what it lacks.
     const words = band
     if (words) drawCanvasBand(ctx, width, words.fact, words.step)
   })
@@ -809,7 +812,7 @@
     onpointercancel={cancel}
     onpointerleave={() => (pointer = null)}
     role="img"
-    aria-label={band ? `${band.fact} ${band.step}`.trim() : ui.stimulus ? `${ui.stimulus.name} with outlines and fixations` : 'Stimulus'}
+    aria-label={band && ui.stimulus ? `${ui.stimulus.name}. ${band.fact} ${band.step}`.trim() : 'Stimulus'}
   ></canvas>
   <span class="sr-only" aria-live="polite">{spoken}</span>
 </div>

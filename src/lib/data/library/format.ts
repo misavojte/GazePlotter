@@ -61,8 +61,9 @@ export function fixationsWord(n: number): string {
   return plural(n, 'fixation', 'fixations')
 }
 
-/** "A", "A and B", "A, B and C". */
-export function andList(names: readonly string[]): string {
+/** "A", "A and B", "A, B and C"; past `most` names the first of them and how many more: "A, B and 3 more". */
+export function andList(names: readonly string[], most = Infinity): string {
+  if (names.length > most) return `${names.slice(0, most).join(', ')} and ${count(names.length - most)} more`
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }

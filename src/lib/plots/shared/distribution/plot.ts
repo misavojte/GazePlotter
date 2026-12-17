@@ -25,7 +25,7 @@ export type StimulusSpanningSettings<TOrder extends string = string> = Omit<Dist
   ColumnSettings
 
 /** The settings every comparison plot of one stimulus stores; `TOrder` is its category-order value. */
-export type DistributionPlotSettings<TOrder extends string = string> = ParticipantScope & TimelineRangeSettings & {
+export type DistributionPlotSettings<TOrder extends string = string> = Pick<ParticipantScope, 'participantSelectionId'> & TimelineRangeSettings & {
   stimulusId: number
   /** Metric-library reference; an array (0 or 1 long) so persistence matches multi-select plots. */
   metricInstanceIds: string[]

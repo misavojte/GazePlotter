@@ -1,6 +1,7 @@
 import type { Evidence } from '$lib/data/evidence/types'
 import { cellRecordingTable } from '$lib/data/evidence/store'
 import { nameKey } from '$lib/data/parts/table'
+import { andList } from './format'
 import { withFreeSuffix } from '$lib/shared/namePattern'
 import { detectJoinOverlap, type RecordedCells } from './overlap'
 
@@ -68,12 +69,6 @@ class RecordedPairs implements RecordedCells {
   }
 }
 
-/** Up to three names, then how many more. */
-function listed(names: readonly string[]): string {
-  if (names.length <= 3) return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-  return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
-}
-
 /**
  * Settles the twins of both axes against the evidence, participants
  * first, so a stimulus join sees the participants as they end up. Writes
@@ -111,7 +106,7 @@ function settleAxis(pairs: RecordedPairs, kind: 'stimulus' | 'participant', axis
     const kept = withFreeSuffix(later, n => taken.has(nameKey(n)))
     taken.add(nameKey(kept))
     axis.name[b] = kept
-    const shared = listed(conflicts.map(c => other.name[c]))
+    const shared = andList(conflicts.map(c => other.name[c]), 3)
     report.push(
       kind === 'participant'
         ? `${later} and ${axis.name[a]} both recorded ${shared}, kept apart as ${kept}`

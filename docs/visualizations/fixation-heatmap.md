@@ -48,8 +48,7 @@ Select the stimulus whose fixations to map. With a reference image attached, the
 - **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to rename stimuli, build stimulus selections, and attach or align reference media.
 
 ### Participants
-- **Included**: The participants whose fixations are pooled: *All* or a saved [participant selection](/docs/workspace/participant-library/#participant-selections). Participants recorded on the stimulus without a located fixation in the time range are left out of the average (N) and counted in the legend notes.
-  - **Hide empty**: leaves out participants with no recording on the stimulus.
+- **Included**: The participants whose fixations are pooled: *All* or a saved [participant selection](/docs/workspace/participant-library/#participant-selections). Participants without a recording on the stimulus are always left out. Participants recorded on the stimulus without a located fixation in the time range are left out of the average (N) and counted in the legend notes.
 - **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/).
 
 ### Method

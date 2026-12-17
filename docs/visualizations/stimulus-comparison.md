@@ -53,8 +53,7 @@ Select the card to open its settings in the **Pane** (a bottom sheet on mobile).
 The part of each recording every stimulus row uses, as in any plot: see [Time range](/docs/visualizations/#time-range). Hidden while **Columns** is *Events*.
 
 ### Participants
-- **Included**: *All* or a saved participant selection.
-  - **Hide empty**: leaves out, in each stimulus's row, participants with no recording on that stimulus.
+- **Included**: *All* or a saved participant selection. On each stimulus, participants without a recording there are always left out.
 - **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
 
 ### Metric

@@ -1,5 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipantsIds } from '$lib/data/engine'
+import { getRecordedParticipantsIds } from '$lib/data/engine'
 import { resolveRanges, spansAt } from '$lib/data/engine/timeRange'
 import { rangeFields, timeRangeOf } from '$lib/plots/shared/timeRange'
 import {
@@ -38,7 +38,7 @@ export function getMetricCorrelationData(
   const windows = resolveRanges(
     engine,
     settings.stimulusId,
-    getParticipantsIds(engine, settings, settings.stimulusId),
+    getRecordedParticipantsIds(engine, settings, settings.stimulusId),
     timeRangeOf(settings)
   )
   const { participantIds, leftOut } = windows

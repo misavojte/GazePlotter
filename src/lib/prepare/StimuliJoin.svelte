@@ -2,7 +2,9 @@
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { andList, count, plural } from '$lib/data/library/format'
+  import Facts from './kit/Facts.svelte'
   import Figure from './kit/Figure.svelte'
+  import MarkKey from './kit/MarkKey.svelte'
   import ScreenThumb from './ScreenThumb.svelte'
   import StimulusTile from './StimulusTile.svelte'
   import { screenTile, type ScreenTile } from './screenTile'
@@ -98,10 +100,6 @@
     return out
   }
 
-  /** "Anna, Ben and 3 more" (at most eight names). */
-  function names(list: readonly string[]): string {
-    return list.length <= 8 ? andList(list) : `${list.slice(0, 8).join(', ')} and ${count(list.length - 8)} more`
-  }
 </script>
 
 {#snippet thumb(screen: NonNullable<ScreenTile['screen']>, width: number, height: number)}
@@ -138,7 +136,7 @@
         <span class="op" aria-hidden="true">+</span>
         <div class="more">
           <span class="count">{count(more.length)} more</span>
-          <span class="names">{names(more.map(t => t.name))}</span>
+          <span class="names">{andList(more.map(t => t.name), 8)}</span>
         </div>
       {/if}
       <span class="op" class:blocked aria-hidden="true">{blocked ? '≠' : '='}</span>
@@ -170,26 +168,21 @@
         <span class="sq" class:one={person.on === 1} class:many={person.on > 1} title={person.name}></span>
       {/each}
     </div>
-    <div class="legend">
-      <span><span class="sq one"></span>Recorded one of them</span>
-      <span><span class="sq many"></span>More than one: cannot join</span>
-      <span><span class="sq"></span>Neither</span>
-    </div>
+    <MarkKey
+      keys={[
+        { shape: 'square', colour: 'var(--c-darkgrey)', label: 'Recorded one of them' },
+        { shape: 'square', colour: 'var(--c-warning)', label: 'More than one: cannot join' },
+        { shape: 'square', label: 'Neither' },
+      ]}
+    />
   </div>
 
-  {#if blocked || note}
-    <div class="facts">
-      {#if blocked}
-        <p>
-          <span class="warn">{plural(twice.length, 'person', 'people')} {sources.length === 2 ? 'recorded both' : 'recorded more than one of them'}</span>
-          <span class="quiet">{names(twice)}. These are different stimuli, not one split in two.</span>
-        </p>
-      {/if}
-      {#if note}
-        <p><span class="warn">The pictures differ</span> <span class="quiet">{note}</span></p>
-      {/if}
-    </div>
-  {/if}
+  <Facts
+    facts={[
+      ...(blocked ? [{ text: `${plural(twice.length, 'person', 'people')} ${sources.length === 2 ? 'recorded both' : 'recorded more than one of them'}`, more: `${andList(twice, 8)}. These are different stimuli, not one split in two.`, warn: true }] : []),
+      ...(note ? [{ text: 'The pictures differ', more: note, warn: true }] : []),
+    ]}
+  />
 </Figure>
 
 <style>
@@ -276,39 +269,5 @@
   .sq.many {
     background: var(--c-warning);
     box-shadow: none;
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 20px;
-    font-size: var(--text-sm);
-    line-height: 16px;
-    color: var(--c-darkgrey);
-  }
-  .legend > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .facts {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: 22px;
-  }
-  .facts p {
-    margin: 0;
-    font-size: var(--text-md);
-    line-height: 20px;
-  }
-  /* The finding on its own line, what it means under it. */
-  .warn {
-    display: block;
-    font-weight: 600;
-    color: var(--c-warning);
-  }
-  .quiet {
-    display: block;
-    color: var(--c-darkgrey);
   }
 </style>

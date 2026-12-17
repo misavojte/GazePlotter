@@ -7,7 +7,7 @@ export type MetricCorrelationView = 'heatmap' | 'splom'
 
 export type CorrelationMethod = 'pearson' | 'spearman'
 
-export type MetricCorrelationSettings = ParticipantScope & TimelineRangeSettings & {
+export type MetricCorrelationSettings = Pick<ParticipantScope, 'participantSelectionId'> & TimelineRangeSettings & {
   stimulusId: number
   /** Per-plot AOI SELECTION id; unset/0 = all AOIs. */
   aoiSelectionId?: number

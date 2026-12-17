@@ -1,6 +1,7 @@
 <script lang="ts" generics="I extends KitItem">
   import { andList, count, plural } from '$lib/data/library/format'
   import { namePattern, newNamePattern, readName, type NamePattern, type PatternPiece, type PatternRead } from '$lib/data/library/format'
+  import Facts, { type Fact } from './Facts.svelte'
   import Figure from './Figure.svelte'
   import type { KitItem } from './libraryData'
   import type { RunningRename } from './libraryUi.svelte'
@@ -52,11 +53,6 @@
     return pieces.map(p => ('text' in p ? { text: p.text, gap: null } : { text: read.caught[p.gap - 1] ?? '', gap: p.gap })).filter(p => p.text !== '')
   }
 
-  /** "Anna, Ben and 3 more" (at most eight names). */
-  function namesWord(names: readonly string[]): string {
-    return names.length <= 8 ? andList(names) : `${names.slice(0, 8).join(', ')} and ${count(names.length - 8)} more`
-  }
-
   /** The worked example: its pattern, its new name and two made-up names read by them. */
   const EXAMPLE = (() => {
     const pattern = namePattern('Map_#*')
@@ -68,6 +64,19 @@
     })
     return { pattern, to, rows }
   })()
+
+  /** What the pattern leaves out, joins or does not catch. */
+  const facts = $derived.by((): Fact[] => {
+    const { rows, unused, joins, notes, uncaught } = rename
+    return [
+      ...(rows.length === 0 ? [{ text: `No ${words.one} matches the pattern.`, more: 'It must fit the whole name; capitals do not matter.' }] : []),
+      ...(unused.length > 0 ? [{ text: `The new name does not use ${unused.length === 1 ? 'gap' : 'gaps'} ${andList(unused.map(String))}.`, more: `What ${unused.length === 1 ? 'it' : 'they'} caught is dropped.` }] : []),
+      ...(joins > 0
+        ? [{ text: `${count(joins)} ${joins === 1 ? 'joins' : 'join'}.`, more: [`${joins === 1 ? 'It lands' : 'They land'} on a name another ${words.one} has or gets, so they become one ${words.one}.`, ...notes].join(' ') }]
+        : []),
+      ...(uncaught.length > 0 ? [{ text: `Not caught: ${count(uncaught.length)}`, more: andList(uncaught.map(i => i.name), 8) }] : []),
+    ]
+  })
 
   const lead = 'A pattern is fixed text with gaps. Each gap catches a part of the name, and the new name is built from the parts it uses.'
 </script>
@@ -150,26 +159,7 @@
       </div>
     {/if}
 
-    <div class="lines">
-      {#if rename.rows.length === 0}
-        <p><b>No {words.one} matches the pattern.</b> <span class="muted">It must fit the whole name; capitals do not matter.</span></p>
-      {/if}
-      {#if rename.unused.length > 0}
-        <p>
-          <b>The new name does not use {rename.unused.length === 1 ? 'gap' : 'gaps'} {andList(rename.unused.map(String))}.</b>
-          <span class="muted">What {rename.unused.length === 1 ? 'it' : 'they'} caught is dropped.</span>
-        </p>
-      {/if}
-      {#if rename.joins > 0}
-        <p>
-          <b>{count(rename.joins)} {rename.joins === 1 ? 'joins' : 'join'}.</b>
-          <span class="muted">{rename.joins === 1 ? 'It lands' : 'They land'} on a name another {words.one} has or gets, so they become one {words.one}.{#each rename.notes as line (line)}{' '}{line}{/each}</span>
-        </p>
-      {/if}
-      {#if rename.uncaught.length > 0}
-        <p><b>Not caught: {count(rename.uncaught.length)}</b> <span class="muted">{namesWord(rename.uncaught.map(i => i.name))}</span></p>
-      {/if}
-    </div>
+    <Facts {facts} />
   {/if}
 </Figure>
 
@@ -267,22 +257,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     font-size: var(--text-sm);
-    color: var(--c-darkgrey);
-  }
-  .lines {
-    margin-top: 20px;
-    font-size: var(--text-md);
-    line-height: 20px;
-  }
-  .lines p {
-    margin: 0 0 6px;
-  }
-  /* The fact on its own line, what follows from it under it: a wrapped tail never runs back under the fact. */
-  .lines b {
-    display: block;
-    font-weight: 600;
-  }
-  .muted {
     color: var(--c-darkgrey);
   }
 </style>

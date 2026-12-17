@@ -2,10 +2,11 @@
   import ArrowRight from 'lucide-svelte/icons/arrow-right'
   import { count, plural } from '$lib/data/library/format'
   import { headName, isOpen, type PlannedCell, type PlannedRow, type PlannedVariable } from '$lib/data/variables/tablePlan'
-  import { leadWords } from '$lib/data/variables/tableWords'
+  import { exampleRows, leadWords } from '$lib/data/variables/tableWords'
   import { nameKey } from '$lib/data/parts/table'
   import { estimateTextWidth } from '$lib/shared/textMeasure'
   import { responsive } from '$lib/workspace/responsive.svelte'
+  import Facts from './kit/Facts.svelte'
   import Figure from './kit/Figure.svelte'
   import type { ParticipantLibraryUi } from './participants/participantUi.svelte'
   import type { TableTask } from './tableTask.svelte'
@@ -116,7 +117,7 @@
     while (shown < columns.length && width + columns[shown].width + GAP <= room) width += columns[shown++].width + GAP
     return { who, name, person, shown: columns.slice(0, shown), more: columns.slice(shown), width }
   })
-  const example = $derived(ui.items.slice(0, 3).map((item, i) => ({ name: item.name, group: ['A', 'B', 'A'][i], age: [19, 28, 20][i] })))
+  const example = $derived(exampleRows(ui.items))
 </script>
 
 {#snippet value(cell: PlannedCell)}
@@ -174,13 +175,17 @@
           </tbody>
         </table>
       </div>
-      {#if without.length > 0}<p class="rest"><b>No row in the table</b> {without.join(', ')}</p>{/if}
-      {#if layout.more.length > 0}<p class="rest"><b>{plural(layout.more.length, 'more column', 'more columns')}</b> {layout.more.map(c => c.name).join(', ')}</p>{/if}
+      <Facts
+        facts={[
+          ...(without.length > 0 ? [{ text: 'No row in the table', more: without.join(', ') }] : []),
+          ...(layout.more.length > 0 ? [{ text: plural(layout.more.length, 'more column', 'more columns'), more: layout.more.map(c => c.name).join(', ') }] : []),
+        ]}
+      />
     </Figure>
   {:else}
-    <Figure title="A table looks like this" lead="One column says who. Every other column is added to the participants.">
+    <Figure title="The first row names the columns" lead="Under it, one row per participant. One column holds their names, as they are here. The others are what you add, such as a group or an age.">
       <table class="example">
-        <thead><tr><th scope="col">Who</th><th scope="col">Group</th><th scope="col">Age</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Group</th><th scope="col">Age</th></tr></thead>
         <tbody>{#each example as row, i (i)}<tr><td>{row.name}</td><td>{row.group}</td><td>{row.age}</td></tr>{/each}</tbody>
       </table>
     </Figure>
@@ -284,17 +289,6 @@
   }
   .warn {
     color: var(--c-warning);
-  }
-  .rest {
-    max-width: 720px;
-    margin: 20px 0 0;
-    line-height: 19px;
-    color: var(--c-darkgrey);
-    overflow-wrap: anywhere;
-  }
-  .rest b {
-    margin-right: 8px;
-    color: var(--c-black);
   }
   .example {
     table-layout: auto;
