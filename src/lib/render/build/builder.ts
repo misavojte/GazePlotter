@@ -15,90 +15,7 @@ import {
 } from '../scene'
 import { glyphOf } from '../text/font'
 import { gridPyramid } from './pyramid'
-
-class F32 {
-  a: Float32Array
-  n = 0
-  constructor(capacity: number) {
-    this.a = new Float32Array(capacity)
-  }
-  reserve(count: number): number {
-    const at = this.n
-    if (at + count > this.a.length) {
-      const next = new Float32Array(Math.max(this.a.length * 2, at + count))
-      next.set(this.a)
-      this.a = next
-    }
-    this.n = at + count
-    return at
-  }
-  trim(): Float32Array {
-    return this.a.slice(0, this.n)
-  }
-}
-
-class U32 {
-  a: Uint32Array
-  n = 0
-  constructor(capacity: number) {
-    this.a = new Uint32Array(capacity)
-  }
-  reserve(count: number): number {
-    const at = this.n
-    if (at + count > this.a.length) {
-      const next = new Uint32Array(Math.max(this.a.length * 2, at + count))
-      next.set(this.a)
-      this.a = next
-    }
-    this.n = at + count
-    return at
-  }
-  trim(): Uint32Array {
-    return this.a.slice(0, this.n)
-  }
-}
-
-class F64 {
-  a: Float64Array
-  n = 0
-  constructor(capacity: number) {
-    this.a = new Float64Array(capacity)
-  }
-  reserve(count: number): number {
-    const at = this.n
-    if (at + count > this.a.length) {
-      const next = new Float64Array(Math.max(this.a.length * 2, at + count))
-      next.set(this.a)
-      this.a = next
-    }
-    this.n = at + count
-    return at
-  }
-  trim(): Float64Array {
-    return this.a.slice(0, this.n)
-  }
-}
-
-class U8 {
-  a: Uint8Array
-  n = 0
-  constructor(capacity: number) {
-    this.a = new Uint8Array(capacity)
-  }
-  reserve(count: number): number {
-    const at = this.n
-    if (at + count > this.a.length) {
-      const next = new Uint8Array(Math.max(this.a.length * 2, at + count))
-      next.set(this.a)
-      this.a = next
-    }
-    this.n = at + count
-    return at
-  }
-  trim(): Uint8Array {
-    return this.a.slice(0, this.n)
-  }
-}
+import { Grow } from '$lib/shared/grow'
 
 interface OpenEntry {
   slot: number
@@ -116,19 +33,19 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
   const scaleDeclared = new Uint8Array(SCALE_LIMIT)
   let scaleCount = 0
 
-  const palette = new F32(64 * PALETTE_STRIDE)
-  const ramps = new F32(4 * RAMP_STRIDE)
-  const markF = new F32(256 * MARK_F_STRIDE)
-  const markI = new U32(256 * MARK_I_STRIDE)
-  const markId = new U32(256)
-  const fields = new U32(4 * FIELD_STRIDE)
-  const images = new U32(2 * IMAGE_STRIDE)
-  const runs = new U32(16 * RUN_STRIDE)
-  const strings = new U8(256)
-  const semantic = new U32(16 * SEMANTIC_STRIDE)
-  const semanticValues = new F64(16)
-  const hitF = new F32(8 * HIT_F_STRIDE)
-  const hitI = new U32(8 * HIT_I_STRIDE)
+  const palette = new Grow(Float32Array, 64 * PALETTE_STRIDE)
+  const ramps = new Grow(Float32Array, 4 * RAMP_STRIDE)
+  const markF = new Grow(Float32Array, 256 * MARK_F_STRIDE)
+  const markI = new Grow(Uint32Array, 256 * MARK_I_STRIDE)
+  const markId = new Grow(Uint32Array, 256)
+  const fields = new Grow(Uint32Array, 4 * FIELD_STRIDE)
+  const images = new Grow(Uint32Array, 2 * IMAGE_STRIDE)
+  const runs = new Grow(Uint32Array, 16 * RUN_STRIDE)
+  const strings = new Grow(Uint8Array, 256)
+  const semantic = new Grow(Uint32Array, 16 * SEMANTIC_STRIDE)
+  const semanticValues = new Grow(Float64Array, 16)
+  const hitF = new Grow(Float32Array, 8 * HIT_F_STRIDE)
+  const hitI = new Grow(Uint32Array, 8 * HIT_I_STRIDE)
   const blocks: SceneBlock[] = []
   const blockIndex = new Map<SceneBlock, number>()
   const stack: OpenEntry[] = []
@@ -227,7 +144,7 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
   }
 
   function field(): number {
-    if (fields.n >= FIELD_LIMIT * FIELD_STRIDE) throw new RangeError(`more than ${FIELD_LIMIT} fields`)
+    if (fields.length >= FIELD_LIMIT * FIELD_STRIDE) throw new RangeError(`more than ${FIELD_LIMIT} fields`)
     const at = fields.reserve(FIELD_STRIDE)
     fields.a.fill(0, at, at + FIELD_STRIDE)
     return at
@@ -275,7 +192,7 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
     },
 
     ramp(first, count, lo, hi, below = RAMP_CLAMP, above = RAMP_CLAMP, missingEntry = RAMP_CLAMP, stepped = false, shared = false) {
-      if (ramps.n >= RAMP_LIMIT * RAMP_STRIDE) throw new RangeError(`more than ${RAMP_LIMIT} ramps`)
+      if (ramps.length >= RAMP_LIMIT * RAMP_STRIDE) throw new RangeError(`more than ${RAMP_LIMIT} ramps`)
       const at = ramps.reserve(RAMP_STRIDE)
       const r = ramps.a
       r[at] = first
@@ -359,7 +276,7 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
     },
 
     image(width, height) {
-      if (images.n >= IMAGE_LIMIT * IMAGE_STRIDE) throw new RangeError(`more than ${IMAGE_LIMIT} image slots`)
+      if (images.length >= IMAGE_LIMIT * IMAGE_STRIDE) throw new RangeError(`more than ${IMAGE_LIMIT} image slots`)
       const at = images.reserve(IMAGE_STRIDE)
       images.a[at] = width
       images.a[at + 1] = height
@@ -555,7 +472,7 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
       semantic.a[at + 1] = id
       const v = semanticValues.reserve(1)
       semanticValues.a[v] = value
-      stack.push({ slot: at, firstMark: markCount, firstRun: runs.n / RUN_STRIDE })
+      stack.push({ slot: at, firstMark: markCount, firstRun: runs.length / RUN_STRIDE })
     },
 
     end() {
@@ -565,7 +482,7 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
       const marks = markCount - entry.firstMark
       w[entry.slot + 2] = entry.firstMark
       w[entry.slot + 3] = marks
-      w[entry.slot + 4] = runs.n / RUN_STRIDE > entry.firstRun ? entry.firstRun : NONE32
+      w[entry.slot + 4] = runs.length / RUN_STRIDE > entry.firstRun ? entry.firstRun : NONE32
       w[entry.slot + 5] = marks > 0 ? headBox(markI.a[entry.firstMark * MARK_I_STRIDE + HEAD]) : NONE32
     },
 
@@ -593,21 +510,21 @@ export const createSceneBuilder: CreateSceneBuilder = (text: Typesetter): SceneB
         font: text.font.id,
         boxes: boxes.slice(),
         scales: scales.slice(0, scaleCount * SCALE_STRIDE),
-        palette: palette.trim(),
-        ramps: ramps.trim(),
-        markF: markF.trim(),
-        markI: markI.trim(),
-        markId: markId.trim(),
+        palette: palette.finish(),
+        ramps: ramps.finish(),
+        markF: markF.finish(),
+        markI: markI.finish(),
+        markId: markId.finish(),
         markCount,
-        fields: fields.trim(),
+        fields: fields.finish(),
         blocks: blocks.slice(),
-        images: images.trim(),
-        runs: runs.trim(),
-        strings: strings.trim(),
-        semantic: semantic.trim(),
-        semanticValues: semanticValues.trim(),
-        hitF: hitF.trim(),
-        hitI: hitI.trim(),
+        images: images.finish(),
+        runs: runs.finish(),
+        strings: strings.finish(),
+        semantic: semantic.finish(),
+        semanticValues: semanticValues.finish(),
+        hitF: hitF.finish(),
+        hitI: hitI.finish(),
       }
     },
   }

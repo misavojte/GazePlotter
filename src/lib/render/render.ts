@@ -6,47 +6,9 @@
 //   paint/painter.ts   paint: Paint, toRgba8: ToRgba8
 //   paint/png.ts       encodePng: EncodePng
 //   paint/svg.ts       toSvg: ToSvg
-//   kit/render.ts      render: Render
 import type { Font } from './font'
 import type { PlotPlacement } from './placement'
 import type { Scene } from './scene'
-
-export interface RenderOptions {
-  format: 'png' | 'svg'
-  /** Size of the picture in content pixels. */
-  width: number
-  height: number
-  /**
-   * Device pixels per content pixel. A PNG has ceil(width * scale) by ceil(height * scale) pixels.
-   * An SVG has width and height as its size and 0 0 width * scale height * scale as its viewBox.
-   * The still's placement is in device pixels of that target (plotStill makes one with the same
-   * scale).
-   */
-  scale: number
-  /** The tables the scene was made with: render refuses a scene whose font (scene.ts, header) is another. */
-  font: Font
-  /** Painted first: r, g, b, a in encoded sRGB, straight alpha. Default transparent. */
-  background?: readonly [number, number, number, number]
-  /** The overlay scene's bytes, drawn over the main scene with the still's placement. */
-  overlay?: Uint8Array
-  /** Fade clock in milliseconds. Default: every fade at its target. */
-  clock?: number
-}
-
-/**
- * The bytes of a still (scene.ts: a scene with its placement) to a PNG file or to the UTF-8 bytes
- * of an SVG document. The bytes come from outside, so render checks them first: the font identity,
- * then validateScene, and throws the first fault in words; it never draws a scene it has not
- * validated.
- *
- * Determinism. The painter and the serializer use + - * /, sqrt, abs, min, max, floor and round
- * only: the error function of a shadow and the turn of a glyph are built from them (coverage.ts),
- * never from Math.exp, Math.sin or Math.cos, which ECMAScript leaves to the engine. So the same
- * still gives the same pixels on every engine. The bytes of a PNG may differ, because the
- * platform's deflate may. A placement made on a board at a zoom below 1 carries a content scale
- * from contentScaleAt (Math.pow), so a board frame is reproduced by its still, not by its zoom.
- */
-export type Render = (still: Uint8Array, options: RenderOptions) => Promise<Uint8Array<ArrayBuffer>>
 
 /** The painter's target: premultiplied RGBA in encoded sRGB, 4 floats per pixel, rows from the top. */
 export interface Raster {
@@ -59,6 +21,13 @@ export interface Raster {
  * Paints a scene over what the raster holds, mark by mark, by the coverage formulas. `clock`
  * undefined means every fade at its target. An image slot without pixels in the placement draws
  * nothing.
+ *
+ * Determinism. The painter and the serializer use + - * /, sqrt, abs, min, max, floor and round
+ * only: the error function of a shadow and the turn of a glyph are built from them (coverage.ts),
+ * never from Math.exp, Math.sin or Math.cos, which ECMAScript leaves to the engine. So the same
+ * scene and placement give the same pixels on every engine. The bytes of a PNG may differ, because
+ * the platform's deflate may. A placement made on a board at a zoom below 1 carries a content scale
+ * from contentScaleAt (Math.pow), so a board frame is reproduced by its still, not by its zoom.
  */
 export type Paint = (scene: Scene, placement: PlotPlacement, font: Font, target: Raster, clock?: number) => void
 

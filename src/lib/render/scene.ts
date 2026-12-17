@@ -1,5 +1,5 @@
 // The scene: what a plot is, as data. A kit writes one through SceneBuilder; the screen, the
-// export, Node and a worker read the same bytes. Every position in it is
+// export and Node read the same scene. Every position in it is
 //
 //   plot origin + box origin + unit * box size + offset * content scale
 //
@@ -7,106 +7,14 @@
 // a position inside the box (0 to 1, or a data value on a scale), and `offset` is in content
 // pixels. A frame of zoom, resize, pan or playback changes the placement only, never the scene.
 //
+// A scene is what a kit emitted for one decision; it is not a picture by itself, because where
+// its boxes are, which labels are shown and the palette after a highlight come from the kit's
+// place, fades and tint at a size (a still, kit/still.ts, is one such size).
+//
 // Contract file: types, constants and layouts. Implemented by
 //   build/builder.ts   createSceneBuilder: CreateSceneBuilder
-//   build/codec.ts     encodeScene: EncodeScene, openScene: OpenScene, openStill: OpenStill,
-//                      validateScene: ValidateScene
+//   build/validate.ts  validateScene: ValidateScene
 import type { Typesetter } from './font'
-import type { PlotPlacement } from './placement'
-
-// ---------------------------------------------------------------------------------------------
-// Container. Little-endian throughout.
-//
-//   0   u32  SCENE_MAGIC
-//   4   u32  SCENE_VERSION
-//   8   u32  byte length of the whole scene
-//   12  u32  section count
-//   16  u32  flags: 0. No flag is defined; a version 1 reader refuses a scene with any flag set,
-//            so a later flag can mark something an older reader must not ignore.
-//   20  u32  font: Font.id of the tables the glyph indices refer to (font.ts). A reader refuses a
-//            scene whose font is not the one it was given.
-//   24  section table: per section  u32 kind, u32 byte offset, u32 byte length, u32 record count
-//
-// Offsets count from the start of the scene and are multiples of SECTION_ALIGN, so every section
-// is viewed in place as one typed array. Sections come in ascending kind, each kind at most once;
-// a missing section is empty. A reader skips kinds it does not know.
-//
-// What a file is. A scene is what a kit emitted for one decision; it is not a picture by itself,
-// because where its boxes are, which labels are shown and the palette after a highlight come from
-// the kit's place, fades and tint at a size. So there are two artifacts:
-//
-//   A still     a scene with the placement of one size in the STILL sections (encodeScene with a
-//               placement). The bytes and the font tables are enough to draw it: render, the
-//               CLI, a page that shows a fixed picture. It cannot be resized.
-//   A live plot the kit's name and its input, given to a surface (the embedding API). A new size
-//               may change the decision and so the scene (decide, emit), which needs the input
-//               and the kit, so a resizable embed carries the kit's code and never a scene file.
-//
-// Between a kit and the renderers on one side (a worker, the surface, the export) a scene travels
-// as a Scene or as these bytes without a placement.
-// ---------------------------------------------------------------------------------------------
-
-/** 'GPSC' read as a little-endian u32. */
-export const SCENE_MAGIC = 0x43535047
-export const SCENE_VERSION = 1
-export const SCENE_HEADER_BYTES = 24
-export const SECTION_ENTRY_BYTES = 16
-export const SECTION_ALIGN = 8
-
-/** Section kinds. The comment gives the element type and the elements per record. */
-export const SECTION = {
-  /** Uint8 x BOX_STRIDE. */
-  BOXES: 1,
-  /** Float64 x SCALE_STRIDE. */
-  SCALES: 2,
-  /** Float32 x PALETTE_STRIDE. */
-  PALETTE: 3,
-  /** Float32 x RAMP_STRIDE. */
-  RAMPS: 4,
-  /** Float32 x MARK_F_STRIDE. Parallel to MARK_I and MARK_ID. */
-  MARK_F: 5,
-  /** Uint32 x MARK_I_STRIDE. */
-  MARK_I: 6,
-  /** Uint32 x 1: the stable id of each mark, 0 for none. Never read by a GPU. */
-  MARK_ID: 7,
-  /** Uint32 x FIELD_STRIDE. */
-  FIELDS: 8,
-  /** Uint32 x BLOCK_STRIDE: the table of data blocks. */
-  BLOCKS: 9,
-  /** Bytes: the payload of every block, each at a multiple of SECTION_ALIGN. Record count 0. */
-  BLOCK_DATA: 10,
-  /** Uint32 x IMAGE_STRIDE. */
-  IMAGES: 11,
-  /** Uint32 x RUN_STRIDE. */
-  RUNS: 12,
-  /** Uint8: UTF-8 of every text run, back to back. Record count is the byte count. */
-  STRINGS: 13,
-  /** Uint32 x SEMANTIC_STRIDE. */
-  SEMANTIC: 14,
-  /** Float64 x 1, parallel to SEMANTIC. */
-  SEMANTIC_VALUES: 15,
-  /** Float32 x HIT_F_STRIDE. Parallel to HIT_I. */
-  HIT_F: 16,
-  /** Uint32 x HIT_I_STRIDE. */
-  HIT_I: 17,
-  /** A still only. Float64 x STILL_F64_STRIDE: the frame, then origin and length per scale. Record count 1. */
-  STILL_F64: 18,
-  /** A still only. Float32: boxes, place channels, fades, palette, ramp domains (STILL_F32). Record count 1. */
-  STILL_F32: 19,
-  /** A still only. Uint32 x STILL_IMAGE_STRIDE per image slot of the scene: width, height, byte offset into STILL_PIXELS, or NONE32 for an empty slot. */
-  STILL_IMAGES: 20,
-  /** A still only. Bytes: RGBA with straight alpha, rows from the top, each image at a multiple of SECTION_ALIGN. Record count 0. */
-  STILL_PIXELS: 21,
-} as const
-
-/**
- * The placement of a still. STILL_F64 holds x, y, width, height, contentScale, opacity, time and
- * trail (Infinity allowed), then view: 2 per scale of the scene. STILL_F32 holds, back to back,
- * BOX_LIMIT * BOX_STRIDE boxes, PLACE_CHANNELS channels, FADE_CHANNELS * FADE_STRIDE fades
- * (placement.ts), the palette (as long as the scene's) and 2 ramp domains per ramp of the scene.
- */
-export const STILL_FRAME = 8
-export const STILL_IMAGE_STRIDE = 3
 
 /** "No box", "no channel", "no scale" in a byte. */
 export const NONE8 = 255
@@ -368,10 +276,6 @@ export function styleTurn(style: number): number {
 // Fields and blocks. A field is a tiling drawn per pixel from data, never as abutting rects.
 // ---------------------------------------------------------------------------------------------
 
-/** Per block: type, byte offset from the scene start (multiple of SECTION_ALIGN), element count, 0. */
-export const BLOCK_STRIDE = 4
-export const BLOCK_U32 = 1
-export const BLOCK_F32 = 2
 export type SceneBlock = Uint32Array | Float32Array
 
 /** Fields per scene. */
@@ -586,11 +490,11 @@ export const HIT_ROLE = 2
 
 /**
  * A scene in memory: one typed array per section. From the builder the arrays are its own and the
- * blocks are the kit's arrays by reference; from openScene they are views into the bytes. Nobody
+ * blocks are the kit's arrays by reference. Nobody
  * writes to a scene after it is finished.
  */
 export interface Scene {
-  /** Font.id of the tables the builder shaped with; header word 20 in the bytes. */
+  /** Font.id of the tables the builder shaped with. */
   readonly font: number
   readonly boxes: Uint8Array
   readonly scales: Float64Array
@@ -612,17 +516,6 @@ export interface Scene {
   readonly hitI: Uint32Array
 }
 
-/** Copies a scene into the container above; with a placement, a still (the STILL sections). */
-export type EncodeScene = (scene: Scene, still?: PlotPlacement) => Uint8Array<ArrayBuffer>
-/**
- * Views the bytes as a scene without copying (copies only when `bytes` is not 8-byte aligned in
- * its buffer). Throws on a wrong magic or version, a flag set, a section or block outside the
- * bytes. It does not check the records: that is validateScene, which a reader of bytes from
- * outside runs before drawing (render does).
- */
-export type OpenScene = (bytes: Uint8Array) => Scene
-/** The placement of a still, read from the bytes of an opened scene. Throws when the bytes hold no placement or one that does not fit the scene. */
-export type OpenStill = (bytes: Uint8Array, scene: Scene) => PlotPlacement
 /** Every broken invariant of a scene in words: an index out of range, a span row out of order, a glyph outside its run. Empty when sound. */
 export type ValidateScene = (scene: Scene) => string[]
 

@@ -1,4 +1,4 @@
-import { Float64Builder, Uint32Builder } from './builders'
+import { Grow } from '$lib/shared/grow'
 import { buildPartGrid, gridCandidates } from './grid'
 import { PartEvaluator } from './track'
 import {
@@ -28,11 +28,11 @@ export const BRUTE_FORCE_MAX_PARTS = 64
 
 /** Collects whole-unit runs and partial entries in output order. */
 class BlockWriter {
-  readonly runs = new Uint32Builder()
-  readonly partialRow = new Uint32Builder()
-  readonly partialItem = new Uint32Builder()
-  readonly partialT0 = new Float64Builder()
-  readonly partialT1 = new Float64Builder()
+  readonly runs = new Grow(Uint32Array)
+  readonly partialRow = new Grow(Uint32Array)
+  readonly partialItem = new Grow(Uint32Array)
+  readonly partialT0 = new Grow(Float64Array)
+  readonly partialT1 = new Grow(Float64Array)
   /** Per item: start of its newest run triplet in `runs`, or -1. */
   private readonly runSlot: Int32Array
 
@@ -43,8 +43,8 @@ class BlockWriter {
   /** Row `row` hits `item` for its whole interval. Rows arrive ascending. */
   whole(row: number, item: number): void {
     const slot = this.runSlot[item]
-    if (slot >= 0 && this.runs.get(slot + 1) === row) {
-      this.runs.set(slot + 1, row + 1)
+    if (slot >= 0 && this.runs.a[slot + 1] === row) {
+      this.runs.a[slot + 1] = row + 1
       return
     }
     this.runSlot[item] = this.runs.length
@@ -161,7 +161,7 @@ function staticHits(
   const xs = units.x
   const ys = units.y
   const n = xs.length
-  const liveBuilder = new Uint32Builder()
+  const liveBuilder = new Grow(Uint32Array)
   for (let p = 0; p < evaluator.count; p++) {
     if (evaluator.locateStill(p)) liveBuilder.push(p)
   }

@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { validateScene } from '$lib/render/build/validate'
 import { PLACE_FORBIDDEN, ticksPerUnitFor, type Decision, type DecideFrame, type PlotKit } from '$lib/render/kit'
-import { render } from '$lib/render/kit/render'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { contentScaleAt, createPlacement, markPoints, steppedSize, type PlotPlacement } from '$lib/render/placement'
@@ -352,8 +352,7 @@ function near(actual: number[], expected: number[], tolerance: number): void {
 async function still(name: string, input: ShowInput, width: number, height: number, scale: number, state: ShowState = PARKED) {
   const s = plotStill(showKit, input, text, width, height, scale, state)
   expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
+  const png = await paintStill(s, { format: 'png', width, height, scale, font, background: WHITE, overlay: true })
   if (STILLS) {
     mkdirSync(STILLS, { recursive: true })
     writeFileSync(join(STILLS, `${name}.png`), png)
@@ -363,7 +362,7 @@ async function still(name: string, input: ShowInput, width: number, height: numb
 
 async function svgOf(input: ShowInput, width: number, height: number): Promise<string> {
   const s = plotStill(showKit, input, text, width, height, 1, PARKED)
-  return new TextDecoder().decode(await render(encodeScene(s.scene, s.placement), { format: 'svg', width, height, scale: 1, font, background: WHITE }))
+  return new TextDecoder().decode(await paintStill(s, { format: 'svg', width, height, scale: 1, font, background: WHITE }))
 }
 
 /** The frame's boxes at a device size and board zoom, as the engine places them. */

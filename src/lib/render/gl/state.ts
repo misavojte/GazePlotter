@@ -29,6 +29,7 @@ export interface Locations {
   target: WebGLUniformLocation | null
   clock: WebGLUniformLocation | null
   fontLayout: WebGLUniformLocation | null
+  markStart: WebGLUniformLocation | null
 }
 
 export interface GpuState {

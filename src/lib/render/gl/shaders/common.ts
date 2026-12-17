@@ -29,8 +29,14 @@ uniform vec2 uTarget;
 ivec2 lin(int t) { return ivec2(t & ${LINEAR_WIDTH - 1}, t >> ${Math.log2(LINEAR_WIDTH)}); }
 vec4 rowF(int row, int k) { return texelFetch(uRowF, ivec2(k, row), 0); }
 uvec4 rowI(int row, int k) { return texelFetch(uRowI, ivec2(k, row), 0); }
-float rowFloat(int row, int base, int i) { return rowF(row, base + (i >> 2))[i & 3]; }
-uint rowWord(int row, int base, int i) { return rowI(row, base + (i >> 2))[i & 3]; }
+// Component i of a texel by a one-hot mask, not v[i]: a dynamic index into a vector is emulated
+// with branches on D3D (ANGLE warns it is slow). Exact for every bit pattern, Inf and NaN included.
+uint pick(uvec4 v, int i) {
+  uvec4 m = uvec4(equal(ivec4(i), ivec4(0, 1, 2, 3))) * 0xffffffffu;
+  return (v.x & m.x) | (v.y & m.y) | (v.z & m.z) | (v.w & m.w);
+}
+float rowFloat(int row, int base, int i) { return uintBitsToFloat(pick(floatBitsToUint(rowF(row, base + (i >> 2))), i & 3)); }
+uint rowWord(int row, int base, int i) { return pick(rowI(row, base + (i >> 2)), i & 3); }
 vec4 fontTexel(int t) { return texelFetch(uFont, lin(t), 0); }
 vec4 paletteEntry(int index) { return texelFetch(uPalette, lin(index), 0); }
 

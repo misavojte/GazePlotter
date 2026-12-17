@@ -53,6 +53,7 @@ function fakeGL(width = 96, height = 64, options: FakeOptions = {}) {
     },
     /** Loses the context inside the next compileShader, after the backend's first check. */
     loseOnCompile: false,
+    /** Per draw: first mark, mark count. */
     draws: [] as [number, number][],
     viewports: [] as number[][],
     reset() {
@@ -82,6 +83,8 @@ function fakeGL(width = 96, height = 64, options: FakeOptions = {}) {
     log.uploads.set(unit, (log.uploads.get(unit) ?? 0) + bytes)
     log.uploadCalls.set(unit, (log.uploadCalls.get(unit) ?? 0) + 1)
   }
+  /** The run start the backend set last: a draw's first mark. */
+  let markStart = 0
   const gl: GL = {
     canvas,
     get drawingBufferWidth() { return Math.min(canvas.width, bufferLimit) },
@@ -122,8 +125,10 @@ function fakeGL(width = 96, height = 64, options: FakeOptions = {}) {
     getProgramInfoLog: () => '',
     deleteProgram: (p) => drop('program', p),
     useProgram: () => {},
-    getUniformLocation: () => ({}),
-    uniform1i: () => {},
+    getUniformLocation: (_program, name) => ({ name }),
+    uniform1i: (location, value) => {
+      if ((location as { name?: string } | null)?.name === 'uMarkStart') markStart = value
+    },
     uniform1f: () => {},
     uniform2f: () => {},
     uniform2i: () => {},
@@ -138,8 +143,8 @@ function fakeGL(width = 96, height = 64, options: FakeOptions = {}) {
     enable: () => {},
     disable: () => {},
     blendFunc: () => {},
-    drawArrays: (_mode, first, count) => {
-      log.draws.push([first, count])
+    drawArraysInstanced: (_mode, _first, _vertices, marks) => {
+      log.draws.push([markStart, marks])
     },
     readPixels: () => {},
   }
@@ -297,7 +302,7 @@ describe('WebGL backend ownership', () => {
     backend.setPlacement(big, placed(b, 0))
     log.reset()
     backend.draw(new Int32Array([small, big]), 2, 0, [0, 0, 0, 0])
-    expect(log.draws).toEqual([[0, 5100 * 6]])
+    expect(log.draws).toEqual([[0, 5100]])
     backend.destroyPlot(small)
     backend.destroyPlot(big)
     backend.dispose()
@@ -373,7 +378,7 @@ describe('WebGL backend frames', () => {
     expect(log.uploaded()).toBe(panBytes)
     expect(log.uploadCalls.get(UNIT.ROW_F)).toBe(1)
     expect(backend.stats().uploaded).toBe(panBytes)
-    expect(log.draws).toEqual([[0, 49 * 6]])
+    expect(log.draws).toEqual([[0, 49]])
     expect(backend.stats().drawCalls).toBe(1)
 
     // A zoom: whole placements, still only the float rows, in one call; integers did not change.
@@ -409,10 +414,10 @@ describe('WebGL backend frames', () => {
     log.reset()
     backend.draw(new Int32Array([a, b]), 2, 0, [0, 0, 0, 0])
     // a main [0,10), a overlay [15,18), b main [10,15).
-    expect(log.draws).toEqual([[0, 60], [90, 18], [60, 30]])
+    expect(log.draws).toEqual([[0, 10], [15, 3], [10, 5]])
     log.reset()
     backend.draw(new Int32Array([b, a]), 2, 0, [0, 0, 0, 0])
-    expect(log.draws).toEqual([[60, 30], [0, 60], [90, 18]])
+    expect(log.draws).toEqual([[10, 5], [0, 10], [15, 3]])
     backend.dispose()
   })
 
@@ -479,7 +484,7 @@ describe('WebGL backend arenas', () => {
     log.reset()
     backend.draw(new Int32Array([keep, slot]), 2, 0, [0, 0, 0, 0])
     // Packed after the growth: the kept plot first, then the large one, in one call.
-    expect(log.draws).toEqual([[0, 20_030 * 6]])
+    expect(log.draws).toEqual([[0, 20_030]])
     const peak = backend.stats()
     expect(peak.bytes).toBeGreaterThan(baseline.bytes * 4)
 
@@ -490,7 +495,7 @@ describe('WebGL backend arenas', () => {
     expect(after.textures).toBe(baseline.textures)
     log.reset()
     backend.draw(new Int32Array([keep]), 1, 0, [0, 0, 0, 0])
-    expect(log.draws).toEqual([[0, 30 * 6]])
+    expect(log.draws).toEqual([[0, 30]])
     console.log(`arenas: baseline ${baseline.bytes} bytes, peak ${peak.bytes}, after ${after.bytes}`)
     backend.dispose()
     expect(log.live.size).toBe(0)
@@ -558,7 +563,7 @@ describe('WebGL backend context loss', () => {
     backend.setPlacement(slot, placed(scene, 2))
     log.reset()
     backend.draw(new Int32Array([slot]), 1, 0, [0, 0, 0, 0])
-    expect(log.draws).toEqual([[0, 20 * 6]])
+    expect(log.draws).toEqual([[0, 20]])
     const after = backend.stats()
     expect(after.bytes).toBe(before.bytes)
     expect(after.textures).toBe(before.textures)

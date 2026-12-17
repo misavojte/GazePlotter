@@ -2,13 +2,13 @@ import { posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The engine behind the CLI is src/lib/data, src/lib/metrics,
-// src/lib/version.ts, the pure shared/math, shared/memo, shared/format, shared/namePattern, shared/naturalCompare and shared/camera/core (the view maths), the palette constants (dataset default colours),
+// src/lib/version.ts, the pure shared/math, shared/memo, shared/grow, shared/format, shared/namePattern, shared/naturalCompare and shared/camera/core (the view maths), the palette constants (dataset default colours),
 // and the pure video demuxers with their frame timeline (media/demux, media/source/timeline), which a Pro Lab project import reads its videos' frame timing with.
 // It imports nothing else of ours, no component, and no DOM API, so it runs in Node.
 // A type-only import is erased before it runs, so it may name a type from
 // outside: the AOI library's data contract, which the screens own.
 
-const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/memo/', '/src/lib/shared/format/', '/src/lib/shared/namePattern/', '/src/lib/shared/naturalCompare/', '/src/lib/shared/camera/core/', '/src/lib/media/demux/', '/src/lib/media/source/timeline/']
+const ENGINE = ['/src/lib/data/', '/src/lib/metrics/', '/src/lib/version/', '/src/lib/color/palettes/', '/src/lib/shared/math/', '/src/lib/shared/memo/', '/src/lib/shared/grow/', '/src/lib/shared/format/', '/src/lib/shared/namePattern/', '/src/lib/shared/naturalCompare/', '/src/lib/shared/camera/core/', '/src/lib/media/demux/', '/src/lib/media/source/timeline/']
 const PACKAGES: string[] = []
 
 const sources = import.meta.glob(

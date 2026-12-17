@@ -124,6 +124,7 @@ export function createBackend(gl: GL): Backend {
       target: gl.getUniformLocation(program, 'uTarget'),
       clock: gl.getUniformLocation(program, 'uClock'),
       fontLayout: gl.getUniformLocation(program, 'uFontLayout'),
+      markStart: gl.getUniformLocation(program, 'uMarkStart'),
     }
     const markTextures = arenas.createMarkTextures()
     const rowTextures = rows.createTextures()
@@ -404,7 +405,8 @@ export function createBackend(gl: GL): Backend {
       let runEnd = 0
       const flush = (): void => {
         if (runEnd > runStart) {
-          gl.drawArrays(GLC.TRIANGLES, runStart * 6, (runEnd - runStart) * 6)
+          gl.uniform1i(state.locations.markStart, runStart)
+          gl.drawArraysInstanced(GLC.TRIANGLE_STRIP, 0, 4, runEnd - runStart)
           calls++
         }
         runStart = 0

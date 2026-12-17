@@ -4,10 +4,13 @@ import { expect } from 'vitest'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { validateScene } from '$lib/render/build/validate'
 import { parseCssColor } from '$lib/render/chrome/tokens'
 import type { Decision, PlotKit, Still } from '$lib/render/kit'
-import { render } from '$lib/render/kit/render'
+import { paint, toRgba8 } from '$lib/render/paint/painter'
+import { encodePng } from '$lib/render/paint/png'
+import { toSvg } from '$lib/render/paint/svg'
+import { overlayPlacement } from '$lib/render/placement'
 import { plotStill } from '$lib/render/kit/still'
 import type { PlotPlacement } from '$lib/render/placement'
 import { BOX_STRIDE, HEAD, headKind, MARK_I_STRIDE, SEM_ROLE, SEMANTIC_STRIDE, type Scene } from '$lib/render/scene'
@@ -28,14 +31,49 @@ export function keepStill(name: string, png: Uint8Array): void {
 
 export const WHITE = [1, 1, 1, 1] as const
 
+export interface PaintOptions {
+  format: 'png' | 'svg'
+  /** Size of the picture in content pixels; the still's placement is in device pixels at `scale`. */
+  width: number
+  height: number
+  scale: number
+  /** Painted first: r, g, b, a in encoded sRGB, straight alpha. Default transparent. */
+  background?: readonly [number, number, number, number]
+  /** Draw the still's overlay over its scene. */
+  overlay?: boolean
+  /** Fade clock in milliseconds. Default: every fade at its target. */
+  clock?: number
+  font?: unknown
+}
+
+/** A still to the bytes of a PNG or of an SVG document, as the figure export draws it. */
+export async function paintStill(s: Still, o: PaintOptions): Promise<Uint8Array> {
+  const overlay = o.overlay && s.overlay ? s.overlay : undefined
+  if (o.format === 'svg') {
+    const svg = await toSvg(s.scene, s.placement, font, { width: o.width, height: o.height, scale: o.scale, background: o.background, overlay, clock: o.clock })
+    return new TextEncoder().encode(svg)
+  }
+  const width = Math.ceil(o.width * o.scale)
+  const height = Math.ceil(o.height * o.scale)
+  const data = new Float32Array(width * height * 4)
+  const bg = o.background
+  if (bg && bg[3] > 0) {
+    // The raster is premultiplied.
+    for (let p = 0; p < data.length; p += 4) data.set([bg[0] * bg[3], bg[1] * bg[3], bg[2] * bg[3], bg[3]], p)
+  }
+  const raster = { width, height, data }
+  paint(s.scene, s.placement, font, raster, o.clock)
+  if (overlay) paint(overlay, overlayPlacement(s.placement, overlay), font, raster, o.clock)
+  return encodePng(toRgba8(raster), width, height)
+}
+
 /** A still checked, drawn to a PNG as the export draws it, kept under `name`, and read back. */
 export async function drawStill<S extends Still>(
   name: string, s: S, width: number, height: number, scale: number, background: readonly [number, number, number, number] = WHITE
 ): Promise<S & { img: Img }> {
   expect(validateScene(s.scene)).toEqual([])
   if (s.overlay) expect(validateScene(s.overlay)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background, overlay })
+  const png = await paintStill(s, { format: 'png', width, height, scale, background, overlay: true })
   keepStill(name, png)
   return { ...s, img: decodePng(png) }
 }

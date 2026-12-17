@@ -138,7 +138,7 @@ export type CheckKit = <I, D extends Decision, H, S>(kit: PlotKit<I, D, H, S>, i
 // Helpers for kits and drivers
 // ---------------------------------------------------------------------------------------------
 
-/** A plot at one size, ready for the painter or the serializer: decide, place, emit, fades settled. encodeScene(scene, placement) makes it a still file (scene.ts). */
+/** A plot at one size, ready for the painter or the serializer: decide, place, emit, fades settled.  */
 export interface Still {
   scene: Scene
   /** The overlay scene, when the kit has one and a state was given. */

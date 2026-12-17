@@ -56,50 +56,60 @@ export function markTurn(scene: Scene, placement: PlotPlacement, m: number, cloc
   out[2] = turn === NONE8 ? 1 : channelAt(placement, turn + 1, clock)
 }
 
+/** A ramp's colour for a value, premultiplied, into out[0..3]. */
+export type RampColor = (value: number, out: Float64Array) => void
+
 /**
- * A ramp's colour for a value, premultiplied, into out[0..3]. The domain is the placement's, the
- * stops are the placement's palette (scene.ts, RAMP).
+ * A ramp ready to colour values: its stops, domain and ends are read once, then each value is
+ * worked out by the same steps in the same order. The domain is the placement's, the stops are the
+ * placement's palette (scene.ts, RAMP). Make one per field drawn, not one per value.
  */
-export function rampColor(scene: Scene, placement: PlotPlacement, ramp: number, value: number, out: Float64Array): void {
+export function rampFor(scene: Scene, placement: PlotPlacement, ramp: number): RampColor {
   const R = scene.ramps
   const r = ramp * RAMP_STRIDE
   const first = R[r + RAMP_FIRST]
   const count = R[r + RAMP_COUNT]
+  const missing = R[r + RAMP_MISSING]
+  const below = R[r + RAMP_BELOW] === RAMP_CLAMP ? first : R[r + RAMP_BELOW]
+  const above = R[r + RAMP_ABOVE] === RAMP_CLAMP ? first + count - 1 : R[r + RAMP_ABOVE]
+  const stepped = (R[r + RAMP_FLAGS] & RAMP_STEPPED) !== 0
   const lo = placement.ramps[ramp * 2]
   const hi = placement.ramps[ramp * 2 + 1]
-  let index = -1
-  let t = 0
-  if (Number.isNaN(value)) {
-    index = R[r + RAMP_MISSING]
-    if (index === RAMP_CLAMP) {
-      out[0] = out[1] = out[2] = out[3] = 0
+  const P = placement.palette
+  return (value, out) => {
+    let index = -1
+    let t = 0
+    if (Number.isNaN(value)) {
+      index = missing
+      if (index === RAMP_CLAMP) {
+        out[0] = out[1] = out[2] = out[3] = 0
+        return
+      }
+    } else {
+      t = hi === lo ? (value < lo ? -1 : value > hi ? 2 : 0) : (value - lo) / (hi - lo)
+      if (t < 0) index = below
+      else if (t > 1) index = above
+      else if (stepped) index = first + Math.min(Math.floor(t * count), count - 1)
+    }
+    if (index >= 0) {
+      const a = P[index * 4 + 3]
+      out[0] = P[index * 4] * a
+      out[1] = P[index * 4 + 1] * a
+      out[2] = P[index * 4 + 2] * a
+      out[3] = a
       return
     }
-  } else {
-    t = hi === lo ? (value < lo ? -1 : value > hi ? 2 : 0) : (value - lo) / (hi - lo)
-    if (t < 0) index = R[r + RAMP_BELOW] === RAMP_CLAMP ? first : R[r + RAMP_BELOW]
-    else if (t > 1) index = R[r + RAMP_ABOVE] === RAMP_CLAMP ? first + count - 1 : R[r + RAMP_ABOVE]
-    else if (R[r + RAMP_FLAGS] & RAMP_STEPPED) index = first + Math.min(Math.floor(t * count), count - 1)
-  }
-  const P = placement.palette
-  if (index >= 0) {
-    const a = P[index * 4 + 3]
-    out[0] = P[index * 4] * a
-    out[1] = P[index * 4 + 1] * a
-    out[2] = P[index * 4 + 2] * a
+    const s = t * (count - 1)
+    const k = Math.min(Math.floor(s), count - 2)
+    const f = s - k
+    const p = (first + k) * 4
+    const q = p + 4
+    const a = P[p + 3] + (P[q + 3] - P[p + 3]) * f
+    out[0] = (P[p] + (P[q] - P[p]) * f) * a
+    out[1] = (P[p + 1] + (P[q + 1] - P[p + 1]) * f) * a
+    out[2] = (P[p + 2] + (P[q + 2] - P[p + 2]) * f) * a
     out[3] = a
-    return
   }
-  const s = t * (count - 1)
-  const k = Math.min(Math.floor(s), count - 2)
-  const f = s - k
-  const p = (first + k) * 4
-  const q = p + 4
-  const a = P[p + 3] + (P[q + 3] - P[p + 3]) * f
-  out[0] = (P[p] + (P[q] - P[p]) * f) * a
-  out[1] = (P[p + 1] + (P[q + 1] - P[p + 1]) * f) * a
-  out[2] = (P[p + 2] + (P[q + 2] - P[p + 2]) * f) * a
-  out[3] = a
 }
 
 function u32Block(scene: Scene, index: number): Uint32Array {
@@ -422,9 +432,55 @@ class Painter {
     const width = this.target.width
     const color = this.color
     const mix = this.mix
+    // The ramp's colour of the last value read, kept: a smooth field repeats values (its empty
+    // stretches most), and the same value gives the same colour.
+    const rampColor = rampFor(scene, placement, ramp)
+    let lastValue = Number.NaN
+    let lastFilled = false
+    const colorOf = (value: number): void => {
+      if (lastFilled && value === lastValue) return
+      rampColor(value, color)
+      lastValue = value
+      lastFilled = !Number.isNaN(value)
+    }
+    // A smooth field's taps by column and by row, as a bilinear read takes them: the cell, its neighbour
+    // and the fraction. A tap's u is the column's alone and its v the row's, so each is worked out
+    // once, not once per pixel; the sums below are the bilinear interpolation, term by term.
+    const T = GRID_TAPS
+    const span = box[2] - box[0]
+    const tc0 = smooth ? new Int32Array(span * T) : null
+    const tc1 = smooth ? new Int32Array(span * T) : null
+    const tfu = smooth ? new Float64Array(span * T) : null
+    const tr0 = new Int32Array(T), tr1 = new Int32Array(T), tfv = new Float64Array(T)
+    if (tc0 && tc1 && tfu) {
+      for (let x = box[0]; x < box[2]; x++) {
+        const px = x + 0.5
+        const fx0 = Math.max(px - 0.5, x0), fx1 = Math.min(px + 0.5, x1)
+        for (let tx = 0; tx < T; tx++) {
+          const u = (fx0 + (tx + 0.5) * (fx1 - fx0) / T - x0) / cw - 0.5
+          const cu = Math.min(Math.max(u, 0), cols - 1)
+          const c0 = Math.floor(cu)
+          const at = (x - box[0]) * T + tx
+          tc0[at] = c0
+          tc1[at] = Math.min(c0 + 1, cols - 1)
+          tfu[at] = cu - c0
+        }
+      }
+    }
     for (let y = box[1]; y < box[3]; y++) {
       const py = y + 0.5
       const ny = smooth ? 0 : this.footprint(py, y0, ch, rows, this.cellsY, this.weightsY)
+      if (smooth) {
+        const fy0 = Math.max(py - 0.5, y0), fy1 = Math.min(py + 0.5, y1)
+        for (let ty = 0; ty < T; ty++) {
+          const v = (fy0 + (ty + 0.5) * (fy1 - fy0) / T - y0) / ch - 0.5
+          const cv = Math.min(Math.max(v, 0), rows - 1)
+          const r0 = Math.floor(cv)
+          tr0[ty] = r0
+          tr1[ty] = Math.min(r0 + 1, rows - 1)
+          tfv[ty] = cv - r0
+        }
+      }
       const ay = Math.min(Math.max((py - 0.5 - y0) / ch, 0), rows)
       const by = Math.min(Math.max((py + 0.5 - y0) / ch, 0), rows)
       for (let x = box[0]; x < box[2]; x++) {
@@ -436,11 +492,19 @@ class Painter {
           if (!(fx1 > fx0 && fy1 > fy0)) continue
           const area = (fx1 - fx0) * (fy1 - fy0)
           const per = area / (GRID_TAPS * GRID_TAPS)
-          for (let ty = 0; ty < GRID_TAPS; ty++) {
-            const v = (fy0 + (ty + 0.5) * (fy1 - fy0) / GRID_TAPS - y0) / ch - 0.5
-            for (let tx = 0; tx < GRID_TAPS; tx++) {
-              const u = (fx0 + (tx + 0.5) * (fx1 - fx0) / GRID_TAPS - x0) / cw - 0.5
-              rampColor(scene, placement, ramp, bilinear(values, cols, rows, u, v), color)
+          const col = (x - box[0]) * T
+          for (let ty = 0; ty < T; ty++) {
+            const fv = tfv[ty]
+            const row0 = tr0[ty] * cols, row1 = tr1[ty] * cols
+            for (let tx = 0; tx < T; tx++) {
+              const fu = tfu![col + tx], c0 = tc0![col + tx], c1 = tc1![col + tx]
+              let sum = 0
+              // A neighbour with no weight is left out, so a missing value one cell away does not spread.
+              if ((1 - fu) * (1 - fv) > 0) sum += values[row0 + c0] * (1 - fu) * (1 - fv)
+              if (fu * (1 - fv) > 0) sum += values[row0 + c1] * fu * (1 - fv)
+              if ((1 - fu) * fv > 0) sum += values[row1 + c0] * (1 - fu) * fv
+              if (fu * fv > 0) sum += values[row1 + c1] * fu * fv
+              colorOf(sum)
               for (let k = 0; k < 4; k++) mix[k] += color[k] * per
             }
           }
@@ -457,13 +521,13 @@ class Painter {
               const rowAt = this.cellsY[iy] * cols
               for (let ix = 0; ix < nx; ix++) {
                 const weight = this.weightsX[ix] * cw * wy
-                rampColor(scene, placement, ramp, values[rowAt + this.cellsX[ix]], color)
+                rampColor(values[rowAt + this.cellsX[ix]], color)
                 for (let k = 0; k < 4; k++) mix[k] += color[k] * weight
               }
             }
           }
           if (pooled > 0) {
-            rampColor(scene, placement, ramp, poolMax(values, pyramid, cols, rows, ax, bx, ay, by, poolLevel(d)), color)
+            rampColor(poolMax(values, pyramid, cols, rows, ax, bx, ay, by, poolLevel(d)), color)
             const weight = (bx - ax) * cw * (by - ay) * ch * pooled
             for (let k = 0; k < 4; k++) mix[k] += color[k] * weight
           }
@@ -597,6 +661,7 @@ class Painter {
     if (this.sums.length < Math.max(slotCount, 3)) this.sums = new Float64Array(Math.max(slotCount, 3))
     const sums = this.sums
     const color = this.color
+    const rampColor = span.values ? rampFor(scene, placement, base) : null
     for (let x = box[0]; x < box[2]; x++) {
       const px = x + 0.5
       const fx = cov1(rx0, rx1, px)
@@ -615,11 +680,11 @@ class Painter {
         const V = sums[0], F = sums[1], M = sums[2] - sums[1]
         let r = 0, g = 0, b = 0, a = 0
         if (F > 0) {
-          rampColor(scene, placement, base, V / F, color)
+          rampColor!(V / F, color)
           r += color[0] * F; g += color[1] * F; b += color[2] * F; a += color[3] * F
         }
         if (M > 0) {
-          rampColor(scene, placement, base, Number.NaN, color)
+          rampColor!(Number.NaN, color)
           r += color[0] * M; g += color[1] * M; b += color[2] * M; a += color[3] * M
         }
         for (let y = box[1]; y < box[3]; y++) {
@@ -708,22 +773,6 @@ export function bandSegment(xs: Float32Array, n: number, u: number): number {
     } else hi = mid - 1
   }
   return found
-}
-
-/** Value of a grid at a position in cell units from the first cell centre, bilinear, held at the border. */
-function bilinear(values: Float32Array, cols: number, rows: number, u: number, v: number): number {
-  const cu = Math.min(Math.max(u, 0), cols - 1)
-  const cv = Math.min(Math.max(v, 0), rows - 1)
-  const c0 = Math.floor(cu), r0 = Math.floor(cv)
-  const c1 = Math.min(c0 + 1, cols - 1), r1 = Math.min(r0 + 1, rows - 1)
-  const fu = cu - c0, fv = cv - r0
-  let sum = 0
-  // A neighbour with no weight is left out, so a missing value one cell away does not spread.
-  if ((1 - fu) * (1 - fv) > 0) sum += values[r0 * cols + c0] * (1 - fu) * (1 - fv)
-  if (fu * (1 - fv) > 0) sum += values[r0 * cols + c1] * fu * (1 - fv)
-  if ((1 - fu) * fv > 0) sum += values[r1 * cols + c0] * (1 - fu) * fv
-  if (fu * fv > 0) sum += values[r1 * cols + c1] * fu * fv
-  return sum
 }
 
 /** The arrays of a span field, read from the scene's blocks. */

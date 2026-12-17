@@ -10,9 +10,9 @@ import { NO_CURSOR } from '$lib/render/chrome/hover'
 import { PARKED_PLAYBACK } from '$lib/render/chrome/playback'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { validateScene } from '$lib/render/build/validate'
 import { createSceneBuilder } from '$lib/render/build/builder'
-import { render } from '$lib/render/kit/render'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import type { Refusal } from '$lib/render/chrome/placeholder'
@@ -431,7 +431,7 @@ describe('aoi stream kit: hit, overlay, tint, placeholders and semantics', { tim
       const roles = new Set<number>()
       for (let e = 0; e * SEMANTIC_STRIDE < st.scene.semantic.length; e++) roles.add(st.scene.semantic[e * SEMANTIC_STRIDE + SEM_ROLE])
       for (const role of [ROLE.AXIS_X, ROLE.AXIS_Y, ROLE.DATA, ROLE.AXIS_TITLE, ROLE.LEGEND]) expect(roles.has(role), `${form} role ${role}`).toBe(true)
-      const svg = new TextDecoder().decode(await render(encodeScene(st.scene, st.placement), { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
+      const svg = new TextDecoder().decode(await paintStill(st, { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
       expect(svg).toContain('data-role="axis-x"')
       expect(svg).toContain('aria-label="Elapsed time / ms (100 ms bins)"')
       if (form === 'heatmap') expect(svg).toContain('aria-label="Headline"')

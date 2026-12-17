@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createSceneBuilder } from '../../src/lib/render/build/builder'
-import { encodeScene, openScene, openStill, validateScene } from '../../src/lib/render/build/codec'
+import { validateScene } from '../../src/lib/render/build/validate'
 import type { Font, GlyphRun, Typesetter } from '../../src/lib/render/font'
 import { createPlacement, markPoints, tickOf } from '../../src/lib/render/placement'
 import {
   BOX_STRIDE, FIELD_GRID, FIELD_SPANS, FIELD_STRIDE, GRID_SMOOTH, HEAD, SPAN_WEIGHT_STEPS, SPANS_ROW_COUNT, SPANS_STYLE_BITS, HIT_F_STRIDE, MARK, MARK_F_STRIDE, MARK_GROW, MARK_I_STRIDE,
   MARK_ROUND_CAPS, MARK_SOFT_CLIP, MARK_TIMED, NONE32, NONE8, O0X, O0Y, O1X, O1Y, P0, P1, P2, ROLE, RUN_BYTES,
-  RUN_FACE, RUN_FIRST_MARK, RUN_GLYPHS, RUN_ID, RUN_STRIDE, RUN_STRING, SCENE_MAGIC, SECTION_ALIGN, SECTION_ENTRY_BYTES,
-  SCENE_HEADER_BYTES, SEM_BOX, SEM_FIRST_MARK, SEM_ID, SEM_MARKS, SEM_ROLE, SEM_RUN, SEMANTIC_STRIDE, STYLE, T0, T1,
+  RUN_FACE, RUN_FIRST_MARK, RUN_GLYPHS, RUN_ID, RUN_STRIDE, RUN_STRING,
+  SEM_BOX, SEM_FIRST_MARK, SEM_ID, SEM_MARKS, SEM_ROLE, SEM_RUN, SEMANTIC_STRIDE, STYLE, T0, T1,
   U0X, U0Y, U1X, U1Y, X0, X1, Y0, Y1, headBox, headClip, headFlags, headKind, packStyle, stylePalette, styleFade,
   styleTurn, type Scene, type SceneBuilder,
 } from '../../src/lib/render/scene'
@@ -304,108 +304,7 @@ describe('scene builder', () => {
   })
 })
 
-describe('scene codec', () => {
-  function expectSame(a: Scene, b: Scene) {
-    for (const key of ['boxes', 'scales', 'palette', 'ramps', 'markF', 'markI', 'markId', 'fields', 'images', 'runs', 'strings', 'semantic', 'semanticValues', 'hitF', 'hitI'] as const) {
-      expect(Array.from(b[key]), key).toEqual(Array.from(a[key]))
-    }
-    expect(b.markCount).toBe(a.markCount)
-    expect(b.blocks.length).toBe(a.blocks.length)
-    a.blocks.forEach((blk, k) => {
-      expect(b.blocks[k].constructor).toBe(blk.constructor)
-      expect(Array.from(b.blocks[k])).toEqual(Array.from(blk))
-    })
-  }
-
-  it('round-trips and writes the header exactly', () => {
-    const scene = fullScene()
-    expect(validateScene(scene)).toEqual([])
-    const bytes = encodeScene(scene)
-    const view = new DataView(bytes.buffer)
-    expect(String.fromCharCode(...bytes.subarray(0, 4))).toBe('GPSC')
-    expect(view.getUint32(0, true)).toBe(SCENE_MAGIC)
-    expect(view.getUint32(4, true)).toBe(1)
-    expect(view.getUint32(8, true)).toBe(bytes.byteLength)
-    const count = view.getUint32(12, true)
-    let last = 0
-    for (let k = 0; k < count; k++) {
-      const e = SCENE_HEADER_BYTES + k * SECTION_ENTRY_BYTES
-      const kind = view.getUint32(e, true)
-      expect(kind).toBeGreaterThan(last)
-      last = kind
-      expect(view.getUint32(e + 4, true) % SECTION_ALIGN).toBe(0)
-    }
-    const opened = openScene(bytes)
-    expectSame(scene, opened)
-    expect(opened.markF.buffer).toBe(bytes.buffer)
-    expect(validateScene(opened)).toEqual([])
-    for (const blk of opened.blocks) expect(blk.byteOffset % SECTION_ALIGN).toBe(0)
-  })
-
-  it('opens bytes at an odd offset by copying once', () => {
-    const scene = fullScene()
-    const bytes = encodeScene(scene)
-    const big = new Uint8Array(bytes.length + 3)
-    big.set(bytes, 3)
-    const opened = openScene(big.subarray(3))
-    expectSame(scene, opened)
-    expect(opened.markF.buffer).not.toBe(big.buffer)
-  })
-
-  it('throws on bad magic and version', () => {
-    const bytes = encodeScene(fullScene())
-    const bad = bytes.slice()
-    bad[0] = 0
-    expect(() => openScene(bad)).toThrow(/magic/)
-    const v = bytes.slice()
-    new DataView(v.buffer).setUint32(4, 2, true)
-    expect(() => openScene(v)).toThrow(/version/)
-  })
-
-  it('records the font identity and refuses flags it does not know', () => {
-    const bytes = encodeScene(fullScene())
-    const view = new DataView(bytes.buffer)
-    expect(view.getUint32(16, true)).toBe(0)
-    expect(view.getUint32(20, true)).toBe(0x1234abcd)
-    expect(openScene(bytes).font).toBe(0x1234abcd)
-    const flagged = bytes.slice()
-    new DataView(flagged.buffer).setUint32(16, 0xff, true)
-    expect(() => openScene(flagged)).toThrow(/flags ff/)
-  })
-
-  it('a still carries its placement, images included, and a scene without one is no still', () => {
-    const scene = fullScene()
-    const placement = createPlacement(scene)
-    placement.x = 3.25
-    placement.y = -1.5
-    placement.width = 640.125
-    placement.height = 200.5
-    placement.contentScale = 1.75
-    placement.opacity = 0.5
-    placement.time = 1234.5
-    placement.trail = Infinity
-    placement.view[0] = 1010.25
-    placement.view[1] = 37.5
-    for (let k = 0; k < placement.boxes.length; k++) placement.boxes[k] = k * 0.37
-    placement.channels[3] = 0.25
-    placement.fades[5] = 0.75
-    placement.palette[2] = 0.9
-    placement.ramps[1] = 12
-    placement.images[0] = { width: 2, height: 1, data: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) }
-    const bytes = encodeScene(scene, placement)
-    const opened = openScene(bytes)
-    expectSame(scene, opened)
-    const back = openStill(bytes, opened)
-    for (const key of ['x', 'y', 'width', 'height', 'contentScale', 'opacity', 'time', 'trail'] as const) expect(back[key], key).toBe(placement[key])
-    for (const key of ['boxes', 'channels', 'fades', 'view', 'palette', 'ramps'] as const) expect(Array.from(back[key]), key).toEqual(Array.from(placement[key]))
-    expect(back.images.length).toBe(1)
-    expect(Array.from(back.images[0]?.data ?? [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
-    expect(() => openStill(encodeScene(scene), opened)).toThrow(/not a still/)
-    const wrong = createPlacement(scene)
-    wrong.view = new Float64Array(4)
-    expect(() => encodeScene(scene, wrong)).toThrow(/windows/)
-  })
-
+describe('validateScene', () => {
   it('names the fault of corrupted scenes', () => {
     const corrupt = (change: (s: Scene) => Scene, pattern: RegExp) => {
       const faults = validateScene(change(fullScene()))

@@ -53,7 +53,7 @@ type GLMembers = Pick<
   | 'enable'
   | 'disable'
   | 'blendFunc'
-  | 'drawArrays'
+  | 'drawArraysInstanced'
   | 'readPixels'
 >
 
@@ -90,6 +90,7 @@ export const GLC = {
   ONE: 1,
   ONE_MINUS_SRC_ALPHA: 0x0303,
   TRIANGLES: 0x0004,
+  TRIANGLE_STRIP: 0x0005,
   UNPACK_ALIGNMENT: 0x0cf5,
   PACK_ALIGNMENT: 0x0d05,
   UNPACK_FLIP_Y_WEBGL: 0x9240,

@@ -10,8 +10,8 @@ import {
   CELLS, FADE_COLS, FADE_ROWS, matrixSceneKit, type MatrixInput, type MatrixState, type MatrixTarget,
 } from '$lib/plots/shared/matrix/sceneKit'
 import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
-import { render } from '$lib/render/kit/render'
+import { validateScene } from '$lib/render/build/validate'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { drawn, inPlaceholder } from './refusal'
@@ -234,8 +234,7 @@ function cellCentre(p: PlotPlacement, input: MatrixInput, row: number, col: numb
 async function still(name: string, input: MatrixInput, width: number, height: number, scale = 2, state: MatrixState = NONE) {
   const s = plotStill(matrixSceneKit, input, text, width, height, scale, state)
   expect(validateScene(s.scene)).toEqual([])
-  const overlay = s.overlay === null ? undefined : encodeScene(s.overlay)
-  const png = await render(encodeScene(s.scene, s.placement), { format: 'png', width, height, scale, font, background: WHITE, overlay })
+  const png = await paintStill(s, { format: 'png', width, height, scale, font, background: WHITE, overlay: true })
   if (STILLS) {
     mkdirSync(STILLS, { recursive: true })
     writeFileSync(join(STILLS, `${name}.png`), png)

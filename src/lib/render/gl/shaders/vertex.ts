@@ -17,6 +17,8 @@ uniform sampler2D uMarkF;
 uniform usampler2D uMarkI;
 uniform usampler2D uMarkRow;
 uniform float uClock;
+/** The first mark of the run drawn: an instance is a mark, its four vertices a triangle strip. */
+uniform int uMarkStart;
 ${COMMON}
 flat out ivec4 vInfo;
 flat out vec4 vRect;
@@ -63,9 +65,8 @@ float nowUnit(int row, int box, uint offset) {
 }
 
 void main() {
-  int m = gl_VertexID / 6;
-  int c = gl_VertexID - m * 6;
-  vec2 corner = vec2((c == 1 || c == 2 || c == 4) ? 1.0 : 0.0, (c == 2 || c == 4 || c == 5) ? 1.0 : 0.0);
+  int m = uMarkStart + gl_InstanceID;
+  vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
 
   vec4 u = texelFetch(uMarkF, lin(m * 3), 0);
   vec4 o = texelFetch(uMarkF, lin(m * 3 + 1), 0);

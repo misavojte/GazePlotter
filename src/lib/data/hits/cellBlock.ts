@@ -1,5 +1,5 @@
 import { computeHits } from './kernel'
-import { Float64Builder, Uint32Builder } from './builders'
+import { Grow } from '$lib/shared/grow'
 import type { FixationUnits, FrameTable, HitBlock, HitInput, MediumExtent, Track } from './types'
 
 /**
@@ -126,11 +126,11 @@ export function buildCellBlockInline(input: CellBlockInput): CellBlock {
 export function buildCellBlock(input: CellBlockInput, kernel: HitBlock | null): CellBlock {
   const { startMs, endMs } = input
   const n = startMs.length
-  const whole = new Uint32Builder()
-  const pRow = new Uint32Builder()
-  const pItem = new Uint32Builder()
-  const pT0 = new Float64Builder()
-  const pT1 = new Float64Builder()
+  const whole = new Grow(Uint32Array)
+  const pRow = new Grow(Uint32Array)
+  const pItem = new Grow(Uint32Array)
+  const pT0 = new Grow(Float64Array)
+  const pT1 = new Grow(Float64Array)
 
   // Given spans: an active-set sweep over the rows (time-ordered by start).
   const live: number[] = []

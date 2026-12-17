@@ -8,9 +8,9 @@ import { fixationWindowSpans, timeWindowSpans } from '$lib/plots/evolving-metric
 import type { EvolvingMetricsParticipant, EvolvingMetricsResult, EvolvingMetricsSettings, EvolvingMetricsWindow } from '$lib/plots/evolving-metrics/types'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
-import { encodeScene, validateScene } from '$lib/render/build/codec'
+import { validateScene } from '$lib/render/build/validate'
 import { createSceneBuilder } from '$lib/render/build/builder'
-import { render } from '$lib/render/kit/render'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import type { Refusal } from '$lib/render/chrome/placeholder'
@@ -492,12 +492,12 @@ describe('evolving metrics kit: modes, overlay and semantics', () => {
     const roles = new Set<number>()
     for (let e = 0; e * SEMANTIC_STRIDE < heat.scene.semantic.length; e++) roles.add(heat.scene.semantic[e * SEMANTIC_STRIDE + SEM_ROLE])
     for (const role of [ROLE.AXIS_X, ROLE.AXIS_Y, ROLE.TICK, ROLE.TICK_LABEL, ROLE.LEGEND, ROLE.DATA, ROLE.AXIS_TITLE]) expect(roles.has(role)).toBe(true)
-    const svg = new TextDecoder().decode(await render(encodeScene(heat.scene, heat.placement), { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
+    const svg = new TextDecoder().decode(await paintStill(heat, { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
     expect(svg).toContain('aria-label="Ana"')
     expect(svg).toContain('aria-label="Elapsed time / ms"')
     expect(svg).toContain('aria-label="Average fixation duration / ms"')
     const over = plotStill(kit, SMALL_OVER, text, 720, 480, 1, NO_STATE)
-    const overSvg = new TextDecoder().decode(await render(encodeScene(over.scene, over.placement), { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
+    const overSvg = new TextDecoder().decode(await paintStill(over, { format: 'svg', width: 720, height: 480, scale: 1, font, background: WHITE }))
     expect(overSvg).toContain('data-role="axis-y"')
     expect(overSvg).toContain('data-role="tick"')
   })

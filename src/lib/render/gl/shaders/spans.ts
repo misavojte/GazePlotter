@@ -127,7 +127,11 @@ vec4 spanField(int row, int paletteStart, uvec4 fa, uvec4 fb, uvec4 fc, uvec4 fd
     if (table) {
       int a0 = cum + cumFirst + e0 * ${SPAN_VALUE_ENTRY};
       int a1 = cum + cumFirst + e1 * ${SPAN_VALUE_ENTRY};
-      for (int k = 0; k < 3; k++) sums[k] += (blockF(a1 + 2 * k) - blockF(a0 + 2 * k)) + (blockF(a1 + 2 * k + 1) - blockF(a0 + 2 * k + 1));
+      // Written out: sums[k] with a loop index is a dynamic vector index, emulated on D3D.
+      sums += vec3(
+        (blockF(a1) - blockF(a0)) + (blockF(a1 + 1) - blockF(a0 + 1)),
+        (blockF(a1 + 2) - blockF(a0 + 2)) + (blockF(a1 + 3) - blockF(a0 + 3)),
+        (blockF(a1 + 4) - blockF(a0 + 4)) + (blockF(a1 + 5) - blockF(a0 + 5)));
     }
     vec4 colour = vec4(0.0);
     if (sums.y > 0.0) colour += rampColor(row, paletteStart, base, sums.x / sums.y) * sums.y;

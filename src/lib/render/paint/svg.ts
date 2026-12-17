@@ -13,7 +13,7 @@ import {
   SPAN_PART_STRIDE, STYLE, X0, X1, headClip, headFlags, headKind, stylePalette, type Scene,
 } from '../scene'
 import {
-  discSize, markOpacity, markTurn, openSpans, paintRange, rampColor, softExtent, SpanRow, toRgba8, usesPalette,
+  discSize, markOpacity, markTurn, openSpans, paintRange, rampFor, softExtent, SpanRow, toRgba8, usesPalette,
 } from './painter'
 import { encodePng } from './png'
 
@@ -342,10 +342,11 @@ class SvgWriter {
       const cols = W[at + GRID_COLS], rows = W[at + GRID_ROWS], ramp = W[at + GRID_RAMP]
       const cw = w / cols, ch = h / rows
       const color = this.color
+      const rampColor = rampFor(scene, placement, ramp)
       let out = ''
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          rampColor(scene, placement, ramp, values[r * cols + c], color)
+          rampColor(values[r * cols + c], color)
           const a = color[3] * alpha
           if (!(a > 0)) continue
           out += `<rect x="${num(x0 + c * cw)}" y="${num(y0 + r * ch)}" width="${num(cw)}" height="${num(ch)}" ${this.fill(color[0] / color[3], color[1] / color[3], color[2] / color[3], a)}/>`
@@ -411,6 +412,7 @@ class SvgWriter {
     const base = span.base
     const styles = span.styles
     const color = this.color
+    const rampColor = span.values ? rampFor(scene, placement, base) : null
     let out = ''
     for (let j = jA; j <= jB; j++) {
       const S = reader.start(j), D = reader.duration(j)
@@ -418,7 +420,7 @@ class SvgWriter {
       if (!(to > from)) continue
       const xa = xOf(from), xb = xOf(to)
       if (span.values) {
-        rampColor(scene, placement, base, styles[reader.first + j], color)
+        rampColor!(styles[reader.first + j], color)
         const a = color[3] * alpha
         if (a > 0) out += `<rect x="${num(Math.min(xa, xb))}" y="${num(y0)}" width="${num(Math.abs(xb - xa))}" height="${num(h)}" ${this.fill(color[0] / color[3], color[1] / color[3], color[2] / color[3], a)}/>`
         continue

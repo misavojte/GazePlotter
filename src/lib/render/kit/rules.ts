@@ -2,7 +2,8 @@
 // what the kit produces (boxes over sweeps of sizes, the emitted scene, the source of place), so
 // a kit cannot pass by naming things differently.
 import { createSceneBuilder } from '../build/builder'
-import { encodeScene, validateScene } from '../build/codec'
+import { validateScene } from '../build/validate'
+import { sameValue } from '$lib/data/fields'
 import type { Typesetter } from '../font'
 import {
   ABUT_LIMIT, PLACE_FORBIDDEN, PLACE_SLOPE_LIMIT, PLACE_SWEEP_STEP,
@@ -260,7 +261,7 @@ export const checkKit: CheckKit = <I, D extends Decision, H, S>(
     kit.emit(input, decision, b)
     return b.finish()
   })()
-  if (!sameBytes(encodeScene(emitted), encodeScene(second))) report('emit-deterministic', 'two emits with the same input and decision encode differently')
+  if (!sameValue(emitted, second)) report('emit-deterministic', 'two emits with the same input and decision differ')
   for (const problem of validateScene(emitted)) report('emit-valid', problem)
 
   const boxes = new Float32Array(BOX_VALUES)

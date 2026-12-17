@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { createSceneBuilder } from '$lib/render/build/builder'
-import { encodeScene } from '$lib/render/build/codec'
 import type { HitProbe } from '$lib/render/kit'
-import { render } from '$lib/render/kit/render'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { isRefusal } from '$lib/render/chrome/placeholder'
@@ -537,7 +536,7 @@ describe('beeswarm scene kit: stills', () => {
 
   it('writes an SVG with the value axis, ticks and the names', async () => {
     const s = plotStill(beeswarmSceneKit, small(), text, 640, 420, 1, IDLE)
-    const svg = new TextDecoder().decode(await render(encodeScene(s.scene, s.placement), { format: 'svg', width: 640, height: 420, scale: 1, font, background: WHITE }))
+    const svg = new TextDecoder().decode(await paintStill(s, { format: 'svg', width: 640, height: 420, scale: 1, font, background: WHITE }))
     expect(svg).toContain('data-role="axis-x"')
     expect(svg).toContain('data-role="axis-y"')
     expect(svg).toContain('data-role="tick-label"')
@@ -552,6 +551,6 @@ describe('beeswarm scene kit: stills', () => {
     beeswarmSceneKit.emit(input, d, a)
     const b = createSceneBuilder(text)
     beeswarmSceneKit.emit(input, d, b)
-    expect(encodeScene(a.finish())).toEqual(encodeScene(b.finish()))
+    expect(a.finish()).toEqual(b.finish())
   })
 })

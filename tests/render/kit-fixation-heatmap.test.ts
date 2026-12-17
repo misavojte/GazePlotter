@@ -5,8 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { migrateColorList } from '$lib/color/scale'
-import { encodeScene } from '$lib/render/build/codec'
-import { render } from '$lib/render/kit/render'
+import { paintStill } from '../helpers/plotStills'
 import { checkKit } from '$lib/render/kit/rules'
 import { plotStill } from '$lib/render/kit/still'
 import { drawn } from './refusal'
@@ -520,7 +519,7 @@ describe('fixation heatmap kit: stills', () => {
     const fit = small()
     const tinted = await still('fit-placeholder-120x48', fit, 120, 48, parked(fit))
     const bare = plotStill(kit, fit, text, 120, 48, 2)
-    const without = decodePng(await render(encodeScene(bare.scene, bare.placement), { format: 'png', width: 120, height: 48, scale: 2, font, background: WHITE }))
+    const without = decodePng(await paintStill(bare, { format: 'png', width: 120, height: 48, scale: 2, font, background: WHITE }))
     expect(Buffer.from(tinted.img.rgba).equals(Buffer.from(without.rgba))).toBe(true)
     const nomedia = dense({}, null)
     await still('dense-nomedia-720x480', nomedia, 720, 480, parked(nomedia))
