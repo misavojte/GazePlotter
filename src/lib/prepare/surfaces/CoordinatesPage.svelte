@@ -4,7 +4,7 @@
   import type { SurfaceGroup } from '$lib/data/library/surfaces'
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
   import Screen from '../kit/Screen.svelte'
-  import type { AxisLibraryUi } from '../colouredLibraryUi'
+  import type { StimulusLibraryUi } from '../colouredLibraryUi'
   import ChoiceGrid from './ChoiceGrid.svelte'
   import ScreenAsk from './ScreenAsk.svelte'
   import { readingKinds } from './coordinatesFigure'
@@ -13,7 +13,7 @@
 
   /** Where the gaze of some people's files counts from, asked only where the file does not say: the choices their values allow, a question for each kind of values. */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     groups: readonly SurfaceGroup[]
     participants: readonly number[]
     back: { label: string; onselect: () => void }

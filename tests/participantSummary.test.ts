@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cellsOf } from './helpers/evidenceFixtures'
-import { fixationSpans, participantRecordings, recordingTable } from '$lib/data/library/participantSummary'
+import { fixationSpans, participantRecordings, recordedBy, recordedOn } from '$lib/data/library/participantSummary'
 import { median } from '$lib/metrics/core/numeric'
 
 // The Participants tab's pane: what one participant recorded on each stimulus.
@@ -54,14 +54,16 @@ describe('fixationSpans', () => {
   })
 })
 
-describe('recordingTable', () => {
-  it('scales each stimulus to its latest recording end', () => {
-    const { recordings, extents } = recordingTable(buffers(), [0, 1], [0, 1, 2])
-    expect(extents).toEqual([900, 1000, 2600])
-    expect(recordings[1][2]).toBeNull()
-    expect(recordingTable(buffers(), [2], [0]).extents).toEqual([0])
+describe('recordedOn', () => {
+  it('holds the participants with a recording on a stimulus', () => {
+    expect([...recordedOn(buffers(), 0)]).toEqual([0, 1])
+    expect([...recordedOn(buffers(), 1)]).toEqual([1])
+    expect(recordedOn(buffers(), 3).size).toBe(0)
+    expect(recordedBy(buffers(), [0, 1, 2, -1])).toEqual([2, 1, 1, 0])
   })
+})
 
+describe('median', () => {
   it('has a median', () => {
     expect(median([3, 1, 2])).toBe(2)
     expect(median([4, 1, 2, 3])).toBe(2.5)

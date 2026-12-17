@@ -10,13 +10,10 @@
   import { untrack } from 'svelte'
   import { needsScreen, type Fit } from '$lib/data/media/placement'
   import { getGazePlotterSession } from '$lib/session'
-  import { getAois, getStimuli, mediumOfCell, stimulusMedium } from '$lib/data/engine'
-  import { NONE } from '$lib/data/parts/table'
+  import { getAois, mediumOfCell, stimulusMedium } from '$lib/data/engine'
   import { count, mediaLine, mediaWord, plural } from '$lib/data/library/format'
-  import { formatPlaybackTime } from '$lib/shared/format'
   import { peopleWords } from '$lib/data/library/words'
   import type { NamedItem } from '$lib/data/library/namedItems'
-  import type { AxisKind } from '$lib/data/library/partLibraryData'
   import type { ShownMedium } from '$lib/data/media/table'
   import type { MenuItem } from '$lib/context-menu'
   import { readMediaFile, MEDIA_FILE_ACCEPT, SCREEN_FILE_ACCEPT } from '$lib/session/mediaUpload'
@@ -25,7 +22,7 @@
   import RowText from './kit/RowText.svelte'
   import type { PageLink } from './kit/PageLinks.svelte'
   import type { JoinPreview } from './kit/libraryUi.svelte'
-  import type { AxisLibraryUi, AxisScreen, AxisTask } from './colouredLibraryUi'
+  import type { StimulusLibraryUi, StimulusScreen, StimulusTask } from './colouredLibraryUi'
   import CheckMark from './surfaces/CheckMark.svelte'
   import SurfacePage from './surfaces/SurfacePage.svelte'
   import SurfaceFigure from './surfaces/SurfaceFigure.svelte'
@@ -42,7 +39,6 @@
   import type { Trial } from '$lib/data/media/screenChange'
   import { placementOpen } from '$lib/data/library/placementOpen'
   import { PLACEMENT_ORDER, PLACEMENT_WORDS } from '$lib/data/library/placementWords'
-  import ParticipantRecordings from './ParticipantRecordings.svelte'
   import StimulusScreens from './StimulusScreens.svelte'
   import { screenLanes } from '$lib/data/library/ownScreens'
   import StimuliOverview from './StimuliOverview.svelte'
@@ -51,35 +47,27 @@
   import AttachFigure from './AttachFigure.svelte'
   import { AttachTask } from './attachTask.svelte'
   import { plainPlan } from '$lib/session/screenFileCheck'
-  import { participantRecordings, recordedBy } from '$lib/data/library/participantSummary'
-  import ParticipantsOverview from './ParticipantsOverview.svelte'
-  import type { ListView } from './kit/listView.svelte'
+  import { recordedBy } from '$lib/data/library/participantSummary'
 
   /**
-   * The Participants or Stimuli library (slice 3b) in the kit's library
-   * shell: the list or an item's page on the left; on the right the
-   * participant's recordings per stimulus, or the stimulus's picture; with
-   * the list showing, every participant's recordings on every stimulus, or
-   * every stimulus's picture.
-   * Stimuli rows are double height: the picture, the name, and a line
+   * The Stimuli library in the kit's library shell: the list or a
+   * stimulus's page on the left; on the right its picture, or with the
+   * list showing every stimulus's.
+   * Rows are double height: the picture, the name, and a line
    * saying what the media is; a stimulus's page and its row's right-click
    * have Open AOIs and its file's links (Attach, or Replace, Reset and
    * Remove), built from the data whatever the right side shows.
    */
   interface Props {
-    ui: AxisLibraryUi
-    axis: AxisKind
+    ui: StimulusLibraryUi
     /** Opens the AOIs library on a stimulus. */
     onaois: (stimulus: number) => void
   }
 
-  let { ui, axis, onaois }: Props = $props()
-  const SCREEN_LABEL: Record<AxisScreen['view'], string> = { surface: 'The eye and the screen', placement: 'How it was shown', coordinates: 'The gaze, read each way' }
+  let { ui, onaois }: Props = $props()
+  const SCREEN_LABEL: Record<StimulusScreen['view'], string> = { surface: 'The eye and the screen', placement: 'How it was shown', coordinates: 'The gaze, read each way' }
   const { engine, ingest, toastState } = getGazePlotterSession()
-  const stimuli = $derived(axis === 'stimulus')
-  const label = $derived(stimuli ? 'Stimuli' : 'Participants')
-
-  // ── Stimuli: the picture in the row, the file verbs and facts on the page ─
+  const label = 'Stimuli'
 
   /** Every stimulus's shown file by id (its lead row's), read once per change (not per row). */
   const mediaOf = $derived.by((): ReadonlyMap<number, ShownMedium> => {
@@ -97,7 +85,7 @@
     void ui.version
     const meta = engine.metadata
     const cells = engine.cells
-    if (!stimuli || !meta || !cells) return { byId: new Map(), roster: 0 }
+    if (!meta || !cells) return { byId: new Map(), roster: 0 }
     const ids = ui.items.map(i => i.id)
     const counts = recordedBy(cells, ids)
     return { byId: new Map(ids.map((id, k) => [id, counts[k]])), roster: meta.participants.order.length }
@@ -107,7 +95,6 @@
   const lanesOf = $derived.by((): ReadonlyMap<number, ReturnType<typeof screenLanes>> => {
     void ui.version
     const out = new Map<number, ReturnType<typeof screenLanes>>()
-    if (!stimuli) return out
     for (const item of ui.items) {
       const lanes = screenLanes(engine, item.id)
       if (lanes.length > 0) out.set(item.id, lanes)
@@ -119,7 +106,7 @@
     void ui.version
     void engine.mediaVersion
     void engine.hitEpoch
-    return stimuli ? surfaceGroups(engine, names => names.join(', ')) : []
+    return surfaceGroups(engine, names => names.join(', '))
   })
   const groupOf = (trial: Trial | null) => (trial === null ? undefined : groups.find(g => g.trials.some(([s, p]) => s === trial[0] && p === trial[1])))
   /** The stimuli whose placement nobody has said. */
@@ -193,7 +180,6 @@
    * wait for it.
    */
   const menu = $derived.by((): MenuItem[] => {
-    if (!stimuli) return []
     void engine.mediaVersion
     const open = ui.selections.open
     const ids = open ? open.rows : ui.items.map(i => i.id)
@@ -271,22 +257,22 @@
     ]
   }
   /** A stimulus's own links, on its page and its row's right-click: Open AOIs, then its file's. */
-  const linksOf = (item: NamedItem): PageLink[] => (stimuli ? [{ label: 'Open AOIs', icon: Scan, onclick: () => onaois(item.id) }, ...mediaLinksOf(item.id)] : [])
-  const aoiCount = $derived(shown && stimuli && engine.metadata ? getAois(engine, shown.id).length : 0)
-  const media = $derived(shown && stimuli ? (mediaOf.get(shown.id) ?? null) : null)
+  const linksOf = (item: NamedItem): PageLink[] => [{ label: 'Open AOIs', icon: Scan, onclick: () => onaois(item.id) }, ...mediaLinksOf(item.id)]
+  const aoiCount = $derived(shown && engine.metadata ? getAois(engine, shown.id).length : 0)
+  const media = $derived(shown ? (mediaOf.get(shown.id) ?? null) : null)
 
   /** The surfaces the open stimulus was shown on: one, or one per screen size. */
-  const shownOn = $derived(shown && stimuli ? groups.filter(g => g.stimuli.includes(shown.id)) : [])
+  const shownOn = $derived(shown ? groups.filter(g => g.stimuli.includes(shown.id)) : [])
   const mapped = $derived(shownOn.some(g => g.kind === 'picture'))
   const commonScreen = $derived.by(() => {
     void engine.mediaVersion
-    return shown && stimuli ? (untrack(() => engine.cells)?.commonScreen(shown.id) ?? null) : null
+    return shown ? (untrack(() => engine.cells)?.commonScreen(shown.id) ?? null) : null
   })
   const unsaid = $derived(shown !== null && unplaced.has(shown.id))
   /** What the open stimulus's place among the gaze still waits for: its rule, or its screen. */
   const placeOpen = $derived.by(() => {
     void engine.mediaVersion
-    return shown && stimuli ? placementOpen(engine, shown.id) : null
+    return shown ? placementOpen(engine, shown.id) : null
   })
   /** Its people whose gaze data start nobody said. */
   const startOpen = $derived(shownOn.flatMap(g => (g.checks.some(c => c.key === 'coordinates' && c.stimuli.includes(shown?.id ?? -1)) ? g.participants : [])))
@@ -296,63 +282,32 @@
     if (!media || media.fit === fit) return
     ui.run({ kind: 'placement', stimuli: [id], placement: { fit, rect: fit === 'custom' ? (media.region ?? { x: 0, y: 0, width: media.width, height: media.height }) : null } }, { stay: true })
   }
-
-  /** The open participant's page facts: on how many stimuli they were recorded, and for how long in all. */
-  const recorded = $derived.by(() => {
-    void ui.version
-    const cells = engine.cells
-    if (stimuli || !shown || !engine.metadata || !cells) return null
-    const ids = getStimuli(engine).map(s => s.id)
-    const on = participantRecordings(cells, shown.id, ids).filter(r => r !== null)
-    return { on: on.length, of: ids.length, ms: on.reduce((sum, r) => sum + (r.end - r.start), 0) }
-  })
 </script>
 
 {#snippet row(item: NamedItem)}
-  {#if stimuli}
-    {@const m = mediaOf.get(item.id) ?? null}
-    <span class="lines">
-      <span class="first"><RowText name={item.name} parts={item.parts.length} /></span>
-      <span class="second">{ownLine(item.id) ?? `${mediaLine(m)}, ${peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)}`}</span>
-    </span>
-    {#if unplaced.has(item.id)}<span role="img" aria-label="Placement not said"><CheckMark state="needed" /></span>{/if}
-  {:else}
-    <RowText name={item.name} parts={item.parts.length} />
-  {/if}
+  {@const m = mediaOf.get(item.id) ?? null}
+  <RowText name={item.name} parts={item.parts.length} second={ownLine(item.id) ?? `${mediaLine(m)}, ${peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)}`} />
+  {#if unplaced.has(item.id)}<span role="img" aria-label="Placement not said"><CheckMark state="needed" /></span>{/if}
 {/snippet}
 
 {#snippet page(item: NamedItem)}
   <ItemPage {...namedPage(ui, item, label, linksOf(item))}>
     {#snippet facts()}
-      {#if stimuli}
-        {@const own = ownLine(item.id)}
-        {#if own}
-          <PaneFactRow label="Videos" lines={[own]} wrap />
-        {:else}
-          <PaneFactRow label="File" lines={media ? [media.name, mediaLine(media)] : [mediaLine(null)]} />
-        {/if}
-        <PaneFactRow label="AOIs" lines={[plural(aoiCount, 'AOI', 'AOIs')]} />
-        <PaneFactRow label="Recorded by" lines={[peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)]} />
-        {#each shownOn as g (g.key)}
-          <PaneFactRow label={g.kind === 'picture' ? 'Measured on' : 'Shown on'} lines={[g.kind === 'picture' ? 'The picture itself' : screenName(g)]}>
-            {#snippet door()}<PaneEditLink onclick={() => ui.showScreen({ view: 'surface', at: g.trials.find(([s]) => s === item.id) ?? g.trials[0] })}>{g.kind === 'picture' ? 'Size…' : 'Screen…'}</PaneEditLink>{/snippet}
-          </PaneFactRow>
-        {/each}
+      {@const own = ownLine(item.id)}
+      {#if own}
+        <PaneFactRow label="Videos" lines={[own]} wrap />
       {:else}
-        {@const selections = ui.selections.list.filter(s => s.rows.includes(item.id)).map(s => s.name)}
-        {#if recorded}
-          <PaneFactRow label="Recorded on" lines={[`${count(recorded.on)} of ${plural(recorded.of, 'stimulus', 'stimuli')}`]} />
-          <PaneFactRow label="Recorded for" lines={[formatPlaybackTime(recorded.ms)]} />
-        {/if}
-        {#if item.parts.length === 1 && item.parts[0].originalName !== item.name}
-          <PaneFactRow label="Name in your file" lines={[item.parts[0].originalName]} />
-        {/if}
-        {#if selections.length > 0}
-          <PaneFactRow label="In selections" lines={[selections.join(', ')]} wrap />
-        {/if}
+        <PaneFactRow label="File" lines={media ? [media.name, mediaLine(media)] : [mediaLine(null)]} />
       {/if}
+      <PaneFactRow label="AOIs" lines={[plural(aoiCount, 'AOI', 'AOIs')]} />
+      <PaneFactRow label="Recorded by" lines={[peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)]} />
+      {#each shownOn as g (g.key)}
+        <PaneFactRow label={g.kind === 'picture' ? 'Measured on' : 'Shown on'} lines={[g.kind === 'picture' ? 'The picture itself' : screenName(g)]}>
+          {#snippet door()}<PaneEditLink onclick={() => ui.showScreen({ view: 'surface', at: g.trials.find(([s]) => s === item.id) ?? g.trials[0] })}>{g.kind === 'picture' ? 'Size…' : 'Screen…'}</PaneEditLink>{/snippet}
+        </PaneFactRow>
+      {/each}
     {/snippet}
-    {#if stimuli && media && !ownLine(item.id) && shownOn.length > 0 && !mapped}
+    {#if media && !ownLine(item.id) && shownOn.length > 0 && !mapped}
       <div class="placement">
         <h3><CheckMark state={placeOpen ? 'needed' : media.unplaced ? 'unknown' : 'known'} />Placement</h3>
         <PlacementGrid value={media.fit} picture={media} screen={commonScreen} rect={media.fit === 'custom' ? media.region : null} typed onchange={fit => choosePlacement(item.id, fit)} />
@@ -369,11 +324,11 @@
 {/snippet}
 
 {#snippet data(item: NamedItem)}
-  {#if stimuli && startOpen.length > 0}
+  {#if startOpen.length > 0}
     <CoordinatesFigure participants={startOpen} />
-  {:else if stimuli && unsaid && commonScreen}
+  {:else if unsaid && commonScreen}
     <PlacementCandidates stimulus={item.id} screen={commonScreen} />
-  {:else if stimuli}
+  {:else}
     <StimulusScreens
       bind:this={stage}
       stimulus={item.id}
@@ -384,42 +339,27 @@
       onaddfiles={() => addFiles(item.id)}
       reading={reading === item.id}
     />
-  {:else}
-    <ParticipantRecordings participants={[item.id]} />
   {/if}
-{/snippet}
-
-{#snippet participantsOverview(listView: ListView | null)}
-  <ParticipantsOverview {listView} participants={ui.items} />
 {/snippet}
 
 {#snippet joinView(join: JoinPreview)}
   {@const ids = [...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)]}
-  {#if ids.length > 1}
-    <ParticipantRecordings participants={ids} title="{ids.map(id => ui.item(id)?.name ?? '').join(' and ')} as one participant" />
-  {:else}
-    {@render participantsOverview(null)}
-  {/if}
-{/snippet}
-
-{#snippet stimuliJoinView(join: JoinPreview)}
-  {@const ids = [...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)]}
   <StimuliJoin {ids} into={join.into} nameOf={id => ui.item(id)?.name ?? ''} note={ui.join?.note ?? null} />
 {/snippet}
 
-{#snippet ownTask(task: AxisTask)}
+{#snippet ownTask(task: StimulusTask)}
   {#key task}
     {#if task.kind === 'attach'}<AttachFilesTask {ui} {task} />{:else}<AnotherScreen {ui} {task} {groups} />{/if}
   {/key}
 {/snippet}
 
-{#snippet taskView(task: AxisTask)}
+{#snippet taskView(task: StimulusTask)}
   {#key task}
     {#if task.kind === 'attach'}<AttachFigure {task} stimuli={ui.items} version={ui.version} />{:else}<AnotherScreenFigure {task} {groups} />{/if}
   {/key}
 {/snippet}
 
-{#snippet screenView(screen: AxisScreen)}
+{#snippet screenView(screen: StimulusScreen)}
   {#if screen.view === 'placement'}
     <PlacementPage {ui} {groups} stimuli={screen.stimuli} {back} />
   {:else if screen.view === 'coordinates'}
@@ -450,51 +390,49 @@
   <StimuliOverview stimuli={ui.items} {groups} {unplaced} oncheck={openCheck} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
 {/snippet}
 
-{#if stimuli}
-  <input
-    class="files"
-    type="file"
-    multiple
-    accept={SCREEN_FILE_ACCEPT}
-    bind:this={filePicker}
-    onchange={e => {
-      const files = [...(e.currentTarget.files ?? [])]
-      e.currentTarget.value = ''
-      void attach(files, addingTo, 'picked')
-    }}
-  />
-  <input
-    class="files"
-    type="file"
-    accept={MEDIA_FILE_ACCEPT}
-    bind:this={onePicker}
-    onchange={e => {
-      const file = e.currentTarget.files?.[0]
-      e.currentTarget.value = ''
-      if (file && pickingFor) void attachOne(file, pickingFor)
-    }}
-  />
-{/if}
+<input
+  class="files"
+  type="file"
+  multiple
+  accept={SCREEN_FILE_ACCEPT}
+  bind:this={filePicker}
+  onchange={e => {
+    const files = [...(e.currentTarget.files ?? [])]
+    e.currentTarget.value = ''
+    void attach(files, addingTo, 'picked')
+  }}
+/>
+<input
+  class="files"
+  type="file"
+  accept={MEDIA_FILE_ACCEPT}
+  bind:this={onePicker}
+  onchange={e => {
+    const file = e.currentTarget.files?.[0]
+    e.currentTarget.value = ''
+    if (file && pickingFor) void attachOne(file, pickingFor)
+  }}
+/>
 
 <Library
   {ui}
   {menu}
   {label}
   {row}
-  rowSize={stimuli ? 'tall' : 'regular'}
+  rowSize="tall"
   {page}
   links={linksOf}
   {data}
-  overview={stimuli ? overview : participantsOverview}
-  joinView={stimuli ? stimuliJoinView : joinView}
-  ownTask={stimuli ? ownTask : undefined}
-  taskView={stimuli ? taskView : undefined}
+  {overview}
+  {joinView}
+  {ownTask}
+  {taskView}
   lit={hovered}
   onhover={id => (hovered = id)}
-  screenView={stimuli ? screenView : undefined}
-  pane={stimuli && ui.screen !== null && ui.task === null ? screenPane : undefined}
-  paneLabel={stimuli && ui.screen !== null ? SCREEN_LABEL[ui.screen.view] : undefined}
-  dataName={stimuli ? (ui.screen === null ? 'stimuli' : 'the drawing') : 'recordings'}
+  {screenView}
+  pane={ui.screen !== null && ui.task === null ? screenPane : undefined}
+  paneLabel={ui.screen !== null ? SCREEN_LABEL[ui.screen.view] : undefined}
+  dataName={ui.screen === null ? 'stimuli' : 'the drawing'}
 />
 
 <style>
@@ -516,27 +454,5 @@
   }
   .files {
     display: none;
-  }
-  .lines {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-    gap: 2px;
-  }
-  .first {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .second {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-sm);
-    line-height: 16px;
-    color: var(--c-darkgrey);
   }
 </style>

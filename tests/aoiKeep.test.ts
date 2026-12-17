@@ -7,7 +7,9 @@ import { stillTrack, trackOf } from '$lib/data/aois/outlines'
 import type { Track } from '$lib/data/hits/types'
 import { query } from '$lib/metrics'
 import { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
-import { AxisLibraryData, EventLibraryData, EyeMovementLibraryData } from '$lib/data/library/partLibraryData'
+import { EventLibraryData, EyeMovementLibraryData } from '$lib/data/library/partLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
+import { StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
 import { AoiLibraryUi } from '$lib/prepare/aoi-library/ui.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { joinIntents, planAoi, type AoiIntent } from '$lib/data/aois/plan'
@@ -191,7 +193,7 @@ describe('the library', () => {
 describe('the kit', () => {
   it('offers the switch only where the data keeps parts: AOIs', () => {
     const { engine, bus, library } = setup()
-    const others = [new AxisLibraryData(engine, bus, 'participant'), new AxisLibraryData(engine, bus, 'stimulus'), new EventLibraryData(engine, bus), new EyeMovementLibraryData(engine, bus)]
+    const others = [new ParticipantLibraryData(engine, bus), new StimulusLibraryData(engine, bus), new EventLibraryData(engine, bus), new EyeMovementLibraryData(engine, bus)]
     expect(others.map(d => d.keepsParts)).toEqual([false, false, false, false])
     expect(library.keepsParts).toBe(true)
   })

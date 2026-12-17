@@ -19,7 +19,7 @@ import { TaskGuard } from '$lib/prepare/kit/taskGuard'
 import type { KitSelection } from '$lib/prepare/kit/libraryData'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
-import { AxisLibraryData } from '$lib/data/library/partLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { createMockGridStore } from './helpers/workspaceCommandFixtures'
@@ -176,7 +176,7 @@ describe('the kit name field', () => {
     engine.loadDataset(makeDataType([[[[0, 100, 0, 0]], []], [[], [[0, 100, 0, 0]]]]))
     const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
     const warnings: string[] = []
-    const ui = new LibraryUi(new AxisLibraryData(engine, bus, 'participant'), {
+    const ui = new LibraryUi(new ParticipantLibraryData(engine, bus), {
       addWarning: (text: string) => warnings.push(text),
       addSuccess: () => 0,
       remove: () => {},

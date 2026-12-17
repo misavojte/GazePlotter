@@ -10,6 +10,7 @@ import { MediaFileStore } from '../media/mediaStore.svelte'
 import type { MediaFileRecord, MediaPatch, MediumRecord } from '../media/table'
 import { writeAoiEdit, type AoiEdit } from '../aois/plan'
 import type { PartPatch } from '../parts/table'
+import { NO_COLUMNS, type Columns } from '../variables/column'
 import type { LibraryKey } from '../libraries'
 import type { DataType, EngineMetadata, MetricInstance, Palette, StoredSelection } from '../types'
 import type { VideoTiming } from '../media/stimulusMedia'
@@ -93,6 +94,9 @@ export class DataEngine {
   // --- Public Reactive State ---
   metadata = $state<EngineMetadata | null>(null)
 
+  /** What is known about the participants. Replaced whole, never changed in place, so no proxy stands around each value. */
+  participantsVariables = $state.raw<Columns>(NO_COLUMNS)
+
   /** The classification of the setting going, or null. */
   classifyProgress = $state.raw<ClassifyProgress | null>(null)
   /** Why the last classification stopped, or null: its recordings keep no rows of the setting until Run again. */
@@ -170,12 +174,13 @@ export class DataEngine {
   // ==========================================
 
   loadDataset(fullData: DataType) {
-    const { evidence, events, ...rest } = fullData
+    const { evidence, events, participantsVariables, ...rest } = fullData
     this._evidence = evidence
     // The heavy buffers stay binary and outside runes; only the libraries' tables ride in metadata.
     this._eventStore = events
     this._intervals = IntervalDerivation.empty
     this.metadata = rest
+    this.participantsVariables = participantsVariables
     this.classifyGeneration++
     this.loads++
     this.held = null
@@ -293,16 +298,19 @@ export class DataEngine {
 
   /**
    * Applies a library change (`library.put`): the patch to the library's
-   * table, and for the channels the interval recipes it puts or takes away.
+   * table, for the channels the interval recipes it puts or takes away, and
+   * for the participants their variables, whole (the next id never goes
+   * down, so an undo gives none out again).
    * A join or own on an axis gathers the cells anew. Any change to the
    * channels re-derives the interval channels whose sources it changed (a
    * name a recipe reads may now name another item); a colour alone
    * changes nothing derived.
    */
-  applyLibrary(key: LibraryKey, patch: PartPatch, recipes: readonly RecipeEdit[] = []) {
+  applyLibrary(key: LibraryKey, patch: PartPatch, recipes: readonly RecipeEdit[] = [], columns: Columns | null = null) {
     const meta = this.metadata
     if (!meta) return
-    meta[key] = meta[key].apply(patch)
+    if (Object.keys(patch).length > 0) meta[key] = meta[key].apply(patch)
+    if (columns) this.participantsVariables = { next: Math.max(this.participantsVariables.next, columns.next), columns: columns.columns }
     if (recipes.length > 0) meta.intervalRecipes = withRecipes(meta.intervalRecipes, recipes)
     const regather = (key === 'stimuli' || key === 'participants') && patch.parts !== undefined
     if (regather) this.installGeometry()
@@ -788,7 +796,7 @@ export class DataEngine {
   toDataType(): DataType | null {
     const meta = this.metadata
     if (!meta || !this._evidence) return null
-    return { ...meta, evidence: this._evidence, events: this._eventStore }
+    return { ...meta, participantsVariables: this.participantsVariables, evidence: this._evidence, events: this._eventStore }
   }
 
 }

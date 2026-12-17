@@ -52,14 +52,20 @@
     else opener ??= document.activeElement as HTMLElement | null
   })
 
-  // Escape, arrows and type-ahead. Enter/Space need no handling: menu
+  // Escape closes an open menu and nothing else: taken before any other
+  // listener sees it, so the page or the dialog under the menu stays.
+  const onEscape = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape' || !contextMenuState.current) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    const back = menuElement?.contains(document.activeElement) ? opener : null
+    onClose()
+    if (back?.isConnected) back.focus({ preventScroll: true })
+  }
+
+  // Arrows and type-ahead. Enter/Space need no handling: menu
   // items are native buttons, which activate on those keys by themselves.
   const onKeydown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      const back = menuElement?.contains(document.activeElement) ? opener : null
-      onClose()
-      if (back?.isConnected) back.focus({ preventScroll: true })
-    }
     if (ev.key === 'ArrowDown' && container) {
       ev.preventDefault()
       focusNext(1)
@@ -107,8 +113,12 @@
   }
 
   $effect(() => {
+    window.addEventListener('keydown', onEscape, true)
     window.addEventListener('keydown', onKeydown)
-    return () => window.removeEventListener('keydown', onKeydown)
+    return () => {
+      window.removeEventListener('keydown', onEscape, true)
+      window.removeEventListener('keydown', onKeydown)
+    }
   })
 </script>
 

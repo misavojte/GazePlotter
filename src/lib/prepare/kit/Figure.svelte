@@ -4,7 +4,7 @@
 
   /**
    * The one frame of every right side of Prepare: a column at most 720 px
-   * wide, centred across the canvas at a fixed top offset (never centred
+   * wide (`width`), centred across the canvas at a fixed top offset (never centred
    * vertically, so the eye keeps its place when the selection changes),
    * with a title in words, one line on what the figure shows and the
    * concept it teaches, the figure, and one key line under it. Nothing in
@@ -19,15 +19,17 @@
     control?: Snippet
     /** The key line under the figure: how to read its marks. */
     key?: string
+    /** The column's width at most, px: wider for a table of many columns. */
+    width?: number
     children: Snippet
   }
 
-  let { title, lead, control, key, children }: Props = $props()
+  let { title, lead, control, key, width = 720, children }: Props = $props()
   const tooltipAction = useTooltipAction()
 </script>
 
 <div class="scroll">
-  <div class="column">
+  <div class="column" style:max-width="{width}px">
     <div class="title-row">
       <h2 class="title" use:tooltipAction={{ content: title, whenClipped: true }}>{title}</h2>
       {#if control}<div class="control">{@render control()}</div>{/if}
@@ -50,13 +52,13 @@
   }
   .column {
     width: 100%;
-    max-width: 720px;
     min-width: 0;
     display: flex;
     flex-direction: column;
   }
   .title-row {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 16px;
     min-height: 32px;
@@ -94,6 +96,11 @@
   @container library (max-width: 640px) {
     .scroll {
       padding: 24px 16px 32px;
+    }
+    /* No room beside it and no pointer for a tooltip: a long title takes more lines. */
+    .title {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
   }
 </style>

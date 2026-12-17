@@ -93,13 +93,14 @@ export function absentNames<M>(members: readonly M[], absentName: AbsentName<M>)
  * The stored selections after `edit`. `members` turns the rows the kit
  * picked into stored members. Changing members keeps the members not in
  * the study whose names the edit still holds (`edit.absent`); unticked ones
- * go.
+ * go. `taken`: names a selection may not be given, beside the others'.
  */
 export function editSelections<M>(
   stored: readonly StoredSelection<M>[],
   edit: SelectionEdit,
   members: (rows: readonly number[]) => M[],
-  absentName: AbsentName<M>
+  absentName: AbsentName<M>,
+  taken: readonly string[] = []
 ): EditedSelections<M> {
   const at = stored.findIndex(s => s.id === edit.id)
   if (edit.kind === 'create' ? at !== -1 : at === -1) return { ok: false, reason: REFUSE.notApplied }
@@ -107,7 +108,7 @@ export function editSelections<M>(
     const name = writtenName(edit.name)
     if (name === '') return { ok: false, reason: REFUSE.noName }
     const key = nameKey(name)
-    if (stored.some(s => s.id !== edit.id && nameKey(s.name) === key)) return { ok: false, reason: takenWords(name) }
+    if (stored.some(s => s.id !== edit.id && nameKey(s.name) === key) || taken.some(t => nameKey(t) === key)) return { ok: false, reason: takenWords(name) }
     if (edit.kind === 'create') return { ok: true, list: [...stored, { id: edit.id, name, members: members(edit.rows) }] }
     return { ok: true, list: stored.map(s => (s.id === edit.id ? { ...s, name } : s)) }
   }

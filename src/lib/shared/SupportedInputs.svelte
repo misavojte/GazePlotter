@@ -5,6 +5,7 @@
     { kind: 'Workspace', formats: 'A saved .gazeplotter file' },
     { kind: 'Events', formats: 'CSV, XML, JSON' },
     { kind: 'Stimuli', formats: 'Images and videos' },
+    { kind: 'Table about participants', formats: '.csv .txt .tsv, opens in Participants, with a study loaded' },
   ] as const
 </script>
 

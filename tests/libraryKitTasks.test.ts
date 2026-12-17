@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
-import { AxisLibraryData, EventLibraryData } from '$lib/data/library/partLibraryData'
+import { EventLibraryData } from '$lib/data/library/partLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
 import { makeTestEngine } from './helpers/testEngine'
 import { UNDO_LINE } from '$lib/data/library/words'
 import { LibraryUi, type Notices } from '$lib/prepare/kit/libraryUi.svelte'
@@ -33,7 +34,7 @@ function participants(n = 4) {
   engine.loadDataset(makeDataType(stimuli))
   const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
   const warnings: string[] = []
-  const ui = new LibraryUi(new AxisLibraryData(engine, bus, 'participant'), {
+  const ui = new LibraryUi(new ParticipantLibraryData(engine, bus), {
     addWarning: (text: string) => {
       warnings.push(text)
       return 0
@@ -449,7 +450,7 @@ describe('a selection deletes at once', () => {
     engine.loadDataset(makeDataType([[[[0, 100, 0, 0]], [[0, 100, 0, 0]]]]))
     const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
     const plots = [1, 1, 2]
-    const ui = new LibraryUi(new AxisLibraryData(engine, bus, 'participant'), { addWarning: () => 0, addSuccess: () => 0, remove: () => {}, lift: null }, () => plots)
+    const ui = new LibraryUi(new ParticipantLibraryData(engine, bus), { addWarning: () => 0, addSuccess: () => 0, remove: () => {}, lift: null }, () => plots)
     ui.selections.create('Fast', [ui.items[0].id])
     const id = ui.selections.openId ?? -1
     expect(ui.selections.plotsUsing(1)).toBe(2)
@@ -478,7 +479,7 @@ describe('every Check ends with the undo line', () => {
   })
 
   it('every library task is a task screen', () => {
-    for (const path of ['kit/NamedTask.svelte', 'kit/SelectionTask.svelte', 'EventIntervalsTask.svelte', 'aoi-library/TaskPanel.svelte']) {
+    for (const path of ['kit/NamedTask.svelte', 'kit/SelectionTask.svelte', 'EventIntervalsTask.svelte', 'AddTableTask.svelte', 'aoi-library/TaskPanel.svelte']) {
       expect(read(path), path).toContain('<TaskScreen')
     }
   })

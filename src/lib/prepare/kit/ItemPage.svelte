@@ -101,6 +101,8 @@
     rename?: PageRename | null
     /** The item's colour, the row under its name. */
     colour?: { color: string; swatches: readonly { color: string }[]; oncommit: (color: string) => void; onpreview?: (color: string | null) => void; stamp?: number | null } | null
+    /** More fields under the name, each changed in place (what is known about a participant). */
+    fields?: Snippet
     /** Fact rows after the name. */
     facts?: Snippet
     madeFrom?: readonly MadeFrom[]
@@ -110,7 +112,7 @@
     foot?: Snippet
   }
 
-  let { back, onback, name, rename = null, colour = null, facts, madeFrom = [], children, links = [], foot }: Props = $props()
+  let { back, onback, name, rename = null, colour = null, fields, facts, madeFrom = [], children, links = [], foot }: Props = $props()
   /** Which Made from tables are open, by title, so a table appearing or leaving opens no other. */
   let partsOpen = $state<Record<string, boolean>>({})
 </script>
@@ -120,6 +122,7 @@
     <PaneSection>
       {#if rename}<NameField value={name} label="Name" disabled={rename.disabled} stamp={rename.stamp} oncommit={rename.oncommit} />{/if}
       {#if colour}<ColourField color={colour.color} swatches={colour.swatches} oncommit={colour.oncommit} onpreview={colour.onpreview} stamp={colour.stamp ?? null} />{/if}
+      {@render fields?.()}
     </PaneSection>
   {/if}
   <PaneSection>

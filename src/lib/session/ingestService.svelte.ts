@@ -1,5 +1,8 @@
 // The engine's worker entry, bundled by the consumer's Vite (`?worker`).
 import IngestWorker from '$lib/data/ingest/worker?worker'
+import { NOT_A_TABLE, readTable, tableText } from '$lib/data/variables/readTable'
+import { tableFits } from '$lib/data/variables/tablePlan'
+import { tableStudyOf } from '$lib/data/library/participantLibraryData'
 import { fromWire } from '$lib/data/ingest/kernel/wire'
 import {
   addEventsModal,
@@ -12,6 +15,7 @@ import {
   csvEventContributions,
   eventOnlyDataset,
   eventChangeForLoaded,
+  isRecordingText,
   partitionUploadFiles,
   readEntries,
   screenChangesOf,
@@ -59,6 +63,10 @@ import type { Surface } from '$lib/workspace/commands/undoRedoState.svelte'
 
 export type IngestStatus = 'loading' | 'ready' | 'error'
 
+/** A file that may hold a table about the participants. */
+const TABLE_FILE = /\.(csv|txt|tsv)$/i
+const MOST_TABLE_BYTES = 8 * 1024 * 1024
+
 /** A load that read nothing usable: what went wrong, and in which files. */
 type LoadFailure = {
   userMessage: string
@@ -103,6 +111,8 @@ type IngestDependencies = {
   surface: () => Surface
   /** Shows screen files that need a look before they attach: the Stimuli library's Attach task. */
   attachFiles: (plan: ScreenFilePlan) => void
+  /** Gives a table about the participants (null: a file that holds no text) to their library's Add a table task. */
+  addTable: (text: string | null, file: string) => void
   /** Session-resolved embedding options (see PLANDESKTOP.md). */
   defaultLayout?: GridItemSnapshot[]
   openFiles: OpenFiles
@@ -456,9 +466,9 @@ export class IngestService {
   isUserDataset = $state(false)
 
   private nextLoadFromUser = true
-  /** Set while event files are read and asked about, before any parse:
+  /** Set while event files are read and asked about, or a table is read, before any parse:
    *  a second upload then is refused like one during a parse. */
-  private addingEvents = false
+  private beforeParse = false
   /** The loader whose failure the error screen shows: Try again runs it again. */
   private failedLoad = $state<{ loader: DataLoader; origin: Exclude<LoadOrigin, 'upload'> } | null>(null)
   /** Set while a loader runs, so a newer load can supersede it. */
@@ -559,7 +569,7 @@ export class IngestService {
   /** One load at a time: a second one mid-parse would spawn a competing
    *  worker committing into the same session. Says so, and refuses. */
   private refuseWhileReading(): boolean {
-    if (!this.reading && !this.addingEvents) return false
+    if (!this.reading && !this.beforeParse) return false
     this.deps.toastState.addWarning('Wait until the data has loaded.')
     return true
   }
@@ -585,12 +595,15 @@ export class IngestService {
     const allFiles = Array.from(files)
     const fromUser = isUserOrigin(origin)
 
+    // A table about the participants joins the loaded study; nothing is replaced, so nothing is asked.
+    if (origin === 'upload' && this.mayBeTable(allFiles) && (await this.addTableFile(allFiles))) return true
+
     // Event files alone, onto loaded gaze data: asked whether they join it
     // rather than replace it. Decided by content, so a lone .json is a
     // workspace or Tobii AOIs by what it holds.
     let partition: Awaited<ReturnType<typeof partitionUploadFiles>> | null = null
     if (fromUser && this.deps.engine.capable(maskOf(['eyeMovements']))) {
-      this.addingEvents = true
+      this.beforeParse = true
       try {
         partition = await partitionUploadFiles(allFiles, { loneJsonMayBeData: true })
         const { eyeFiles, eventFiles, screenFiles } = partition
@@ -608,7 +621,7 @@ export class IngestService {
         })
         return false
       } finally {
-        this.addingEvents = false
+        this.beforeParse = false
       }
     }
 
@@ -724,6 +737,52 @@ export class IngestService {
     } finally {
       this.reading = null
     }
+  }
+
+  /**
+   * A lone text file that no recording or event format reads, over a loaded
+   * study: a table about its participants goes to their library, and one
+   * that is about nobody there, or cannot be read, is said to be no
+   * recording either. `any`:
+   * the Participants library is open, so every such file is for it. False:
+   * the file is something else.
+   */
+  async addTableFile(files: readonly Upload[], { any = false }: { any?: boolean } = {}): Promise<boolean> {
+    if (!this.mayBeTable(files)) return false
+    const [file] = files
+    this.beforeParse = true
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const text = tableText(bytes)
+      // A recording's column names are told also where the text under them is in another encoding.
+      if (isRecordingText(text ?? new TextDecoder().decode(bytes), file.name)) return false
+      if (any || (text !== null && this.fitsStudy(text))) {
+        this.deps.addTable(text, file.name)
+        return true
+      }
+      const read = text === null ? null : readTable(text)
+      // One line of words, or bytes that are no text at all: not a table in any reading.
+      if (read ? !read.ok && read.reason === NOT_A_TABLE : bytes.includes(0)) return false
+      this.deps.toastState.addWarning(
+        `No recording format reads ${file.name}. ${read ? 'A table about participants: Participants, Add a table.' : 'A table about participants: it is not in UTF-8. Save it as CSV UTF-8, or paste its cells in Participants, Add a table.'}`
+      )
+      return true
+    } finally {
+      this.beforeParse = false
+    }
+  }
+
+  private mayBeTable(files: readonly Upload[]): files is readonly [File] {
+    const [file] = files
+    return files.length === 1 && file instanceof File && TABLE_FILE.test(file.name) && file.size <= MOST_TABLE_BYTES && this.deps.engine.hasValidData
+  }
+
+  /** Whether a text is a table about the loaded study's participants. `stray`: pasted where no table was asked for. */
+  fitsStudy(text: string, { stray = false }: { stray?: boolean } = {}): boolean {
+    if (isRecordingText(text)) return false
+    const study = tableStudyOf(this.deps.engine)
+    const table = readTable(text)
+    return study !== null && table.ok && tableFits(table, study, stray)
   }
 
   private openLayout(layout: GridItemSnapshot[]): void {

@@ -6,6 +6,7 @@
 import { positionsText } from '$lib/data/library/placementOpen'
 import { surfaceGroups, type CheckState } from '$lib/data/library/surfaces'
 import { quote } from './words'
+import { isNumeric, itemsByCode, numberOf } from '../variables/column'
 import { fileRows } from '../aois/catalog'
 import type { DataEngine } from '../engine/dataEngine.svelte'
 import {
@@ -81,6 +82,8 @@ export interface Inspection {
     outside?: true
   }[]
   categories: string[]
+  /** What is known about the participants beside their recordings; absent when nothing is. Who has which value: the `variable` lines of the analysis. */
+  variables?: InspectedVariable[]
   selections: Analysis['selections']
   /**
    * Per axis, a name shown that is not just its name in the file, with the
@@ -126,6 +129,16 @@ export interface SurfaceInspection {
    * between bars; left out when nothing is open. Ask the person who ran the study: never guess from the gaze.
    */
   operations?: string[]
+}
+
+/** A variable as `inspect` prints it: its values with how many participants have each, and how many have none. Above 20 values `range` (numbers) or `different` (how many) in their place. */
+export interface InspectedVariable {
+  name: string
+  type: 'number' | 'words'
+  values?: { value: string; participants: number }[]
+  range?: [number, number]
+  different?: number
+  without: number
 }
 
 /** The classification as `inspect` prints it. */
@@ -382,6 +395,7 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
     ...(sharedEvents && stimuli[0].events.length > 0 ? { events: stimuli[0].events } : {}),
     stimuli: rows,
     categories: getAllCategories(engine).map(c => c.name),
+    ...(data.participantsVariables.columns.length > 0 ? { variables: variablesOf(data) } : {}),
     selections: exportAnalysis(data).selections,
     ...renamedOf(data),
     metrics: metricInstances(engine).map(({ id, shape, table }) => ({ id, shape, ...(table === false ? { table } : {}) })),
@@ -389,6 +403,28 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
     ...(data.history ? { history: data.history } : {}),
     classification,
   }
+}
+
+/** How many values are listed one by one. */
+const LISTED = 20
+
+function variablesOf({ participants, participantsVariables }: DataType): InspectedVariable[] {
+  return participantsVariables.columns.map(column => {
+    const people = itemsByCode(column, participants)
+    const having = (code: number) => people.get(code)?.length ?? 0
+    const { levels } = column
+    const number = isNumeric(column)
+    return {
+      name: column.name,
+      type: number ? 'number' : 'words',
+      ...(levels.length <= LISTED
+        ? { values: levels.map(level => ({ value: level.name, participants: having(level.id) })) }
+        : number
+          ? { range: [numberOf(levels[0].name), numberOf(levels[levels.length - 1].name)] }
+          : { different: levels.length }),
+      without: having(0),
+    }
+  })
 }
 
 function surfacesOf(engine: DataEngine): SurfaceInspection[] {

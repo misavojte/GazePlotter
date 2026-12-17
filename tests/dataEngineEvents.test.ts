@@ -7,6 +7,7 @@
  * their recipes, rebuilds the view and bumps `eventVersion`, and the reader holds what counts, nested by part.
  */
 
+import { NO_COLUMNS } from '$lib/data/variables/column'
 import { describe, expect, test } from 'vitest'
 import { AoiTable } from '$lib/data/aois/table'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
@@ -34,6 +35,7 @@ function datasetWithEvents(participants = tableOfNames(['P0', 'P1'])): DataType 
     isOrdinalOnly: false,
     stimuli: tableOfNames(['S0', 'S1']),
     participants,
+    participantsVariables: NO_COLUMNS,
     participantsSelections: [],
     metricInstances: [],
     categories: tableOfNames([]),

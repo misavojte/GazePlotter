@@ -86,6 +86,7 @@ On a Mac, use `Cmd` wherever the table says `Ctrl` (`Delete` is `Backspace`). Sh
 | `Ctrl` + `A` | Select every plot |
 | `Ctrl` + `D` | Duplicate the selected plots |
 | `Ctrl` + `C` | Copy the selected plot to the clipboard as an image (when no text is selected) |
+| `Ctrl` + `V` | Add a copied [table about the participants](/docs/workspace/participant-library/#add-a-table) |
 | `Delete` | Remove the selected plots |
 | Arrow keys | Move the selected plots one grid cell |
 | `Alt` + `Up` / `Down` | Show the previous / next stimulus in the selected plots (`Option` on Mac) |
@@ -121,7 +122,7 @@ GazePlotter includes dedicated libraries to customize and configure how your dat
 * **[AOI Library](/docs/workspace/aoi-library/)**: Draw, name, color, join and order Areas of Interest (AOIs), and keep AOI selections.
 * **[Event Library](/docs/workspace/event-library/)**: Rename, color, join and order events, keep event selections, and pair start and end events into events that last.
 * **[Eye-movement Type Library](/docs/workspace/eye-movement-type-library/)**: Configure and customize classification categories (like fixations, saccades, and blinks) by renaming, recoloring, joining, or saving selections, across the workspace. Its **Classification** row sets who classifies the eye movements: the files' software, or [GazePlotter's I-VT or I2MC](/docs/workspace/classification/).
-* **[Participant Library](/docs/workspace/participant-library/)**: Rename participants one by one or several by a name pattern, join recordings of one person, set their order, and build [named participant selections](/docs/workspace/participant-library/#participant-selections) for cross-cohort comparisons.
+* **[Participant Library](/docs/workspace/participant-library/)**: See who took part, add what is known about them (a group, an age) from a table, rename participants one by one or several by a name pattern, join recordings of one person, set their order, and build [named participant selections](/docs/workspace/participant-library/#participant-selections) for cross-cohort comparisons.
 * **[Stimuli Library](/docs/workspace/stimuli-library/)**: Rename, join and order stimuli, and attach and line up their pictures and videos.
 
 ### Closing a library

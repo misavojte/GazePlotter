@@ -10,6 +10,8 @@ import { EventStore, readCells, readCovers, type EventEntry } from '$lib/data/ev
 import { PartTable } from '$lib/data/parts/table'
 import { readLibraryOf, type LibraryKey } from '$lib/data/libraries'
 import { NO_RECIPES, readRecipes, type IntervalRecipes } from '$lib/data/events/intervals'
+import { NO_COLUMNS, type Columns } from '$lib/data/variables/column'
+import { readColumns } from '$lib/data/variables/file'
 import { MediaTable, readMedia } from '$lib/data/media/table'
 import { field, fieldsOf } from '$lib/data/fields'
 import { categoryPatch, readClassifier } from '$lib/data/eyeMovements/methods'
@@ -75,6 +77,12 @@ function storeOfForm(value: unknown, valid: (s: number, part: number, p: number)
 function recipesOf(data: RawIngestPayload, channels: PartTable): IntervalRecipes {
   if (data.channels instanceof PartTable) return data.intervalRecipes ?? NO_RECIPES
   return data.channels == null ? NO_RECIPES : readRecipes(Reflect.get(Object(data.channels), 'recipes'), channels)
+}
+
+/** The participants' variables: in the participants library's file form, or handed over in memory beside a table. */
+function variablesOf(data: RawIngestPayload, participants: PartTable): Columns {
+  if (data.participants instanceof PartTable) return data.participantsVariables ?? NO_COLUMNS
+  return readColumns(field(data.participants, 'variables'), participants)
 }
 
 /** Each pair of a stimulus and a participant gathers one recording: two in one pair are refused. */
@@ -202,6 +210,7 @@ export function processAndValidateData(
   data: RawIngestPayload
 ): DataType {
   const participants = libraryOf('participants', data.participants)
+  const participantsVariables = variablesOf(data, participants)
   const stimuli = libraryOf('stimuli', data.stimuli)
   const classification = classificationOf(data)
   const types = data.categories == null ? libraryOf('categories', { items: [], parts: [[]] }) : libraryOf('categories', data.categories)
@@ -238,12 +247,13 @@ export function processAndValidateData(
     checkedFlags = { features, requires }
   }
 
-  const { aois: _aois, evidence: _evidence, events: _events, participants: _p, stimuli: _s, categories: _c, channels: _ch, intervalRecipes: _recipes, classification: _classification, ivt: _ivt, flags: _flags, segments: _segments, spatialData: _spatial, capabilities: _caps, media: _media, mediaFiles: _files, mappings: _mappings, mediaFrames: _frames, ...rest } = data
+  const { aois: _aois, evidence: _evidence, events: _events, participants: _p, participantsVariables: _variables, stimuli: _s, categories: _c, channels: _ch, intervalRecipes: _recipes, classification: _classification, ivt: _ivt, flags: _flags, segments: _segments, spatialData: _spatial, capabilities: _caps, media: _media, mediaFiles: _files, mappings: _mappings, mediaFrames: _frames, ...rest } = data
   return {
     ...rest,
     isOrdinalOnly: rest.isOrdinalOnly ?? false,
     aois,
     participants,
+    participantsVariables,
     stimuli,
     categories,
     channels,

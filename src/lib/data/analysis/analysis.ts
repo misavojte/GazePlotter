@@ -11,6 +11,9 @@ import { joinPatch, ownPatch, renamePatch } from '../parts/library'
 import { LIBRARIES, type LibraryKey } from '../libraries'
 import { CellView } from '../engine/cellView'
 import { detectJoinOverlap } from '../library/overlap'
+import { andList } from '../library/format'
+import { itemsByCode } from '../variables/column'
+import { conflictWords, valueConflicts } from '../variables/edit'
 import { fileRows } from '../aois/catalog'
 import { planAoi, relabelRows, type AoiIntent } from '../aois/plan'
 import { getRecipe } from '$lib/metrics/core/defineMetric'
@@ -50,6 +53,8 @@ export interface Analysis {
     aois: Record<string, Rename[]>
     events: Rename[]
   }
+  /** What is known about the participants: each variable's values in their order, with who has each. One nobody has a value of is left out. */
+  variables: { name: string; values: { value: string; members: string[] }[] }[]
   selections: {
     participants: Members[]
     stimuli: Members[]
@@ -64,8 +69,8 @@ export interface Analysis {
 /**
  * What `applyAnalysis` reads of an Analysis, any field left out to keep what
  * the dataset has. A metric needs its `baseId` alone: the id defaults to the
- * base id, the label to the id. Selections and the No AOI treatment are made
- * by the operations.
+ * base id, the label to the id. Variables, selections and the No AOI
+ * treatment are made by the operations.
  */
 export interface AnalysisInput {
   gazeplotter?: string
@@ -165,6 +170,23 @@ const renamesOf = (rows: Rows = []): Rename[] =>
     return row && name !== undefined && name !== row[0] ? [{ from: row[0], to: name }] : []
   })
 
+/** The names in the file that stand under several items of a library, each with the names shown: a rename by name in the file would make them one. */
+function sharedFileNames(table: PartTable): Map<string, string[]> {
+  const shownAs = new Map<string, Set<string>>()
+  for (const row of partRows(table)) if (row && row[1] !== '') shownAs.set(row[0], (shownAs.get(row[0]) ?? new Set()).add(row[1]))
+  return new Map([...shownAs].filter(([, names]) => names.size > 1).map(([file, names]) => [file, [...names]]))
+}
+
+/** The libraries renamed as a whole, the AOIs aside. */
+const RENAMED: readonly LibraryKey[] = ['stimuli', 'participants', 'categories', 'channels']
+
+/** What the Analysis of `data` cannot say of its renames, as lines: recordings of one name in the file shown under several names. */
+export function renamesLeftOut(data: DataType): string[] {
+  return RENAMED.flatMap(key =>
+    [...sharedFileNames(data[key])].map(([file, names]) => `${file} is shown as ${andList(names)}: a rename line cannot tell them apart, so none is written.`)
+  )
+}
+
 /** The names of the items a selection's rows count for, each once. */
 const itemNames = (table: PartTable, rows: readonly number[]): string[] => [
   ...new Set(rows.flatMap(row => (table.isPart(row) && table.isItem(table.partItem[row]) ? [table.itemName[table.partItem[row]]] : []))),
@@ -209,8 +231,12 @@ function stimulusKeys(stimuli: PartTable): (string | undefined)[] {
 
 /** The Analysis of `data`. */
 export function exportAnalysis(data: DataType): Analysis {
-  // Each part is renamed to the item it counts for: parts of one name are one item.
-  const renamesOfTable = (key: LibraryKey) => renamesOf(partRows(data[key]))
+  // Each part is renamed to the item it counts for: parts of one name are one item. A name
+  // in the file several rows share is written once, or not at all when they are shown apart.
+  const renamesOfTable = (key: LibraryKey) => {
+    const shared = sharedFileNames(data[key])
+    return [...new Map(renamesOf(partRows(data[key])).map(r => [r.from, r])).values()].filter(r => !shared.has(r.from))
+  }
   const aois = (): Record<string, Rename[]> => {
     // No prototype: a stimulus may be named `constructor`.
     const out: Record<string, Rename[]> = Object.create(null)
@@ -235,6 +261,12 @@ export function exportAnalysis(data: DataType): Analysis {
       aois: aois(),
       events: renamesOfTable('channels'),
     },
+    variables: data.participantsVariables.columns.flatMap(column => {
+      // In the order of the recordings: the list's own order is no part of an analysis.
+      const people = itemsByCode(column, data.participants)
+      const values = column.levels.map(level => ({ value: level.name, members: (people.get(level.id) ?? []).map(id => data.participants.itemName[id]) }))
+      return values.length > 0 ? [{ name: column.name, values }] : []
+    }),
     selections: {
       participants: data.participantsSelections.map(s => ({ name: s.name, members: itemNames(data.participants, s.members) })),
       stimuli: (data.stimuliSelections ?? []).map(s => ({ name: s.name, members: itemNames(data.stimuli, s.members) })),
@@ -258,8 +290,9 @@ export function exportAnalysis(data: DataType): Analysis {
  * a person can act on: a name that found nothing (`no participant p09`), a
  * field this schema does not have (`unknown field renames.aoi`), and a metric
  * this build cannot compute as written (`metric <id>: <reason>`). Those of
- * one name that record on the same stimulus are not made one, as in the app:
- * listed too, and they keep the names they had.
+ * one name that record on the same stimulus, or have different values of a
+ * variable, are not made one, as in the app: listed too, and they keep the
+ * names they had.
  *
  * AOIs that end up sharing a name are one AOI, so renaming several
  * to one name groups them. In a rename's `from`, `*` stands for any run of
@@ -403,6 +436,11 @@ export function applyAnalysis(data: DataType, analysis: AnalysisInput): { data: 
             `${plural} ${group.flatMap(item => table.partsOf(item)).sort((x, y) => x - y).map(p => table.partName[p]).join(', ')} are not made one ${axis} named ${name}: ${overlap} ` +
             '(one name joins what was split across files, never repeated sessions); they keep the names they had'
         }
+      }
+      if (refusal === null && key === 'participants') {
+        const conflicts = valueConflicts(next.participantsVariables, table, [{ ids: others, into: keeper }])
+        // Each by the name it had: here they are named alike already.
+        if (conflicts.length > 0) refusal = conflictWords(conflicts, group.reduce(revert, table))
       }
       if (refusal === null) {
         table = table.apply(joinPatch(table, others, keeper, ids))

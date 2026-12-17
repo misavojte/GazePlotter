@@ -20,7 +20,7 @@
   } from '$lib/workspace/actions.svelte'
   import type { DataLoader } from '$lib/data/ingest/types'
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
-  import { resolveWorkspaceShortcut } from '$lib/workspace/keys'
+  import { isTextField, resolveWorkspaceShortcut } from '$lib/workspace/keys'
   import { allowFileDrag, unclaimedDrop } from '$lib/workspace/fileDrop.svelte'
 
   interface Props {
@@ -94,9 +94,19 @@
     else actions.saveAs()
   }
 
+  // A table copied from a spreadsheet, pasted anywhere but into a field.
+  function handlePaste(event: ClipboardEvent): void {
+    if (event.defaultPrevented || isTextField(event.target)) return
+    if (actions.pasteText(event.clipboardData?.getData('text/plain') ?? '')) event.preventDefault()
+  }
+
   $effect(() => {
     document.addEventListener('keydown', handleSaveKey)
-    return () => document.removeEventListener('keydown', handleSaveKey)
+    document.addEventListener('paste', handlePaste)
+    return () => {
+      document.removeEventListener('keydown', handleSaveKey)
+      document.removeEventListener('paste', handlePaste)
+    }
   })
   // The libraries edit the loaded data: a load (or a failed one) closes them
   // and what sits over them, and the load shows its progress on the workspace.

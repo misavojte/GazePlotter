@@ -13,6 +13,10 @@
     ariaLabel?: string
     /** The typed value was refused (a taken name): aria-invalid, no visible line. */
     invalid?: boolean
+    /** Texts the browser offers while typing; any other may be typed too. */
+    suggestions?: readonly string[]
+    /** On the label's hover (InputScaffold). */
+    definition?: string
     oninput?: (event: CustomEvent) => void
   }
 
@@ -27,6 +31,8 @@
     disabled = false,
     ariaLabel,
     invalid = false,
+    suggestions = [],
+    definition,
     oninput = () => {},
   }: Props = $props()
 
@@ -46,6 +52,7 @@
   compact={compact}
   fill={fill || compact}
   {showLabel}
+  {definition}
 >
   <input
     id={inputId}
@@ -58,7 +65,11 @@
     aria-invalid={invalid ? 'true' : undefined}
     oninput={handleInput}
     {placeholder}
+    list={suggestions.length > 0 ? `${inputId}-list` : undefined}
   />
+  {#if suggestions.length > 0}
+    <datalist id="{inputId}-list">{#each suggestions as text (text)}<option value={text}></option>{/each}</datalist>
+  {/if}
 </InputScaffold>
 
 <style>

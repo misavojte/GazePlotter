@@ -474,7 +474,7 @@ export function decodeParts(file: PartsFile, kinds: readonly number[], scopes: n
   })
 }
 
-// ── Merge: items by name, parts by (kind, name) ─────────────────────────────
+// ── Merge: items by name, parts as the caller says ──────────────────────────
 
 export interface PartsMerge {
   table: PartTable
@@ -484,9 +484,15 @@ export interface PartsMerge {
   partTo: Uint32Array
 }
 
+/** An incoming part as the base part of its kind and name, or NONE. */
+export const sameNamedPart =
+  (base: PartTable, incoming: PartTable) =>
+  (part: number): number =>
+    base.partNamed(incoming.partKind[part], incoming.partName[part])
+
 /**
  * `incoming` joined into `base`: an item matches by name (the base's record
- * wins), a part by kind and name. A new item is appended to the order with
+ * wins), a part is the base part `partOf` says (NONE: a new one). A new item is appended to the order with
  * its own record; a new part keeps its own mapping. A part both have that
  * the incoming file maps elsewhere keeps the base's mapping and, when the
  * incoming file's mapping is a decision (`incomingDecides`), gets an
@@ -498,6 +504,7 @@ export interface PartsMerge {
 export function mergeParts(
   base: PartTable,
   incoming: PartTable,
+  partOf: (part: number) => number,
   scopeTo: (scope: number) => number,
   incomingScopes: readonly number[],
   incomingDecides = true
@@ -510,7 +517,7 @@ export function mergeParts(
   if (!incomingDecides) {
     for (let p = 0; p < incoming.partIds; p++) {
       const item = incoming.partItem[p]
-      if (incoming.isPart(p) && item !== NONE && base.partNamed(incoming.partKind[p], incoming.partName[p]) === NONE) brought[item] = 1
+      if (incoming.isPart(p) && item !== NONE && partOf(p) === NONE) brought[item] = 1
     }
   }
   let nextItem = base.itemIds
@@ -536,7 +543,7 @@ export function mergeParts(
     const kind = incoming.partKind[p]
     const name = incoming.partName[p]
     const item = mapItem(incoming.partItem[p])
-    const known = base.partNamed(kind, name)
+    const known = partOf(p)
     if (known === NONE) {
       const to = nextPart++
       partTo[p] = to

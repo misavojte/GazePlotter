@@ -4,7 +4,10 @@ import { getAllParticipants, getNumberOfFixations, getStimuli, participantItemOf
 import { mediaPatch } from './helpers/media'
 import { query } from '$lib/metrics'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
-import { AxisLibraryData, EventLibraryData, EyeMovementLibraryData, overlapWords } from '$lib/data/library/partLibraryData'
+import { EventLibraryData, EyeMovementLibraryData } from '$lib/data/library/partLibraryData'
+import { overlapWords } from '$lib/data/library/axisLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
+import { StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
 import { planNamed, type NamedCommand } from '$lib/data/library/namedItems'
 import { LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { colourPatch } from '$lib/data/parts/library'
@@ -49,8 +52,8 @@ function setup() {
   })
   const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
   const libraries = {
-    participants: new AxisLibraryData(engine, bus, 'participant'),
-    stimuli: new AxisLibraryData(engine, bus, 'stimulus'),
+    participants: new ParticipantLibraryData(engine, bus),
+    stimuli: new StimulusLibraryData(engine, bus),
     categories: new EyeMovementLibraryData(engine, bus),
     channels: new EventLibraryData(engine, bus),
   }
@@ -253,8 +256,8 @@ describe('plots and the library keep rows, read as the item they count for', () 
     const { engine } = setup()
     const grid = createMockGridStore([createScarfGridItem({ settings: { stimulusId: 2 } })])
     const held = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid, toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
-    const stimuli = new AxisLibraryData(engine, held, 'stimulus')
-    const participants = new AxisLibraryData(engine, held, 'participant')
+    const stimuli = new StimulusLibraryData(engine, held)
+    const participants = new ParticipantLibraryData(engine, held)
     engine.applyMedia(mediaPatch([{ stimulus: 1, name: 's1.png', width: 10, height: 10 }]))
     const ui = new LibraryUi(stimuli, { addWarning: () => 0, addSuccess: () => 0, remove: () => {}, lift: null })
     ui.open(2)

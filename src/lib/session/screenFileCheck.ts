@@ -6,7 +6,7 @@ import { ownMedium } from '$lib/data/media/mediaChange'
 import { SHARED } from '$lib/data/media/table'
 import { mediumRange } from '$lib/data/aois/tracks'
 import { NONE } from '$lib/data/parts/table'
-import type { PartTable } from '$lib/data/parts/table'
+import { namesOf } from '$lib/data/library/namedItems'
 import { mediaWord } from '$lib/data/library/format'
 import { matchScreenFiles, type NeedsLook, type ScreenFile, type ScreenFileMatch, type ScreenTarget, type StudyNames } from '$lib/data/ingest/screenFiles'
 
@@ -43,11 +43,6 @@ export async function readScreenFiles(files: readonly File[]): Promise<{ read: R
     else unreadable.push(file.name)
   }
   return { read, unreadable }
-}
-
-/** Every name an item goes by: its displayed name and the names in the files it is made from. */
-function namesOf(table: PartTable, id: number): string[] {
-  return [table.itemName[id] ?? '', ...table.partsOf(id).map(row => table.partName[row])].filter(n => n !== '')
 }
 
 /** The study's stimuli and participants with their names, and who was recorded where. */

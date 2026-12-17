@@ -5,6 +5,7 @@ import type { MediaTable } from './media/table'
 import type { FileInputType, FileMetadataType } from './ingest/types'
 import type { EventStore } from './events/store'
 import type { IntervalRecipes } from './events/intervals'
+import type { Columns } from './variables/column'
 import { FIXATION_CATEGORY_ID } from './binary'
 import type { Evidence, FeatureFlags } from './evidence/types'
 import type { Classifier } from './eyeMovements/setting'
@@ -224,6 +225,8 @@ export interface DataType {
   categories: PartTable
   /** The participants: one part per imported participant row (the evidence's participant ids), lead ids. */
   participants: PartTable
+  /** What is known about the participants beside their recordings (group, age), a column each over the participant rows (`$lib/data/variables`). Saved in the participants library's file form. */
+  participantsVariables: Columns
   participantsSelections: StoredSelection<number>[]
   /** Saved stimulus selections (absent in older workspaces). */
   stimuliSelections?: StoredSelection<number>[]
@@ -292,9 +295,9 @@ export interface DataType {
 /**
  * The data engine's reactive metadata: the full workspace dataset minus the
  * two binary stores it owns outside runes, the evidence and the event
- * occurrences.
+ * occurrences, and the participants' variables, which it holds whole.
  */
-export type EngineMetadata = Omit<DataType, 'evidence' | 'events'>
+export type EngineMetadata = Omit<DataType, 'evidence' | 'events' | 'participantsVariables'>
 
 /**
  * Current workspace-schema version. `main` ships v6 (1.11.x). The single bump
@@ -351,6 +354,8 @@ export interface RawIngestPayload {
   /** The libraries in their file form (`$lib/data/parts/library`), or as tables when handed over in memory: checked by the validator. */
   categories?: unknown
   participants: unknown
+  /** The participants' variables as handed over in memory beside a participants table; a file holds them in `participants`. */
+  participantsVariables?: Columns
   participantsSelections?: StoredSelection<number>[]
   stimuliSelections?: StoredSelection<number>[]
   categoriesSelections?: StoredSelection<number>[]

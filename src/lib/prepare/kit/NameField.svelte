@@ -28,9 +28,17 @@
     stamp?: number | null
     /** The name cannot change here (Fixation); the field shows it, greyed. */
     disabled?: boolean
+    /** Page: an emptied field commits '' (a value taken away); else it reverts. */
+    clearable?: boolean
+    placeholder?: string
+    suggestions?: readonly string[]
+    /** On the label's hover. */
+    definition?: string
+    /** In a task the step's title names the field, so its label is for screen readers only; elsewhere too where what stands beside it does. */
+    showLabel?: boolean
   }
 
-  let { value, label, mode = 'page', oncommit, oninput, stamp = null, disabled = false }: Props = $props()
+  let { value, label, mode = 'page', oncommit, oninput, stamp = null, disabled = false, clearable = false, placeholder, suggestions = [], definition, showLabel = mode !== 'task' }: Props = $props()
   let text = $state(untrack(() => value))
   let invalid = $state(false)
   let root = $state<HTMLDivElement | null>(null)
@@ -56,7 +64,7 @@
   function commit(via: 'enter' | 'blur') {
     if (mode === 'task') return
     const name = writtenName(text)
-    if (!name || name === value) {
+    if ((!name && !clearable) || name === value) {
       text = value
       invalid = false
       return
@@ -88,8 +96,7 @@
 
 <div bind:this={root} class="name" role="presentation" onkeydown={key} onfocusout={blurred}>
   <div class="box" use:confirm={stamp}>
-    <!-- In a task the step's title names the field ("Name the AOI"), so its label is for screen readers only. -->
-    <InputText bind:value={text} {label} showLabel={mode !== 'task'} compact {disabled} {invalid} oninput={event => mode === 'task' && oninput?.(String(event.detail))} />
+    <InputText bind:value={text} {label} {showLabel} {placeholder} {suggestions} {definition} compact {disabled} {invalid} oninput={event => mode === 'task' && oninput?.(String(event.detail))} />
   </div>
 </div>
 
@@ -103,5 +110,6 @@
   .name :global(input) {
     width: 100%;
     min-width: 0;
+    text-overflow: ellipsis;
   }
 </style>

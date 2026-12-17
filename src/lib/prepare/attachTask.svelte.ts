@@ -2,7 +2,7 @@ import { StepPlace } from '$lib/shared/components/steps/StepFlow.svelte'
 import { answeredTargets, type ScreenFilePlan } from '$lib/session/screenFileCheck'
 import type { ScreenTarget } from '$lib/data/ingest/screenFiles'
 import type { IngestService } from '$lib/session/ingestService.svelte'
-import type { AxisLibraryUi } from './colouredLibraryUi'
+import type { StimulusLibraryUi } from './colouredLibraryUi'
 
 /**
  * Attach several pictures, videos and AOI files, the Stimuli library's own
@@ -39,7 +39,7 @@ export class AttachTask {
  * one step, then the task ends. Nothing is attached when the task was
  * cancelled while the files were read, or none could be.
  */
-export async function attachFiles(ui: AxisLibraryUi, task: AttachTask, ingest: Pick<IngestService, 'screenChanges'>): Promise<void> {
+export async function attachFiles(ui: StimulusLibraryUi, task: AttachTask, ingest: Pick<IngestService, 'screenChanges'>): Promise<void> {
   if (task.reading) return
   task.reading = true
   let changes: Awaited<ReturnType<IngestService['screenChanges']>> = []

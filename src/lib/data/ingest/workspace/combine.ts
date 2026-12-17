@@ -1,11 +1,14 @@
 import type { StoredSelection } from '$lib/data/types'
-import { cellRecordingTable, isDerivedSet, joinEvidence } from '$lib/data/evidence/store'
-import type { Evidence } from '$lib/data/evidence/types'
+import { cellRecordingTable, isDerivedSet, joinEvidence, rowRanges } from '$lib/data/evidence/store'
+import type { Evidence, SampleRecord } from '$lib/data/evidence/types'
+import { gazeColumns, readSamples } from '$lib/data/evidence/samples'
 import type { EventStore } from '$lib/data/events/store'
 import { mergeAoiTables } from '$lib/data/aois/catalog'
 import type { AoiTable } from '$lib/data/aois/table'
-import { NONE, mergeParts, nameKey, type PartTable } from '$lib/data/parts/table'
+import { NONE, mergeParts, nameKey, sameNamedPart, type PartTable } from '$lib/data/parts/table'
 import { relead } from '$lib/data/parts/library'
+import { matchRows, splitNames } from './matchRows'
+import { freeOfSelections, mergeColumns } from '$lib/data/variables/merge'
 import { SHARED, type MediaFileRecord, type MediaTable } from '$lib/data/media/table'
 import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { withFreeSuffix } from '$lib/shared/namePattern'
@@ -51,20 +54,29 @@ function occurringCells(store: EventStore): Set<string> {
 
 /**
  * A library of the base joined with an incoming one (`mergeParts`): items by
- * name, the base's record winning; parts by kind and name, an incoming part
- * keeping the base's item when both have it. Membership is never decided by
+ * name, the base's record winning; parts as `partOf` says (`matchRows` for
+ * participants and stimuli, else by kind and name), an incoming part keeping
+ * the base's item when both have it. Membership is never decided by
  * the incoming file for a part both have, and no exceptions are made. An
  * incoming item none of whose parts is new is left out; a lead-id library
  * gets its ids from its parts again. Returns the table and incoming part id
  * to combined part id.
  */
-function mergeLibrary(key: LibraryKey, base: PartTable, incoming: PartTable): { table: PartTable; partTo: Uint32Array } {
-  const { table, partTo } = mergeParts(base, incoming, s => s, [], false)
+function mergeLibrary(
+  key: LibraryKey,
+  base: PartTable,
+  incoming: PartTable,
+  partOf: (part: number) => number = sameNamedPart(base, incoming)
+): { table: PartTable; partTo: Uint32Array } {
+  const { table, partTo } = mergeParts(base, incoming, partOf, s => s, [], false)
   return { table: LIBRARIES[key].ids === 'lead' ? relead(table) : table, partTo }
 }
 
 /** The incoming id to combined id of a library's parts, as an array (a dropped part, NONE, keeps its id). */
 const remapOf = (partTo: Uint32Array): number[] => Array.from(partTo, (to, id) => (to === NONE ? id : to))
+
+/** The name a row is shown under. */
+const rowName = (table: PartTable, row: number): string => table.itemName[table.partItem[row]] ?? table.partName[row] ?? ''
 
 /** A library's item names by name key, written as the library writes them. */
 function itemNames(table: PartTable, kind: number | null): Map<string, string> {
@@ -97,18 +109,24 @@ function stimulusIntervalClashes(a: Workspace['data'], b: Workspace['data']): st
 /**
  * Several saved workspaces as one: separate data collections of one study.
  * The four libraries join items by name and parts by kind and name
- * (`mergeLibrary`): a participant, stimulus, eye-movement type or event
- * channel recorded under the same name in two files is one part; an
- * incoming item named like a base item is that item. AOIs join by name and
+ * (`mergeLibrary`): an eye-movement type or event channel recorded under the
+ * same name in two files is one part, a participant or stimulus too, unless
+ * the files gave that name two names (map.png, shown as Pre and as Post):
+ * then they stay apart, which a warning says (`matchRows`). The
+ * participants' variables join by name, the base's value of a participant
+ * winning, which a warning says too (`mergeColumns`). An incoming item
+ * named like a base item is that item, said where only one of the two was
+ * given the name. AOIs join by name and
  * their parts by kind and name, the base's AOI (colour, counting source,
  * place) winning (`mergeAoiTables`); import records are carried verbatim, so
  * no given span is relabelled. The earliest collection (by when its data was
  * parsed, whatever the upload order) is the base: its ids, names, layout and
  * settings stay as they were, and later collections follow it. A (stimulus,
  * participant) pair held by two files is refused, never overwritten or
- * concatenated.
+ * concatenated; so is one recording held twice under two names
+ * (`assertNotTwice`).
  */
-export function combineWorkspaces(
+export async function combineWorkspaces(
   files: { name: string; workspace: IngestResult }[],
   /**
    * `first`: the first is the base whatever the dates say (a study and the
@@ -116,7 +134,7 @@ export function combineWorkspaces(
    * whose AOI names decide nothing and follow the base's parts.
    */
   { base: chosen, reimport = false }: { base?: 'earliest' | 'first'; reimport?: boolean } = {}
-): Workspace {
+): Promise<Workspace> {
   const checked = files.map(({ name, workspace }) => {
     if (workspace.kind !== 'workspace') throw new Error(`${name} is not a GazePlotter workspace`)
     return { name, workspace }
@@ -137,7 +155,8 @@ export function combineWorkspaces(
     for (let p = 0; p < data.participants.partIds; p++) if (baseRecorded(s, p)) held.add(`${s} ${p}`)
   // Each file's event entries follow the base's, rows and channel parts remapped into the combined ones.
   let events = data.events
-  const warnings: string[] = []
+  // What an earlier combine of this upload said is still true.
+  const warnings: string[] = [...(base.warnings ?? [])]
   const mediaBlobs = { ...base.mediaBlobs }
   // Each file's reads follow the base's: every workspace keeps the record of what it was read from.
   const reads = [...base.reads]
@@ -146,7 +165,19 @@ export function combineWorkspaces(
   // Names said once as both a stimulus and an interval.
   const clashes = new Set<string>()
 
-  for (const { name, workspace } of rest) {
+  // The names that stand for two things, read over every file before the first is joined.
+  const splitStimuli = splitNames(checked.map(c => c.workspace.data.stimuli))
+  const splitParticipants = splitNames(checked.map(c => c.workspace.data.participants))
+  // A variable never shares its name with a selection, in whichever file each is.
+  const variables = freeOfSelections(
+    checked.map(c => c.workspace.data.participantsVariables),
+    checked.flatMap(c => c.workspace.data.participantsSelections.map(selection => selection.name))
+  )
+  warnings.push(...variables.warnings)
+  const variableNames = variables.files.flatMap(file => file.columns.map(column => column.name))
+  data.participantsVariables = variables.files[0]
+
+  for (const [at, { name, workspace }] of rest.entries()) {
     const inc = workspace.data
     if (inc.isOrdinalOnly !== data.isOrdinalOnly)
       throw new Error(`${first.name} and ${name} cannot combine: only one of them has timing`)
@@ -156,8 +187,11 @@ export function combineWorkspaces(
       clashes.add(nameKey(clash))
       warnings.push(`${clash} is a stimulus in one workspace and an event in the other: the two are analyzed apart.`)
     }
-    const stimuliMerge = mergeLibrary('stimuli', data.stimuli, inc.stimuli)
-    const participantsMerge = mergeLibrary('participants', data.participants, inc.participants)
+    const stimulusRows = matchRows(data.stimuli, inc.stimuli, splitStimuli, { one: 'stimulus', many: 'stimuli' }, name)
+    const participantRows = matchRows(data.participants, inc.participants, splitParticipants, { one: 'participant', many: 'participants' }, name)
+    warnings.push(...stimulusRows.warnings, ...participantRows.warnings)
+    const stimuliMerge = mergeLibrary('stimuli', data.stimuli, stimulusRows.incoming, row => stimulusRows.partOf[row])
+    const participantsMerge = mergeLibrary('participants', data.participants, participantRows.incoming, row => participantRows.partOf[row])
     const categoriesMerge = mergeLibrary('categories', data.categories, inc.categories)
     const channelsMerge = mergeLibrary('channels', data.channels, inc.channels)
     const stim = remapOf(stimuliMerge.partTo)
@@ -168,6 +202,9 @@ export function combineWorkspaces(
     data.participants = participantsMerge.table
     data.categories = categoriesMerge.table
     data.channels = channelsMerge.table
+    const merged = mergeColumns(data.participantsVariables, variables.files[at + 1], participantsMerge.partTo, data.participants, name)
+    data.participantsVariables = merged.columns
+    warnings.push(...merged.warnings)
     // An incoming interval channel brings its recipe; one the base has by name keeps the base's.
     const recipes = new Map(data.intervalRecipes)
     for (const [p, recipe] of inc.intervalRecipes) if (!recipes.has(channel[p])) recipes.set(channel[p], recipe)
@@ -176,7 +213,6 @@ export function combineWorkspaces(
     const baseOccurring = occurringCells(events)
     const incOccurring = occurringCells(inc.events)
     const incRecorded = recordedCells(inc.evidence, inc.stimuli.partIds, inc.participants.partIds)
-    const rowName = (table: PartTable, row: number) => table.itemName[table.partItem[row]] ?? table.partName[row] ?? ''
     for (let s = 0; s < inc.stimuli.partIds; s++) {
       const S = stim[s]
       for (let p = 0; p < inc.participants.partIds; p++) {
@@ -185,8 +221,14 @@ export function combineWorkspaces(
         if (!recorded && !incOccurring.has(`${s} ${p}`)) continue
         const clash = held.has(`${S} ${P}`) || baseOccurring.has(`${S} ${P}`)
         if (clash) {
+          const renamed = (base: PartTable, row: number, own: PartTable, ownRow: number) => nameKey(rowName(base, row)) !== nameKey(rowName(own, ownRow))
+          const wayOut = renamed(data.stimuli, S, inc.stimuli, s)
+            ? ' If these are two stimuli, rename the stimulus in both files first.'
+            : renamed(data.participants, P, inc.participants, p)
+              ? ' If these are two participants, rename the participant in both files first.'
+              : ''
           throw new Error(
-            `${name} and ${first.name} both hold ${rowName(data.participants, P)} on ${rowName(data.stimuli, S)}: a participant's recording of a stimulus is joined to a study once, never twice.`
+            `${name} and ${first.name} both hold ${rowName(data.participants, P)} on ${rowName(data.stimuli, S)}: a participant's recording of a stimulus is joined to a study once, never twice.${wayOut}`
           )
         }
         if (recorded) held.add(`${S} ${P}`)
@@ -218,7 +260,7 @@ export function combineWorkspaces(
       keep: () => true,
     })
 
-    data.participantsSelections = appendSelections(data.participantsSelections, inc.participantsSelections, id => part[id])
+    data.participantsSelections = appendSelections(data.participantsSelections, inc.participantsSelections, id => part[id], variableNames)
     data.stimuliSelections = appendSelections(data.stimuliSelections, inc.stimuliSelections, id => stim[id])
     data.categoriesSelections = appendSelections(data.categoriesSelections, inc.categoriesSelections, id => cat[id])
     data.eventsSelections = appendSelections(data.eventsSelections, inc.eventsSelections)
@@ -249,6 +291,8 @@ export function combineWorkspaces(
   }
 
   const joined = joinEvidence(parts)
+  // Recordings in order only have no times to tell them by.
+  if (!data.isOrdinalOnly) await assertNotTwice(joined.evidence, joined.recordingTo, checked.map(c => c.name), data.stimuli, data.participants)
   if (rest.length > 0) carryScreens(data, joined.evidence, [{ media: data.media, stimuli: data.stimuli, stim: null, part: 0 }, ...pending], joined.recordingTo)
   data.classification = combinedSetting(settings, warnings)
   data.evidence = settleClassification(joined.evidence, joined.recordingTo, settings, data.classification, data, warnings)
@@ -482,6 +526,65 @@ function compareParseDates(a: Workspace, b: Workspace): number {
 }
 
 /**
+ * One recording held by two files under two names is refused: rows kept apart
+ * by their names would count it twice. Compared are recordings of different
+ * files whose participant and stimuli have the same names in the file. They
+ * are the same when the file's own eye movements start and end at the same
+ * times, whatever each study's classification made beside them; where a file
+ * gave none, when the gaze samples are equal. One with neither is not compared.
+ */
+async function assertNotTwice(
+  evidence: Evidence,
+  recordingTo: readonly ReadonlyMap<number, number>[],
+  files: readonly string[],
+  stimuli: PartTable,
+  participants: PartTable
+): Promise<void> {
+  const { startUs, endUs } = evidence.segments
+  const { imported } = rowRanges(evidence)
+  const samplesOf = new Map(evidence.samples.map(record => [record.recording, record]))
+  const rowsOf = (id: number) => Math.max(0, imported[id * 2 + 1] - imported[id * 2])
+  const same = async (a: number, b: number): Promise<boolean> => {
+    const n = rowsOf(a)
+    if (n !== rowsOf(b)) return false
+    const [a0, b0] = [imported[a * 2], imported[b * 2]]
+    for (let i = 0; i < n; i++) if (startUs[a0 + i] !== startUs[b0 + i] || endUs[a0 + i] !== endUs[b0 + i]) return false
+    return n > 0 || (await sameSamples(samplesOf.get(a), samplesOf.get(b)))
+  }
+  const seen = new Map<string, { file: number; id: number }[]>()
+  for (const [file, ids] of recordingTo.entries()) {
+    for (const id of ids.values()) {
+      if (rowsOf(id) === 0 && !samplesOf.has(id)) continue
+      const { participant, sections } = evidence.recordings[id]
+      const key = JSON.stringify([participants.partName[participant], ...sections.map(section => stimuli.partName[section.stimulus])])
+      const alike = seen.get(key) ?? []
+      seen.set(key, alike)
+      let twin: (typeof alike)[number] | null = null
+      for (const other of alike) if (!twin && other.file !== file && (await same(other.id, id))) twin = other
+      alike.push({ file, id })
+      if (!twin) continue
+      const first = evidence.recordings[twin.id]
+      const who = [...new Set([rowName(participants, first.participant), rowName(participants, participant)])]
+      // The stimulus named differently, when one is; else the first.
+      const at = Math.max(0, sections.findIndex((section, i) => rowName(stimuli, section.stimulus) !== rowName(stimuli, first.sections[i].stimulus)))
+      const where = [...new Set([first, evidence.recordings[id]].map(r => rowName(stimuli, r.sections[at].stimulus)))]
+      throw new Error(
+        `${files[twin.file]} and ${files[file]} both hold the same recording of ${who.join(' and of ')}, on ${where.join(' and on ')}: a recording is joined to a study once, never twice.`
+      )
+    }
+  }
+}
+
+/** Whether two recordings hold the same gaze: the same times and the same points. */
+async function sameSamples(a: SampleRecord | undefined, b: SampleRecord | undefined): Promise<boolean> {
+  if (!a || !b || a.rows !== b.rows || a.eyes !== b.eyes) return false
+  const names = gazeColumns(a.eyes)
+  const [one, other] = [await readSamples(a, names), await readSamples(b, names)]
+  const equal = (x: Float64Array | Float32Array, y: Float64Array | Float32Array) => x.every((value, i) => Object.is(value, y[i]))
+  return equal(one.timeUs, other.timeUs) && one.columns.every((column, i) => equal(column, other.columns[i]))
+}
+
+/**
  * A participant item and a stimulus item gather one recording: two files
  * whose items joined by name both hold one pair are refused.
  */
@@ -503,18 +606,20 @@ function assertOnePerPair(evidence: Evidence, stimuli: PartTable, participants: 
     }
 }
 
-/** Incoming selections with members through `remap`, fresh ids, skipping exact copies and renaming name clashes. */
+/** Incoming selections with members through `remap`, fresh ids, skipping exact copies and renaming name clashes; names are one by `nameKey`. */
 function appendSelections<M extends number | string>(
   target: StoredSelection<M>[] | undefined,
   incoming: readonly StoredSelection<M>[] | undefined,
-  remap: (member: M) => M = m => m
+  remap: (member: M) => M = m => m,
+  /** Names none may take, beside the others'. */
+  taken: readonly string[] = []
 ): StoredSelection<M>[] {
   const out = [...(target ?? [])]
   const key = (s: StoredSelection<M>) => JSON.stringify([...s.members].sort())
   for (const selection of incoming ?? []) {
     const mapped = { ...selection, members: selection.members.map(remap) }
-    if (out.some(s => s.name === mapped.name && key(s) === key(mapped))) continue
-    const clashes = (name: string) => out.some(s => s.name === name)
+    const clashes = (name: string) => [...out.map(s => s.name), ...taken].some(other => nameKey(other) === nameKey(name))
+    if (out.some(s => nameKey(s.name) === nameKey(mapped.name) && key(s) === key(mapped))) continue
     const name = clashes(mapped.name) ? withFreeSuffix(mapped.name, clashes) : mapped.name
     out.push({ ...mapped, id: Math.max(0, ...out.map(s => s.id)) + 1, name })
   }

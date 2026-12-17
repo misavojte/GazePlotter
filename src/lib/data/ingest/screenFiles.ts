@@ -81,7 +81,7 @@ export function tokensOf(name: string): string[] {
 }
 
 /** A study name as tokens: all of it, but a picture or video extension it ends with. */
-const nameTokens = (name: string): string[] => tokensOf(`${stripMediaExtension(name)}.x`)
+export const nameTokens = (name: string): string[] => tokensOf(`${stripMediaExtension(name)}.x`)
 
 /** The token count of the longest of `names` standing in a row in `tokens`; 0 for none. */
 function namedRun(tokens: readonly string[], names: readonly string[]): number {

@@ -6,11 +6,12 @@
   import InputText from '$lib/shared/components/InputText.svelte'
   import PaneEmptyLine from '$lib/workspace/pane/PaneEmptyLine.svelte'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
-  import { count, matches } from '$lib/data/library/format'
+  import { count } from '$lib/data/library/format'
   import Screen from './Screen.svelte'
   import MenuButton from './MenuButton.svelte'
   import Rows from './Rows.svelte'
-  import type { ListView } from './listView.svelte'
+  import type { KitGroups } from './libraryData'
+  import { MOST_GROUPS } from '$lib/data/variables/column'
   import type { SavedSelections } from './savedSelections.svelte'
 
   /**
@@ -18,15 +19,18 @@
    * click on a row opens that item's page, nothing else, and the row shown
    * is marked current. Picking several happens only inside a task. The
    * head is a button, "All 13 participants", whose menu holds the saved
-   * selections (each with its size and how many plots use it), New
-   * selection…, and Find from 8 on. Actions, a labelled button, holds what
+   * selections (each with its size and how many plots use it), the values
+   * the list can be narrowed to (`groups`; "Group: A, 12" is the head's name
+   * then), New selection…, and Find from 8 selections on. Actions, a labelled button, holds what
    * works on the whole list. Find shows on a long list (`findShown`); an
    * empty list says so in one line. Each row is the library's content, one line or two
    * (`size: 'tall'`). Drag a row to move it (`onreorder`), except while
-   * Find narrows the list.
+   * Find or a group narrows the list.
    */
   interface Props {
+    /** The rows Find and the chosen group leave, of `total`. */
     rows: readonly T[]
+    total: number
     /** "participant" and "participants". */
     one: string
     many: string
@@ -34,6 +38,10 @@
     menu: MenuItem[]
     /** The saved selections in the head's menu. */
     selections: SavedSelections
+    groups: readonly KitGroups[]
+    /** The value the list is narrowed to; null for all. */
+    group: { id: number; label: string; ids: readonly number[] } | null
+    ongroup: (id: number | null) => void
     /** The row whose page shows, marked current; null for none. */
     current: number | null
     /** A click on a row: open its page. */
@@ -55,8 +63,6 @@
     find: string
     findShown: boolean
     onfind: (text: string) => void
-    /** Where the rows are, for a right side drawn row for row with them. */
-    listView?: ListView | null
     /** The confirm tint's stamp on a row just changed, or null. */
     stamp?: (id: number) => number | null
     /** Rows just moved by a commit (a sort, a join): they glide to their places. */
@@ -65,25 +71,26 @@
     menuFor?: (id: number) => MenuItem[]
   }
 
-  let { rows, one, many, menu, selections, current, onopen, onreorder, grab, row, size = 'regular', foot, onhover, lit = null, find, findShown, onfind, listView = null, stamp, moving = false, menuFor }: Props = $props()
+  let { rows, total, one, many, menu, selections, groups, group, ongroup, current, onopen, onreorder, grab, row, size = 'regular', foot, onhover, lit = null, find, findShown, onfind, stamp, moving = false, menuFor }: Props = $props()
   const contextMenuAction = useContextMenuAction()
 
   const FIND_SELECTIONS_FROM = 8
 
   let headOpen = $state(false)
 
-  const shownRows = $derived(find ? rows.filter(r => matches(r.name, find)) : rows)
   // "All 1 type" reads wrong: one row is just named.
-  const allLabel = $derived(rows.length === 1 ? `1 ${one}` : `All ${count(rows.length)} ${many}`)
+  const allLabel = $derived(total === 1 ? `1 ${one}` : `All ${count(total)} ${many}`)
+  const headLabel = $derived(group ? `${group.label}, ${count(group.ids.length)}` : allLabel)
   const plotsWord = (n: number) => (n === 0 ? 'In no plot' : n === 1 ? 'In 1 plot' : `In ${count(n)} plots`)
 
-  // ── The head: the saved selections ────────────────────────────────────────
+  // ── The head: the saved selections, and the groups ───────────────────────
 
   const headItems = $derived.by((): MenuItem[] => {
     const saved = selections.list
     const openId = selections.openId
+    const tooMany = groups.filter(g => g.entries.length === 0)
     return [
-      { label: allLabel, value: 'all', isHighlighted: openId === null, onAction: () => selections.close() },
+      { label: allLabel, value: 'all', isHighlighted: openId === null && group === null, onAction: () => ongroup(null) },
       ...(saved.length > 0 ? [{ isDivider: true as const, label: 'Selections' }] : []),
       ...saved.map(
         (s): MenuItem => ({
@@ -92,9 +99,29 @@
           aside: count(s.rows.length),
           detail: plotsWord(selections.plotsUsing(s.id)),
           isHighlighted: s.id === openId,
-          onAction: () => selections.show(s.id),
+          onAction: () => {
+            ongroup(null)
+            selections.show(s.id)
+          },
         })
       ),
+      ...groups.flatMap(({ heading, entries }): MenuItem[] =>
+        entries.length === 0
+          ? []
+          : [
+              { isDivider: true, label: heading },
+              ...entries.map(
+                (e): MenuItem => ({
+                  label: e.label,
+                  value: `group:${e.id}`,
+                  aside: count(e.ids.length),
+                  isHighlighted: e.id === group?.id,
+                  onAction: () => ongroup(e.id),
+                })
+              ),
+            ]
+      ),
+      ...(tooMany.length > 0 ? [{ isDivider: true as const, label: `More than ${MOST_GROUPS} values, no groups: ${tooMany.map(g => g.heading).join(', ')}` }] : []),
       { isDivider: true },
       { label: 'New selection…', icon: Plus, onAction: () => selections.startNew() },
     ]
@@ -118,7 +145,7 @@
       onClose: () => (headOpen = false),
     }}
   >
-    <h2 class="scope-name">{allLabel}</h2>
+    <h2 class="scope-name">{headLabel}</h2>
     <ChevronDown size={14} />
   </button>
 {/snippet}
@@ -127,19 +154,19 @@
   <MenuButton label="Actions" items={menu} />
 {/snippet}
 
-<Screen current={allLabel} {head} {end} {foot}>
+<Screen current={headLabel} {head} {end} {foot}>
   {#if findShown}
     <div class="find">
       <Search size={14} strokeWidth={1.75} aria-hidden="true" />
       <InputText value={find} oninput={e => onfind(String(e.detail))} label="Find {many}" showLabel={false} placeholder="Find by name" compact />
     </div>
   {/if}
-  {#if rows.length === 0}
+  {#if total === 0}
     <div class="empty"><PaneEmptyLine text="No {many} yet." /></div>
-  {:else if shownRows.length === 0}
+  {:else if rows.length === 0}
     <div class="empty"><PaneEmptyLine text="No {one} matches." /></div>
   {/if}
-  <Rows rows={shownRows} label={allLabel} {row} {size} {onopen} onreorder={find ? undefined : onreorder} {grab} {current} {onhover} {lit} track={listView?.rows ?? null} {stamp} {moving} {menuFor} />
+  <Rows {rows} label={headLabel} {row} {size} {onopen} onreorder={find || group ? undefined : onreorder} {grab} {current} {onhover} {lit} {stamp} {moving} {menuFor} />
 </Screen>
 
 <style>

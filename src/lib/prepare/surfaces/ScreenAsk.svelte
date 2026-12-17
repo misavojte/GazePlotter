@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SurfaceGroup } from '$lib/data/library/surfaces'
-  import type { AxisLibraryUi } from '../colouredLibraryUi'
+  import type { StimulusLibraryUi } from '../colouredLibraryUi'
   import CheckMark from './CheckMark.svelte'
   import LengthFields from './LengthFields.svelte'
 
@@ -11,7 +11,7 @@
    * that screen, as on the screen's own page.
    */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     groups: readonly SurfaceGroup[]
   }
 

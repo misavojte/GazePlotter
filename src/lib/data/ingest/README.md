@@ -111,7 +111,14 @@ produce. The worker job never sees them.
 Workspace files anywhere in an upload are the study, read first; several
 combine into one workspace (`workspace/combine.ts`: entities match by
 original name, the earliest file's layout and names win, a cell held by two
-files is refused). The other gaze files are recordings: with a study they
+files is refused). A participant or stimulus whose original name was given
+two names over the files, or stands under two items in one, is as many rows
+as it has names, and a warning says so; two that share only a
+shown name are one, said too (`workspace/matchRows.ts`). A recording two files
+hold under two names is refused, whatever the classification of each. The participants'
+variables join by name and their values by participant, the earliest file's
+value winning, and a warning names what differs (`data/variables/merge.ts`).
+The other gaze files are recordings: with a study they
 are added to it as a later collection, the study's name map applied first,
 so a vendor string the study counts for an AOI counts for it again and no
 name of theirs decides anything (`IngestJob`, characterized in

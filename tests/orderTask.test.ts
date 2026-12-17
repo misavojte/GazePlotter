@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MenuItem } from '$lib/context-menu'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
-import { AxisLibraryData } from '$lib/data/library/partLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
 import { LibraryUi, type Notices } from '$lib/prepare/kit/libraryUi.svelte'
 import { moveBy, moveTo, sortedKeys } from '$lib/prepare/kit/order'
 import { createFixture } from './helpers/aoiLibraryFixture'
@@ -21,7 +21,7 @@ function participants() {
   engine.loadDataset(makeDataType(stimuli))
   const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
   const warnings: string[] = []
-  const ui = new LibraryUi(new AxisLibraryData(engine, bus, 'participant'), {
+  const ui = new LibraryUi(new ParticipantLibraryData(engine, bus), {
     addWarning: (text: string) => {
       warnings.push(text)
       return 0

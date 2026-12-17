@@ -63,6 +63,8 @@ or replaces the one of that key, `remove <noun> <key>` removes it, and
 | --- | --- |
 | `rename <axis> <from> <to> [in <stimulus>]` | Renames. Axis: `stimuli`, `participants`, `categories`, `aois`, `events`. Names renamed alike become one: this is the app's *Join*, and the line says so. Event channels are named across every stimulus, so `in` is refused for them. See [Renaming and joining](#renaming-and-joining) |
 | `selection <axis> <name> = [members...]` | Makes or replaces a named selection; no members makes an empty one. Members are names or `*` patterns, and a name not in the study is kept when the selection already holds it. Only that selection changes. It says how many members plots use and, when there are any, how many are not in this study. A selection filters; it does not pool |
+| `variable <name> <value> = <participants...>` | Gives these participants a value of a variable, such as a group or an age; the others keep theirs. See [Variables](#variables) |
+| `rename variable <from> <to>`, `rename value <variable> <from> <to>` | Renames a variable, or one of its values; a value renamed to another joins it |
 | `design stimuli = <pattern>` | Reads conditions out of stimulus names. See [Conditions from names](#conditions-from-names) |
 | `metric <id> = <base> [of <scope>] ...` | Adds a metric instance to the library, or replaces the one of that id. See [Metrics](#metrics) |
 | `noaoi = <name> [color]` | Name and colour of the No AOI treatment |
@@ -70,6 +72,7 @@ or replaces the one of that key, `remove <noun> <key>` removes it, and
 | `screen [of <stimuli...>] [for <participants...>] = <size and distance>` | What gaze was measured on: the screen, or the real width of a picture gaze was mapped onto. See [Screens and placement](#screens-and-placement) |
 | `placement of <stimuli...> = <how it was shown>` | Where the picture lay on the screen |
 | `coordinates [of <stimuli...>] [for <participants...>] = <origin and unit>` | Where gaze coordinates count from, when the file does not say |
+| `remove variable <name> [for <participants...>]` | Removes a variable, or clears it for these participants |
 | `remove selection <axis> <name>`, `remove metric <id>`, `remove design stimuli`, `remove screen`, `remove placement`, `remove coordinates` | Removes what such a line made. Recordings stay; leave them out of a table with `run --participants`, `--stimuli`, `--aois` |
 
 Pass operations with `set --do`: one line per `--do` (repeatable), a file of
@@ -179,6 +182,37 @@ npx gazeplotter run study.gazeplotter --metrics fixationCount --participants Exp
 
 Not applied: a selection naming an AOI no stimulus has, and, in `--participants`
 or `--stimuli`, a name two selections share (possible in the app).
+
+### Variables
+
+A variable is what is known about the participants beside their recordings, as
+in the app's [Participant Library](/docs/workspace/participant-library/#variables):
+a name and at most one value per participant. One line gives one value to as
+many participants as it names:
+
+```
+variable Group control = P01 P02 P05
+variable Group dyslexia = P03 'P1*'
+variable Age 24 = P01 P03
+rename value Group control typical
+remove variable Age for P03
+```
+
+- The variable is made when it is new. It is numbers when every value is
+  one. Words are listed in the order of their lines, numbers by size.
+- `NA`, `N/A` and an empty text mean no value and are refused as one:
+  `remove variable Age for P03` clears it.
+- A variable cannot have the name of a participant selection, nor a selection
+  the name of a variable.
+- Participants with different values of a variable are not joined by
+  `rename participants`: give both the same value first, then rename.
+- `inspect` lists `variables`: each with its `type` (`number` or `words`),
+  its `values` with how many participants have each, and how many are
+  `without` one. Above 20 values it prints the `range` of numbers, or how
+  many `different` words, in their place.
+- No command reads a table of participants: write a line per value from it,
+  or use **Add a table…** in the app. `run` does not use variables; join its
+  table to yours by the `Participant` column.
 
 ### Metrics
 
@@ -457,7 +491,10 @@ formats that bring them. `inspect` prints the study's document:
 
 - **The app**: **Export** > **Edit log** writes the lines for the
   workspace as it stands. The first line names the version, so a line from a
-  newer version is reported as needing an update.
+  newer version is reported as needing an update. A name in the file that is
+  shown under two names, as after combining workspaces where `map.png` was
+  *Pre* and *Post*, gets no rename line, since a line could not tell the two
+  apart; a `#` line says so.
 - **Another study**: `--do other.gazeplotter` replays its analysis onto this
   study's recordings. The history names it, with its SHA-256.
 - **A Metric Data export**: the ZIP with the
@@ -514,7 +551,7 @@ npx gazeplotter@2.0.0 run study.gazeplotter --metrics scalar --out metrics.csv
 | --- | --- |
 | `set <study> [files...]` | Makes the study from recordings and their CSV event files, or changes it in place. The only command that reads recordings or writes. `--do` applies operations. A study made in the app keeps its plots and media. Every call is logged in the study. Prints a short overview when it makes the study |
 | `plan <study>` | What `set --do` would do, as JSON, writing nothing: per line what it does or why not, and for an AOI change the fixations each AOI gains and loses |
-| `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, the [`surfaces`](#screens-and-placement) gaze was measured on with their checks, and the source record |
+| `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the participants' [`variables`](#variables), the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, the [`surfaces`](#screens-and-placement) gaze was measured on with their checks, and the source record |
 | `run <study>` | The metrics table as CSV, to stdout or `--out` |
 | `plot <study>` | One plot as a figure, from a [plot line](#plots): drawn by the same engine as the app, on a white page with a margin. An SVG, whose marks stay shapes and whose text is outlines, or a PNG |
 | `help` | Commands and options, in short |

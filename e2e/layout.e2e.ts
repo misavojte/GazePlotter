@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
-import { OVERLAPPING, stressFiles } from './stress.mjs'
+import { OVERLAPPING, stressFiles, stressTable } from './stress.mjs'
 import { samplesFiles } from './samplesStudy.mjs'
 import { intervalsFiles } from './intervalsStudy.mjs'
 import { framesFiles } from './framesStudy.mjs'
@@ -27,6 +27,7 @@ test.beforeAll(async ({ browser }, info) => {
   samplesLoaded = false
   intervalsLoaded = false
   surfacesLoaded = false
+  tableAdded = false
   page = await browser.newPage(info.project.use)
   await loadStudy(stressFiles().map(f => ({ ...f, type: 'text/csv' })), /Read stress-gaze\.csv/)
 })
@@ -330,6 +331,54 @@ async function openLibrary(label: string, stimulus: string | null = null) {
     await page.getByRole('button', { name: 'Stimulus', exact: true }).click()
     await page.locator('[role="menu"], [role="listbox"]').getByText(stimulus, { exact: true }).click()
   }
+}
+
+/** Add a table, from Actions of Participants, before a table is read. */
+async function openTableTask() {
+  await openLibrary('Participants')
+  await page.getByRole('button', { name: 'Actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Add a table…' }).click()
+  await expect(libraryPage().getByRole('button', { name: 'Choose file', exact: true })).toBeVisible()
+  await settled()
+}
+
+/** Add a table with the stress study's table read, its questions still open. */
+async function readStressTable() {
+  await openTableTask()
+  const { name, text } = stressTable()
+  await page.locator('[data-library-page] input[type=file][accept=".csv,.txt,.tsv"]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) })
+  await expect(libraryPage().getByText(`45 rows read from ${name}.`)).toBeVisible()
+  await settled()
+}
+
+/** The close name of the read table matched: P07 is the seventh participant. */
+const matchClose = () => libraryPage().getByText('Match 1 name by its number only', { exact: true }).click()
+
+/** The Participants library at its list, the stress study's table added (once, until `participant values` takes it out). */
+let tableAdded = false
+async function openVariables() {
+  if (tableAdded) return openLibrary('Participants')
+  await readStressTable()
+  await matchClose()
+  await libraryPage().getByRole('button', { name: 'Add to 43 participants', exact: true }).click()
+  await expect(libraryPage().getByRole('button', { name: 'Actions', exact: true })).toBeVisible()
+  tableAdded = true
+  await dismissAll()
+}
+
+/** The participants' figure, the pointer off it and off the list: a person or a row under it would be marked. */
+async function showFigure() {
+  await showData()
+  await page.mouse.move(0, 0)
+  await settled()
+}
+
+/** From the Participants list, a variable's page, opened by its name in the overview. */
+async function showVariable(name: string) {
+  await showFigure()
+  await libraryPage().getByRole('heading', { name, exact: true }).getByRole('button').click()
+  await expect(page.locator('section.side').getByRole('button', { name: `Delete ${name}`, exact: true })).toBeAttached()
+  await settled()
 }
 
 async function openPairing() {
@@ -823,7 +872,8 @@ const sequencePlots: { name: string; plot: string; choices?: [string, string][] 
   { name: 'aoi stream', plot: 'AOI Timeline' },
 ]
 
-const views: { name: string; go: () => Promise<void> }[] = [
+/** `after`: puts back what the view changed, once its screenshot is taken. */
+const views: { name: string; go: () => Promise<void>; after?: () => Promise<void> }[] = [
   { name: 'workspace', go: closeAll },
   {
     name: 'add plot menu',
@@ -869,6 +919,112 @@ const views: { name: string; go: () => Promise<void> }[] = [
       await page.getByText('Recording 3 Participant 3', { exact: true }).first().click()
       // The list slides out under the page: check the page once it has.
       await settled()
+    },
+  },
+  {
+    // Nothing is known about anybody yet: the way to add a table, and who was recorded on what.
+    name: 'participants no variables',
+    go: async () => {
+      await openLibrary('Participants')
+      await showFigure()
+      await expect(libraryPage().getByRole('button', { name: 'Add a table…', exact: true })).toBeVisible()
+    },
+  },
+  { name: 'table choose', go: openTableTask },
+  {
+    // A close name, a name for nobody, a code for no value, a text among numbers, a column that differs.
+    name: 'table questions',
+    go: async () => {
+      await readStressTable()
+      await expect(libraryPage().getByText('Read -99 as no value (3 times)', { exact: true })).toBeVisible()
+    },
+  },
+  {
+    // Which row goes to whom, the close name matched.
+    name: 'table figure',
+    go: async () => {
+      await readStressTable()
+      await matchClose()
+      await showFigure()
+      await expect(libraryPage().getByText('43 of 45 participants get values. Nothing has changed yet.')).toBeVisible()
+    },
+  },
+  {
+    name: 'participants variables',
+    go: async () => {
+      await openVariables()
+      await showFigure()
+      await expect(libraryPage().getByRole('heading', { name: 'Who took part' })).toBeVisible()
+    },
+  },
+  {
+    // The list and the overview narrowed to one value, from the list's menu.
+    name: 'participants narrowed',
+    go: async () => {
+      await openVariables()
+      await libraryPage().getByRole('button', { name: /^All 45 participants/ }).click()
+      await page.getByRole('menuitemradio', { name: /^Control/ }).or(page.getByRole('menuitem', { name: /^Control/ })).first().click()
+      await expect(libraryPage().getByRole('button', { name: 'Group: Control, 14' })).toBeVisible()
+      await settled()
+    },
+    // Back to everyone: the next view opens on the whole list.
+    after: async () => {
+      await libraryPage().getByRole('button', { name: 'Group: Control, 14' }).click()
+      await page.locator('[role^="menuitem"]', { hasText: 'All 45 participants' }).first().click()
+      await settled()
+    },
+  },
+  {
+    // A value's row pressed: its people marked in every row, and named.
+    name: 'value pressed',
+    go: async () => {
+      await openVariables()
+      await showFigure()
+      await libraryPage().getByRole('button', { name: 'Control, 14 participants', exact: true }).click()
+      await expect(libraryPage().getByRole('button', { name: /^\d+ more$/ })).toBeVisible()
+    },
+  },
+  {
+    // Its groups, in colour, in every other variable.
+    name: 'variable groups',
+    go: async () => {
+      await openVariables()
+      await showVariable('Group')
+      await showFigure()
+      await expect(libraryPage().getByRole('heading', { name: 'Group and the other variables' })).toBeVisible()
+    },
+  },
+  {
+    // Numbers on one scale, and everyone in order.
+    name: 'variable number',
+    go: async () => {
+      await openVariables()
+      await showVariable('Score')
+      await showFigure()
+      await expect(libraryPage().getByText(/^40 participants, /)).toBeVisible()
+    },
+  },
+  {
+    // A field for each variable; the one value that is not a number says so.
+    name: 'participant values',
+    go: async () => {
+      await openVariables()
+      await page.locator('section.side').getByText('Recording 5 Participant 5', { exact: true }).first().click()
+      await expect(libraryPage().getByText('not a number', { exact: true })).toBeVisible()
+      await settled()
+    },
+    // The variables (every column but the names and the one not added) deleted one by one: the views after these see the study as it was.
+    after: async () => {
+      await openVariables()
+      for (const name of stressTable().text.split('\n')[0].split(',').slice(1, -1)) {
+        await showVariable(name)
+        // On a phone the page may lie behind the figure: the click goes to the button wherever it is.
+        await page.locator('section.side').getByRole('button', { name: `Delete ${name}`, exact: true }).dispatchEvent('click')
+        await expect(libraryPage().getByRole('heading', { name, exact: true })).toHaveCount(0)
+        await page.getByRole('button', { name: 'Dismiss notification' }).first().click()
+      }
+      await dismissAll()
+      tableAdded = false
     },
   },
   { name: 'eye movements', go: () => openLibrary('Eye movements') },
@@ -1761,6 +1917,7 @@ for (const view of views) {
     writeFileSync(info.outputPath('view.png'), shot)
     await info.attach('view', { body: shot, contentType: 'image/png' })
     const findings = await page.evaluate(lintPage)
+    await view.after?.()
     const lines = findings.map(f => `${f.rule}: ${f.path} "${f.text}" ${f.extra}`)
     expect(lines, `Layout findings, screenshot at ${info.outputPath('view.png')}`).toEqual([])
   })

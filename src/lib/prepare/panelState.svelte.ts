@@ -86,6 +86,11 @@ export class LibraryPanelState {
     this.stack = [this.#entry(library, stimulus)]
   }
 
+  /** The one door of a table about the participants, wherever it came from: their library opens on its Add a table task. */
+  addTable(text: string | null, file: string | null): void {
+    if (this.uis.participants.takeTable(text, file)) this.open('participants')
+  }
+
   /** Puts a library in front of the one open, or goes back to it when it waits under; null: on the stimulus it shows, or the last one used. Whether it is new in the stack. */
   #over(library: Library, stimulus: LibraryStimulus | null): boolean {
     if (stimulus !== null) this.stimulus = stimulus

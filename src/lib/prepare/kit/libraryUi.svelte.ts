@@ -8,7 +8,7 @@ import { takenWords } from '$lib/data/library/words'
 import { matches, namePattern, newNamePattern, readName, type NamePattern, type PatternPiece, type PatternRead } from '$lib/data/library/format'
 import { renameByPattern } from '$lib/data/library/namedItems'
 import { nameKey, writtenName } from '$lib/data/parts/table'
-import type { KitCommand, KitHistoryStep, KitItem, KitOutcome, KitSelection, ListLibraryData } from './libraryData'
+import type { KitCommand, KitGroups, KitHistoryStep, KitItem, KitOutcome, KitSelection, ListLibraryData } from './libraryData'
 import type { PickItem } from '$lib/shared/components/steps/pick'
 import { SavedSelections } from './savedSelections.svelte'
 import { TaskGuard } from './taskGuard'
@@ -31,6 +31,10 @@ export type KitTask = JoinTask | RenameNamesTask
 function isSelectionCommand(command: unknown): command is Extract<KitCommand, { kind: 'selection' }> {
   return typeof command === 'object' && command !== null && 'kind' in command && command.kind === 'selection' && 'edit' in command
 }
+
+/** The keys of an item's page and of a library's own screen (`place`). What opens one carries its key (`data-opens`), so the focus finds it again on the way back. */
+export const itemKey = (id: number): string => `item:${id}`
+export const screenKey = (screen: unknown): string => `screen:${JSON.stringify(screen)}`
 
 /** Whether a running task is NamedTask's (else the library's own). */
 export function isKitTask<T extends { kind: string }>(task: KitTask | T): task is KitTask {
@@ -135,8 +139,7 @@ export class LibraryUi<
   picked = $state<number | null>(null)
   /** Its page stands where the list was. */
   pageOpen = $state(false)
-  /** A screen of the library's own stands where the list was; null when none does. */
-  screen = $state.raw<S | null>(null)
+  #screen = $state.raw<S | null>(null)
   /** Told when the user opens a row's page (Stimuli: the stimulus shown is the one the other libraries open on). */
   onopen: ((id: number) => void) | null = null
   /** While a task runs, the row last tapped in it: its data shows on the right, the page underneath stays. */
@@ -157,8 +160,9 @@ export class LibraryUi<
   moving = $state(false)
   /** The live region's sentence. */
   spoken = $state('')
-  /** The list's Find text; the list and a right side drawn row for row with it show the rows it matches. */
+  /** The list's Find text. */
   find = $state('')
+  #group = $state<number | null>(null)
   #confirms = 0
   #tick = $state(0)
   #movingTimer: ReturnType<typeof setTimeout> | undefined
@@ -176,6 +180,29 @@ export class LibraryUi<
   readonly items = $derived.by((): readonly I[] => {
     void this.version
     return this.data.items()
+  })
+
+  /** What the list can be narrowed to, as its head's menu offers it. */
+  readonly groups = $derived.by((): readonly KitGroups[] => {
+    void this.version
+    return this.data.groups?.() ?? []
+  })
+
+  /** The value the list is narrowed to ("Group: A"), by its id, so a new name keeps it; null for all, also once the value is gone. */
+  readonly group = $derived.by((): { id: number; label: string; ids: readonly number[] } | null => {
+    for (const { heading, entries } of this.groups) {
+      const entry = entries.find(e => e.id === this.#group)
+      if (entry) return { ...entry, label: `${heading}: ${entry.label}` }
+    }
+    return null
+  })
+
+  /** The items the list shows: those of the chosen group that Find matches. */
+  readonly listed = $derived.by((): readonly I[] => {
+    const within = this.group ? new Set(this.group.ids) : null
+    const { find } = this
+    if (!within && find === '') return this.items
+    return this.items.filter(i => (within?.has(i.id) ?? true) && (find === '' || matches(i.name, find)))
   })
 
   readonly savedSelections = $derived.by((): readonly KitSelection[] => {
@@ -265,6 +292,7 @@ export class LibraryUi<
       selections: () => this.savedSelections,
       save: (edit, undoLabel) => this.run({ kind: 'selection', edit, undoLabel }, { stay: true }).ok,
       reservedIds,
+      taken: () => this.data.takenNames?.() ?? [],
       guard: this.guard,
     })
     // Every read follows `version`, so the header's Undo and Redo follow each change.
@@ -302,8 +330,24 @@ export class LibraryUi<
     return this.items.some(i => i.id === id) ? id : null
   }
 
-  /** After a change, an undo or a redo: a page whose item is gone goes back to the list, and lets the item go, so its return does not reopen it. */
+  /** A screen of the library's own stands where the list was; null when none does, also once what it shows is gone. */
+  get screen(): S | null {
+    const screen = this.#screen
+    return screen !== null && this.stands(screen) ? screen : null
+  }
+  set screen(screen: S | null) {
+    this.#screen = screen
+  }
+
+  /** Whether what a screen of the library's own shows is still in the data. */
+  protected stands(_screen: S): boolean {
+    return true
+  }
+
+  /** After a change, an undo or a redo: a page, a screen or a group whose object is gone gives way to the list, and is let go, so its return does not reopen it. */
   #forgetGone(): void {
+    if (this.screen === null) this.#screen = null
+    if (this.group === null) this.#group = null
     if (this.picked === null || this.shownId !== null) return
     this.picked = null
     this.pageOpen = false
@@ -329,11 +373,11 @@ export class LibraryUi<
     const shown = this.pageOpen ? this.shown : null
     const under =
       this.screen !== null
-        ? { key: `screen:${JSON.stringify(this.screen)}`, depth: this.pageOpen ? 2 : 1 }
+        ? { key: screenKey(this.screen), depth: this.pageOpen ? 2 : 1 }
         : shown
           ? this.subpage !== null
-            ? { key: `item:${shown.id}:${this.subpage}`, depth: 2 }
-            : { key: `item:${shown.id}`, depth: 1 }
+            ? { key: `${itemKey(shown.id)}:${this.subpage}`, depth: 2 }
+            : { key: itemKey(shown.id), depth: 1 }
           : { key: 'list', depth: 0 }
     if (this.task) return { key: `task:${this.task.kind}`, depth: under.depth + 1 }
     if (this.selections.task) return { key: 'selection-task', depth: 2 }
@@ -396,6 +440,13 @@ export class LibraryUi<
   /** A new plot order: a row dragged or a sort, one undo step "Change order". */
   reorder(ids: readonly number[]): void {
     this.run({ kind: 'reorder', ids })
+  }
+
+  /** Narrows the list to a value of `groups`; null: back to all. */
+  chooseGroup(id: number | null): void {
+    this.moveOn()
+    this.selections.close()
+    this.#group = id
   }
 
   /** Leaving a screen for another: what the last one confirmed stops tinting, and the library's own screen closes. */
@@ -659,7 +710,7 @@ export class LibraryUi<
    * Esc climbs one level: a gesture under way (it is cancelled, nothing
    * else), a task (one holding typed or picked work only focuses its
    * Cancel), then a selection's task or page, then the library's own
-   * screen or an item's page. False: the library may close, from its list
+   * screen or an item's page, then the group the list is narrowed to. False: the library may close, from its list
    * or from `home`, the place another library opened it on.
    */
   escape(home: string | null = null): boolean {
@@ -679,14 +730,15 @@ export class LibraryUi<
     return this.escapePage()
   }
 
-  /** The library's own screen goes back to what it covered, then an item's page to the list. */
+  /** The library's own screen goes back to what it covered, then an item's page to the list, then a narrowed list to all. */
   protected escapePage(): boolean {
     if (this.screen !== null) {
       this.moveOn()
       return true
     }
-    if (!this.pageOpen) return false
-    this.closePage()
+    if (this.pageOpen) this.closePage()
+    else if (this.group !== null) this.chooseGroup(null)
+    else return false
     return true
   }
 }

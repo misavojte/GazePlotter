@@ -7,12 +7,12 @@
   import { getStimuliOptions } from '$lib/plots/shared'
   import { stimulusItemOf } from '$lib/data/engine'
   import { onMount } from 'svelte'
-  import { useContextMenu } from '$lib/context-menu'
   import { isTextEntryTarget } from '$lib/workspace/keys'
   import { comesBack, drill } from '$lib/shared/motion'
   import { setLibraryHost } from './kit/host'
   import { LIBRARY_LABELS, type Library, type LibraryStimulus, type OpenLibrary } from './panelState.svelte'
-  import AxisLibrary from './AxisLibrary.svelte'
+  import ParticipantLibrary from './ParticipantLibrary.svelte'
+  import StimulusLibrary from './StimulusLibrary.svelte'
   import EventLibrary from './EventLibrary.svelte'
   import EyeMovementLibrary from './EyeMovementLibrary.svelte'
   import AoiLibrary from './aoi-library/AoiLibrary.svelte'
@@ -51,7 +51,6 @@
   const tooltipAction = useTooltipAction()
 
   const { engine, prepare, workspace } = getGazePlotterSession()
-  const contextMenuState = useContextMenu()
 
   // ── Stimulus scope (AOIs, Events, Eye movements: a stimulus, or all of them)
   const stimulusOptions = $derived(engine.metadata ? getStimuliOptions(engine) : [])
@@ -126,8 +125,8 @@
   })
 
   function onEscape(event: KeyboardEvent) {
-    // A dropdown in front owns this Escape; a control that used it has claimed it.
-    if (event.key !== 'Escape' || event.defaultPrevented || !isActive || contextMenuState.current) return
+    // A control that used this Escape has claimed it.
+    if (event.key !== 'Escape' || event.defaultPrevented || !isActive) return
     event.preventDefault()
     // A focused field is the nearer layer: the first Escape leaves it (its value is applied), the next one climbs.
     if (isTextEntryTarget(event)) {
@@ -187,9 +186,9 @@
       onstimulus={stimulus => go(stimulus === null ? 'all' : stimulus)}
     />
   {:else if stimuliUi}
-    <AxisLibrary ui={stimuliUi} axis="stimulus" onaois={stimulus => prepare.push('aois', stimulus)} />
+    <StimulusLibrary ui={stimuliUi} onaois={stimulus => prepare.push('aois', stimulus)} />
   {:else if participantsUi}
-    <AxisLibrary ui={participantsUi} axis="participant" onaois={stimulus => prepare.push('aois', stimulus)} />
+    <ParticipantLibrary ui={participantsUi} />
   {:else if eventUi}
     <EventLibrary ui={eventUi} scope={scope === 'all' ? null : scope} onscope={go} />
   {:else if eyeUi}

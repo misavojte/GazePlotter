@@ -1,13 +1,10 @@
 <script lang="ts">
   import type { ModalStackEntry } from '$lib/modals/modalState.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { useContextMenu } from '$lib/context-menu'
   import ModalEntry from './ModalEntry.svelte'
   import { appear } from '$lib/shared/motion'
   import { isTextEntryTarget } from '$lib/workspace/keys'
   import { hasOpenFloating } from '$lib/shared/placement'
-
-  const contextMenuState = useContextMenu()
 
   const { errorService, modalState } = getGazePlotterSession()
 
@@ -20,9 +17,6 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    // A dropdown in front owns this Escape (every Select opens through
-    // contextMenuAction); closing the whole modal would discard staged work.
-    if (contextMenuState.current) return
     if (event.key === 'Escape' && activeModal) {
       // A focused field is the nearer layer: the first Escape returns focus
       // to the dialog, the next one closes it (and its staged work).

@@ -1,23 +1,18 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getCategoriesSelections, getEventsSelections, getParticipantOrderVector, itemOfRow, getParticipantsSelections, getStimuli, getStimuliSelections, planIntervalChannels, planIntervalRemoval, stimulusMedium } from '$lib/data/engine'
+import { getCategoriesSelections, getEventsSelections, getParticipantOrderVector, itemOfRow, getStimuli, planIntervalChannels, planIntervalRemoval } from '$lib/data/engine'
 import type { EventView } from '$lib/data/engine/eventView'
 import { EVENT_STRIDE } from '$lib/data/binary'
-import { DEFAULT_NO_AOI_TREATMENT, FIXATION_CATEGORY_ID, OUTSIDE_TREATMENT, type StoredSelection } from '$lib/data/types'
-import type { Placement } from '$lib/data/media/placement'
+import { FIXATION_CATEGORY_ID, type StoredSelection } from '$lib/data/types'
+import type { Columns } from '$lib/data/variables/column'
 import { recipeCycle, recipesOfItem, renamedRecipes, withRecipes, type IntervalDraft, type RecipeEdit } from '$lib/data/events/intervals'
 import { CHANNEL_INTERVAL, LIBRARIES, type LibraryKey } from '$lib/data/libraries'
 import { NONE, nameKey, type PartPatch, type PartTable } from '$lib/data/parts/table'
 import { colourPatch } from '$lib/data/parts/library'
 import { mapMetricProjections, mapProjectionPick } from '$lib/metrics/core/projection'
 import type { WorkspaceCommand } from '$lib/workspace/commands/types'
-import { andList, count, mediaWord, plural } from '$lib/data/library/format'
-import { REFUSE, capital, paletteSwatches } from '$lib/data/library/words'
+import { count, plural } from '$lib/data/library/format'
+import { REFUSE, paletteSwatches } from '$lib/data/library/words'
 import { LoggedLibraryData, type LibraryBus, type StepFocus, type StepLibrary } from '$lib/data/library/stepLog'
-import { mediaLabel, ownMedium, planMediaChanges, planPlacement, planStart, type ScreenChange as MediaScreenChange } from '$lib/data/media/mediaChange'
-import { planCoordinates, planScreens, surfacePut, type ScreenChange } from '$lib/data/media/screenChange'
-import type { Coordinates } from '$lib/data/media/screens'
-import { SHARED } from '$lib/data/media/table'
-import { detectJoinOverlap } from '$lib/data/library/overlap'
 import { eyeMovementTotalsFor, typeShare } from '$lib/data/library/eyeMovementSummary'
 import { namedItemsOf, namedLabel, planNamed, type NamedCommand, type NamedItem, type NamedWords } from '$lib/data/library/namedItems'
 import { absentNames, editSelections, nameMembers, rowMembers, type EditedSelections, type SelectionEdit } from '$lib/data/library/selectionEdit'
@@ -27,17 +22,18 @@ import type { Classifier } from '$lib/data/eyeMovements/setting'
 import type { RecordingComparison } from '$lib/data/eyeMovements/compare'
 
 /**
- * The data of the four named libraries besides the AOIs (participants,
- * stimuli, eye-movement types, event channels), each a part table on the
- * dataset. Every change is one `library.put` (the item.put and part.put
- * patch, undone by its inverse), with what follows names (selections, plot
- * settings) in the same undo step.
+ * The data of the named libraries besides the AOIs, each a part table on
+ * the dataset: what they share, and the eye-movement types and event
+ * channels (participants and stimuli: `axisLibraryData.ts`). Every change
+ * is one `library.put` (the item.put and part.put patch, undone by its
+ * inverse), with what follows names (selections, plot settings) in the same
+ * undo step.
  */
 
-const SOURCE = 'prepare.library'
+export const SOURCE = 'prepare.library'
 
-/** A planned change: the library's patch (and the channels' interval recipes), the steps that follow it, where it lands. */
-type Planned = { ok: true; patch: PartPatch | null; recipes: readonly RecipeEdit[]; follow: WorkspaceCommand[]; focus: number | null } | { ok: false; reason: string }
+/** A planned change: the library's patch (and the channels' interval recipes, the participants' variables), the steps that follow it, where it lands. */
+export type Planned = { ok: true; patch: PartPatch | null; recipes: readonly RecipeEdit[]; columns?: Columns; follow: WorkspaceCommand[]; focus: number | null } | { ok: false; reason: string }
 
 const isNamedCommand = (command: { kind: string }): command is NamedCommand =>
   ['rename', 'join', 'own', 'reorder', 'rename-names', 'selection'].includes(command.kind)
@@ -55,15 +51,15 @@ function followMetricPicks(engine: DataEngine, axis: 'category' | 'event', renam
 }
 
 /** A row library's saved selections as the kit sees them: the items their rows hold, and the names of rows the study lacks. */
-const rowSelections = (table: PartTable, stored: readonly StoredSelection<number>[]): KitSelection[] => {
+export const rowSelections = (table: PartTable, stored: readonly StoredSelection<number>[]): KitSelection[] => {
   const how = rowMembers(table)
   return stored.map(s => ({ id: s.id, name: s.name, rows: how.held(s.members), absent: absentNames(s.members, how.absent) }))
 }
 
-/** A row library's saved selections after `edit`: members are part ids, and a part the table lacks now stays stored until a members change unticks it. */
-function editRowSelections(stored: readonly StoredSelection<number>[], edit: SelectionEdit, table: PartTable): EditedSelections<number> {
+/** A row library's saved selections after `edit`: members are part ids, and a part the table lacks now stays stored until a members change unticks it. `taken`: names none may have. */
+export function editRowSelections(stored: readonly StoredSelection<number>[], edit: SelectionEdit, table: PartTable, taken: readonly string[] = []): EditedSelections<number> {
   const how = rowMembers(table)
-  return editSelections(stored, edit, how.of, how.absent)
+  return editSelections(stored, edit, how.of, how.absent, taken)
 }
 
 /**
@@ -71,7 +67,7 @@ function editRowSelections(stored: readonly StoredSelection<number>[], edit: Sel
  * commands planned on it, one `library.put` per change. A library adds its
  * saved selections, what follows its names, and its own commands `X`.
  */
-abstract class PartLibraryData<X extends { kind: string }> extends LoggedLibraryData<number> implements NamedLibraryData<X> {
+export abstract class PartLibraryData<X extends { kind: string }> extends LoggedLibraryData<number> implements NamedLibraryData<X> {
   abstract readonly words: NamedWords
   abstract readonly partColumn: string
   protected abstract readonly key: LibraryKey
@@ -168,8 +164,9 @@ abstract class PartLibraryData<X extends { kind: string }> extends LoggedLibrary
   /** The change as one workspace step: the library's put, then what follows it. */
   private stepOf(planned: Extract<Planned, { ok: true }>): WorkspaceCommand | null {
     const steps: WorkspaceCommand[] = []
-    if (planned.patch) {
-      steps.push({ type: 'library.put', library: this.key, patch: planned.patch, ...(planned.recipes.length > 0 ? { recipes: [...planned.recipes] } : {}), source: SOURCE })
+    const { patch, columns } = planned
+    if (patch || columns) {
+      steps.push({ type: 'library.put', library: this.key, patch: patch ?? {}, ...(columns ? { columns } : {}), ...(planned.recipes.length > 0 ? { recipes: [...planned.recipes] } : {}), source: SOURCE })
     }
     steps.push(...planned.follow)
     if (steps.length === 0) return null
@@ -198,224 +195,6 @@ abstract class PartLibraryData<X extends { kind: string }> extends LoggedLibrary
 
   protected source(): string {
     return SOURCE
-  }
-}
-
-// ── Participants and stimuli ────────────────────────────────────────────────
-
-export type AxisKind = 'participant' | 'stimulus'
-
-/**
- * Stimuli only, one undo step named for Undo with its reach: files
- * attached, replaced or removed (`media`, planned by `planMediaChanges`),
- * how the experiment placed the stimuli's media on the screen (`placement`) and
- * when its video starts on the cell clock (`start`, µs).
- */
-export type AxisMediaCommand =
-  | { kind: 'media'; changes: readonly MediaScreenChange[] }
-  /** How the experiment showed the picture or video for everyone on each stimulus. */
-  | { kind: 'placement'; stimuli: readonly number[]; placement: Placement }
-  /** The screen some trials' gaze was measured on, or a mapped picture's real width, and the viewing distance (`planScreens`). */
-  | { kind: 'screen'; change: ScreenChange }
-  /** How some recordings' gaze coordinates count (`planCoordinates`). */
-  | { kind: 'coordinates'; recordings: readonly number[]; coordinates: Coordinates | null }
-  /** A screen's video start: the stimulus's for everyone (`participant` null), or one participant's own. */
-  | { kind: 'start'; stimulus: number; participant: number | null; startUs: number }
-
-/** Why a join is refused: recordings of the parts would overlap. */
-export function overlapWords(axis: AxisKind, n: number): string {
-  return axis === 'participant'
-    ? `Both have recordings on ${plural(n, 'stimulus', 'stimuli')}.`
-    : `${plural(n, 'participant', 'participants')} have recordings on both.`
-}
-
-/**
- * The Participants and Stimuli libraries: the data's two axes. Joining two
- * items gathers their rows at read time (the evidence never moves), so two
- * items join only when no counterpart has recordings on both.
- */
-export class AxisLibraryData extends PartLibraryData<AxisMediaCommand> {
-  readonly words: NamedWords
-  readonly partColumn: string
-  protected readonly key: LibraryKey
-  protected readonly axis: AxisKind
-  protected readonly coloured = false
-
-  constructor(
-    engine: DataEngine,
-    bus: LibraryBus,
-    readonly kind: AxisKind
-  ) {
-    super(engine, bus)
-    this.axis = kind
-    this.key = kind === 'participant' ? 'participants' : 'stimuli'
-    this.words = kind === 'participant' ? { one: 'participant', many: 'participants' } : { one: 'stimulus', many: 'stimuli' }
-    this.partColumn = kind === 'participant' ? 'Stimuli recorded' : 'Participants'
-  }
-
-  private saved(): StoredSelection<number>[] {
-    return this.kind === 'participant' ? getParticipantsSelections(this.engine) : getStimuliSelections(this.engine)
-  }
-
-  selections(): KitSelection[] {
-    const table = this.table()
-    return table ? rowSelections(table, this.saved()) : []
-  }
-
-  protected selectionsStep(edit: SelectionEdit, table: PartTable): { ok: true; step: WorkspaceCommand } | { ok: false; reason: string } {
-    const edited = editRowSelections(this.saved(), edit, table)
-    if (!edited.ok) return edited
-    return { ok: true, step: { type: 'updateSelections', axis: this.kind, selections: edited.list, source: SOURCE } }
-  }
-
-  /** How many of the other axis a part has recordings on (stimuli for a participant, participants for a stimulus). */
-  recordedOn(part: number): number {
-    const cells = this.engine.cells
-    const evidence = this.engine.evidence
-    if (!cells || !evidence) return 0
-    // By row: the part's own recordings, whatever item it counts for.
-    const seen = new Set<number>()
-    const { rowStart } = evidence.segments
-    for (const recording of evidence.recordings) {
-      if (rowStart[recording.id + 1] <= rowStart[recording.id]) continue
-      for (const section of recording.sections) {
-        if (this.kind === 'participant' ? recording.participant === part : section.stimulus === part)
-          seen.add(this.kind === 'participant' ? cells.stimulusOf(section.stimulus) : cells.participantOf(recording.participant))
-      }
-    }
-    return seen.size
-  }
-
-  partValue(part: number): string {
-    return count(this.recordedOn(part))
-  }
-
-  /**
-   * Stimuli only: a joined stimulus shows its lead (lowest) row's picture or
-   * video, and the others' own stay, unread, until made their own again.
-   * Said once when they show different files ("Ad uses Ad's picture.
-   * Ad_pilot's own picture comes back if you make it its own again.").
-   */
-  joinNote(ids: readonly number[], into: number): string | null {
-    const table = this.table()
-    const media = this.engine.metadata?.media
-    if (this.kind !== 'stimulus' || !table || !media) return null
-    const all = [into, ...ids.filter(id => id !== into)]
-    // Lead ids: an item's id is its lowest row, so the joined one shows the lowest item's.
-    const source = Math.min(...all)
-    const fileOf = (item: number) => media.fileOf(media.mediumAt(item, SHARED))
-    const kindOf = (item: number) => media.kindOfFile(fileOf(item)) ?? 'image'
-    const name = (item: number) => table.itemName[item] ?? ''
-    const shown = fileOf(source)
-    const kept = all.filter(id => id !== source && fileOf(id) !== NONE && fileOf(id) !== shown)
-    if (kept.length === 0) return null
-    const uses = shown === NONE ? `${name(into)} has no picture or video.` : `${name(into)} uses ${name(source)}'s ${mediaWord([kindOf(source)])}.`
-    const back =
-      kept.length === 1
-        ? `${name(kept[0])}'s own ${mediaWord([kindOf(kept[0])])} comes back if you make it its own again.`
-        : `${andList(kept.map(name))} get their own ${mediaWord(kept.map(kindOf))} back if you make them their own again.`
-    return `${uses} ${back}`
-  }
-
-  protected override joinRefusal(joins: readonly { ids: readonly number[]; into: number }[]): string | null {
-    const cells = this.engine.cells
-    if (!cells) return null
-    for (const { ids, into } of joins) {
-      const conflicts = detectJoinOverlap(cells, this.kind, into, ids)
-      if (conflicts.length > 0) return overlapWords(this.kind, conflicts.length)
-    }
-    return null
-  }
-
-  protected planOwn(command: AxisMediaCommand, table: PartTable): Planned {
-    const meta = this.engine.metadata
-    const cells = this.engine.cells
-    if (command.kind === 'screen' || command.kind === 'coordinates') {
-      if (!meta || !cells) return { ok: false, reason: REFUSE.notApplied }
-      const screens = command.kind === 'screen' ? planScreens(meta.media, cells, command.change) : null
-      const coordinates = command.kind === 'coordinates' ? planCoordinates(meta.media, cells, command.recordings, command.coordinates) : null
-      if (!screens && !coordinates) return { ok: false, reason: REFUSE.notApplied }
-      const stimuli = command.kind === 'screen' ? new Set(command.change.trials.map(t => t[0])).size : 0
-      return { ok: true, patch: null, recipes: [], follow: [surfacePut({ ...(screens ? { screens } : {}), ...(coordinates ? { coordinates } : {}) }, stimuli, SOURCE)], focus: null }
-    }
-    const stimuli = command.kind === 'media' ? command.changes.map(c => c.stimulus) : command.kind === 'placement' ? command.stimuli : [command.stimulus]
-    if (this.kind !== 'stimulus' || !meta || stimuli.length === 0 || stimuli.some(s => !table.isItem(s))) return { ok: false, reason: REFUSE.notApplied }
-    // One stimulus lands on it; several stay where the list is.
-    const focus = stimuli.length === 1 ? stimuli[0] : null
-    if (command.kind === 'media') {
-      if (!cells) return { ok: false, reason: REFUSE.notApplied }
-      return { ok: true, patch: null, recipes: [], follow: planMediaChanges(meta, cells, command.changes, SOURCE), focus }
-    }
-    if (command.kind === 'placement') {
-      // Placement moves the lead rows' media, which must exist.
-      const step = planPlacement(meta, command.stimuli, command.placement, SOURCE)
-      return step ? { ok: true, patch: null, recipes: [], follow: [step], focus } : { ok: false, reason: REFUSE.notApplied }
-    }
-    // Only a video has a start: the screen's, for everyone or the participant's own.
-    const medium = command.participant === null ? meta.media.mediumAt(command.stimulus, SHARED) : cells ? ownMedium(meta.media, cells, command.stimulus, command.participant) : NONE
-    const steps = planStart(meta, medium, command.startUs, SOURCE)
-    return steps.length > 0 ? { ok: true, patch: null, recipes: [], follow: steps, focus } : { ok: false, reason: REFUSE.notApplied }
-  }
-
-  /** "Attach pictures to 12 stimuli", "Replace video of Ad", "Remove picture from Ad", "Placement of Ad": read before the change. */
-  protected labelOwn(command: AxisMediaCommand): string {
-    const table = this.table()
-    const reach = (ids: readonly number[]) => (ids.length === 1 && table ? (table.itemName[ids[0]] ?? '') : plural(ids.length, 'stimulus', 'stimuli'))
-    if (command.kind === 'screen') {
-      const stimuli = [...new Set(command.change.trials.map(t => t[0]))]
-      return stimuli.length === 1 ? `Screen of ${reach(stimuli)}` : 'Screen'
-    }
-    if (command.kind === 'coordinates') return 'Gaze coordinates'
-    if (command.kind === 'placement') return mediaLabel('place', '', reach(command.stimuli))
-    if (command.kind === 'start') return mediaLabel('start', '', reach([command.stimulus]))
-    const { changes } = command
-    const stimuli = [...new Set(changes.map(c => c.stimulus))]
-    // One participant's own screen reads "P14 on S3".
-    const [person, ...others] = new Set(changes.map(c => ('participant' in c ? c.participant : null)))
-    const whose = others.length === 0 && person !== undefined && person !== null && stimuli.length === 1 ? `${this.engine.metadata?.participants.itemName[person] ?? ''} on ${reach(stimuli)}` : reach(stimuli)
-    const media = changes.flatMap(c => ('file' in c ? [c] : []))
-    const aoiFiles = changes.filter(c => 'aois' in c).length
-    const had = media.map(c => this.mediumOf(c)?.kind ?? null)
-    if (aoiFiles === 0 && media.every(c => c.file === null)) return mediaLabel('remove', mediaWord(had.flatMap(k => (k ? [k] : []))), whose)
-    const kinds = media.flatMap(c => (c.file ? [c.file.kind] : []))
-    const word = [kinds.length > 0 ? mediaWord(kinds) : '', aoiFiles > 0 ? (aoiFiles === 1 ? 'AOI file' : 'AOI files') : ''].filter(w => w !== '').join(' and ')
-    return mediaLabel(aoiFiles === 0 && had.every(k => k !== null) ? 'replace' : 'attach', word, whose)
-  }
-
-  /** The medium a change replaces: the stimulus's for everyone, or the participant's own (none while they have none). */
-  private mediumOf(change: { stimulus: number; participant: number | null }) {
-    if (change.participant === null) return stimulusMedium(this.engine, change.stimulus)
-    const media = this.engine.metadata?.media
-    const cells = this.engine.cells
-    return media && cells ? media.shown(ownMedium(media, cells, change.stimulus, change.participant), NONE, null) : null
-  }
-
-  /** A removed file leaves no trace on the page: "Video removed." (read before the change, from the file it removes). */
-  notice(command: NamedCommand | AxisMediaCommand): string | null {
-    const [only] = command.kind === 'media' && command.changes.length === 1 ? command.changes : []
-    if (!only || !('file' in only) || only.file !== null) return null
-    const gone = this.mediumOf(only)?.kind
-    return gone ? `${capital(mediaWord([gone]))} removed.` : null
-  }
-
-  /**
-   * A file attached or removed: said only when it changes whether fixations
-   * off the picture or video can be told apart on one of its stimuli (the
-   * gate by the media they read once any recount lands).
-   */
-  afterWords(command: NamedCommand | AxisMediaCommand): () => string | null {
-    if (command.kind !== 'media') return () => null
-    const stimuli = command.changes.map(c => c.stimulus)
-    const gate = () => stimuli.map(s => this.engine.hits?.outsideKnownOnMedia(s) ?? false)
-    const before = gate()
-    return () => {
-      const after = gate()
-      const noAoi = (this.engine.metadata?.noAoiTreatment ?? DEFAULT_NO_AOI_TREATMENT).displayedName
-      const outside = OUTSIDE_TREATMENT.displayedName
-      if (after.some((on, i) => on && !before[i])) return `Fixations off the picture or video now count as ${outside}, not ${noAoi}.`
-      if (after.some((on, i) => !on && before[i])) return `${outside} counts as ${noAoi} again.`
-      return null
-    }
   }
 }
 

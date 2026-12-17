@@ -24,7 +24,7 @@ import {
 import type { SaveFile } from './download'
 import type { NoAoiHandling } from '$lib/metrics/core/noAoi'
 import type { ExportProgress } from '$lib/data/export/progress'
-import { analysisToOperations, exportAnalysis } from '$lib/data/analysis'
+import { analysisToOperations, exportAnalysis, renamesLeftOut } from '$lib/data/analysis'
 import { GAZEPLOTTER_VERSION } from '$lib/version'
 import { countText } from '$lib/shared/format'
 
@@ -279,7 +279,7 @@ export class ExportService {
     const data = this.deps.engine.toDataType()
     if (!data) throw new Error('No data to describe')
     const header = `# GazePlotter ${GAZEPLOTTER_VERSION}: gazeplotter set <study> <recordings> --do <this file>`
-    return [header, ...analysisToOperations(exportAnalysis(data), data), ''].join('\n')
+    return [header, ...renamesLeftOut(data).map(line => `# ${line}`), ...analysisToOperations(exportAnalysis(data), data), ''].join('\n')
   }
 
   async exportAnalysis(fileName: string): Promise<boolean> {

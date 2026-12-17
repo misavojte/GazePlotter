@@ -40,30 +40,13 @@ export function participantRecordings(cells: CellView, participantId: number, st
 export const fixationSpans = (cells: CellView, stimulusId: number, participantId: number): Float64Array =>
   segmentSpans(cells, stimulusId, participantId, [FIXATION_CATEGORY_ID])
 
-/** How many participants have a recording on each of `stimulusIds`, in that order: each participant once. */
-export function recordedBy(cells: CellView, stimulusIds: readonly number[]): number[] {
-  return stimulusIds.map(stimulusId => {
-    if (stimulusId < 0 || stimulusId >= cells.stimuliCount) return 0
-    let n = 0
-    for (const p of cells.participantItems) {
-      if (cells.rowEnd(stimulusId, p) > cells.rowStart(stimulusId, p)) n++
-    }
-    return n
-  })
+/** The participants with a recording on a stimulus, each once. */
+export function recordedOn(cells: CellView, stimulusId: number): Set<number> {
+  const out = new Set<number>()
+  if (stimulusId < 0 || stimulusId >= cells.stimuliCount) return out
+  for (const p of cells.participantItems) if (cells.rowEnd(stimulusId, p) > cells.rowStart(stimulusId, p)) out.add(p)
+  return out
 }
 
-/**
- * Every participant's recordings on every stimulus (`recordings[p][s]`, in
- * the order given), and each stimulus's latest recording end: the scale its
- * column is drawn on.
- */
-export function recordingTable(
-  cells: CellView,
-  participantIds: readonly number[],
-  stimulusIds: readonly number[]
-): { recordings: (Recording | null)[][]; extents: number[] } {
-  const recordings = participantIds.map(p => participantRecordings(cells, p, stimulusIds))
-  const extents = stimulusIds.map((_, s) => recordings.reduce((most, row) => Math.max(most, row[s]?.end ?? 0), 0))
-  return { recordings, extents }
-}
-
+/** How many participants have a recording on each of `stimulusIds`, in that order. */
+export const recordedBy = (cells: CellView, stimulusIds: readonly number[]): number[] => stimulusIds.map(id => recordedOn(cells, id).size)

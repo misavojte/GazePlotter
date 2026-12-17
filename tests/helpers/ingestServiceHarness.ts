@@ -90,6 +90,7 @@ export function createIngestDeps() {
     surface: vi.fn(() => 'workspace' as const),
     defaultLayout: [{ type: 'scarf', x: 0, y: 0 }],
     openFiles: vi.fn(async () => []),
+    addTable: vi.fn(),
   }
 
   return { deps, report }

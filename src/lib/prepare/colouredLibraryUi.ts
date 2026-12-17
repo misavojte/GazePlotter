@@ -1,4 +1,5 @@
-import type { AxisLibraryData, AxisMediaCommand, ColourCommand, EventChannelCommand, EventLibraryData } from '$lib/data/library/partLibraryData'
+import type { ColourCommand, EventChannelCommand, EventLibraryData } from '$lib/data/library/partLibraryData'
+import type { AxisMediaCommand, StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
 import type { NamedCommand, NamedItem } from '$lib/data/library/namedItems'
 import type { KitOutcome } from './kit/libraryData'
 import type { LibraryUi } from './kit/libraryUi.svelte'
@@ -16,9 +17,9 @@ export type IntervalsTask = { kind: 'intervals'; draft: IntervalsDraft; place: S
 /** What the Events library shows: the channels, study-wide. */
 export type EventLibraryUi = LibraryUi<NamedItem, NamedCommand | ColourCommand | EventChannelCommand, EventTask, KitOutcome, number, EventLibraryData>
 
-/** What the Participants or Stimuli library shows; Stimuli's own tasks attach several files, or say what was on another screen. */
-export type AxisLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, AxisTask, KitOutcome, number, AxisLibraryData, AxisScreen>
-export type AxisTask = AttachTask | AnotherScreenTask
+/** What the Stimuli library shows; its own tasks attach several files, or say what was on another screen. */
+export type StimulusLibraryUi = LibraryUi<NamedItem, NamedCommand | AxisMediaCommand, StimulusTask, KitOutcome, number, StimulusLibraryData, StimulusScreen>
+export type StimulusTask = AttachTask | AnotherScreenTask
 
 /**
  * The Stimuli library's own screens, where a surface's checks are answered:
@@ -26,4 +27,4 @@ export type AxisTask = AttachTask | AnotherScreenTask
  * one; a trial, as a screen is its values and those change here), how some
  * stimuli's pictures were placed, or how some people's gaze is counted.
  */
-export type AxisScreen = { view: 'surface'; at: Trial | null } | { view: 'placement'; stimuli: readonly number[] } | { view: 'coordinates'; participants: readonly number[] }
+export type StimulusScreen = { view: 'surface'; at: Trial | null } | { view: 'placement'; stimuli: readonly number[] } | { view: 'coordinates'; participants: readonly number[] }

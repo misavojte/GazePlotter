@@ -10,7 +10,7 @@
   import { getLibraryHost } from './host'
   import type { TaskGuard } from './taskGuard'
   import type { Step } from '$lib/shared/components/steps/step'
-  import { UNDO_LINE } from '$lib/data/library/words'
+  import { UNDO_LINE, escHoldWords } from '$lib/data/library/words'
 
   /**
    * A task screen (3.12), the frame of every edit in every library: the
@@ -90,10 +90,15 @@
   const back = $derived(host ? { label: host.name, onselect: () => (guard?.hold() ? undefined : oncancel()) } : undefined)
 
   let root = $state<HTMLElement | null>(null)
+  /** Back or Esc was held: until the focus moves on from Cancel, the note says what it would discard. */
+  let held = $state(false)
   $effect(() =>
     guard?.attach(
       () => holds,
-      () => root?.querySelector<HTMLElement>('[data-cancel] button, .foot button')?.focus()
+      () => {
+        root?.querySelector<HTMLElement>('[data-cancel] button, .foot button')?.focus()
+        held = true
+      }
     )
   )
 
@@ -113,7 +118,7 @@
 {/snippet}
 
 {#snippet foot()}
-  <Foot note={atCheck ? note : null} {noteId}>
+  <Foot note={held && holds !== null ? escHoldWords(holds) : atCheck ? note : null} {noteId}>
     <Button variant="secondary" onclick={oncancel}>Cancel</Button>
     {#if atCheck}
       <!-- The second click of a double click never commits. -->
@@ -122,7 +127,7 @@
   </Foot>
 {/snippet}
 
-<div class="task" bind:this={root}>
+<div class="task" role="presentation" bind:this={root} onfocusout={() => (held = false)}>
 <Screen current={title} {back} task foot={stepped ? undefined : foot}>
   {#if status}<p class="status" aria-live="polite">{status}</p>{/if}
   {#if now}

@@ -64,7 +64,7 @@
     const pick: Step = { id: 'pick', title: pickTitle, answer: sized(picked.length), missing: null }
     switch (task.kind) {
       case 'new-selection':
-        return [{ id: 'name', title: 'Name the selection', answer: typed || null, missing: typed === '' ? MISSING.name : taken ? 'Type a name no other selection has.' : null, skip: true }, pick, check]
+        return [{ id: 'name', title: 'Name the selection', answer: typed || null, missing: typed === '' ? MISSING.name : taken ? MISSING.freeName : null, skip: true }, pick, check]
       case 'members':
         return [pick, check]
     }

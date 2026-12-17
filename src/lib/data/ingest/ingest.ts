@@ -20,7 +20,7 @@ import { mediaKindOf } from '../media/stimulusMedia'
 import { isBeGazeAoiFile } from '../aois/aoiFiles'
 import { buildDataTypeFromCsvEvents, detectCsvEventHeader, parseCsvEventText } from './formats/csvEvent'
 import { FORMAT_REGISTRY, claimsWholeFolder } from './formats/registry'
-import { IngestJob } from './kernel/job'
+import { IngestJob, detectStreamFormat } from './kernel/job'
 import { answerWords } from './kernel/question'
 import { QUESTIONS } from './formats/questions'
 import type { IngestResult, ReadFile, ScreenRead } from './kernel/result'
@@ -154,6 +154,12 @@ export async function partitionUploadFiles(
     eyeFiles.push({ path: file.name, file })
   }
   return { eyeFiles, eventFiles, screenFiles }
+}
+
+/** Whether a text is a recording or a file of events: a format or the event columns claim its first bytes. */
+export function isRecordingText(text: string, fileName = ''): boolean {
+  const probe = probeFromText(text.slice(0, 256 * 1024), { fileName })
+  return detectStreamFormat(FORMAT_REGISTRY.stream, probe) !== null || detectCsvEventHeader(probe.headerRow)
 }
 
 /**

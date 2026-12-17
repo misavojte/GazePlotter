@@ -3,6 +3,7 @@ import type { MediaPatch } from '$lib/data/media/table'
 import type { PartPatch } from '$lib/data/parts/table'
 import type { EventEntry } from '$lib/data/events/store'
 import type { RecipeEdit } from '$lib/data/events/intervals'
+import type { Columns } from '$lib/data/variables/column'
 import type { LibraryKey } from '$lib/data/libraries'
 import type { MetricInstance } from '$lib/metrics'
 import type { AoiEdit, AoiIntent } from '$lib/data/aois/plan'
@@ -51,14 +52,17 @@ export interface AoiRestoreCommand extends BaseCommandInterface {
  * event channels): the item.put and part.put primitives as one patch of its
  * part table (`$lib/data/parts/table`), and for the channels the interval
  * recipes it puts or takes away (their occurrences are derived by the
- * engine, never carried). Its reverse is the same command with the inverse
- * patch and the recipes it replaced: one undo step, holding only what changed.
+ * engine, never carried), for the participants their variables as they are
+ * after it. Its reverse is the same command with the inverse
+ * patch and the recipes and variables it replaced: one undo step.
  */
 export interface LibraryPutCommand extends BaseCommandInterface {
   type: 'library.put'
   library: LibraryKey
   patch: PartPatch
   recipes?: RecipeEdit[]
+  /** The participants' variables after the change, whole; absent when it changes none. */
+  columns?: Columns
 }
 
 /**

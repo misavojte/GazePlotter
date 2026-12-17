@@ -37,6 +37,11 @@ export function namedItemsOf(table: PartTable, coloured: boolean): NamedItem[] {
   }))
 }
 
+/** Every name an item goes by: its displayed name and the names in the files it is made from. */
+export function namesOf(table: PartTable, id: number): string[] {
+  return [table.itemName[id] ?? '', ...table.partsOf(id).map(row => table.partName[row])].filter(n => n !== '')
+}
+
 /** The changes every such library makes, each one undo step. */
 export type NamedCommand =
   | { kind: 'rename'; id: number; to: string }

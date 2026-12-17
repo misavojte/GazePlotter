@@ -8,7 +8,7 @@
   import PickSeveral from '$lib/shared/components/steps/PickSeveral.svelte'
   import type { Step } from '$lib/shared/components/steps/step'
   import TaskScreen from '../kit/TaskScreen.svelte'
-  import type { AxisLibraryUi } from '../colouredLibraryUi'
+  import type { StimulusLibraryUi } from '../colouredLibraryUi'
   import type { AnotherScreenTask } from './anotherScreen.svelte'
   import ScreenFields from './ScreenFields.svelte'
   import { peopleWord, screenName } from './surfaceWords'
@@ -20,7 +20,7 @@
    * The right side shows both screens with what stays and what moves.
    */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     task: AnotherScreenTask
     groups: readonly SurfaceGroup[]
   }

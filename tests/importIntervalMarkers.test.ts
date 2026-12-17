@@ -161,7 +161,7 @@ describe('combining workspaces with interval channels', () => {
   test('a second file adds no duplicate recipe', async () => {
     const a = (await read(study(recording('P01')))).data
     const b = (await read(study(recording('P02')))).data
-    const combined = combineWorkspaces([asWorkspace('a', a, '2026-01-01'), asWorkspace('b', b, '2026-02-01')])
+    const combined = await combineWorkspaces([asWorkspace('a', a, '2026-01-01'), asWorkspace('b', b, '2026-02-01')])
     expect(intervalNames(combined.data)).toEqual(['Block 1', 'Block 2', ...TASKS].sort())
     expect(combined.warnings ?? []).not.toContainEqual(expect.stringContaining('is a stimulus in one workspace'))
   })
@@ -174,7 +174,7 @@ describe('combining workspaces with interval channels', () => {
     const old = (await read(file(tasksShown))).data
     expect(old.stimuli.partName).toContain('Task 3')
     const fresh = (await read(study(recording('P02')))).data
-    const combined = combineWorkspaces([asWorkspace('old', old, '2026-01-01'), asWorkspace('new', fresh, '2026-02-01')])
+    const combined = await combineWorkspaces([asWorkspace('old', old, '2026-01-01'), asWorkspace('new', fresh, '2026-02-01')])
     const said = (combined.warnings ?? []).filter(w => w.startsWith('Task 3 '))
     expect(said).toEqual(['Task 3 is a stimulus in one workspace and an event in the other: the two are analyzed apart.'])
     expect((combined.warnings ?? []).filter(w => w.includes('is a stimulus in one workspace'))).toHaveLength(10)

@@ -34,6 +34,10 @@ You can also select a GazePlotter workspace file to restore a saved session, whi
 
 Include Custom CSV event files (`.csv`) in the same selection. They name their own stimuli and participants. See [Event Data](/docs/upload-data/events/) for details.
 
+### A table about the participants
+
+With a study loaded, import or drop a `.csv`, `.txt` or `.tsv` table with one row per participant, such as their group, age and scores. It opens in the Participant Library, which shows which row goes to which participant before anything is added. The loaded study stays. See [Add a table](/docs/workspace/participant-library#add-a-table).
+
 ### Pictures, videos and AOI files
 
 Include pictures, videos and AOI files ([SMI BeGaze](/docs/upload-data/smi-begaze#aoi-files) `.xml`, [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab#aoi-files) `.aois` or `.json`) in the same selection, or import them once eye-tracking data is loaded. A file is matched to a stimulus by its name, ignoring case and extension, so `scene.png` attaches to a stimulus named `scene`. A file whose name also holds a participant's name, such as `scene P05.mp4`, is that participant's own; see [Each participant's own video](/docs/workspace/stimuli-library#each-participants-own-video). Files that come with the eye-tracking data and are each named after a stimulus attach as part of the load. When a file cannot be placed, is close to a participant's name, or goes to a participant's own screen, the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos) opens on **Attach pictures and videos** once the data is in: it shows where each file goes and asks about the rest. Files imported once eye-tracking data is loaded always open it. Its **Attach** is one undoable step, and **Undo** restores the previous files. Pictures and videos can also be attached per stimulus in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos).

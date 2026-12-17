@@ -6,7 +6,6 @@
   import { finishOnInput } from '$lib/shared/motion'
   import List from './List.svelte'
   import Frame from './Frame.svelte'
-  import { ListView } from './listView.svelte'
   import NamedTask from './NamedTask.svelte'
   import RenameFigure from './RenameFigure.svelte'
   import Swap from './Swap.svelte'
@@ -49,8 +48,8 @@
     data?: Snippet<[I]>
     /** A right side of the library's own, in place of `data`. */
     pane?: Snippet
-    /** The right side while the list shows with nothing open (no page, no task): the whole list in the data, row for row with it if it likes (`ListView`). */
-    overview?: Snippet<[ListView]>
+    /** The right side while the list shows with nothing open (no page, no task): the whole list in the data (`ui.listed`: what Find and the chosen group leave). */
+    overview?: Snippet
     /** The stimulus the right side shows (the header picker), null for all: switching it fades the right through too. */
     scope?: number | null
     /** A row lit from the right side, as if hovered. */
@@ -96,10 +95,6 @@
     return item ? `${on}data:${item.id}` : `${on}none`
   })
 
-  const listView = new ListView(
-    () => responsive.isMobile,
-    () => ui.find
-  )
   // On a phone the panel's footer runs along the bottom edge: the app's toasts sit above it.
   $effect(() => {
     if (!responsive.isMobile) return
@@ -127,7 +122,7 @@
 
 {#snippet left()}
   <div class="left" data-popover-edge>
-    <Swap key={view.key} depth={view.depth}>
+    <Swap key={view.key} depth={view.depth} keepFocus>
       {#if ui.task}
         {@const task = ui.task}
         {#if isKitTask(task)}
@@ -149,11 +144,15 @@
         {#key shown.id}{@render page(shown)}{/key}
       {:else}
         <List
-          rows={ui.items}
+          rows={ui.listed}
+          total={ui.items.length}
           one={words.one}
           many={words.many}
           menu={listMenu}
           selections={ui.selections}
+          groups={ui.groups}
+          group={ui.group}
+          ongroup={id => ui.chooseGroup(id)}
           current={overviewShown ? null : ui.shownId}
           onopen={id => ui.open(id)}
           onreorder={ids => ui.reorder(ids)}
@@ -166,7 +165,6 @@
           find={ui.find}
           findShown={ui.findShown}
           onfind={text => (ui.find = text)}
-          {listView}
           stamp={id => ui.confirmFor(`row:${id}`)}
           moving={ui.moving}
           menuFor={id => {
@@ -191,7 +189,7 @@
     {:else if taskView && ui.task && !isKitTask(ui.task)}
       {@render taskView(ui.task)}
     {:else if overview && overviewShown}
-      {@render overview(listView)}
+      {@render overview()}
     {:else if ui.dataItem}
       {@render data?.(ui.dataItem)}
     {/if}

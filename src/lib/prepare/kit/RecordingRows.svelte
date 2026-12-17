@@ -25,17 +25,15 @@
   /**
    * Recordings on one time axis, a row each. Each recording is a grey band
    * as long as it ran, with its fixations on it. A row not recorded keeps
-   * its place with "not recorded". An optional headline names what is shown
-   * where the left does not; the time axis is on top.
+   * its place with "not recorded". The time axis is on top.
    */
   interface Props {
-    title?: string | null
     countLabel: string
     extent: number
     rows: readonly RecordingRow[]
   }
 
-  let { title = null, countLabel, extent, rows }: Props = $props()
+  let { countLabel, extent, rows }: Props = $props()
   const tooltipAction = useTooltipAction()
 
   const ROW = 22
@@ -64,15 +62,10 @@
 </script>
 
 <div class="recordings" style:--label="{nameWidth}px" style:--count="56px">
-  <div class="head">
-    {#if title}
-      <div class="title" use:tooltipAction={{ content: title, whenClipped: true }}>{title}</div>
-    {/if}
-    <div class="axis-row">
-      <span></span>
-      <TimeAxis {ticks} {extent} bind:width />
-      <span class="count-head">{countLabel}</span>
-    </div>
+  <div class="axis-row">
+    <span></span>
+    <TimeAxis {ticks} {extent} bind:width />
+    <span class="count-head">{countLabel}</span>
   </div>
   <div class="rows">
     {#each rows as row (row.id)}
@@ -92,26 +85,6 @@
 </div>
 
 <style>
-  .recordings {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-    padding: 12px 20px 0;
-    box-sizing: border-box;
-    color: var(--c-black);
-  }
-  .head {
-    flex: none;
-  }
-  .title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 24px;
-  }
   .axis-row,
   .row {
     display: grid;
@@ -120,7 +93,6 @@
     align-items: center;
   }
   .axis-row {
-    margin-top: 14px;
     height: 22px;
   }
   .count-head {
@@ -128,15 +100,6 @@
     font-size: 11px;
     font-weight: 500;
     color: var(--c-darkgrey);
-  }
-  .rows {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    /* The scroller reaches the panel's edge: its thumb runs in the margin, never over the last column. */
-    margin-right: -20px;
-    padding-right: 20px;
-    padding-bottom: 16px;
   }
   .row {
     height: 22px;

@@ -26,7 +26,7 @@ import { createMockGridStore } from './helpers/workspaceCommandFixtures'
 import { box, key } from './helpers/outlines'
 import { mediaTable, type TestMedium } from './helpers/media'
 import { FakeHitPort } from './helpers/fakeHitPort'
-import { AxisLibraryData, type AxisMediaCommand } from '$lib/data/library/partLibraryData'
+import { type AxisMediaCommand, StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
 import { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
 import { sharedGoes } from '$lib/session/screenFileCheck'
@@ -295,7 +295,7 @@ describe('the Outside gate', () => {
 describe('the Stimuli library says when Outside the stimulus starts or stops counting', () => {
   /** The sentence a media change says once made, read as the library's run reads it. */
   function said(engine: DataEngine, bus: WorkspaceCommandBus, changes: MediaChange[]): string | null {
-    const library = new AxisLibraryData(engine, bus, 'stimulus')
+    const library = new StimulusLibraryData(engine, bus)
     const command = { kind: 'media', changes } as const
     const after = library.afterWords(command)
     expect(library.apply(command).ok).toBe(true)
@@ -316,14 +316,14 @@ describe('the Stimuli library says when Outside the stimulus starts or stops cou
 
   it('a Redo says the same sentence as the change did, never with an added again', () => {
     /** A Stimuli library whose redone results are out of view, so a Redo raises its notice again. */
-    class OutOfView extends LibraryUi<ReturnType<AxisLibraryData['items']>[number], AxisMediaCommand> {
+    class OutOfView extends LibraryUi<ReturnType<StimulusLibraryData['items']>[number], AxisMediaCommand> {
       protected override outOfView(): boolean {
         return true
       }
     }
     const { engine, bus } = setup(null)
     const toasts: string[] = []
-    const ui = new OutOfView(new AxisLibraryData(engine, bus, 'stimulus'), {
+    const ui = new OutOfView(new StimulusLibraryData(engine, bus), {
       addWarning: () => 0,
       addSuccess: text => toasts.push(text),
       remove: () => {},
@@ -435,7 +435,7 @@ describe('each participant own video', () => {
 
   it("Undo names one participant's video, and the Attach task says what the shared screen loses", () => {
     const { engine, bus } = two([{ stimulus: 0, width: 400, height: 200 }], { 0: { Box: [stillTrack(box(60, 50, 80, 60))] } })
-    const library = new AxisLibraryData(engine, bus, 'stimulus')
+    const library = new StimulusLibraryData(engine, bus)
     const meta = engine.metadata
     if (!meta) throw new Error('no data')
     expect(sharedGoes(meta, 0)).toBe('The picture for everyone is removed. Its outlines are copied to each participant, not checked.')

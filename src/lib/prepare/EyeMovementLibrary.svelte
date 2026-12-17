@@ -13,7 +13,6 @@
   import Library from './kit/Library.svelte'
   import ItemPage, { namedPage } from './kit/ItemPage.svelte'
   import RowText from './kit/RowText.svelte'
-  import type { ListView } from './kit/listView.svelte'
   import type { JoinPreview } from './kit/libraryUi.svelte'
   import EyeMovementComposition from './EyeMovementComposition.svelte'
   import EyeMovementDurations from './EyeMovementDurations.svelte'
@@ -144,7 +143,7 @@
   {/if}
 {/snippet}
 
-{#snippet overview(_listView: ListView | null)}
+{#snippet overview()}
   {#if study?.cells && engine.metadata}
     <EyeMovementComposition cells={study.cells} typeCount={engine.metadata.categories.partIds} {types} order={study.order} stimuli={study.stimuli} {scope} {nameOf} {classified} />
   {/if}
@@ -155,7 +154,7 @@
   {#if view && study?.cells && engine.metadata}
     <EyeMovementComposition cells={study.cells} typeCount={engine.metadata.categories.partIds} types={view.types} order={study.order} stimuli={study.stimuli} {scope} {nameOf} {classified} joining={view.joining} />
   {:else}
-    {@render overview(null)}
+    {@render overview()}
   {/if}
 {/snippet}
 

@@ -31,6 +31,18 @@ export function msText(us: number): string {
 /** 531 -> "53.1", 300 -> "30": millimetres as centimetres. */
 export const cm = (mm: number): string => String(+(mm / 10).toFixed(1))
 
+/** 24.5 as "24.5", -3 with a true minus. */
+export const numberText = (x: number): string => String(Number(x.toPrecision(12))).replace('-', '−')
+
+export const extent = (numbers: readonly number[]): [number, number] => numbers.reduce(([lo, hi], x) => [Math.min(lo, x), Math.max(hi, x)], [Infinity, -Infinity])
+
+/** The lowest and the highest of `numbers`: "19 to 40". */
+export function rangeText(numbers: readonly number[]): string {
+  if (numbers.length === 0) return ''
+  const [lo, hi] = extent(numbers)
+  return lo === hi ? numberText(lo) : `${numberText(lo)} to ${numberText(hi)}`
+}
+
 export function plural(n: number, one: string, many: string): string {
   return `${count(n)} ${n === 1 ? one : many}`
 }

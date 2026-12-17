@@ -2,10 +2,15 @@ import { stimulusRows } from './helpers/evidenceFixtures'
 import { rowsPatch } from '../src/lib/data/parts/library'
 import type { DataType } from '../src/lib/data/types'
 import { describe, expect, it } from 'vitest'
-import { exportAnalysis } from '../src/lib/data/analysis'
+import { exportAnalysis, renamesLeftOut } from '../src/lib/data/analysis'
 import { listMetrics } from '../src/lib/metrics/core/defineMetric'
 import { analysisToOperations, applyOperation, operationLines, words } from '../src/lib/data/analysis/operations'
 import { ingest } from '../src/lib/data/ingest/ingest'
+import { makeDataType } from './helpers/dataTypeFixtures'
+import { tableOfRows } from './helpers/libraryTables'
+import { workspaceFile } from './helpers/workspaceFile'
+import { valuesOf } from './helpers/variables'
+import { takenWords } from '../src/lib/data/library/words'
 
 const GAZE = `Time,Participant,Stimulus,AOI
 0,P1,Map_A,Region_1
@@ -330,6 +335,48 @@ describe('analysisToOperations, a swap', () => {
   })
 })
 
+describe('stimuli of one name in the file shown apart', () => {
+  /** map.png named Pre in one study and Post in the other, combined, one person each. */
+  const combined = async () => {
+    const study = (name: string, person: string, ms: number) =>
+      makeDataType([[[[0, ms, 0, 0]]]], { stimuli: tableOfRows([['map.png', name]]), participants: tableOfRows([[person, `${person} named`]]) })
+    const files = [await workspaceFile(study('Pre', 'a', 100), [], [], 'a.gazeplotter'), await workspaceFile(study('Post', 'b', 200), [], [], 'b.gazeplotter')]
+    const data = (await ingest(files)).engine.toDataType()
+    if (!data) throw new Error('no data')
+    return data
+  }
+  const stimuli = (data: DataType) => Array.from(data.stimuli.order, id => data.stimuli.itemName[id])
+
+  it('writes no rename that would make them one, says so, and replays without pooling them', async () => {
+    const data = await combined()
+    expect(renamesLeftOut(data)).toEqual(['map.png is shown as Pre and Post: a rename line cannot tell them apart, so none is written.'])
+    const analysis = exportAnalysis(data)
+    expect(analysis.renames.stimuli).toEqual([])
+    expect(analysis.renames.participants).toEqual([{ from: 'a', to: 'a named' }, { from: 'b', to: 'b named' }])
+    let again = data
+    for (const line of analysisToOperations(analysis, data)) {
+      const done = applyOperation(again, line)
+      expect(done.unmatched).toEqual([])
+      again = done.data
+    }
+    expect(stimuli(again)).toEqual(['Pre', 'Post'])
+    expect(exportAnalysis(again)).toEqual(analysis)
+  })
+
+  it('writes a name two rows of one stimulus share once', () => {
+    const data = makeDataType([[[[0, 100, 0, 0]], []], [[], [[0, 100, 0, 0]]]], { stimuli: tableOfRows([['map.png', 'Map'], ['map.png', 'Map']]) })
+    expect(exportAnalysis(data).renames.stimuli).toEqual([{ from: 'map.png', to: 'Map' }])
+    expect(renamesLeftOut(data)).toEqual([])
+  })
+
+  it('refuses a line that renames one of them, which would rename both', async () => {
+    const data = await combined()
+    const done = applyOperation(data, 'rename stimuli Pre Before')
+    expect(done.unmatched).toEqual(['Pre and Post are both map.png in the file: a rename line cannot tell them apart. Rename them in the app.'])
+    expect(stimuli(done.data)).toEqual(['Pre', 'Post'])
+  })
+})
+
 describe('metric operations: what the reviewers found', () => {
   it('a replaced metric keeps its place in the library', async () => {
     const before = (await fresh()).metricInstances.map(m => m.id)
@@ -374,5 +421,96 @@ describe('metric operations: what the reviewers found', () => {
     const { data, said } = await play(['metric m = visitCount of aoi Region_9 across mean'])
     expect(said).toEqual([])
     expect(data.metricInstances.some(m => m.id === 'm')).toBe(false)
+  })
+})
+
+describe('variables of the participants', () => {
+  const values = (data: DataType) => valuesOf(data.participantsVariables, data.participants)
+  const SETUP = ['variable Group control = P1 P2', "variable 'Years of study' 3 = 'P*'"]
+
+  it('give, clear, rename, join and remove values', async () => {
+    const given = await play(SETUP)
+    expect(given.failed).toEqual([])
+    expect(given.said).toEqual(['2 participants', '2 participants'])
+    expect(values(given.data)).toEqual({ Group: { P1: 'control', P2: 'control' }, 'Years of study': { P1: '3', P2: '3' } })
+
+    const after = await play([
+      ...SETUP,
+      'variable group ASD = P2',
+      'rename value Group control ctrl',
+      'rename variable group Skupina',
+      "remove variable 'Years of study' for P1",
+    ])
+    expect(after.failed).toEqual([])
+    expect(after.said.slice(2)).toEqual(['1 participant', 'renamed', 'renamed', 'cleared for 1 participant'])
+    expect(values(after.data)).toEqual({ Skupina: { P1: 'ctrl', P2: 'ASD' }, 'Years of study': { P2: '3' } })
+
+    const joined = await play([...SETUP, 'variable Group ASD = P2', 'rename value Group asd control', "remove variable 'years of study'"])
+    expect(joined.said.slice(3)).toEqual(['1 joined control', 'removed'])
+    expect(values(joined.data)).toEqual({ Group: { P1: 'control', P2: 'control' } })
+  })
+
+  it('refuse a line that cannot be made, and change nothing', async () => {
+    const { data } = await play([...SETUP, 'selection participants Experts = P1'])
+    const refusal = (line: string) => {
+      const done = applyOperation(data, line)
+      expect(done.data, line).toBe(data)
+      expect(done.said, line).toBe('')
+      return done.unmatched.join('; ')
+    }
+    expect(refusal('variable Group A = P1 P9')).toMatch(/^variable Group: no participant P9\./)
+    expect(refusal('variable Group A =')).toContain('name at least one participant')
+    expect(refusal('variable Group A P1')).toContain('usage: variable <name> <value> = <participants...>')
+    expect(refusal('variable Group na = P1')).toBe('na means no value. To clear it: remove variable Group for <participants...>')
+    expect(refusal('variable experts 1 = P1')).toBe(takenWords('experts'))
+    expect(refusal('selection participants group = P1')).toContain(takenWords('group'))
+    expect(refusal('rename variable Group Experts')).toBe(takenWords('Experts'))
+    expect(refusal('rename variable Grop X')).toMatch(/^no variable Grop\..*Group/)
+    expect(refusal('rename value Group contro X')).toMatch(/^no value contro of Group\..*control/)
+    expect(refusal('rename value Group control NA')).toBe('NA means no value.')
+    expect(refusal('rename value Group control')).toContain('usage: rename variable')
+    expect(refusal('remove variable Grop')).toMatch(/^no variable Grop\./)
+    expect(refusal('remove variable Group P1')).toContain('usage: remove variable')
+  })
+
+  it('refuse a join of different values by name, and take it once both have one', async () => {
+    const study = makeDataType([[[[0, 100, 0, 0]], []], [[], [[0, 100, 0, 0]]]], { participants: tableOfRows([['P1'], ['P2']]) })
+    const run = (lines: string[]) => lines.reduce<{ data: DataType; failed: string[] }>(({ data, failed }, line) => {
+      const done = applyOperation(data, line)
+      return { data: done.data, failed: [...failed, ...done.unmatched] }
+    }, { data: study, failed: [] })
+    const differing = ['variable Group A = P1', 'variable Group B = P2']
+    const refused = run([...differing, 'rename participants P2 P1'])
+    expect(refused.failed).toHaveLength(1)
+    expect(refused.failed[0]).toContain('Group differs: P1 has A, P2 has B. Clear one first.')
+    expect(Array.from(refused.data.participants.order)).toEqual([0, 1])
+    const settled = run([...differing, 'variable Group B = P1 P2', 'rename participants P2 P1'])
+    expect(settled.failed).toEqual([])
+    expect(values(settled.data)).toEqual({ Group: { P1: 'B' } })
+  })
+
+  it('are written after the renames and before the selections, in the order of their values, and replay', async () => {
+    const made = await play([
+      'rename participants P1 "Anna = 1"',
+      "variable Group 'z = \"x\"' = P2",
+      'variable Group a = "Anna = 1"',
+      'variable Empty 1 = P2',
+      'remove variable Empty for P2',
+      'variable Age 24 = P2',
+      'variable Age 9 = "Anna = 1"',
+      'selection participants Experts = P2',
+    ])
+    expect(made.failed).toEqual([])
+    const analysis = exportAnalysis(made.data)
+    expect(analysis.variables).toEqual([
+      { name: 'Group', values: [{ value: 'z = "x"', members: ['P2'] }, { value: 'a', members: ['Anna = 1'] }] },
+      { name: 'Age', values: [{ value: '9', members: ['Anna = 1'] }, { value: '24', members: ['P2'] }] },
+    ])
+    const lines = analysisToOperations(analysis)
+    const kinds = lines.map(line => line.split(' ')[0]).filter(verb => ['rename', 'variable', 'selection'].includes(verb))
+    expect(kinds.filter((verb, i) => verb !== kinds[i - 1])).toEqual(['rename', 'variable', 'selection'])
+    const replay = await play(lines)
+    expect(replay.failed).toEqual([])
+    expect(exportAnalysis(replay.data)).toEqual(analysis)
   })
 })

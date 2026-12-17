@@ -26,6 +26,7 @@ import type {
   StoredSelection,
 } from '../../src/lib/data/types'
 import { MediaTable } from '../../src/lib/data/media/table'
+import { NO_COLUMNS } from '../../src/lib/data/variables/column'
 
 /** Every capability bit on: study bits for tests of the metric filters that are not about the data. */
 export const ALL_BITS = maskOf(CAPABILITIES.map(c => c.key))
@@ -165,6 +166,7 @@ export function makeTestEngine(
   }
   const data: DataType = {
     ...metadata,
+    participantsVariables: NO_COLUMNS,
     evidence: tables.evidence,
     events: channelTables.events,
   }

@@ -26,6 +26,7 @@ import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { EyeMovementLibraryData } from '$lib/data/library/partLibraryData'
 import { createMockGridStore } from './helpers/workspaceCommandFixtures'
 import { sourcesOf } from './helpers/gazeSources'
+import { tableOfRows } from './helpers/libraryTables'
 import { SHARED } from '$lib/data/media/table'
 import { openWorkspace, workspaceFile } from './helpers/workspaceFile'
 import { joinPatch } from '$lib/data/parts/library'
@@ -691,7 +692,7 @@ describe('combining studies', () => {
   it('keeps the earliest file’s setting and drops the rows other values made, with a report line', async () => {
     const base = await classifiedStudy('P1', IVT)
     const other = await classifiedStudy('P2', I2MC)
-    const combined = combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
+    const combined = await combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
     expect(combined.data.classification).toEqual(IVT)
     expect(Array.from(derivedRecordings(combined.data.evidence))).toEqual([1, 0])
     expect(combined.warnings).toContain(`1 recording is classified again with this study's setting, ${classifierLabel(IVT)}.`)
@@ -700,12 +701,27 @@ describe('combining studies', () => {
     expect(Array.from(derivedRecordings(evidenceOf(joined.engine)))).toEqual([1, 1])
   })
 
+  it.each([
+    ['neither', null, null],
+    ['both', IVT, IVT],
+    ['one', null, IVT],
+    ['each with its own values', IVT, I2MC],
+  ])('refuses one recording given twice under two names, classified in %s', async (_, a, b) => {
+    const named = async (name: string, setting: Classifier | null, raw: boolean) => {
+      const data = await classifiedStudy('P1', setting, raw)
+      data.participants = tableOfRows([['P1', name]])
+      return data
+    }
+    for (const raw of [false, true])
+      await expect(combineWorkspaces([workspace(await named('P01', a, raw), '2026-01-01'), workspace(await named('P001', b, raw), '2026-02-01')])).rejects.toThrow('both hold the same recording of P01 and of P001')
+  })
+
   it("carries each file's typed screen to its own recordings, never to another file's", async () => {
     const typed = (distanceMm: number) => ({ stimulus: EVERY, recording: SHARED, widthPx: Number.NaN, heightPx: Number.NaN, widthMm: Number.NaN, heightMm: Number.NaN, distanceMm })
     const base = await study([{ name: 'P1', samples: true, angle: false }])
     base.media = base.media.apply({ screens: [{ id: 0, row: typed(600) }] })
     const other = await study([{ name: 'P2', samples: true, angle: false }])
-    const combined = combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
+    const combined = await combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
     const { media, evidence, participants } = combined.data
     expect(media.screenRecord(media.screenAt(EVERY, SHARED))).toBeNull()
     const own = evidence.recordings.map((_, r) => media.screenRecord(media.screenAt(EVERY, r)))
@@ -717,7 +733,7 @@ describe('combining studies', () => {
   it('takes a method setting over the files when a later file has samples and no fixations', async () => {
     const base = await study([{ name: 'P1', samples: true }])
     const other = await classifiedStudy('P2', I2MC, true)
-    const combined = combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
+    const combined = await combineWorkspaces([workspace(base, '2026-01-01'), workspace(other, '2026-02-01')])
     expect(combined.data.classification).toEqual(I2MC)
     expect(combined.warnings).toContain(
       'Fixations now come from GazePlotter I2MC for every recording with gaze samples, since 2026-02-01 has no fixations of its own.'

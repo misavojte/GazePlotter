@@ -12,6 +12,7 @@ import { plain } from './outlines'
 import { aoisFromRows } from './aoiTable'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { EventStore } from '$lib/data/events/store'
+import { NO_COLUMNS } from '$lib/data/variables/column'
 import { PartTable } from '$lib/data/parts/table'
 import { MediaTable } from '$lib/data/media/table'
 import { nestedOccurrences, tableOfNames } from './libraryTables'
@@ -35,6 +36,7 @@ export function makeDataType(
     isOrdinalOnly: false,
     stimuli: tableOfNames(Array.from({ length: stimulusCount }, (_, i) => `S${i}`)),
     participants: tableOfNames(Array.from({ length: participantCount }, (_, i) => `P${i}`)),
+    participantsVariables: NO_COLUMNS,
     participantsSelections: [],
     metricInstances: createDefaultMetricInstances(),
     categories: tableOfNames(['Fixation'], ['#000000']),

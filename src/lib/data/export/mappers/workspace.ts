@@ -1,6 +1,7 @@
 import { type DataType, CURRENT_SCHEMA_VERSION } from '$lib/data/types'
 import { writeLibraryOf } from '$lib/data/libraries'
 import { writeRecipes } from '$lib/data/events/intervals'
+import { writeColumns } from '$lib/data/variables/file'
 import { evidenceEntries } from '$lib/data/evidence/container'
 import { writeAoiFile } from '$lib/data/aois/aoiFile'
 import { TRACKS_PATH, packTracks } from '$lib/data/aois/tracks'
@@ -14,8 +15,8 @@ import { encodeJson, wrapProjectPayload } from '../encoders/json'
  * `workspace.json` (decisions, layout, the records of the reads the study
  * was made from, the evidence's records and the
  * descriptors of its entries; the four named libraries as items by position
- * and parts as `[item position, name]`, the channels' interval recipes in
- * their library, the event store's import entries as columns, parts by
+ * and parts as `[item position, name]`, the channels' interval recipes and
+ * the participants' variables in their library, the event store's import entries as columns, parts by
  * position; interval occurrences are derived and never written), `aois/aois.json` (the AOI decisions, by name
  * and position), `aois/tracks/outlines.bin` (the outline table, when there
  * are outlines) and the evidence entries the descriptors name. The media
@@ -28,12 +29,13 @@ export function workspaceEntries(
   gridItems: readonly unknown[],
   reads: readonly FileMetadataType[]
 ): { entries: ZipWriteEntry[]; fileAt: Int32Array } {
-  const { evidence, aois, events, participants, stimuli, categories, channels, intervalRecipes, media, ...rest } = data
+  const { evidence, aois, events, participants, participantsVariables, stimuli, categories, channels, intervalRecipes, media, ...rest } = data
   const { form, fileAt, mediumAt, frames } = writeMedia(media)
   const { json, entries } = evidenceEntries(evidence)
   const channelFile = writeLibraryOf('channels', channels)
+  const participantFile = writeLibraryOf('participants', participants)
   const libraries = {
-    participants: writeLibraryOf('participants', participants).file,
+    participants: participantsVariables.next > 1 ? { ...participantFile.file, variables: writeColumns(participantsVariables, participantFile.partAt) } : participantFile.file,
     stimuli: writeLibraryOf('stimuli', stimuli).file,
     categories: writeLibraryOf('categories', categories).file,
     channels: intervalRecipes.size > 0 ? { ...channelFile.file, recipes: writeRecipes(intervalRecipes, channelFile.partAt) } : channelFile.file,

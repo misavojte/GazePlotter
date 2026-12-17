@@ -11,7 +11,7 @@
   import Rows from '../kit/Rows.svelte'
   import RowText from '../kit/RowText.svelte'
   import Screen from '../kit/Screen.svelte'
-  import type { AxisLibraryUi } from '../colouredLibraryUi'
+  import type { StimulusLibraryUi } from '../colouredLibraryUi'
   import PlacementGrid from './PlacementGrid.svelte'
   import ScreenAsk from './ScreenAsk.svelte'
 
@@ -22,7 +22,7 @@
    * the page is open, so a second thought changes the same ones.
    */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     groups: readonly SurfaceGroup[]
     stimuli: readonly number[]
     back: { label: string; onselect: () => void }

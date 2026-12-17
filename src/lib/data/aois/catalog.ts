@@ -3,7 +3,7 @@ import { naturalCompare } from '$lib/shared/naturalCompare'
 import type { AoiColourChange, StoredSelection } from '../types'
 import type { Track } from '../hits/types'
 import type { Evidence, ImportRecord } from '../evidence/types'
-import { NONE, PartTable, mergeParts, nameKey, writtenName } from '../parts/table'
+import { NONE, PartTable, mergeParts, sameNamedPart, nameKey, writtenName } from '../parts/table'
 import { AoiTable, PART_FILE, type AoiColumns, type AoiCountBy } from './table'
 import { pairRange } from './tracks'
 import { withFreeSuffix } from '$lib/shared/namePattern'
@@ -322,7 +322,7 @@ export function aoiColourOfName(table: AoiTable, name: string): string | null {
  */
 export function mergeAoiTables(base: AoiTable, incoming: AoiTable, stim: readonly number[], mediumTo: (medium: number) => number, incomingDecides: boolean): AoiTable {
   const scopes = Array.from({ length: stim.length }, (_, s) => s)
-  const { table: parts, itemTo, partTo } = mergeParts(base.parts, incoming.parts, s => stim[s] ?? s, scopes, incomingDecides)
+  const { table: parts, itemTo, partTo } = mergeParts(base.parts, incoming.parts, sameNamedPart(base.parts, incoming.parts), s => stim[s] ?? s, scopes, incomingDecides)
   const aois: { id: number; rec: AoiColumns }[] = []
   for (const id of incoming.parts.order) {
     const to = itemTo[id]

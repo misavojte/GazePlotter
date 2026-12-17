@@ -4,7 +4,7 @@
  * the merge by name and (kind, name). Nothing here is AOI-specific.
  */
 import { describe, expect, it } from 'vitest'
-import { GONE, NONE, PartTable, decodeParts, encodeParts, inversePatch, mergeParts, movePatch } from '$lib/data/parts/table'
+import { GONE, NONE, PartTable, decodeParts, encodeParts, inversePatch, mergeParts, sameNamedPart, movePatch } from '$lib/data/parts/table'
 
 const KIND_A = 0
 const KIND_B = 1
@@ -104,7 +104,7 @@ describe('merge', () => {
         { id: 1, rec: { kind: KIND_A, name: 'z', item: 1 } },
       ],
     })
-    const { table: merged, itemTo, partTo } = mergeParts(base, incoming, s => s + 10, [0, 1])
+    const { table: merged, itemTo, partTo } = mergeParts(base, incoming, sameNamedPart(base, incoming), s => s + 10, [0, 1])
     expect([...itemTo]).toEqual([1, 2])
     expect(merged.itemColor[1]).toBe('#0f0')
     expect(merged.itemName[2]).toBe('Z')

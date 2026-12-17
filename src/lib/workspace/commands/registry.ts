@@ -245,7 +245,11 @@ export function createWorkspaceCommandRegistry(
     'aoi.restore': redrawing(command => engine.applyAoiEdit(command.edit)),
 
     // Plots hold stimulus and participant rows and resolve them to items on read, so a join or own moves no setting.
-    'library.put': redrawing(command => engine.applyLibrary(command.library, command.patch, command.recipes ?? [])),
+    'library.put': command => {
+      engine.applyLibrary(command.library, command.patch, command.recipes ?? [], command.columns ?? null)
+      // No plot reads a participant's values.
+      if (Object.keys(command.patch).length > 0 || (command.recipes ?? []).length > 0) gridStore.triggerRedraw()
+    },
 
     'events.put': redrawing(command => engine.applyEvents(command.patch, command.add, command.drop)),
 
@@ -447,11 +451,11 @@ export function createWorkspaceCommandRegistry(
     'aoi.restore': cmd => ({ type: 'aoi.restore', edit: inverseAoiEdit(requireMetadata(), cmd.edit) }),
 
     // The reverse of a library change: the inverse patch on the table as it
-    // is now, and the recipes each edited interval part holds now.
+    // is now, the recipes each edited interval part holds now, and the variables as they are.
     'library.put': cmd => {
       const meta = requireMetadata()
       const recipes = recipesBefore(meta.intervalRecipes, cmd.recipes ?? [])
-      return { type: 'library.put', library: cmd.library, patch: inversePatch(meta[cmd.library], cmd.patch), ...(recipes.length > 0 ? { recipes } : {}) }
+      return { type: 'library.put', library: cmd.library, patch: inversePatch(meta[cmd.library], cmd.patch), ...(recipes.length > 0 ? { recipes } : {}), ...(cmd.columns ? { columns: engine.participantsVariables } : {}) }
     },
 
     // The reverse of an event import: the inverse patch, the added entries

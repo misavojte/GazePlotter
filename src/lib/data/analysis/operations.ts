@@ -2,6 +2,7 @@
  * Operations: the analysis of a study as lines of text, in the app's own words.
  *
  *   rename aois 'Logo *' Logo [in 'Map *']        (renaming to one name merges)
+ *   variable Group control = P01 P02              (these participants get the value; others keep theirs)
  *   selection participants Experts = P03 P07       (makes the selection, or replaces the one of that name)
  *   design stimuli = {task}_{difficulty}
  *   metric medianFixation = fixationDuration of any fixation stat median across mean
@@ -27,6 +28,8 @@ import type { DataType, StoredSelection } from '../types'
 import { applyAnalysis, didYouMean, matcher, nearOrAll, partRows, type Analysis, type AnalysisInput } from './analysis'
 import { absentNames, editSelections, nameMembers, rowMembers, type SelectionMembers } from '$lib/data/library/selectionEdit'
 import { nameKey, type PartTable } from '$lib/data/parts/table'
+import { columnNamed, isNoValue, valueAt, valueKey, type Column } from '../variables/column'
+import { editColumns, noValueWords, type ColumnEdit } from '../variables/edit'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { namedReferences } from '$lib/metrics/core/projection'
 import { METRIC_GRAMMAR, parseMetric, printMetric } from './metricWords'
@@ -37,7 +40,7 @@ import { countText } from '$lib/shared/format'
 import { quote, tokens, words, type Tok } from './words'
 import { CLASSIFICATION_GRAMMAR, classificationLine, parseClassification } from './classificationWords'
 import { gazeSources } from '../media/screens'
-import { applyCoordinates, applyPlacement, applyScreen, COORDINATES_GRAMMAR, PLACEMENT_GRAMMAR, SCREEN_GRAMMAR, surfaceLines } from './surfaceOperations'
+import { applyCoordinates, applyPlacement, applyScreen, COORDINATES_GRAMMAR, itemsNamed, PLACEMENT_GRAMMAR, SCREEN_GRAMMAR, surfaceLines } from './surfaceOperations'
 import { CLASSIFIERS, categoryPatch, sameRows, settingRefusal } from '../eyeMovements/methods'
 import { withoutDerivedRows } from '../evidence/derivedRows'
 
@@ -129,7 +132,8 @@ type Entry = ReturnType<typeof entries>[number]
  * asks for a name in the file. Returns the renames by name in the file that
  * `applyAnalysis` takes, `null` to apply the line as written (a name in the
  * file, or a name shown that is still its name in the file), or why it is
- * unclear: a name shown for some rows and in the file of others.
+ * unclear: a name shown for some rows and in the file of others, or a name
+ * shown whose name in the file is shown under another name too.
  */
 function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey: string | undefined): AnalysisInput['renames'] | string | null {
   if (from.startsWith('file:')) return { [axis]: axis === 'aois' ? { [inKey ?? '*']: [{ from: from.slice(5), to }] } : [{ from: from.slice(5), to }] }
@@ -145,6 +149,12 @@ function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey:
     return exact.length > 0 ? exact : all.filter(e => matcher(from)(name(e)))
   }
   const byShown = pick(e => e.shown)
+  if (!scoped) {
+    const files = new Set(byShown.map(e => e.file))
+    const meantRows = new Set(byShown.map(e => e.r))
+    const other = all.find(e => files.has(e.file) && !meantRows.has(e.r))
+    if (other) return `${from} and ${other.shown} are both ${other.file} in the file: a rename line cannot tell them apart. Rename them in the app.`
+  }
   if (byShown.every(e => e.shown === e.file)) return null
   const key = (e: Entry) => `${e.s}:${e.r}`
   const meant = new Set(byShown.map(key))
@@ -170,8 +180,8 @@ function renamesFor(data: DataType, axis: Axis, from: string, to: string, inKey:
 }
 
 const isAxis = (word: string | undefined): word is Axis => AXES.includes(word as Axis)
-const badAxis = (word: string | undefined) =>
-  `${word === undefined ? 'which axis?' : `no axis ${word}.${didYouMean(word, [...AXES])}`} It is one of ${AXES.join(', ')}.`
+const badAxis = (word: string | undefined, known: readonly string[] = AXES) =>
+  `${word === undefined ? 'which axis?' : `no axis ${word}.${didYouMean(word, [...known])}`} It is one of ${known.join(', ')}.`
 
 /** A `=` written as a word of its own: it ends the key of a definition. */
 const isEquals = (t: Tok | undefined) => !!t && !t.quoted && t.text === '='
@@ -271,6 +281,33 @@ function selectAois(data: DataType, name: string, members: string[] | null, norm
     normal
   )
 }
+
+// ── Variables of the participants ────────────────────────────────────────────
+
+/** Changes the variables as the app does. `said`: what it did, where the change does not say more itself ("2 joined control"). */
+function editVariables(data: DataType, edits: readonly ColumnEdit[], said: string, normal: string): Applied {
+  const edited = editColumns(data.participantsVariables, edits, data.participants, data.participantsSelections.map(selection => selection.name))
+  if (!edited.ok) return fail(data, edited.reason)
+  return { data: { ...data, participantsVariables: edited.columns }, unmatched: [], said: edited.said?.replace(/\.$/, '') ?? said, normal }
+}
+
+/** A variable by its name, or why there is none. */
+function variableNamed(data: DataType, name: string): Column | string {
+  const { columns } = data.participantsVariables
+  const names = columns.map(column => column.name)
+  return columnNamed(columns, name) ?? `no variable ${name}.${nearOrAll(name, names)}${names.length === 0 ? ' There are none.' : ''}`
+}
+
+/** The participants a line names, given one text as the value of `variable`; with no text, cleared. */
+function giveValue(data: DataType, variable: string, value: string, written: readonly string[], normal: string): Applied {
+  const people = itemsNamed(data.participants, written, 'participant')
+  if ('missing' in people) return { data, unmatched: people.missing.map(why => `variable ${variable}: ${why}`), said: '', normal: '' }
+  const said = countText(people.ids.length, SINGULAR.participants, NOUN.participants)
+  return editVariables(data, [{ kind: 'set', variable, values: people.ids.map(item => ({ item, value })) }], value === '' ? `cleared for ${said}` : said, normal)
+}
+
+const variableLine = (name: string, value: string, members: readonly string[]) => `variable ${quote(name)} ${quote(value)} =${members.map(m => ` ${quote(m)}`).join('')}`
+
 const pointer = (verb: string) => ` (help operations ${verb})`
 
 /** A selection, made or replaced in place; or removed. */
@@ -279,7 +316,7 @@ function select(data: DataType, axis: Axis, name: string, members: string[] | nu
     case 'aois':
       return selectAois(data, name, members, normal, reserved)
     case 'participants':
-      return selectIn(data, axis, name, members, normal, reserved, { table: data.participants, stored: data.participantsSelections, how: rowMembers(data.participants), put: list => ({ ...data, participantsSelections: list }) })
+      return selectIn(data, axis, name, members, normal, reserved, { table: data.participants, stored: data.participantsSelections, how: rowMembers(data.participants), put: list => ({ ...data, participantsSelections: list }), taken: data.participantsVariables.columns.map(column => column.name) })
     case 'stimuli':
       return selectIn(data, axis, name, members, normal, reserved, { table: data.stimuli, stored: data.stimuliSelections ?? [], how: rowMembers(data.stimuli), put: list => ({ ...data, stimuliSelections: list }) })
     case 'categories':
@@ -295,6 +332,8 @@ interface SelectionStore<M> {
   stored: readonly StoredSelection<M>[]
   how: SelectionMembers<M>
   put: (list: StoredSelection<M>[]) => DataType
+  /** Names a selection may not have, beside the others'. */
+  taken?: readonly string[]
 }
 
 /**
@@ -306,7 +345,7 @@ interface SelectionStore<M> {
  * by `nameKey`, as the app names one.
  */
 function selectIn<M>(data: DataType, axis: Exclude<Axis, 'aois'>, name: string, written: string[] | null, normal: string, reserved: Reserved | undefined, store: SelectionStore<M>): Applied {
-  const { table, stored, how, put } = store
+  const { table, stored, how, put, taken } = store
   const at = stored.find(s => nameKey(s.name) === nameKey(name))
   if (written === null) {
     if (!at) return fail(data, `no ${axis} selection ${name}.${didYouMean(name, stored.map(s => s.name)) || (stored.length === 0 ? ' There are none.' : '')}`)
@@ -331,7 +370,7 @@ function selectIn<M>(data: DataType, axis: Exclude<Axis, 'aois'>, name: string, 
   const rows = order.filter(id => picked.has(id))
   // A new selection takes an id past every one it had and every one a plot still points at.
   const id = at?.id ?? Math.max(0, ...stored.map(s => s.id), ...(reserved?.[axis] ?? [])) + 1
-  const edited = editSelections(stored, at ? { kind: 'members', id, rows, absent: kept } : { kind: 'create', id, name, rows }, how.of, how.absent)
+  const edited = editSelections(stored, at ? { kind: 'members', id, rows, absent: kept } : { kind: 'create', id, name, rows }, how.of, how.absent, taken)
   if (!edited.ok) return fail(data, edited.reason)
   const after = edited.list.find(s => s.id === id)?.members ?? []
   return { data: put(edited.list), unmatched: [], said: `${at ? 'replaced' : 'made'}, ${sizeWords(axis, how, after)}`, normal }
@@ -343,18 +382,34 @@ function sizeWords<M>(axis: Axis, how: SelectionMembers<M>, members: readonly M[
   return `${countText(how.held(members).length, SINGULAR[axis], NOUN[axis])}${absent > 0 ? `, ${absent} not in this study` : ''}`
 }
 
+/** `rename variable <from> <to>` and `rename value <variable> <from> <to>`, as `toks` after the verb. */
+function renameVariable(data: DataType, toks: readonly string[], usage: string): Applied {
+  const value = toks[0] === 'value'
+  if (toks.length !== (value ? 4 : 3)) return fail(data, usage)
+  const [name, from, to] = value ? toks.slice(1) : [toks[1], toks[1], toks[2]]
+  const column = variableNamed(data, name)
+  if (typeof column === 'string') return fail(data, column)
+  const normal = `rename ${toks.map(quote).join(' ')}`
+  if (!value) return editVariables(data, [{ kind: 'rename', id: column.id, name: to }], 'renamed', normal)
+  const level = column.levels.find(l => valueKey(l.name) === valueKey(from))
+  if (!level) return fail(data, `no value ${from} of ${column.name}.${nearOrAll(from, column.levels.map(l => l.name))}`)
+  return editVariables(data, [{ kind: 'value', id: column.id, level: level.id, name: to }], 'renamed', normal)
+}
+
 /** The verbs, in the order help shows them. */
 export const OPERATIONS: readonly Verb[] = [
   {
     verb: 'rename',
-    grammar: 'rename <axis> <from> <to> [in <stimulus>]',
+    grammar: 'rename <axis> <from> <to> [in <stimulus>] | rename variable <from> <to> | rename value <variable> <from> <to>',
     does:
       'Gives a name the analysis uses: to a name shown now (inspect lists them), else to a name in the file; file:<name> asks for the name in the file. ' +
-      'Names renamed alike become one: this is merging, and it is said. `in` limits an AOI rename to the stimuli it names; * matches any characters.',
-    examples: ["rename aois 'Logo *' Logo", "rename aois 'AOI 2' Text in Scene", 'rename participants P01_b P01'],
+      'Names renamed alike become one: this is merging, and it is said. `in` limits an AOI rename to the stimuli it names; * matches any characters. ' +
+      'rename variable and rename value name a variable of the participants and one of its values; a value renamed to another joins it.',
+    examples: ["rename aois 'Logo *' Logo", "rename aois 'AOI 2' Text in Scene", 'rename participants P01_b P01', 'rename value Group ctrl control'],
     apply(data, toks) {
+      if (toks[0]?.text === 'variable' || toks[0]?.text === 'value') return renameVariable(data, toks.map(t => t.text), `usage: rename variable <from> <to>, rename value <variable> <from> <to>${pointer('rename')}`)
       const [axis, from, to, inWord, stimulus, ...extra] = toks.map(t => t.text)
-      if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('rename'))
+      if (!isAxis(axis)) return fail(data, badAxis(axis, [...AXES, 'variable', 'value']) + pointer('rename'))
       const scoped = axis === 'aois'
       if (axis === 'events' && inWord === 'in')
         return fail(data, `event channels are named across every stimulus: rename events ${quote(from ?? '<from>')} ${quote(to ?? '<to>')}, without in${pointer('rename')}`)
@@ -386,6 +441,23 @@ export const OPERATIONS: readonly Verb[] = [
       if (read.unmatched.length > 0) return read
       const parts = fileRows(data.aois, data.evidence, data.stimuli.partIds).parts
       return planned(data, relabelRows(data, parts, aoiRowsOf(read.data)), said, normal)
+    },
+  },
+  {
+    verb: 'variable',
+    grammar: 'variable <name> <value> = <participants...>',
+    does:
+      'What is known about the participants beside their recordings: a group, an age. These participants get the value, the others keep theirs; names or * patterns. ' +
+      'The variable is made when it is new, and is numbers when every value is one; values are listed in the order of their lines, numbers by size. ' +
+      'Participants with different values are not renamed into one: give both the value first, then rename.',
+    examples: ['variable Group control = P01 P02', "variable 'Years of study' 3 = 'P1*'"],
+    apply(data, toks) {
+      const [name, value] = toks.map(t => t.text)
+      if (name === undefined || value === undefined || !isEquals(toks[2]) || isEquals(toks[0]) || isEquals(toks[1])) return fail(data, `usage: ${this.grammar}${pointer('variable')}`)
+      const members = toks.slice(3).map(t => t.text)
+      if (isNoValue(value)) return fail(data, `${value === '' ? 'An empty text means no value.' : noValueWords(value)} To clear it: remove variable ${quote(name)} for <participants...>`)
+      if (members.length === 0) return fail(data, `name at least one participant${pointer('variable')}`)
+      return giveValue(data, name, value, members, variableLine(name, value, members))
     },
   },
   {
@@ -543,13 +615,21 @@ export const OPERATIONS: readonly Verb[] = [
   },
   {
     verb: 'remove',
-    grammar: 'remove selection <axis> <name> | remove metric <id> | remove design stimuli | remove screen [of <stimuli...>] [for <participants...>] | remove placement of <stimuli...> | remove coordinates [of <stimuli...>] [for <participants...>]',
-    does: 'Removes what a selection, metric, design, screen, placement or coordinates line made. The recordings stay: a participant, stimulus or AOI is left out with run --participants, --stimuli, --aois.',
+    grammar: 'remove selection <axis> <name> | remove variable <name> [for <participants...>] | remove metric <id> | remove design stimuli | remove screen [of <stimuli...>] [for <participants...>] | remove placement of <stimuli...> | remove coordinates [of <stimuli...>] [for <participants...>]',
+    does: 'Removes what a variable, selection, metric, design, screen, placement or coordinates line made; remove variable with `for` clears it for these participants only. The recordings stay: a participant, stimulus or AOI is left out with run --participants, --stimuli, --aois.',
     examples: ['remove selection participants Experts', 'remove metric logoDwell', 'remove design stimuli'],
     apply(data, toks) {
       const [noun, ...key] = toks.map(t => t.text)
       const surface = { screen: applyScreen, placement: applyPlacement, coordinates: applyCoordinates }[noun ?? '']
       if (surface) return surface(data, toks.slice(1), true, `usage: ${this.grammar}${pointer('remove')}`)
+      if (noun === 'variable') {
+        const [name, word, ...people] = key
+        if (name === undefined || (word !== undefined && (word !== 'for' || people.length === 0))) return fail(data, `usage: remove variable <name> [for <participants...>]${pointer('remove')}`)
+        const column = variableNamed(data, name)
+        if (typeof column === 'string') return fail(data, column)
+        if (word !== undefined) return giveValue(data, name, '', people, `remove variable ${quote(name)} for ${people.map(quote).join(' ')}`)
+        return editVariables(data, [{ kind: 'remove', id: column.id }], 'removed', `remove variable ${quote(name)}`)
+      }
       if (noun === 'selection') {
         const [axis, name, ...extra] = key
         if (!isAxis(axis)) return fail(data, badAxis(axis) + pointer('remove'))
@@ -573,8 +653,8 @@ export const OPERATIONS: readonly Verb[] = [
         return { data: after, unmatched: [], said: 'removed', normal: 'remove design stimuli' }
       }
       if (isAxis(noun))
-        return fail(data, `the recordings stay as they are: leave ${NOUN[noun]} out of a table with run --${noun === 'categories' || noun === 'events' ? 'aois' : noun}; remove takes selection, metric, design, screen, placement or coordinates`)
-      return fail(data, `${noun === undefined ? 'remove what?' : `no ${noun} to remove.${didYouMean(noun, ['selection', 'metric', 'design', 'screen', 'placement', 'coordinates'])}`} usage: ${this.grammar}`)
+        return fail(data, `the recordings stay as they are: leave ${NOUN[noun]} out of a table with run --${noun === 'categories' || noun === 'events' ? 'aois' : noun}; remove takes selection, variable, metric, design, screen, placement or coordinates`)
+      return fail(data, `${noun === undefined ? 'remove what?' : `no ${noun} to remove.${didYouMean(noun, ['selection', 'variable', 'metric', 'design', 'screen', 'placement', 'coordinates'])}`} usage: ${this.grammar}`)
     },
   },
 ]
@@ -672,6 +752,7 @@ export function analysisToOperations(analysis: Analysis, data?: DataType): strin
   for (const [stimulus, list] of Object.entries(renames.aois))
     for (const r of list) out.push(`rename aois ${fromWord(r.from, all)} ${quote(r.to)}${stimulus === '*' ? '' : ` in ${quote(stimulus)}`}`)
   out.push(...renamesInOrder('events', renames.events, namesOf('events')))
+  for (const { name, values } of analysis.variables) for (const { value, members } of values) out.push(variableLine(name, value, members))
   for (const axis of AXES) for (const s of selections[axis]) out.push(selectionLine(axis, s.name, s.members))
   out.push(`noaoi = ${quote(analysis.noAoi.displayedName)}${analysis.noAoi.color ? ` ${quote(analysis.noAoi.color)}` : ''}`)
   for (const m of analysis.metrics) out.push(printMetric(m))

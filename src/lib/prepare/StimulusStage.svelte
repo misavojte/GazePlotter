@@ -9,7 +9,7 @@
   import { boundsOf, type View } from '$lib/shared/camera/core'
   import { Camera } from '$lib/shared/camera/camera.svelte'
   import { useMediaCache } from '$lib/plots/shared/mediaCache.svelte'
-  import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
+  import type { AxisMediaCommand } from '$lib/data/library/stimulusLibraryData'
   import { mediaWord, plural } from '$lib/data/library/format'
   import { placementOpen, unplacedReason } from '$lib/data/library/placementOpen'
   import { recordedBy } from '$lib/data/library/participantSummary'

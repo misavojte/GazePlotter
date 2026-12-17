@@ -9,7 +9,7 @@
   import PaneSection from '$lib/workspace/pane/PaneSection.svelte'
   import PaneDivider from '$lib/workspace/pane/PaneDivider.svelte'
   import Screen from '../kit/Screen.svelte'
-  import type { AxisLibraryUi } from '../colouredLibraryUi'
+  import type { StimulusLibraryUi } from '../colouredLibraryUi'
   import { AnotherScreenTask } from './anotherScreen.svelte'
   import CheckMark from './CheckMark.svelte'
   import LengthFields from './LengthFields.svelte'
@@ -25,7 +25,7 @@
    * how far from the eyes. Each change is one undo step.
    */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     groups: readonly SurfaceGroup[]
     group: SurfaceGroup
     back: { label: string; onselect: () => void }

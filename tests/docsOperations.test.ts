@@ -16,7 +16,7 @@ const GAZE = `Time,Participant,Stimulus,AOI
 `
 
 /** What a refusal says when the line itself is wrong, as opposed to a name it names. */
-const GRAMMAR = /usage:|is now written|no operation|no axis|is a keyword|not expected|is a position|expected name=value|needs (a|an|one)|is given twice|is not closed|words now, not JSON|is one of|is a number|is true or false|does not apply to|cannot be cut|no scope/
+const GRAMMAR = /usage:|is now written|no operation|no axis|is a keyword|not expected|is a position|expected name=value|needs (a|an|one)|is given twice|is not closed|words now, not JSON|is one of|is a number|is true or false|does not apply to|cannot be cut|no scope|name at least one participant|means no value/
 
 /**
  * Operation lines in a text: lines of code blocks (not `text` blocks, which

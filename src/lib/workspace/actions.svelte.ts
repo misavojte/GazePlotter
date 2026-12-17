@@ -49,8 +49,16 @@ export interface WorkspaceActions {
   /** Files dropped anywhere, or handed over by the host: they load as a
    *  drop on the workspace does. A dialog in front that takes files
    *  (Import) closes first; over any other dialog they are refused, with
-   *  the reason said. */
+   *  the reason said; over Prepare only a table about the participants is
+   *  read. */
   loadFiles(files: FileList | readonly Upload[]): void
+  /** A table about the participants, a row for each: opens Participants on
+   *  its Add a table task, which shows what it would do. `file`: the name of
+   *  the file it is from; null: pasted. */
+  addTable(text: string, file: string | null): void
+  /** Text pasted outside a field: a table about the participants goes to
+   *  `addTable`, anything else is left alone. Whether it was taken. */
+  pasteText(text: string): boolean
   /** The export dialog (figures, data, the workspace file). */
   openExport(): void
   /** Opens a library in its dialog, replacing the one open. Focus returns
@@ -85,6 +93,8 @@ export function createWorkspaceActions(
   const canImport = () => idle() || ingest.download !== null
   const canExport = () => idle() && errorService.fatalLoad === null
   const canPrepare = () => canExport() && engine.hasValidData
+  /** A task runs in the open library: a stray paste never takes its place. */
+  const busyElsewhere = () => prepare.current !== null && prepare.uis[prepare.current].busy
 
   return {
     get isLoading() {
@@ -134,11 +144,28 @@ export function createWorkspaceActions(
     loadFiles(files) {
       const front = modalState.activeModal
       if (front ? !front.definition.takesFiles : prepare.isOpen) {
-        toastState.addInfo(front ? 'Close this dialog to load files.' : 'Close Prepare to load files.')
+        if (front) toastState.addInfo('Close this dialog to load files.')
+        else
+          void ingest.addTableFile([...files], { any: prepare.current === 'participants' }).then(taken => {
+            if (!taken) toastState.addInfo('Close Prepare to load files.')
+          })
         return
       }
       if (front) modalState.close()
       void ingest.loadFiles(files)
+    },
+    addTable(text, file) {
+      if (canPrepare()) prepare.addTable(text, file)
+    },
+    pasteText(text) {
+      const front = modalState.activeModal
+      if (!canPrepare() || (front && !front.definition.takesFiles)) return false
+      // In Participants any text in rows and columns is meant for the task, which says what is wrong with it.
+      const taken = !front && prepare.current === 'participants' ? /[\r\n]/.test(text) && /[\t;,]/.test(text) : !busyElsewhere() && ingest.fitsStudy(text, { stray: true })
+      if (!taken) return false
+      if (front) modalState.close()
+      this.addTable(text, null)
+      return true
     },
     openExport() {
       if (canExport()) void modalState.open(exportWorkspaceModal, {})

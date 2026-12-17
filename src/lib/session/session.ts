@@ -120,6 +120,7 @@ export function createGazePlotterSession(
       prepare.open('stimuli', null)
       prepare.uis.stimuli.start(new AttachTask(plan, 'added'))
     },
+    addTable: (text, file) => prepare.addTable(text, file),
     defaultLayout: options.defaultLayout,
     openFiles: options.openFiles ?? openFilesViaBrowser,
     confirmReplace: (): boolean =>

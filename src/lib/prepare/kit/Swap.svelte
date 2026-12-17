@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
   import { drill, finishOnInput, type Way } from '$lib/shared/motion'
 
   /**
@@ -9,14 +9,19 @@
    * a task or a page within a page 2). Deeper drills in, shallower drills
    * back (`drill`, as the workspace panel does for a plot); the same depth
    * swaps at once. Any press or key ends a running drill.
+   *
+   * With `keepFocus`, focus that goes with the view replaced is put where a
+   * keyboard goes on from: on what opened that view (`data-opens` with its
+   * key), where it shows again, else on the new view's title.
    */
   interface Props {
     key: string
     depth: number
+    keepFocus?: boolean
     children: Snippet
   }
 
-  let { key, depth, children }: Props = $props()
+  let { key, depth, keepFocus = false, children }: Props = $props()
 
   // Read when the key changes, before the views swap (a pre-effect runs before the block below), against the depth of the view it replaces.
   let way: Way | null = null
@@ -24,13 +29,27 @@
   $effect.pre(() => {
     if (key === last?.key) return
     way = last === null || depth === last.depth ? null : depth > last.depth ? 'forward' : 'back'
+    if (keepFocus && last !== null) void refocus(last.key, document.activeElement)
     last = { key, depth }
   })
+
+  let root = $state<HTMLElement | null>(null)
+  async function refocus(from: string, held: Element | null) {
+    await tick()
+    if (held === null || held.isConnected) return
+    // A figure measures its place before it draws: two frames later what opened the view is there.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+    if (document.activeElement !== document.body) return
+    // The figure stands apart from the list, on the stage; a library under this one is hidden.
+    const openers = [...document.querySelectorAll<HTMLElement>(`[data-opens="${CSS.escape(from)}"]`)]
+    const to = openers.find(opener => opener.offsetParent !== null) ?? root?.querySelector<HTMLElement>('h2[tabindex]')
+    to?.focus()
+  }
 
   const enter = (node: Element) => (way ? drill(node, { way }) : { duration: 0 })
 </script>
 
-<div class="swap" use:finishOnInput>
+<div class="swap" bind:this={root} use:finishOnInput>
   {#key key}
     <div class="view" in:enter>{@render children()}</div>
   {/key}

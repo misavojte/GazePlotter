@@ -28,6 +28,8 @@ import { PROJECTION_LEAVES } from '$lib/metrics/core/projection'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { tableOfNames, tableOfRows } from './helpers/libraryTables'
 import { mediaTable } from './helpers/media'
+import { variablesOf } from './helpers/variables'
+import { valueConflicts } from '$lib/data/variables/edit'
 
 /** `ids` joined into `into` on one axis, as the app's Join does it. */
 const join = (data: DataType, key: 'participants' | 'stimuli', into: number, ids: number[]): DataType => ({
@@ -140,6 +142,24 @@ describe('ingest', () => {
     const { engine, kind } = await ingest([await workspaceFile(merged)])
     expect(kind).toBe('workspace')
     expect((await inspect(engine)).participants).toEqual(['Alice', 'Bob'])
+  })
+
+  it('lists the variables of the participants, many values by their range or number', async () => {
+    const people = Array.from({ length: 25 }, (_, i) => `P${i + 1}`)
+    const data = makeDataType([people.map(() => [[0, 100, 0, 0]])], { participants: tableOfNames(people) })
+    const engine = new DataEngine()
+    engine.loadDataset(data)
+    expect('variables' in (await inspect(engine))).toBe(false)
+    const each = (value: (i: number) => string) => Object.fromEntries(people.map((person, i) => [person, value(i)]))
+    engine.loadDataset({
+      ...data,
+      participantsVariables: variablesOf(data.participants, { Group: each(i => (i < 10 ? 'A' : i < 24 ? 'B' : '')), Age: each(i => `${60 - i}`), Code: each(i => `c${i}x`) }),
+    })
+    expect((await inspect(engine)).variables).toEqual([
+      { name: 'Group', type: 'words', values: [{ value: 'A', participants: 10 }, { value: 'B', participants: 14 }], without: 1 },
+      { name: 'Age', type: 'number', range: [36, 60], without: 0 },
+      { name: 'Code', type: 'words', different: 25, without: 0 },
+    ])
   })
 
   it('exports the metrics table the app exports', async () => {
@@ -465,10 +485,14 @@ describe('analysis', () => {
     let stimulusMerges = 0
     let sameName = 0
     let reused = 0
+    let differing = 0
     for (let round = 0; round < 1500; round++) {
       const sources = four.map(() => ['A', 'B', 'C'].filter(() => random(3) > 0)).map(l => (l.length ? l : ['A']))
+      // What is known of each participant, the same in the recordings and the merged study.
+      const groups = four.map(() => pick(['', '', 'x', 'y']))
       const study = (named: boolean) => {
         const data = makeDataType(four.map(s => four.map(p => (p === s ? [[0, 100, 0, 0]] : []))))
+        data.participantsVariables = variablesOf(data.participants, { Group: Object.fromEntries(groups.map((group, p) => [data.participants.itemName[p], group])) })
         const rows = sources.map(list => list.map(name => [name, named ? pick(['', 'A', 'B', 'X', 'Y']) : name]))
         setRows(data, rows)
         return data
@@ -483,6 +507,10 @@ describe('analysis', () => {
         // As the app does it: a Join, refused when two would record on one cell.
         const cells = new CellView(merged.evidence, merged.stimuli, merged.participants, merged.media)
         if (detectJoinOverlap(cells, axis === 'stimuli' ? 'stimulus' : 'participant', into, members).length > 0) return
+        if (axis === 'participants' && valueConflicts(merged.participantsVariables, table, [{ ids: members, into }]).length > 0) {
+          differing++
+          return
+        }
         merged = join(merged, axis, into, members)
         if (axis === 'stimuli') stimulusMerges++
         sameName++
@@ -524,6 +552,7 @@ describe('analysis', () => {
     expect(stimulusMerges).toBeGreaterThan(500)
     expect(sameName).toBeGreaterThan(250)
     expect(reused).toBeGreaterThan(150)
+    expect(differing).toBeGreaterThan(20)
   }, 30_000)
 
   it('makes one of those the renames give one name, and of no others', () => {

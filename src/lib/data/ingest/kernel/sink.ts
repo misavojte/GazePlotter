@@ -8,6 +8,7 @@ import type { SegmentRow } from '../types'
 import type { GazeFrame } from '$lib/data/evidence/types'
 import type { PackedSamples } from '$lib/data/evidence/samples'
 import { EventCellsBuilder, EventStore, coversOf, type EventCells } from '$lib/data/events/store'
+import { NO_COLUMNS } from '$lib/data/variables/column'
 import { NO_RECIPES, draftNameErrors, planIntervals, proposePairsBySuffix, withRecipes, type IntervalDraft, type SuffixPair } from '$lib/data/events/intervals'
 import type { Classifier } from '$lib/data/eyeMovements/setting'
 import { CHANNEL_IMPORTED } from '$lib/data/libraries'
@@ -343,6 +344,7 @@ export function blankDataset(): DataType {
     isOrdinalOnly: false,
     stimuli: PartTable.empty(),
     participants: PartTable.empty(),
+    participantsVariables: NO_COLUMNS,
     participantsSelections: [],
     stimuliSelections: [],
     categoriesSelections: [],

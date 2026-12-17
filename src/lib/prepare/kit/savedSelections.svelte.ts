@@ -29,6 +29,8 @@ export interface SavedSelectionsConfig {
   save: (edit: SelectionEdit, undoLabel: string) => boolean
   /** The selection id each plot names, one entry per plot: a new selection never takes one, and the head menu counts them. */
   reservedIds?: () => Iterable<number>
+  /** Names a selection may not have, beside the other selections'. */
+  taken?: () => readonly string[]
   /** The library's Esc guard: a selection task holding work keeps Esc on its Cancel. */
   guard: TaskGuard
 }
@@ -94,16 +96,15 @@ export class SavedSelections {
 
   /** The name a new selection is offered: "Selection 4", never one in use. */
   suggestedName(): string {
-    const taken = new Set(this.list.map(s => nameKey(s.name)))
     let n = this.list.length + 1
-    while (taken.has(nameKey(`Selection ${n}`))) n++
+    while (this.nameTaken(`Selection ${n}`)) n++
     return `Selection ${n}`
   }
 
-  /** Whether another selection has this name (one `nameKey`). */
+  /** Whether another selection, or what the library names beside them, has this name (one `nameKey`). */
   nameTaken(name: string, self: number | null = null): boolean {
     const key = nameKey(name)
-    return this.list.some(s => s.id !== self && nameKey(s.name) === key)
+    return this.list.some(s => s.id !== self && nameKey(s.name) === key) || (this.#cfg.taken?.() ?? []).some(t => nameKey(t) === key)
   }
 
   /** A new saved selection of `rows`, its page shown after. One undo step. */

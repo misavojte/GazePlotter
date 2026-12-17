@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
-import { AxisLibraryData, overlapWords, type AxisKind } from '$lib/data/library/partLibraryData'
+import { overlapWords } from '$lib/data/library/axisLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
+import { StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
+import type { NamedItem } from '$lib/data/library/namedItems'
 import { takenWords } from '$lib/data/library/words'
 import { getParticipantsIds } from '$lib/data/engine'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
@@ -14,7 +17,7 @@ import { createMockGridStore } from './helpers/workspaceCommandFixtures'
 // P0 recorded S1 only, P1 recorded S0 only (so they can join), P2 recorded
 // both (so it can join neither).
 
-function setup(axis: AxisKind = 'participant') {
+function study() {
   const engine = new DataEngine()
   engine.loadDataset(
     makeDataType(
@@ -26,10 +29,20 @@ function setup(axis: AxisKind = 'participant') {
     )
   )
   const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
-  return { engine, bus, library: new AxisLibraryData(engine, bus, axis) }
+  return { engine, bus }
 }
 
-const names = (library: AxisLibraryData) => library.items().map(i => `${i.name}[${i.parts.map(p => p.id).join(',')}]`)
+function setup() {
+  const { engine, bus } = study()
+  return { engine, bus, library: new ParticipantLibraryData(engine, bus) }
+}
+
+const stimuliLibrary = () => {
+  const { engine, bus } = study()
+  return new StimulusLibraryData(engine, bus)
+}
+
+const names = (library: { items(): NamedItem[] }) => library.items().map(i => `${i.name}[${i.parts.map(p => p.id).join(',')}]`)
 
 describe('Participants library data', () => {
   it('joins one participant into another as one undo step named Join', () => {
@@ -152,12 +165,12 @@ describe('an empty saved selection', () => {
 
 describe('Stimuli library data', () => {
   it('refuses joining stimuli that a participant recorded both of', () => {
-    const { library } = setup('stimulus')
+    const library = stimuliLibrary()
     expect(library.apply({ kind: 'join', ids: [1], into: 0 })).toEqual({ ok: false, reason: overlapWords('stimulus', 1) })
   })
 
   it('renames a stimulus as one step', () => {
-    const { library } = setup('stimulus')
+    const library = stimuliLibrary()
     expect(library.apply({ kind: 'rename', id: 1, to: 'Shelf' }).ok).toBe(true)
     expect(names(library)).toEqual(['S0[0]', 'Shelf[1]'])
     library.history.undo()

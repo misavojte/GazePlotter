@@ -8,7 +8,8 @@ import type { PartTable } from '$lib/data/parts/table'
 import type { DataType, RawIngestPayload } from '$lib/data/types'
 import { makeDataType } from './helpers/dataTypeFixtures'
 import { channelsOfRows, tableOfNames, tableOfRows } from './helpers/libraryTables'
-import { openWorkspace, savedWorkspaceJson, workspaceFile } from './helpers/workspaceFile'
+import { editedWorkspaceFile, openWorkspace, savedWorkspaceJson, workspaceFile } from './helpers/workspaceFile'
+import { valuesOf, variablesOf } from './helpers/variables'
 
 // The four named libraries in files (slice 10c): items by position, parts as
 // [item position, name] (bare when named like their item), each string
@@ -230,5 +231,71 @@ describe('a version 6 workspace converts its rows to stored membership', () => {
       'S1 Click P03': [40, 0],
       'S2 Click Anna': [5, 0],
     })
+  })
+})
+
+describe('the participants\' variables in a saved workspace', () => {
+  const VALUES = { Group: { Anna: 'A', P02: 'B' }, Age: { P02: '24', P03: '9,5' } }
+  const withValues = (): DataType => {
+    const data = study()
+    return { ...data, participantsVariables: variablesOf(data.participants, VALUES) }
+  }
+  const FILE = {
+    next: 7,
+    columns: [
+      { id: 1, name: 'Group', levels: [[2, 'A'], [3, 'B']], codes: [2, 2, 3, 0] },
+      { id: 4, name: 'Age', levels: [[6, '9,5'], [5, '24']], codes: [0, 0, 5, 6] },
+    ],
+  }
+
+  it('stand in the participants library by row, and nowhere without one', async () => {
+    const { data } = await savedWorkspaceJson(withValues())
+    expect(data.participants).toEqual({ items: ['Anna', 'P02', 'P03'], parts: [[[0, 'P01'], [0, 'P01_b'], 1, 2]], variables: FILE })
+    expect('participantsVariables' in data).toBe(false)
+    const bare = (await savedWorkspaceJson(study())).data
+    expect(Object.keys(bare.participants)).toEqual(['items', 'parts'])
+    expect('participantsVariables' in bare).toBe(false)
+  })
+
+  it('open as they were saved, and save the same again', async () => {
+    const opened = (await openWorkspace(await workspaceFile(withValues()))).data
+    expect(valuesOf(opened.participantsVariables, opened.participants)).toEqual(VALUES)
+    expect(opened.participantsVariables).toEqual(withValues().participantsVariables)
+    expect((await savedWorkspaceJson(opened)).data.participants).toEqual((await savedWorkspaceJson(withValues())).data.participants)
+  })
+
+  it('open without the values nobody has, names on one line', async () => {
+    const variables = { next: 9, columns: [{ id: 1, name: 'Test\ngroup', levels: [[2, 'A'], [3, 'B']], codes: [2] }] }
+    const file = await editedWorkspaceFile(study(), ({ workspace }) => Object.assign(workspace.data.participants, { variables }))
+    const { participantsVariables } = (await openWorkspace(file)).data
+    expect(participantsVariables.columns.map(c => [c.name, c.levels])).toEqual([['Test group', [{ id: 2, name: 'A' }]]])
+  })
+
+  it('refuse a damaged file, each with what is wrong', async () => {
+    type Damage = (file: typeof FILE) => unknown
+    const cases: [Damage, string][] = [
+      [() => ({ next: 7 }), 'the variables are not a list'],
+      [f => ({ ...f, next: 'x' }), 'the variables have no next id'],
+      // Id 0 is no value, and one past 32 bits fits no row: what is added next would be lost.
+      [() => ({ next: 0, columns: [] }), 'the variables have no next id'],
+      [f => ({ ...f, next: 2 ** 32 }), 'the variables have no next id'],
+      [f => { f.columns[0].levels[0][1] = 'n/a' }, 'n/a in Group means no value'],
+      [f => { f.columns[1].name = 'group' }, 'two variables are named group'],
+      [f => { f.columns[1].name = ' ' }, 'a variable or a value has no name'],
+      [f => { f.columns[1].id = 1 }, 'a variable or a value has no id of its own'],
+      [f => { f.columns[1].levels[0][0] = 2 }, 'a variable or a value has no id of its own'],
+      [f => { f.columns[0].id = 0 }, 'a variable or a value has no id of its own'],
+      [f => { f.next = 6 }, 'a variable or a value has no id of its own'],
+      [f => { f.columns[1].levels[0][1] = '24.0' }, 'two values of Age are the same'],
+      [f => { f.columns[0].codes = [2, 2, 4, 0] }, 'Group has a value that is not in its list'],
+      [f => { f.columns[0].codes = [2, 2, 3, 0, 0] }, 'Group has values of participants the workspace does not have'],
+      [f => { f.columns[0].codes = [2, 3, 3, 0] }, 'Anna has two values of Group'],
+    ]
+    for (const [damage, why] of cases) {
+      const form = structuredClone(FILE)
+      const damaged = damage(form) ?? form
+      const file = await editedWorkspaceFile(study(), ({ workspace }) => Object.assign(workspace.data.participants, { variables: damaged }))
+      await expect(openWorkspace(file), why).rejects.toThrow(`Invalid workspace file: ${why}`)
+    }
   })
 })

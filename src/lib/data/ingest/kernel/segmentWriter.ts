@@ -24,6 +24,7 @@ import { ByteDictionary } from '$lib/data/ingest/utils/byteDictionary'
 import { tableFromLabels } from '$lib/data/aois/catalog'
 import { EventStore } from '$lib/data/events/store'
 import { NO_RECIPES } from '$lib/data/events/intervals'
+import { NO_COLUMNS } from '$lib/data/variables/column'
 import { PartTable, writtenName } from '$lib/data/parts/table'
 import { MediaTable } from '$lib/data/media/table'
 import { PART_ROW, rowLibrary } from '$lib/data/parts/library'
@@ -857,6 +858,7 @@ export class SegmentWriter implements DatasetSink {
       isOrdinalOnly: false,
       stimuli: naturalLibrary(stimulusAxis),
       participants: naturalLibrary(participantAxis),
+      participantsVariables: NO_COLUMNS,
       participantsSelections: [],
       stimuliSelections: [],
       // Seeded here, where Fixation is guaranteed at id 0 (buildCategoriesData);

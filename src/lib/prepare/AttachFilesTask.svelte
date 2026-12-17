@@ -6,7 +6,7 @@
   import Select from '$lib/shared/components/Select.svelte'
   import { outlinedBy, targetLabel } from '$lib/session/screenFileCheck'
   import TaskScreen from './kit/TaskScreen.svelte'
-  import type { AxisLibraryUi } from './colouredLibraryUi'
+  import type { StimulusLibraryUi } from './colouredLibraryUi'
   import { attachFiles, type AttachTask } from './attachTask.svelte'
 
   /**
@@ -19,7 +19,7 @@
    * (`attachFiles`).
    */
   interface Props {
-    ui: AxisLibraryUi
+    ui: StimulusLibraryUi
     task: AttachTask
   }
 

@@ -10,6 +10,8 @@ import { heapToRaise } from '../src/cli/memory'
 import { sha256 } from '../src/cli/load'
 import { testMobileTsvData } from './TobiiRowParser.test.data'
 import { workspaceFile } from './helpers/workspaceFile'
+import { makeDataType } from './helpers/dataTypeFixtures'
+import { tableOfRows } from './helpers/libraryTables'
 import { mediaTable } from './helpers/media'
 import { studyFolder, Untouchable } from './begazeFolder.fixtures'
 
@@ -555,6 +557,16 @@ describe('cli', () => {
     const unknown = await run(['help', 'metrics', 'fixatedd'])
     expect(unknown.code).toBe(1)
     expect(unknown.err).toContain('No base metric like fixatedd. Did you mean fixated?')
+  })
+
+  it('says which renames a replayed study could not give', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gp-apart-'))
+    const study = makeDataType([[[[0, 100, 0, 0]], []], [[], [[0, 200, 0, 0]]]], { stimuli: tableOfRows([['map.png', 'Pre'], ['map.png', 'Post']]) })
+    const path = join(dir, 'apart.gazeplotter')
+    await writeFile(path, Buffer.from(await (await workspaceFile(study)).arrayBuffer()))
+    const { code, notes } = await call(['plan', path, '--do', path])
+    expect(code).toBe(0)
+    expect(notes).toContain(`note: --do ${path}: map.png is shown as Pre and Post: a rename line cannot tell them apart, so none is written.\n`)
   })
 
   it('applies operations at set, and replays them onto recordings', async () => {

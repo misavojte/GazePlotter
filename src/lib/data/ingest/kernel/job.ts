@@ -97,14 +97,16 @@ export class IngestJob {
     if (studies.length === 1 && recordings.length === 0) return studies[0].workspace
     // Lazy like the workspace reads: only a combining upload needs it.
     const { combineWorkspaces } = await import('../workspace/combine')
-    const study = studies.length > 1 ? combineWorkspaces(studies) : studies[0].workspace
+    const study = studies.length > 1 ? await combineWorkspaces(studies) : studies[0].workspace
     if (recordings.length === 0) return study
 
     const added = await this.readRecordings(recordings, this.ctx)
     if (added.kind !== 'dataset' || study.kind !== 'workspace') throw new Error('No files to ingest')
+    // Counted before the join, which writes into the study.
+    const participantsBefore = study.data.participants.order.length
     // The study is the base: its ids, layout and library stay. The recordings bring no library of
     // their own, so a starter metric the study replaced does not come back beside it.
-    const combined = combineWorkspaces(
+    const combined = await combineWorkspaces(
       [
         { name: studies.map(s => s.name).join(', '), workspace: study },
         {
@@ -125,7 +127,7 @@ export class IngestJob {
         settings: added.settings,
         formats: added.formats ?? [added.settings.type],
         bytesRead: added.bytesRead,
-        participants: combined.data.participants.order.length - study.data.participants.order.length,
+        participants: combined.data.participants.order.length - participantsBefore,
         report: added.report ?? [],
       },
     }

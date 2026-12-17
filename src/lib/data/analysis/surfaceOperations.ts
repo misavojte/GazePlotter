@@ -29,7 +29,7 @@ export const COORDINATES_GRAMMAR = `coordinates [of <stimuli...>] [for <particip
 const fail = (data: DataType, why: string): Applied => ({ data, unmatched: [why], said: '', normal: '' })
 
 /** The items of a library that names or * patterns mean, in library order; `missing` says which mean none. */
-function itemsNamed(table: PartTable, written: readonly string[], noun: string): { ids: number[] } | { missing: string[] } {
+export function itemsNamed(table: PartTable, written: readonly string[], noun: string): { ids: number[] } | { missing: string[] } {
   const order = Array.from(table.order)
   const known = order.map(id => table.itemName[id] ?? '')
   const picked = new Set<number>()

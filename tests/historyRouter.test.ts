@@ -12,7 +12,7 @@ import { GridState } from '$lib/workspace/grid'
 import type { ToastAction } from '$lib/toaster/types'
 import { createMockGridStore, createScarfGridItem } from './helpers/workspaceCommandFixtures'
 import { makeDataType } from './helpers/dataTypeFixtures'
-import { AxisLibraryData } from '$lib/data/library/partLibraryData'
+import { ParticipantLibraryData } from '$lib/data/library/participantLibraryData'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
 
 /** A history of named steps (ids 1, 2, ...) that records how each move landed. */
@@ -512,7 +512,7 @@ describe('a library notice on the real bus', () => {
     const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() }, dialogs })
     const shown: { id: number; text: string; action: ToastAction | undefined }[] = []
     let next = 0
-    const ui = new LibraryUi(new AxisLibraryData(engine, bus, 'participant'), {
+    const ui = new LibraryUi(new ParticipantLibraryData(engine, bus), {
       addWarning: () => 0,
       addSuccess: (text: string, action?: ToastAction) => {
         shown.push({ id: ++next, text, action })

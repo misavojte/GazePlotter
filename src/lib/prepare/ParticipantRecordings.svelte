@@ -2,12 +2,13 @@
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { getParticipant, getStimuli } from '$lib/data/engine'
+  import Figure from './kit/Figure.svelte'
   import RecordingRows, { type RecordingRow } from './kit/RecordingRows.svelte'
   import { fixationSpans, participantRecordings } from '$lib/data/library/participantSummary'
 
   /**
    * A participant's recordings, one row per stimulus in the dataset's
-   * order (the overview's columns, top to bottom): each recording as a grey
+   * order: each recording as a grey
    * band on one time axis, as long as it ran, with every fixation on it at
    * its true length, so the gaps between them (saccades, blinks, lost
    * tracking) show; the fixations counted beside it, none in bold. Given
@@ -17,10 +18,10 @@
    */
   interface Props {
     participants: readonly number[]
-    title?: string | null
+    title: string
   }
 
-  let { participants, title = null }: Props = $props()
+  let { participants, title }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   const view = $derived.by(() => {
@@ -45,5 +46,7 @@
 </script>
 
 {#if view}
-  <RecordingRows {title} countLabel="Fixations" extent={view.extent} rows={view.rows} />
+  <Figure {title} lead="Each dark piece is one fixation.">
+    <RecordingRows countLabel="Fixations" extent={view.extent} rows={view.rows} />
+  </Figure>
 {/if}

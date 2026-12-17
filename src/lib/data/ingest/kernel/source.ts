@@ -138,7 +138,8 @@ export interface SourceProbe {
   readonly encoding: TextEncoding
 }
 
-function detectEncoding(bytes: Uint8Array): {
+/** The encoding of a text by its first bytes, and the length of its byte order mark. */
+export function detectEncoding(bytes: Uint8Array): {
   encoding: TextEncoding
   bomLength: number
 } {

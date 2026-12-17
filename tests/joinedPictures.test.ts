@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { mediumOfCell, shownMedium, stimulusMedium } from '$lib/data/engine'
-import { AxisLibraryData } from '$lib/data/library/partLibraryData'
+import { StimulusLibraryData } from '$lib/data/library/stimulusLibraryData'
 import { SHARED } from '$lib/data/media/table'
 import type { ReadMediaFile } from '$lib/data/media/mediaChange'
 import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
@@ -23,7 +23,7 @@ const S1: TestMedium = { stimulus: 1, name: 'small.png', width: 1280, height: 72
 function setup(media: TestMedium[]) {
   const engine = makeTestEngine(SEGMENTS, { stimuli: [['S0'], ['S1']], participants: [['P0'], ['P1']], media: mediaTable(media) })
   const bus = new WorkspaceCommandBus({ engine, errorService: { report: vi.fn() }, grid: createMockGridStore([]), toastState: { addSuccess: vi.fn(), remove: vi.fn() } })
-  const stimuli = new AxisLibraryData(engine, bus, 'stimulus')
+  const stimuli = new StimulusLibraryData(engine, bus)
   return { engine, bus, stimuli }
 }
 
@@ -97,7 +97,6 @@ describe('a joined stimulus', () => {
     expect(setup([S1]).stimuli.joinNote([1], 0)).toBe("S0 has no picture or video. S1's own picture comes back if you make it its own again.")
     // Nothing is set aside: no words.
     expect(setup([S0]).stimuli.joinNote([1], 0)).toBeNull()
-    expect(new AxisLibraryData(both.engine, both.bus, 'participant').joinNote([1], 0)).toBeNull()
   })
 
   it('an attach to it is one stimulus for Undo, named', () => {

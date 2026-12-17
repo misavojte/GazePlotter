@@ -1,12 +1,12 @@
 <script lang="ts" generics="T extends { id: number; name: string }">
   import { onDestroy, type Snippet } from 'svelte'
   import type { AnimationConfig } from 'svelte/animate'
-  import type { Attachment } from 'svelte/attachments'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import GripVertical from 'lucide-svelte/icons/grip-vertical'
   import { confirm, reorder } from '$lib/shared/motion'
   import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
   import { useTooltipAction } from '$lib/tooltip'
+  import { itemKey } from './libraryUi.svelte'
   import { moveBy, moveTo } from './order'
 
   /**
@@ -42,8 +42,6 @@
     onhover?: (id: number | null) => void
     /** A row lit from elsewhere (its tile hovered), as if hovered. */
     lit?: number | null
-    /** Watches where the rows are (a right side drawn row for row with them). */
-    track?: Attachment<HTMLElement> | null
     /** The confirm tint's stamp on a row just changed, or null. */
     stamp?: (id: number) => number | null
     /** Rows just moved by a commit (a join, a sort): they glide to their places. */
@@ -52,8 +50,7 @@
     menuFor?: (id: number) => MenuItem[]
   }
 
-  let { rows, label, row, size = 'regular', onopen, onreorder, grab: gesture, current = null, onhover, lit = null, track = null, stamp, moving = false, menuFor }: Props = $props()
-  const noTrack: Attachment<HTMLElement> = () => {}
+  let { rows, label, row, size = 'regular', onopen, onreorder, grab: gesture, current = null, onhover, lit = null, stamp, moving = false, menuFor }: Props = $props()
   const contextMenuAction = useContextMenuAction()
   const tooltipAction = useTooltipAction()
   /** The row last pressed or focused: its menu is built then, before the right-click, long press or menu key that may follow opens it. */
@@ -215,7 +212,7 @@
   }
 </script>
 
-<ul class="rows" class:tall={size === 'tall'} class:dragging={dragging !== null} class:movable={onreorder !== undefined} bind:this={listEl} aria-label={label} class:followed={track !== null} {@attach track ?? noTrack}>
+<ul class="rows" class:tall={size === 'tall'} class:dragging={dragging !== null} class:movable={onreorder !== undefined} bind:this={listEl} aria-label={label}>
   {#each shownRows as item (item.id)}
     {@const on = item.id === current}
     {@const lifted = dragging === item.id}
@@ -240,6 +237,7 @@
         type="button"
         class="row"
         data-row={item.id}
+        data-opens={itemKey(item.id)}
         aria-current={on ? 'true' : undefined}
         aria-keyshortcuts={onreorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
         onclick={() => open(item.id)}
@@ -267,10 +265,6 @@
     margin: 0;
     padding: 4px 0 0;
     list-style: none;
-  }
-  /* A right side draws row for row with these: room at the end, so the last rows clear its axis and key. */
-  .rows.followed {
-    padding-bottom: 72px;
   }
   .rows.dragging {
     cursor: grabbing;

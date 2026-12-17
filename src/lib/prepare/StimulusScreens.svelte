@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getGazePlotterSession } from '$lib/session'
-  import type { AxisMediaCommand } from '$lib/data/library/partLibraryData'
+  import type { AxisMediaCommand } from '$lib/data/library/stimulusLibraryData'
   import Figure from './kit/Figure.svelte'
   import StimulusStage from './StimulusStage.svelte'
   import ScreenLanes from './ScreenLanes.svelte'

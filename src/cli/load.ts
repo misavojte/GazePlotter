@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync } from 'node:fs'
 import { open as openFile, readFile, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { analysisToOperations, exportAnalysis, matcher } from '$lib/data/analysis'
+import { analysisToOperations, exportAnalysis, matcher, renamesLeftOut } from '$lib/data/analysis'
 import { VERBS, applyOperation, operationLines, type Applied, type Reserved } from '$lib/data/analysis/operations'
 import { SELECTION_SETTING, referencedSelectionIds } from '$lib/data/selectionIds'
 import { ingest, type Upload, type UploadFolder } from '$lib/data/ingest/ingest'
@@ -127,6 +127,7 @@ async function operationsOf(
       writers.push(...writersOf(study))
       from.push({ name: basename(source), sha256: await sha256(source) })
       io.stderr(`note: --do ${source}: ${replayed.length} operations of its analysis; its plots and media stay in it\n`)
+      for (const line of renamesLeftOut(study)) io.stderr(`note: --do ${source}: ${line}\n`)
     } else {
       const bytes = await readFile(source).catch(() => null)
       // A bare word is a missing file, not an operation.

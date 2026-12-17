@@ -24,6 +24,16 @@ export interface KitSelection {
   absent: readonly string[]
 }
 
+/**
+ * One thing known about the items, and the items each of its values holds:
+ * the list narrows to a value (`LibraryUi.group`). Without entries it has
+ * too many values to be groups; the menu names it.
+ */
+export interface KitGroups {
+  heading: string
+  entries: readonly { id: number; label: string; ids: readonly number[] }[]
+}
+
 export type KitOutcome = { ok: true; undoLabel: string } | { ok: false; reason: string }
 
 /** What came back on Undo or went again on Redo, and where it shows (a row id by default; null: nowhere in particular). */
@@ -66,6 +76,10 @@ export interface ListLibraryData<I extends KitItem, C, O extends KitOutcome = Ki
   items(): readonly I[]
   /** The saved selections, as the rows they hold. */
   selections(): readonly KitSelection[]
+  /** What the list can be narrowed to beside Find: the participants' values. */
+  groups?(): readonly KitGroups[]
+  /** Names a saved selection may not have, beside the other selections' (the participants' variables). */
+  takenNames?(): readonly string[]
   /** Why an item can be neither renamed, joined nor joined into (Fixation), or null. */
   lockedReason(item: I): string | null
   /** The toast (with Undo) of a library's own removal, read before it is made; null for a change that shows itself. */

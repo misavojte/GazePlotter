@@ -9,6 +9,7 @@
    * swatch, how plots draw it, or the library's own glyph), the name, and
    * one short word at the end: "2 names" when it was joined from several
    * names in your file (its page lists them), or the library's own ("14 of 15 people").
+   * In a tall row a second, quiet line says more (`second`).
    */
   interface Props {
     name: string
@@ -22,16 +23,28 @@
     absent?: boolean
     /** The end word faint: it counts nobody. */
     nobody?: boolean
+    second?: string | null
   }
 
-  let { name, parts = 1, swatch = null, glyph, word = null, absent = false, nobody = false }: Props = $props()
+  let { name, parts = 1, swatch = null, glyph, word = null, absent = false, nobody = false, second = null }: Props = $props()
   const tooltipAction = useTooltipAction()
   const end = $derived(word ?? (parts > 1 ? plural(parts, 'name', 'names') : null))
 </script>
 
-{#if glyph}<span class="glyph">{@render glyph()}</span>{:else if swatch}<Swatch color={swatch} />{/if}
-<span class="name" class:absent use:tooltipAction={{ content: name, whenClipped: true }}>{name}</span>
-{#if end}<span class="word" class:nobody>{end}</span>{/if}
+{#snippet first()}
+  {#if glyph}<span class="glyph">{@render glyph()}</span>{:else if swatch}<Swatch color={swatch} />{/if}
+  <span class="name" class:absent use:tooltipAction={{ content: name, whenClipped: true }}>{name}</span>
+  {#if end}<span class="word" class:nobody>{end}</span>{/if}
+{/snippet}
+
+{#if second === null}
+  {@render first()}
+{:else}
+  <span class="lines">
+    <span class="first">{@render first()}</span>
+    <span class="second" use:tooltipAction={{ content: second, whenClipped: true }}>{second}</span>
+  </span>
+{/if}
 
 <style>
   .glyph {
@@ -59,5 +72,27 @@
   }
   .nobody {
     color: var(--c-faint);
+  }
+  .lines {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+  .first {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .second {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-sm);
+    line-height: 16px;
+    color: var(--c-darkgrey);
   }
 </style>

@@ -1,5 +1,6 @@
 import { writeAoiEdit, type AoiEdit } from '../../src/lib/data/aois/plan'
 import { AoiTable } from '../../src/lib/data/aois/table'
+import { NO_COLUMNS } from '../../src/lib/data/variables/column'
 import { aoisFromRows } from './aoiTable'
 import { vi } from 'vitest'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
@@ -56,6 +57,7 @@ export function createMockMetadata(
         ['AOI2', 'AOI 2', '#00FF00'],
       ],
     ]).aois,
+    participantsVariables: NO_COLUMNS,
     participants: tableOfRows([
       ['Participant1', 'Participant 1'],
       ['Participant2', 'Participant 2'],

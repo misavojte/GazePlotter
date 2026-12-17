@@ -73,3 +73,28 @@ export function stressFiles() {
     { name: 'stress-events.csv', text: events.join('\n') },
   ]
 }
+
+/**
+ * A table about the stress study's participants, as a spreadsheet writes
+ * it: 8 columns, the names first. Group has two values, School five long
+ * ones, Age one that is not a number (5 let), Score -99 three times,
+ * Education a long column name, Note a different text for everyone, and
+ * Session differs within the one person with two rows. Participant 7 is
+ * called P07, Guest is nobody, and the last two participants have no row.
+ * Its values come from the row alone, so `stressFiles` stays as it is.
+ */
+export function stressTable() {
+  const schools = ['Gymnasium and secondary school of art, North campus', 'Primary school with a nursery at the river', 'Technical college', 'School of applied cartography and geoinformatics', 'None of these']
+  const levels = ['Primary', 'Secondary', 'University']
+  const subjects = ['glasses', 'left-handed', 'calibrated twice', 'late start', 'tired', 'map reader', 'no map experience', 'moved during the task', 'asked about the legend']
+  const rows = Array.from({ length: 43 }, (_, i) => {
+    const n = i + 1
+    const age = n === 5 ? '5 let' : 19 + ((n * 7) % 23)
+    const score = [12, 24, 36].includes(n) ? -99 : 40 + ((n * 37) % 59)
+    return [n === 7 ? 'P07' : `Recording ${n} Participant ${n}`, n % 3 === 0 ? 'Control' : 'Dyslexia', schools[(n * 3) % 5], age, score, n % 9 === 0 ? '' : levels[(n * 5) % 3], `${subjects[n % 9]}, seat ${n}`, 1]
+  })
+  rows.splice(4, 0, [...rows[3].slice(0, -1), 2])
+  rows.push(['Guest', 'Control', schools[2], 30, 71, 'Secondary', 'came with a friend', 1])
+  const head = ['Participant', 'Group', 'School', 'Age', 'Score', 'Highest completed level of education at the time of recording', 'Note', 'Session']
+  return { name: 'stress-participants.csv', text: [head, ...rows].map(cells => cells.map(cell => (String(cell).includes(',') ? `"${cell}"` : cell)).join(',')).join('\n') }
+}

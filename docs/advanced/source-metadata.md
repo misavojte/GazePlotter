@@ -7,6 +7,7 @@
 - **Drop files** on the dialog, or anywhere on the workspace, or use **Choose files**. What happens depends on the files:
   - Eye-tracking exports and saved workspaces replace the current data, asking first when you have unsaved changes.
   - Event files on their own are offered to add to the loaded data, or to open as new data.
+  - A [table about the participants](/docs/workspace/participant-library#add-a-table) on its own, with a study loaded, opens in the Participant Library.
   - Images and videos attach to the stimuli they match.
 - **From a link**: paste the web address of an export or a `.gazeplotter` workspace and choose **Open**. The site must allow other sites to load its files (CORS); if it does not, download the file and drop it instead.
 - **Examples**: studies the site offers, such as the demo study. Opening one, or a link, asks first when you have unsaved changes.
