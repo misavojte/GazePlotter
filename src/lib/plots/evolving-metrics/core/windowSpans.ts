@@ -5,107 +5,168 @@
  *
  * Both branches answer one question: over which ms is this value a supportable
  * statement? Cells are sorted and DISJOINT within a participant, which
- * `findWindowAt`'s binary search and the overlay's pointer walk both require.
+ * `windowAt`'s binary search and the overlay's pointer walk both require.
  */
+import { coveredTime } from '$lib/data/engine/timeRange'
 import type { EvolvingMetricsWindow } from '../types'
 
+function growF64(arr: Float64Array, cap: number): Float64Array {
+  const next = new Float64Array(cap)
+  next.set(arr)
+  return next
+}
+
+function growI32(arr: Int32Array, cap: number): Int32Array {
+  const next = new Int32Array(cap)
+  next.set(arr)
+  return next
+}
+
+/** Flat columnar accumulator for windowed spans across one or many participants. */
+export class SpanBuffer {
+  start: Float64Array
+  end: Float64Array
+  center: Float64Array
+  value: Float64Array
+  windowStart: Float64Array
+  windowEnd: Float64Array
+  length = 0
+
+  constructor(initialCapacity = 64) {
+    const cap = Math.max(16, initialCapacity)
+    this.start = new Float64Array(cap)
+    this.end = new Float64Array(cap)
+    this.center = new Float64Array(cap)
+    this.value = new Float64Array(cap)
+    this.windowStart = new Float64Array(cap)
+    this.windowEnd = new Float64Array(cap)
+  }
+
+  reset(): void {
+    this.length = 0
+  }
+
+  push(startMs: number, endMs: number, centerMs: number, val: number, winStartMs: number, winEndMs: number): void {
+    const k = this.length
+    if (k === this.start.length) {
+      const cap = k * 2
+      this.start = growF64(this.start, cap)
+      this.end = growF64(this.end, cap)
+      this.center = growF64(this.center, cap)
+      this.value = growF64(this.value, cap)
+      this.windowStart = growF64(this.windowStart, cap)
+      this.windowEnd = growF64(this.windowEnd, cap)
+    }
+    this.start[k] = startMs
+    this.end[k] = endMs
+    this.center[k] = centerMs
+    this.value[k] = val
+    this.windowStart[k] = winStartMs
+    this.windowEnd[k] = winEndMs
+    this.length = k + 1
+  }
+
+  toWindows(from = 0, to = this.length): EvolvingMetricsWindow[] {
+    const out = new Array<EvolvingMetricsWindow>(to - from)
+    for (let i = from; i < to; i++) {
+      out[i - from] = {
+        startMs: this.start[i],
+        endMs: this.end[i],
+        centerMs: this.center[i],
+        value: this.value[i],
+        windowStartMs: this.windowStart[i],
+        windowEndMs: this.windowEnd[i],
+      }
+    }
+    return out
+  }
+}
+
+// Reusable scratch buffers so per-participant span resolution allocates zero arrays/objects.
+let scratchCap = 0
+let centersScratch = new Float64Array(0)
+let startsScratch = new Float64Array(0)
+let endsScratch = new Float64Array(0)
+let notAfterScratch = new Float64Array(0)
+let validIdxScratch = new Int32Array(0)
+
+function ensureTimeScratch(n: number): void {
+  if (scratchCap >= n) return
+  scratchCap = Math.max(64, n, scratchCap * 2)
+  centersScratch = new Float64Array(scratchCap)
+  startsScratch = new Float64Array(scratchCap)
+  endsScratch = new Float64Array(scratchCap)
+  notAfterScratch = new Float64Array(scratchCap)
+  validIdxScratch = new Int32Array(scratchCap)
+}
+
 /**
- * Paired `(starts[], ends[])` from per-window centres: each window owns from
- * halfway back to the previous surviving centre to halfway forward to the next.
- * First and last use symmetric half-gap extrapolation. `NaN` centres (dropped
- * windows) are skipped, so they don't break Voronoi for their neighbours.
+ * Appends time-windowed spans directly into `buf` (shifted by `-shift` when non-zero).
  *
- * A side with no surviving neighbour at all stays UNBOUNDED — the caller clips to
- * the window, so unbounded just means "the window's own edge".
+ * Paint never leaves the window, and is narrowed further by the nearest DROPPED
+ * window on each side. Runs of consecutive surviving windows are resolved together
+ * so crowded boundary runs share available room in sequence rather than dropping
+ * later measurements.
  */
-function voronoiBoundaries(centers: Float64Array): {
-  starts: Float64Array
-  ends: Float64Array
-} {
-  const N = centers.length
-  const starts = new Float64Array(N).fill(-Infinity)
-  const ends = new Float64Array(N).fill(Infinity)
+export function appendTimeWindowSpans(
+  buf: SpanBuffer,
+  timeline: ArrayLike<number>,
+  values: ArrayLike<number>,
+  windowSize: number,
+  shift = 0,
+): void {
+  const N = values.length
+  if (N === 0) return
+  ensureTimeScratch(N)
+  const half = windowSize / 2
+  const centers = centersScratch
+  const starts = startsScratch
+  const ends = endsScratch
+  const notAfter = notAfterScratch
+  const validIdx = validIdxScratch
 
-  const validIdx: number[] = []
-  for (let i = 0; i < N; i++) if (Number.isFinite(centers[i])) validIdx.push(i)
+  let validCount = 0
+  for (let i = 0; i < N; i++) {
+    starts[i] = -Infinity
+    ends[i] = Infinity
+    if (Number.isFinite(values[i])) {
+      centers[i] = timeline[i] + half
+      validIdx[validCount++] = i
+    } else {
+      centers[i] = NaN
+    }
+  }
 
-  for (let k = 0; k < validIdx.length; k++) {
+  for (let k = 0; k < validCount; k++) {
     const i = validIdx[k]
     const c = centers[i]
     const hasPrev = k > 0
-    const hasNext = k < validIdx.length - 1
+    const hasNext = k < validCount - 1
     if (hasPrev && hasNext) {
       starts[i] = (centers[validIdx[k - 1]] + c) / 2
       ends[i] = (c + centers[validIdx[k + 1]]) / 2
     } else if (hasNext) {
-      const half = (centers[validIdx[k + 1]] - c) / 2
-      starts[i] = c - half
-      ends[i] = c + half
+      const h = (centers[validIdx[k + 1]] - c) / 2
+      starts[i] = c - h
+      ends[i] = c + h
     } else if (hasPrev) {
-      const half = (c - centers[validIdx[k - 1]]) / 2
-      starts[i] = c - half
-      ends[i] = c + half
+      const h = (c - centers[validIdx[k - 1]]) / 2
+      starts[i] = c - h
+      ends[i] = c + h
     }
   }
-  return { starts, ends }
-}
 
-/**
- * Time-windowed spans. Paint never leaves the window, and is narrowed further by
- * the nearest DROPPED window on each side — a drop proves the metric measured
- * nothing in its span, so no surviving value's data lies inside it. Without that
- * narrowing a value reaches up to `windowSize` back over ground the metric never
- * saw (colour before the fixation that produced it), and a run truncated by the
- * recording's start paints its whole window as one block.
- *
- * The narrowing is internal to the clip: `windowStartMs`/`windowEndMs` stay the
- * WINDOW, so the hover band is the same width everywhere. Dense series and epoch
- * (`step === windowSize`) paint step-wide slices. With `step > windowSize` a
- * cell is its own window, never a step-wide slice spilling outside it, so the
- * unmeasured time between windows stays unpainted.
- *
- * EVERY surviving window gets a cell. Dropping one would hide a measurement no
- * other window made, and would take it out of the colour scale too.
- *
- * KNOWN LOOSENESS: the narrowing can only bound against DROPPED windows, and at the
- * recording's first or last window there is none on that side. A run crowded against
- * either end therefore fills a span up to one window wide, which is the honest
- * extent of what the values prove, not a claim that gaze covered all of it.
- */
-export function timeWindowSpans(
-  timeline: ArrayLike<number>,
-  values: ArrayLike<number>,
-  windowSize: number,
-): EvolvingMetricsWindow[] {
-  const N = values.length
-  const half = windowSize / 2
-  const centers = new Float64Array(N).fill(NaN)
-  for (let i = 0; i < N; i++) {
-    if (Number.isFinite(values[i])) centers[i] = timeline[i] + half
-  }
-  const { starts, ends } = voronoiBoundaries(centers)
-
-  /** Start of the next dropped window per index — nothing after it was measured. */
-  const notAfter = new Float64Array(N)
   let latest = Infinity
   for (let i = N - 1; i >= 0; i--) {
     if (!Number.isFinite(centers[i])) latest = timeline[i]
     notAfter[i] = latest
   }
 
-  const out: EvolvingMetricsWindow[] = []
   const push = (k: number, startMs: number, endMs: number) => {
     const c = centers[k]
-    out.push({
-      startMs, endMs, centerMs: c, value: values[k],
-      windowStartMs: c - half, windowEndMs: c + half,
-    })
+    buf.push(startMs - shift, endMs - shift, c - shift, values[k], c - half - shift, c + half - shift)
   }
 
-  // A RUN of consecutive surviving windows is resolved together, never cell by
-  // cell: an early cell claiming ground must not push later ones out, which
-  // would drop a measurement no other window made from the plot AND the colour
-  // scale.
   let notBefore = -Infinity
   let i = 0
   while (i < N) {
@@ -117,14 +178,9 @@ export function timeWindowSpans(
     let j = i
     while (j + 1 < N && Number.isFinite(centers[j + 1])) j++
 
-    // Every value in the run describes data inside this span: the run's windows,
-    // narrowed by the fixation-free windows on either side.
     const roomStart = Math.max(timeline[i], notBefore)
     const roomEnd = Math.min(timeline[j] + windowSize, notAfter[j])
 
-    // Each cell is its Voronoi share clipped to its own window, which is what makes
-    // a dense series tile at the step, epoch tile at the window, and `step >
-    // windowSize` leave the unmeasured time between windows unpainted.
     let fits = roomEnd > roomStart
     for (let k = i; k <= j && fits; k++) {
       const a = Math.max(starts[k], centers[k] - half)
@@ -137,10 +193,6 @@ export function timeWindowSpans(
         push(k, Math.max(starts[k], centers[k] - half), Math.min(ends[k], centers[k] + half))
       }
     } else if (roomEnd > roomStart) {
-      // Crowded: the run's windows overlap ground much narrower than the grid they
-      // sit on, because the recording's edge or a gap truncated it. Share the room
-      // in order instead of letting the first cells take it — every measurement
-      // stays visible, in sequence, inside the span its data occupies.
       const width = (roomEnd - roomStart) / (j - i + 1)
       for (let k = i; k <= j; k++) {
         push(k, roomStart + (k - i) * width, roomStart + (k - i + 1) * width)
@@ -148,16 +200,110 @@ export function timeWindowSpans(
     }
     i = j + 1
   }
-  return out
+}
+
+let fixCap = 0
+let sampleMidFix = new Int32Array(0)
+let sampleCenter = new Float64Array(0)
+let sampleValue = new Float64Array(0)
+let sampleWinStart = new Float64Array(0)
+let sampleWinEnd = new Float64Array(0)
+
+function ensureFixScratch(n: number): void {
+  if (fixCap >= n) return
+  fixCap = Math.max(64, n, fixCap * 2)
+  sampleMidFix = new Int32Array(fixCap)
+  sampleCenter = new Float64Array(fixCap)
+  sampleValue = new Float64Array(fixCap)
+  sampleWinStart = new Float64Array(fixCap)
+  sampleWinEnd = new Float64Array(fixCap)
 }
 
 /**
- * Fixation-windowed spans: sample-and-hold from the middle fixation's onset.
- * `timeline` holds window starts as fixation indices into `timestamps` /
- * `endTimestamps`; `stepFix` is the EMITTED step (already strided).
- *
- * The leading `midOffset` fixations have no anchor and stay unpainted.
+ * Appends fixation-windowed spans directly into `buf`: sample-and-hold from the
+ * middle fixation's onset, optionally mapped onto `coveredSpans` or shifted by `-shift`.
  */
+export function appendFixationWindowSpans(
+  buf: SpanBuffer,
+  timeline: ArrayLike<number>,
+  values: ArrayLike<number>,
+  timestamps: ArrayLike<number>,
+  endTimestamps: ArrayLike<number>,
+  windowSize: number,
+  stepFix: number,
+  midOffset: number,
+  shift = 0,
+  coveredSpans?: Float64Array,
+): void {
+  const N = values.length
+  const totalFix = timestamps.length
+  if (N === 0 || totalFix === 0) return
+  ensureFixScratch(N)
+
+  let m = 0
+  for (let i = 0; i < N; i++) {
+    const v = values[i]
+    if (!Number.isFinite(v)) continue
+    const midFix = timeline[i] + midOffset
+    if (midFix >= totalFix) continue
+    const a = timestamps[midFix]
+    const b = endTimestamps[midFix]
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) continue
+    sampleMidFix[m] = midFix
+    sampleCenter[m] = (a + b) / 2
+    sampleValue[m] = v
+    sampleWinStart[m] = timestamps[timeline[i]]
+    sampleWinEnd[m] = endTimestamps[Math.min(totalFix - 1, timeline[i] + windowSize - 1)]
+    m++
+  }
+
+  for (let k = 0; k < m; k++) {
+    const midFix = sampleMidFix[k]
+    const startMs = timestamps[midFix]
+    const nextMid = midFix + stepFix
+    const endMs = Math.min(
+      k + 1 < m && sampleMidFix[k + 1] - midFix <= stepFix
+        ? timestamps[sampleMidFix[k + 1]]
+        : nextMid < totalFix
+          ? timestamps[nextMid]
+          : endTimestamps[midFix],
+      sampleWinEnd[k],
+    )
+    if (!Number.isFinite(endMs) || endMs <= startMs) continue
+    if (coveredSpans) {
+      buf.push(
+        coveredTime(coveredSpans, startMs),
+        coveredTime(coveredSpans, endMs),
+        coveredTime(coveredSpans, sampleCenter[k]),
+        sampleValue[k],
+        coveredTime(coveredSpans, sampleWinStart[k]),
+        coveredTime(coveredSpans, sampleWinEnd[k]),
+      )
+    } else {
+      buf.push(
+        startMs - shift,
+        endMs - shift,
+        sampleCenter[k] - shift,
+        sampleValue[k],
+        sampleWinStart[k] - shift,
+        sampleWinEnd[k] - shift,
+      )
+    }
+  }
+}
+
+const unitBuf = new SpanBuffer(64)
+
+export function timeWindowSpans(
+  timeline: ArrayLike<number>,
+  values: ArrayLike<number>,
+  windowSize: number,
+): EvolvingMetricsWindow[] {
+  unitBuf.reset()
+  appendTimeWindowSpans(unitBuf, timeline, values, windowSize)
+  return unitBuf.toWindows()
+}
+
 export function fixationWindowSpans(
   timeline: ArrayLike<number>,
   values: ArrayLike<number>,
@@ -167,59 +313,7 @@ export function fixationWindowSpans(
   stepFix: number,
   midOffset: number,
 ): EvolvingMetricsWindow[] {
-  const N = values.length
-  const totalFix = timestamps.length
-  const samples: {
-    midFix: number
-    centerMs: number
-    value: number
-    windowStartMs: number
-    windowEndMs: number
-  }[] = []
-  for (let i = 0; i < N; i++) {
-    const v = values[i]
-    if (!Number.isFinite(v)) continue
-    const midFix = timeline[i] + midOffset
-    if (midFix >= totalFix) continue
-    const a = timestamps[midFix]
-    const b = endTimestamps[midFix]
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) continue
-    samples.push({
-      midFix,
-      centerMs: (a + b) / 2,
-      value: v,
-      windowStartMs: timestamps[timeline[i]],
-      windowEndMs: endTimestamps[Math.min(totalFix - 1, timeline[i] + windowSize - 1)],
-    })
-  }
-
-  const out: EvolvingMetricsWindow[] = []
-  for (let k = 0; k < samples.length; k++) {
-    const s = samples[k]
-    const startMs = timestamps[s.midFix]
-    // Runs to the next EMITTED window, never the next SURVIVING one: a dropped
-    // window (RQA reports NaN where no recurrent line exists) would otherwise get
-    // this value painted across its span. Never past the fixations the window
-    // itself saw, which is what bites once `stepFix` approaches `windowSize`.
-    const next = samples[k + 1]
-    const nextMid = s.midFix + stepFix
-    const endMs = Math.min(
-      next !== undefined && next.midFix - s.midFix <= stepFix
-        ? timestamps[next.midFix]
-        : nextMid < totalFix
-          ? timestamps[nextMid]
-          : endTimestamps[s.midFix],
-      s.windowEndMs,
-    )
-    if (!Number.isFinite(endMs) || endMs <= startMs) continue
-    out.push({
-      startMs,
-      endMs,
-      centerMs: s.centerMs,
-      value: s.value,
-      windowStartMs: s.windowStartMs,
-      windowEndMs: s.windowEndMs,
-    })
-  }
-  return out
+  unitBuf.reset()
+  appendFixationWindowSpans(unitBuf, timeline, values, timestamps, endTimestamps, windowSize, stepFix, midOffset)
+  return unitBuf.toWindows()
 }

@@ -1,24 +1,18 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { plotView, type PlotViewContext } from '$lib/plots/definePlot'
+import { definePlotView, plotView, type PlotViewContext } from '$lib/plots/definePlot'
 import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
 import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { columnBudgetForItem } from '$lib/plots/shared/displayBudget'
 import { evolvingMetricsSceneKit } from './sceneKit'
 import { getEvolvingMetricsData } from './transformer'
-import type { EvolvingMetricsSettings } from '../types'
+import type { EvolvingMetricsResult, EvolvingMetricsSettings } from '../types'
 
-/**
- * What a Metric Timeline draws, screen and export. The display budget comes
- * from the plot's on-screen width (`ctx.itemWidth`), so only ~one window per
- * pixel is evaluated and drawn.
- */
-export function evolvingMetricsInput(
+function computeEvolvingMetricsData(
   engine: DataEngine,
   settings: EvolvingMetricsSettings,
   ctx?: PlotViewContext
-) {
+): EvolvingMetricsResult {
   const { stimulusId } = settings
-  // An event range locks the rows on it; its axis comes from their windows.
   const range = hasEventBound(settings)
     ? { locked: lockedRows(engine, stimulusId, getParticipantsIds(engine, settings, stimulusId), settings) }
     : {
@@ -28,18 +22,28 @@ export function evolvingMetricsInput(
             ? settings.timelineEnd!
             : getParticipantsMaxEndTime(engine, settings, stimulusId),
       }
-  const data = getEvolvingMetricsData(engine, {
+  return getEvolvingMetricsData(engine, {
     ...settings,
     ...range,
     maxColumns: columnBudgetForItem(ctx?.itemWidth),
   })
-  return { data, settings }
+}
+
+export function evolvingMetricsInput(
+  engine: DataEngine,
+  settings: EvolvingMetricsSettings,
+  ctx?: PlotViewContext
+) {
+  return { data: computeEvolvingMetricsData(engine, settings, ctx), settings }
 }
 
 export type EvolvingMetricsInput = ReturnType<typeof evolvingMetricsInput>
 
-export const deriveEvolvingMetricsView = (
-  engine: DataEngine,
-  settings: EvolvingMetricsSettings,
-  ctx?: PlotViewContext
-) => plotView(evolvingMetricsSceneKit, evolvingMetricsInput(engine, settings, ctx))
+export const evolvingMetricsViewConfig = definePlotView({
+  viewDependsOnWidth: true,
+  displayKeys: ['presentation', 'colorScale'] as const satisfies readonly (keyof EvolvingMetricsSettings)[],
+  compute: computeEvolvingMetricsData,
+  dress: (_engine, data, settings) => plotView(evolvingMetricsSceneKit, { data, settings }),
+})
+
+export const deriveEvolvingMetricsView = evolvingMetricsViewConfig.deriveView

@@ -13,7 +13,7 @@ import { chromeInks, cssPalette, FACE, type ChromeInks } from '$lib/render/chrom
 import { SCARF_LAYOUT } from '../const'
 import type { ScarfData, ScarfStyleItem } from '../types'
 import { listedLegendGroups } from './transformer'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 /** The thin band of a non-fixation inside the bar: centred, or on the seam when an event band hangs below. */
 const THIN = SCARF_LAYOUT.HEIGHT_NON_FIXATION_DEFAULT / SCARF_LAYOUT.HEIGHT_BAR_DEFAULT

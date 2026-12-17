@@ -51,12 +51,10 @@ function synthetic(n: number, seed: number, options: { aoi?: boolean; durations?
     label[k] = r() < 0.2 ? -1 : (x < 0.5 ? 0 : 1) + (y < 0.5 ? 0 : 2)
   }
   const matrix = new Uint8Array(n * n)
-  const durationMatrix = options.durations ? new Float32Array(n * n) : null
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       if (Math.hypot(xs[i] - xs[j], ys[i] - ys[j]) <= 0.07) {
         matrix[i * n + j] = 1
-        if (durationMatrix) durationMatrix[i * n + j] = durs[i] + durs[j]
       }
     }
   }
@@ -70,7 +68,7 @@ function synthetic(n: number, seed: number, options: { aoi?: boolean; durations?
   }
   return {
     matrix,
-    durationMatrix,
+    showDuration: Boolean(options.durations),
     fixationCount: n,
     fixationAoiColors: Array.from(label, l => (options.aoi && l >= 0 ? AOI_COLORS[l] : null)),
     fixationAois: options.aoi ? Array.from(label, l => (l >= 0 ? `Area of interest with a long name ${l + 1}` : 'No AOI')) : null,
@@ -331,10 +329,11 @@ describe('recurrence kit: stills', () => {
             const color = data.fixationAoiColors[col]
             const at = row * n + col
             if (row === col || !data.matrix[at] || color === null || (hover && (row === hover.row || col === hover.col))) continue
-            if (data.durationMatrix === null) continue
+            if (!data.showDuration) continue
+            const dur = (k: number) => Math.fround(data.fixationEnds[k] - data.fixationStarts[k])
             let max = 0
-            for (const v of data.durationMatrix) max = Math.max(max, v)
-            if (data.durationMatrix[at] !== max) continue
+            for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (data.matrix[a * n + b]) max = Math.max(max, Math.fround(dur(a) + dur(b)))
+            if (Math.fround(dur(row) + dur(col)) !== max) continue
             const [x, y] = cellCentre(placement.boxes, n, row, col)
             near(pixel(img, x, y), cssBytes(color), 3)
           }
@@ -364,7 +363,7 @@ describe('recurrence kit: stills', () => {
     }
     const d: RecurrenceData = {
       matrix,
-      durationMatrix: null,
+      showDuration: false,
       fixationCount: n,
       fixationAoiColors: new Array<string | null>(n).fill(null),
       fixationAois: null,

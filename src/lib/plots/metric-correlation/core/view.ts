@@ -1,5 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { plotView, type PlotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView, type PlotView } from '$lib/plots/definePlot'
 import { smoothRamp } from '$lib/color'
 import { sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
 import { toFixedMinus, unitFraction } from '$lib/shared/format'
@@ -7,7 +7,7 @@ import { rangeQualifierOf } from '$lib/plots/shared/timeRange'
 import { matrixSceneKit, MIN_LEGIBLE_SPLOM_CELL, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/placeholderContent'
-import { getMetricCorrelationData } from './transformer'
+import { computeMetricCorrelationVectors, withCorrelationCells, type MetricCorrelationBase } from './transformer'
 import { SPLOM_COLOR_RAMP } from './splom'
 import {
   CORRELATION_NEGATIVE_COLOR,
@@ -46,12 +46,12 @@ function buildLegendTitle(result: MetricCorrelationResult): string {
  * heatmap and SPLOM are both matrix kit inputs; `settings.view` picks
  * which. Both screen and export render it.
  */
-export function deriveMetricCorrelationView(
-  engine: DataEngine,
+function dressMetricCorrelationView(
+  base: MetricCorrelationBase,
   settings: MetricCorrelationSettings
 ): PlotView<MatrixInput> {
   const isSplom = settings.view === 'splom'
-  const result = getMetricCorrelationData(engine, settings)
+  const result = withCorrelationCells(base, settings.correlationMethod)
   const labels = result.metrics.map(m => m.label)
   const methodLabel = result.correlationMethod === 'spearman' ? 'ρ' : 'r'
 
@@ -101,8 +101,6 @@ export function deriveMetricCorrelationView(
       colorRamp: SPLOM_COLOR_RAMP,
       colorValueRange: [-1, 1],
       maskDiagonal: true,
-      // The method and N under the figure, as the heatmap view has them; no
-      // bar, as the faint tint only echoes the r values printed in the cells.
       legendTitle: buildLegendTitle(result),
       legendTitleOnly: true,
       minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL,
@@ -115,8 +113,24 @@ export function deriveMetricCorrelationView(
     matrix: flatMatrix,
     colorRamp: HEATMAP_COLOR_RAMP,
     colorValueRange: [-1, 1],
-    // A metric's correlation with itself is 1 by definition.
     maskDiagonal: true,
     legendTitle: buildLegendTitle(result),
   })
 }
+
+export function deriveMetricCorrelationView(
+  engine: DataEngine,
+  settings: MetricCorrelationSettings
+): PlotView<MatrixInput> {
+  return dressMetricCorrelationView(computeMetricCorrelationVectors(engine, settings), settings)
+}
+
+export const metricCorrelationViewConfig = definePlotView<
+  MetricCorrelationSettings,
+  MetricCorrelationBase,
+  PlotView<MatrixInput>
+>({
+  displayKeys: ['view', 'correlationMethod'],
+  compute: (engine, settings) => computeMetricCorrelationVectors(engine, settings),
+  dress: (_engine, base, settings) => dressMetricCorrelationView(base, settings),
+})

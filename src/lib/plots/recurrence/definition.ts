@@ -1,4 +1,4 @@
-import { deriveRecurrenceView } from './core/view'
+import { recurrenceViewConfig } from './core/view'
 import { effectiveMethod, gazeOn } from './core/collector'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
 import { stimulusParticipantSubtitle } from '$lib/plots/shared'
@@ -124,7 +124,7 @@ export const recurrencePlotDefinition = definePlot<
     },
     'aoi',
   ],
-  view: { deriveView: deriveRecurrenceView },
+  view: recurrenceViewConfig,
   // The time channel is load-bearing even though the axes are fixation indices:
   // it is what lets the plot READ a shared instant and resolve it to a fixation.
   cursor: { time: s => s.stimulusId, stimulus: s => s.stimulusId },

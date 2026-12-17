@@ -29,8 +29,8 @@ export type RecurrencePlotSettings = TimelineRangeSettings & {
 export interface RecurrenceData {
   /** Flat NxN binary matrix (1 = recurrent, 0 = not) */
   matrix: Uint8Array
-  /** Flat NxN duration-weighted matrix (t_i + t_j when recurrent), or null */
-  durationMatrix: Float32Array | null
+  /** Whether cell intensity and tooltips weight recurrent pairs by combined dwell duration (`t_i + t_j`). */
+  showDuration: boolean
   /** Number of fixations (N) */
   fixationCount: number
   /** Per-fixation label colour (hex string); null in no AOI, or on a stimulus where shown AOIs share fixations */

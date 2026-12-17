@@ -232,6 +232,49 @@ describe('the overlap pass on real fixtures', () => {
     expect(pairs.map(([p, n]) => [p.split(' & ').sort().join(' & '), n])).toEqual([['L Darker & L Target', 2]])
   })
 
+  it('an AOI kept in another pairs with it on each of its fixations: the pass passes over no such row', () => {
+    const task1 = stimuliByName(etvis).get('Task1') ?? -1
+    const slots = buildAoiSlots(etvis, task1, undefined)
+    if (!slots) throw new Error('no slots')
+    expect(aoiOverlaps(slots)).toHaveLength(0)
+    // Every item of slot 0 also counts in slot 1, as an AOI keeping it does: one hit entry, two slots.
+    const { start, slots: of } = slots.itemToSlot
+    const lists = Array.from({ length: start.length - 1 }, (_, i) => {
+      const list = Array.from(of.subarray(start[i], start[i + 1]))
+      return list.includes(0) && !list.includes(1) ? [...list, 1] : list
+    })
+    const itemToSlot: ItemSlots = {
+      start: Uint32Array.from([0, ...lists.map((_, i) => lists.slice(0, i + 1).flat().length)]),
+      slots: Int32Array.from(lists.flat()),
+      judgesPoints: slots.itemToSlot.judgesPoints,
+    }
+    // An id of no AOI gives the remapped set a key of its own.
+    const kept = { ...slots, itemToSlot, aoiLookup: new Map([...slots.aoiLookup, [-1, slots.aoiLookup.size]]) }
+    // The oracle: every row read, nothing passed over.
+    const counts = new Map<string, number>()
+    const rh = new RowHits()
+    const { cells, hits } = slots
+    for (const p of cells.participantItems) {
+      const b = hits.block(task1, p)
+      if (!b) continue
+      const r0 = cells.rowStart(task1, p)
+      const { startIndex, endIndex } = cells.fixationRange(task1, p)
+      for (let f = startIndex; f < endIndex; f++) {
+        const row = cells.fixationIndex[f]
+        rh.resolve(b, row - r0, itemToSlot, cells.startMs[row], cells.endMs[row], cells.startMs[row], cells.endMs[row])
+        for (let k = 0; k < rh.pairs.length; k += 2) {
+          const key = `${rh.pairs[k]}-${rh.pairs[k + 1]}`
+          counts.set(key, (counts.get(key) ?? 0) + 1)
+        }
+      }
+    }
+    expect(counts.get('0-1')).toBeGreaterThan(0)
+    const o = aoiOverlaps(kept)
+    const got = new Map<string, number>()
+    for (let i = 0; i < o.length; i += 3) got.set(`${o[i]}-${o[i + 1]}`, o[i + 2])
+    expect(got).toEqual(counts)
+  })
+
   it('the overlaps are computed once per stimulus and shown set, and survive a new AOI list of the same AOIs', () => {
     const [s] = [...stimuliByName(etvis26).values()]
     const slots = buildAoiSlots(etvis26, s, undefined)

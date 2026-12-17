@@ -6,6 +6,7 @@
  * "during" it.
  */
 import { describe, expect, it } from 'vitest'
+import { dotNames, dotValues } from './helpers/results'
 import { makeTestEngine } from './helpers/testEngine'
 import type { MetricInstance } from '../src/lib/metrics'
 import { query } from '../src/lib/metrics'
@@ -196,8 +197,8 @@ describe('Stimulus Comparison over event columns', () => {
   it('draws one distribution per event, a dot per participant with a range there', () => {
     const result = def.collect(engine(), settings({ eventSelectionId: 1 }))
     expect(result.data.map(d => d.label)).toEqual(['Task', 'Probe'])
-    expect(result.data.map(d => d.individualValues)).toEqual([duringValues('Task'), [1]])
-    expect(result.data.map(d => d.individualParticipantNames)).toEqual([['P0', 'P1'], ['P0']])
+    expect(result.data.map(dotValues)).toEqual([duringValues('Task'), [1]])
+    expect(result.data.map(dotNames)).toEqual([['P0', 'P1'], ['P0']])
     expect(result.leftOut).toEqual({ count: 1, reason: 'no Probe' })
     expect(result.samples).toEqual([{ used: 2, leftOut: 0 }, { used: 1, leftOut: 1 }])
     // Drawn on the value axis, per row at its bounds.
@@ -216,7 +217,7 @@ describe('Stimulus Comparison over event columns', () => {
     const result = def.collect(engine(), { ...def.getDefaultSettings(), metricInstanceIds: ['count'] })
     expect(result.data.map(d => d.label)).toEqual(['S1'])
     expect(result.data.map(d => d.id)).toEqual([highlightRef('stimulus', 1)])
-    expect(result.data.map(d => d.individualValues)).toEqual([[6, 3]])
+    expect(result.data.map(dotValues)).toEqual([[6, 3]])
   })
 })
 

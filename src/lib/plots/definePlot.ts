@@ -84,6 +84,19 @@ export type PlotViewContext = {
 }
 
 /**
+ * Two-stage plot derivation: separates expensive data/metric computation from
+ * fast visual/display assembly (`dress`). Changes to `displayKeys` skip
+ * `compute` entirely on screen while export/CLI still call `deriveView`.
+ */
+export type PlotViewStages<TSettings, TComputed = any, TView extends PlotView<object> = PlotView<object>> = {
+  /** Settings keys read ONLY by `dress` (never by `compute`). */
+  readonly displayKeys: readonly (keyof TSettings & string)[]
+  compute: (engine: DataEngine, settings: TSettings, ctx?: PlotViewContext) => TComputed
+  dress: (engine: DataEngine, computed: TComputed, settings: TSettings, ctx?: PlotViewContext) => TView | null
+  viewDependsOnWidth?: boolean
+}
+
+/**
  * Declares how a plot derives its view from (engine, settings). The single
  * derivation for BOTH hosts: the generic screen container (`PlotContainer`)
  * derives through it via `usePlotData`, and the generic download modal renders
@@ -105,6 +118,20 @@ export type PlotViewConfig<TSettings, TView extends PlotView<object> = PlotView<
    * container then re-derives on width resize. Height never re-derives.
    */
   viewDependsOnWidth?: boolean
+  /** Optional two-stage split so display-only edits skip `compute`. */
+  stages?: PlotViewStages<TSettings, any, TView>
+}
+
+/** Compiles a two-stage `{ displayKeys, compute, dress }` into a `PlotViewConfig`. */
+export function definePlotView<TSettings, TComputed, TView extends PlotView<object>>(
+  stages: PlotViewStages<TSettings, TComputed, TView>
+): PlotViewConfig<TSettings, TView> {
+  return {
+    deriveView: (engine, settings, ctx) =>
+      stages.dress(engine, stages.compute(engine, settings, ctx), settings, ctx),
+    viewDependsOnWidth: stages.viewDependsOnWidth,
+    stages,
+  }
 }
 
 /**

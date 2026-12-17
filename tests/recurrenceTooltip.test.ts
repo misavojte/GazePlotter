@@ -6,12 +6,12 @@ import type { RecurrenceData } from '$lib/plots/recurrence/types'
 describe('buildRecurrenceTooltipContent', () => {
   const data = (durations: boolean, fixationAois: string[] | null = null): RecurrenceData => ({
     matrix: Uint8Array.from([1, 1, 1, 0]),
-    durationMatrix: durations ? Float32Array.from([200, 350, 350, 0]) : null,
+    showDuration: durations,
     fixationCount: 2,
     fixationAoiColors: [null, null],
     fixationAois,
     fixationStarts: Float64Array.from([0, 300]),
-    fixationEnds: Float64Array.from([100, 450]),
+    fixationEnds: Float64Array.from([100, 550]),
     joins: new Uint32Array(0),
   })
 

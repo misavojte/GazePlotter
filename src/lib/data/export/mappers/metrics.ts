@@ -268,14 +268,14 @@ function* resultCells(
       return
     case 'aoi-vector-timeseries': {
       const slots = written(result.slots, result.slots.totalSlots)
+      const stride = result.slots.totalSlots
       for (let w = 0; w < result.timeline.length; w++) {
         const start = result.timeline[w]
-        const vector = result.vectors[w] ?? []
         for (const s of slots) {
           yield {
             window: { start, end: start + windowSize },
             aoi: vectorSlotRef(s, result.slots, aoiNames),
-            value: vector[s],
+            value: result.vectors[w * stride + s],
           }
         }
       }

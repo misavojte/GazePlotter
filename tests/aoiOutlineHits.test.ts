@@ -1,3 +1,4 @@
+import { windowRows } from './helpers/results'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { EventStore } from '$lib/data/events/store'
@@ -316,7 +317,7 @@ describe('gaze to medium', () => {
     expect(fixated()).toBeNaN()
     expect(extractFixationSequence(engine, 0, 0, { noAoi: 'keep', spans: wholeRecording() }).seq).toEqual([])
     // Nor do the single values a distribution draws, or a scanpath made of AOIs.
-    const dots = (id: string) => queryPooledIndividuals(testInstance(id, { kind: 'identity-aoi-vector' }), [{ engine, stimulusId: 0, participantId: 0, spans: wholeRecording() }], ['P0'], [0, 1, 2, 3]).values
+    const dots = (id: string) => queryPooledIndividuals(testInstance(id, { kind: 'identity-aoi-vector' }), [{ engine, stimulusId: 0, participantId: 0, spans: wholeRecording() }], ['P0'], [0, 1, 2, 3]).values.map(v => Array.from(v))
     expect(dots('fixationDuration')).toEqual([[], [], [], [100, 100]])
     expect(dots('visitDuration')).toEqual([[], [], [], []])
     const pair = queryGroup(testInstance('scanpathLevenshteinSimilarity', { kind: 'identity-participant-pair-matrix' }), { engine, stimulusId: 0, ranges: sharedRanges([0]), range: {} })
@@ -389,6 +390,26 @@ describe('a screen video', () => {
     // Slots: Square, No AOI, Outside, any fixation. The video is on screen
     // for every fixation, so none is Outside.
     expect(result.values).toEqual([320, 180, 0, 500])
+  })
+
+  it('a sliding window over a moving outline counts each window as its own scope does', () => {
+    const { engine } = setup(dataset([track]))
+    const scopeOf = (spans: Float64Array) => ({ engine, stimulusId: 0, participantId: 0, spans })
+    // 60 ms windows on a 20 ms step: most cut a fixation, and its partial hit, at both ends.
+    for (const baseId of ['absoluteTime', 'relativeTime', 'fixationCount', 'visitCount', 'visitDuration']) {
+      const windowed = query(
+        testInstance(baseId, { kind: 'windowed', window: { windowSize: 60, stepSize: 20 }, inner: { kind: 'identity-aoi-vector' } }),
+        scopeOf(Float64Array.of(1000, 1800))
+      )
+      if (windowed.shape !== 'aoi-vector-timeseries') throw new Error(`unexpected shape ${windowed.shape}`)
+      const rows = windowRows(windowed)
+      expect(rows.length).toBeGreaterThan(30)
+      windowed.timeline.forEach((start, w) => {
+        const own = query(testInstance(baseId, { kind: 'identity-aoi-vector' }), scopeOf(Float64Array.of(start, start + 60)))
+        if (own.shape !== 'aoi-vector') throw new Error(`unexpected shape ${own.shape}`)
+        expect(rows[w], `${baseId} window ${start}`).toEqual([...own.values])
+      })
+    }
   })
 
   it('a still part on a video holds over every frame', () => {

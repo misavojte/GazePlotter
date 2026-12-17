@@ -2,7 +2,9 @@ import type { AoiNarrowing } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { getAois, getParticipantEndTime, getParticipantStartTime, mediumOfCell, shownMedium } from '$lib/data/engine'
 import type { CellView } from '$lib/data/engine/cellView'
-import type { MediaTable, ShownMedium } from '$lib/data/media/table'
+import { FRAME_SOURCES, type MediaTable, type ShownMedium } from '$lib/data/media/table'
+import { FITS } from '$lib/data/media/placement'
+import { memoKeyed, refId } from '$lib/shared/memo'
 import type { PartTable } from '$lib/data/parts/table'
 import { absentSlots, buildAoiSlots, CellHitReader, isBySlot, isUnjudged, maskAbsent, scopeVisibility } from './aoiSlots'
 import {
@@ -238,7 +240,8 @@ const EMPTY_NUMBER_ARRAY: number[] = []
  * Scalar / vector / matrix result for one metric instance over a scope.
  * `timeline` holds window start times (ms, or fixation indices when
  * fixation-windowed). `vectors` is populated only for
- * `aoi-vector-timeseries`: one aoi-vector per window, window-major.
+ * `aoi-vector-timeseries`: one flat array, window w's aoi-vector at
+ * `[w × slots.totalSlots, (w + 1) × slots.totalSlots)`.
  *
  * `slots` is built once and threaded through both paths, so no downstream
  * consumer reconstructs slot indices from vector lengths.
@@ -246,7 +249,7 @@ const EMPTY_NUMBER_ARRAY: number[] = []
 export interface ProjectedResult {
   shape: OutputShape
   values: readonly number[]
-  vectors?: readonly (readonly number[])[]
+  vectors?: Float64Array
   slots: AoiSlotInfo
   refMissing: boolean
   timeline?: readonly number[]
@@ -460,14 +463,14 @@ function inWindowPiece(
 
 /**
  * The one place the vector/scalar arms are written. Callers must pass FRESH
- * arrays — results are frozen and cached, never shared between calls.
+ * arrays — results are cached and shared, never written after.
  */
 function timeseriesResult(
   isVector: boolean,
   slots: AoiSlotInfo,
   timeline: number[],
   values: number[],
-  vectors: number[][],
+  vectors: Float64Array,
   refMissing: boolean,
 ): ProjectedResult {
   return isVector
@@ -475,17 +478,19 @@ function timeseriesResult(
     : { shape: 'scalar-timeseries', values, slots, refMissing, timeline }
 }
 
+const NO_VECTORS = new Float64Array(0)
+
 /** Fresh arrays per call (see above). */
 function emptyTimeseries(isVector: boolean, slots: AoiSlotInfo): ProjectedResult {
-  return timeseriesResult(isVector, slots, [], [], [], false)
+  return timeseriesResult(isVector, slots, [], [], NO_VECTORS, false)
 }
 
 /**
  * One time-windowed run: the windows laid on the scope's covered clock, and
- * the one place a window's raw finalized values become its output. `emit`
- * passes identity leaves straight through (no ApplyContext literal, no copy)
- * and reshapes every other leaf through one shared ApplyContext, so a raw
- * vector passed to `emit` must not be reused by the caller. Null when the
+ * the one place a window's raw finalized values become its output. A vector
+ * run writes window w's vector at `w × slots.totalSlots` of one flat array;
+ * `emit` copies identity leaves straight in (no ApplyContext literal) and
+ * reshapes every other leaf through one shared ApplyContext. Null when the
  * scope covers no full window.
  */
 interface WindowedRun {
@@ -494,7 +499,7 @@ interface WindowedRun {
   W: number
   windowSize: number
   step: number
-  emit(w: number, raw: number[]): void
+  emit(w: number, raw: ArrayLike<number>): void
   result(): ProjectedResult
 }
 
@@ -522,9 +527,14 @@ function windowedRun(
     rawValues: EMPTY_NUMBER_ARRAY as readonly number[],
     axisNames: axisNamesFor(recipe, scope.engine, scope.stimulusId),
   }
+  const stride = slots.totalSlots
   const values: number[] = isVector ? [] : new Array(W)
-  const vectors: number[][] = isVector ? new Array(W) : []
+  const vectors = isVector ? new Float64Array(W * stride).fill(Number.NaN) : NO_VECTORS
   let refMissing = false
+  const put = (w: number, row: ArrayLike<number>): void => {
+    const n = row.length < stride ? row.length : stride
+    for (let s = 0; s < n; s++) vectors[w * stride + s] = row[s]
+  }
   return {
     extent,
     timeline,
@@ -533,27 +543,156 @@ function windowedRun(
     step,
     emit(w, raw) {
       if (isIdentity) {
-        if (isVector) vectors[w] = raw
-        else values[w] = raw[0] ?? Number.NaN
+        if (isVector) put(w, raw)
+        else values[w] = raw.length > 0 ? raw[0] : Number.NaN
         return
       }
-      projCtx.rawValues = raw
+      projCtx.rawValues = Array.isArray(raw) ? raw : Array.from(raw)
       const out = applyProjection(inner, projCtx)
       if (out.refMissing) refMissing = true
-      if (isVector) vectors[w] = out.values
+      if (isVector) put(w, out.values)
       else values[w] = out.values[0] ?? Number.NaN
     },
     result: () => timeseriesResult(isVector, slots, timeline, values, vectors, refMissing),
   }
 }
 
+/** What {@link walkWindows} hands each window piece to. */
+interface WindowSink {
+  /** Window w is reached by a segment, before membership is judged; null when nothing is kept per window. */
+  open: ((w: number) => void) | null
+  /** Window w ended before every segment still to come; null when no window holds state to close. */
+  close: ((w: number) => void) | null
+  /** A piece of the segment in window w: `frame` is the piece, `fixEvent` the segment with its hits in the piece. */
+  piece(w: number): void
+}
+
+/**
+ * THE walk of a time-windowed run, for every driver that tiles one scan
+ * source: each segment of the scan index in the run's spans, in time order,
+ * to every window piece it belongs to by `segmentInRange` and the recipe's
+ * declared membership, with `frame` and `fixEvent` filled for the piece.
+ *
+ * Hits are read once per segment over the whole of it. A row without a
+ * moving outline ({@link CellHitReader.clips}) answers any clip from that one
+ * read, rescaled to the piece's length; a row with one is read clipped only
+ * on the pieces that clip it (at most the first and last window), and read
+ * whole again for the windows between. A category scan reads no hits.
+ *
+ * With a `close`, windows are finalized as soon as the covered start passes
+ * their end, and the remaining ones after the walk: at most ~overlapFactor
+ * stay open at once.
+ */
+function walkWindows(
+  run: WindowedRun,
+  cells: CellView,
+  scan: ReturnType<typeof resolveScanIndex>,
+  recordingStart: number,
+  recordingEnd: number,
+  ownWindowOnly: boolean,
+  frame: WindowFrame,
+  fixEvent: FixationEvent,
+  reader: CellHitReader | null,
+  sink: WindowSink,
+): void {
+  const { extent, timeline, W, windowSize, step } = run
+  const { idx, start: sStart, end: sEnd, catSlots } = scan
+  const { open, close } = sink
+  const startMs = cells.startMs
+  const endMs = cells.endMs
+  const origin = extent.origin
+  let nextClose = 0
+  let from = sStart
+  for (let j = 0; j < extent.shifts.length; j++) {
+    const spanStart = extent.spans[j * 2]
+    const spanEnd = extent.spans[j * 2 + 1]
+    const shift = extent.shifts[j]
+    frame.span = j
+    while (from < sEnd && endMs[idx[from]] < spanStart) from++
+    for (let k = from; k < sEnd; k++) {
+      const i = idx[k]
+      // Null on every fixation scan: one predictable branch.
+      if (catSlots !== null) fixEvent.axisSlot = catSlots[k]
+      const start = startMs[i]
+      const end = endMs[i]
+      // Segments ascend by start; once past the span none can overlap.
+      if (start > spanEnd) break
+      if (!segmentInRange(start, end, spanStart, spanEnd, recordingStart, recordingEnd)) continue
+
+      // Close every window the cursor has passed: the covered start only grows.
+      if (close !== null) {
+        const coveredStart = (start > spanStart ? start : spanStart) - shift
+        while (nextClose < W && timeline[nextClose] + windowSize < coveredStart) close(nextClose++)
+      }
+
+      const duration = end - start
+      fixEvent.start = start
+      fixEvent.duration = duration
+      // A superset of the windows arithmetically, trimmed on both edges by the
+      // exact predicate (robust to float ms); they are contiguous, as the timeline ascends.
+      let wLo = Math.floor((start - shift - windowSize - origin) / step)
+      let wHi = Math.ceil((end - shift - origin) / step)
+      if (wLo < nextClose) wLo = nextClose
+      if (wHi > W - 1) wHi = W - 1
+      while (wLo <= wHi && !inWindowPiece(start, end, timeline[wLo] + shift, timeline[wLo] + shift + windowSize, spanStart, spanEnd, recordingStart, recordingEnd)) wLo++
+      while (wHi >= wLo && !inWindowPiece(start, end, timeline[wHi] + shift, timeline[wHi] + shift + windowSize, spanStart, spanEnd, recordingStart, recordingEnd)) wHi--
+
+      const mid = start + duration * 0.5
+      // The hits held: 0 none read yet, 1 the whole segment, 2 a clip of it.
+      let held = 0
+      let whole = false
+      let clips = false
+      let rested = false
+      for (let w = wLo; w <= wHi; w++) {
+        // Opened BEFORE the membership gate: a window whose overlapping segments
+        // are all non-members has still been evaluated (a count reports 0, not NaN).
+        if (open !== null) open(w)
+        const binStart = timeline[w] + shift
+        const binEnd = binStart + windowSize
+        const wStart = binStart > spanStart ? binStart : spanStart
+        const wEnd = binEnd < spanEnd ? binEnd : spanEnd
+        // THE membership gate, for every metric, written once (`windowMembership`).
+        if (ownWindowOnly && end > start && !(mid >= wStart && mid < wEnd)) continue
+        const lo = start > wStart ? start : wStart
+        const hi = end < wEnd ? end : wEnd
+        frame.windowStart = wStart
+        frame.windowEnd = wEnd
+        frame.start = lo
+        frame.end = hi
+        frame.duration = hi - lo
+        if (reader !== null) {
+          if (held === 0) {
+            whole = reader.read(fixEvent, i, start, end)
+            clips = reader.clips
+            rested = fixEvent.restMs > 0
+            held = 1
+          }
+          if (!clips) {
+            if (!whole) continue
+            reader.rescale(fixEvent, hi > lo ? hi - lo : 0, rested)
+          } else if (lo === start && hi === end) {
+            if (held === 2) {
+              whole = reader.read(fixEvent, i, start, end)
+              held = 1
+            }
+            if (!whole) continue
+          } else {
+            held = 2
+            if (!reader.read(fixEvent, i, lo, hi)) continue
+          }
+        }
+        sink.piece(w)
+      }
+    }
+  }
+  // Every window still open after the last segment (trailing gaps included).
+  if (close !== null) while (nextClose < W) close(nextClose++)
+}
+
 /**
  * Fused driver for the additive `recipe.accumulation` kinds (see dsl.ts): one
- * flat Float64Array(W × slots) filled in a pure numeric loop, touching no
- * objects per fixation. The slot set is an integer bitmask up to 31 AOI slots
- * (dedupe is a single OR) and a reused scratch array beyond — wide-AOI stimuli
- * keep the fused speed, only the dedupe container changes. Null for 'stateful'
- * recipes, which fall through to the general driver.
+ * flat Float64Array(W × slots) of sums, touching no accumulator objects. Null
+ * for 'stateful' recipes, which take the general driver.
  */
 function computeTimeWindowedFused(
   recipe: MetricRecipe<any, any>,
@@ -563,9 +702,8 @@ function computeTimeWindowedFused(
 ): ProjectedResult | null {
   const accumulation = recipe.accumulation
   // Also keeps category-scanning recipes out — they are 'stateful' by
-  // registration invariant, so the fixation-index iteration and per-AOI-slot
-  // assembly below stay valid without a scan-source branch. Event recipes are
-  // routed to their own driver before this one and are stateful besides.
+  // registration invariant. Event recipes are routed to their own driver
+  // before this one and are stateful besides.
   if (!accumulation || accumulation === 'stateful') return null
 
   const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
@@ -576,91 +714,43 @@ function computeTimeWindowedFused(
   const rEnd = cells.endTime(scope.stimulusId, scope.participantId)
   const run = windowedRun(recipe, scope, projection, isVector, slots, rEnd)
   if (!run) return emptyTimeseries(isVector, slots)
-  const { extent, timeline, W, windowSize, step } = run
+  const { W } = run
 
   const stride = slots.totalSlots
   const anyIdx = slots.anyFixationSlot
   const noIdx = slots.noAoiSlot
-  const slotSums = new Float64Array(W * stride)
-  const isDurationWeighted = accumulation !== 'midpointCount'
-  const ownWindowOnly = recipe.windowMembership === 'own'
-
-  const { startIndex: fStart, endIndex: fEnd } = cells.fixationRange(scope.stimulusId, scope.participantId)
-  const fixIdx = cells.fixationIndex
-  const startMs = cells.startMs
-  const endMs = cells.endMs
+  const sums = new Float64Array(W * stride)
   const hitSlots: number[] = []
   const hitMs: number[] = []
-  const { fixEvent } = makeScanCursor(hitSlots, hitMs)
+  const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
   const reader = new CellHitReader(resolved, scope.stimulusId, scope.participantId, hitSlots, hitMs)
-  const origin = extent.origin
-
-  let from = fStart
-  for (let j = 0; j < extent.shifts.length; j++) {
-    const spanStart = extent.spans[j * 2]
-    const spanEnd = extent.spans[j * 2 + 1]
-    const shift = extent.shifts[j]
-    while (from < fEnd && endMs[fixIdx[from]] < spanStart) from++
-    for (let k = from; k < fEnd; k++) {
-      const i = fixIdx[k]
-      const start = startMs[i]
-      const end = endMs[i]
-      if (start > spanEnd) break
-      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
-
-      // Same overlapping-window range math as the general driver, on the covered clock.
-      let wLo = Math.floor((start - shift - windowSize - origin) / step)
-      let wHi = Math.ceil((end - shift - origin) / step)
-      if (wLo < 0) wLo = 0
-      if (wHi > W - 1) wHi = W - 1
-      while (wLo <= wHi && !inWindowPiece(start, end, timeline[wLo] + shift, timeline[wLo] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wLo++
-      while (wHi >= wLo && !inWindowPiece(start, end, timeline[wHi] + shift, timeline[wHi] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wHi--
-
-      const mid = start + (end - start) * 0.5
-      for (let w = wLo; w <= wHi; w++) {
-        // The window's piece in this span, in recording time.
-        const binStart = timeline[w] + shift
-        const binEnd = binStart + windowSize
-        const wStart = binStart > spanStart ? binStart : spanStart
-        const wEnd = binEnd < spanEnd ? binEnd : spanEnd
-        // The SAME declared membership the general driver enforces, so the two
-        // engines cannot drift. Separate axis from the weighting below: membership
-        // decides whether the fixation belongs here, weighting decides by how much.
-        if (ownWindowOnly && end > start && (mid < wStart || mid >= wEnd)) continue
-        const lo = start > wStart ? start : wStart
-        const hi = end < wEnd ? end : wEnd
-        // KEEP IN SYNC with the recipes' onFixation (absoluteTime, relativeTime,
-        // fixationCount): the windowed==oracle suite pins it. Hits are read per
-        // window: a moving outline's hit interval is clipped like the fixation.
-        if (!reader.read(fixEvent, i, lo, hi)) continue
-        const rowBase = w * stride
-        if (isDurationWeighted) {
-          slotSums[rowBase + anyIdx] += hi - lo
-          slotSums[rowBase + noIdx] += fixEvent.restMs
-          for (let h = 0; h < hitSlots.length; h++) slotSums[rowBase + hitSlots[h]] += hitMs[h]
-        } else {
-          slotSums[rowBase + anyIdx] += 1
-          if (hitSlots.length === 0) slotSums[rowBase + noIdx] += 1
-          else for (let h = 0; h < hitSlots.length; h++) slotSums[rowBase + hitSlots[h]] += 1
+  const scan = resolveScanIndex(recipe, scope.engine, cells, scope.stimulusId, scope.participantId)
+  // KEEP IN SYNC with the recipes' onFixation (absoluteTime, relativeTime,
+  // fixationCount): the windowed==oracle suite pins it.
+  const piece =
+    accumulation === 'midpointCount'
+      ? (w: number): void => {
+          const row = w * stride
+          sums[row + anyIdx] += 1
+          if (hitSlots.length === 0) sums[row + noIdx] += 1
+          else for (let h = 0; h < hitSlots.length; h++) sums[row + hitSlots[h]] += 1
         }
-      }
-    }
-  }
+      : (w: number): void => {
+          const row = w * stride
+          sums[row + anyIdx] += frame.duration
+          sums[row + noIdx] += fixEvent.restMs
+          for (let h = 0; h < hitSlots.length; h++) sums[row + hitSlots[h]] += hitMs[h]
+        }
+  walkWindows(run, cells, scan, rStart, rEnd, recipe.windowMembership === 'own', frame, fixEvent, reader, { open: null, close: null, piece })
 
-  // Per-window normalize + inner projection, matching the general driver's
-  // finalizeWindow semantics exactly.
+  // Per-window normalize + inner projection, as the general driver's finalize does.
   const absent = recipe.rawShape === 'aoi-vector' ? absentSlots(resolved, scope.participantId) : NO_ABSENT
-  const normalize = accumulation === 'clippedDurationShare'
+  const share = accumulation === 'clippedDurationShare'
   for (let w = 0; w < W; w++) {
-    const rowBase = w * stride
-    const row: number[] = new Array(stride)
-    if (normalize) {
-      const total = slotSums[rowBase + anyIdx]
-      for (let s = 0; s < stride; s++) {
-        row[s] = total > 0 ? (slotSums[rowBase + s] / total) * 100 : Number.NaN
-      }
-    } else {
-      for (let s = 0; s < stride; s++) row[s] = slotSums[rowBase + s]
+    const row = sums.subarray(w * stride, (w + 1) * stride)
+    if (share) {
+      const total = row[anyIdx]
+      for (let s = 0; s < stride; s++) row[s] = total > 0 ? (row[s] / total) * 100 : Number.NaN
     }
     for (const slot of absent) row[slot] = Number.NaN
     run.emit(w, row)
@@ -670,12 +760,11 @@ function computeTimeWindowedFused(
 
 /**
  * Time-windowed projection over one participant, as a single-scan fan-out:
- * fixations are read and resolved to AOI slots ONCE, then dispatched to every
- * window they overlap. Equivalent to an isolated `scanAccumulator` per window
- * — each window keeps its own accumulator and sees the same fixations in time
- * order, with the same {@link WindowFrame} — but
- * costs `fixations × overlapFactor` instead of `windows × fixationsPerWindow`,
- * with the heavy AOI resolution paid once per fixation.
+ * each segment is read once and dispatched to every window it overlaps.
+ * Equivalent to an isolated `scanAccumulator` per window — each window keeps
+ * its own accumulator and sees the same segments in time order, with the
+ * same {@link WindowFrame} — at `segments × overlapFactor` cost. Accumulators
+ * are created on reach and finalized + freed as the walk passes their end.
  */
 function computeTimeWindowed(
   recipe: MetricRecipe<any, any>,
@@ -686,139 +775,44 @@ function computeTimeWindowed(
 ): ProjectedResult {
   const isVector = PROJECTION_LEAVES[projection.inner.kind].outputShape === 'aoi-vector'
   // No per-participant trio → nothing to scan (group-shape recipes never reach here).
-  if (!recipe.init || !recipe.onFixation || !recipe.finalize) return emptyTimeseries(isVector, slots)
+  const { init, onFixation, finalize } = recipe
+  if (!init || !onFixation || !finalize) return emptyTimeseries(isVector, slots)
 
   const resolved = buildAoiSlots(scope.engine, scope.stimulusId, scope.aoiSelectionId)
   if (!resolved) return emptyTimeseries(isVector, slots)
-  const run = windowedRun(recipe, scope, projection, isVector, slots, resolved.cells.endTime(scope.stimulusId, scope.participantId))
-  if (!run) return emptyTimeseries(isVector, slots)
-  const { extent, timeline, W, windowSize, step } = run
-
-  // Window accumulators are created LAZILY on reach and FINALIZED + FREED the
-  // instant the cursor passes the window's end, so at most ~overlapFactor live
-  // at once, never all W.
-  // Every window of a run shares one extent, so scopeDurationMs is a per-scan
-  // constant and the one-shared-ctx contract holds.
-  const scan = resolveScanIndex(
-    recipe,
-    scope.engine,
-    resolved.cells,
-    scope.stimulusId,
-    scope.participantId,
-  )
-  // Never a recipe that reads visibility: those are not windowed (checked at registration).
-  const ctx = scanCtx(recipe, instance, slots, windowSize, scan.categorySlotCount, null)
-  const init = recipe.init
-  const onFixation = recipe.onFixation
-  const finalize = recipe.finalize
-  // Hoisted out of the dispatch loop: one boolean test per (fixation, window),
-  // and it SKIPS a call rather than adding one.
-  const ownWindowOnly = recipe.windowMembership === 'own'
-
-  // accs[w] holds an accumulator only while window w is open (sparse).
-  const accs: any[] = new Array(W)
-  let nextClose = 0
-
-  const finalizeWindow = (w: number): void => {
-    // An untouched window finalizes a fresh empty acc — what an isolated scan
-    // over an empty range would produce.
-    const acc = accs[w] ?? init(ctx)
-    const raw = finalize(acc, slots, ctx)
-    maskAbsent(recipe, raw, resolved, scope.participantId)
-    accs[w] = undefined // free the accumulator and anything it retained
-    run.emit(w, raw)
-  }
-
-  // Single pass over the recipe's scan source: the fixation index by default,
-  // the full category walk otherwise.
   const { cells } = resolved
-  const { idx: scanIdx, start: sStart, end: sEnd, catSlots: scanCatSlots } = scan
   const rStart = cells.startTime(scope.stimulusId, scope.participantId)
   const rEnd = cells.endTime(scope.stimulusId, scope.participantId)
-  const startMs = cells.startMs
-  const endMs = cells.endMs
+  const run = windowedRun(recipe, scope, projection, isVector, slots, rEnd)
+  if (!run) return emptyTimeseries(isVector, slots)
+
+  const scan = resolveScanIndex(recipe, scope.engine, cells, scope.stimulusId, scope.participantId)
+  // Every window of a run shares one extent, so scopeDurationMs is a per-scan
+  // constant. Never a recipe that reads visibility: those are not windowed.
+  const ctx = scanCtx(recipe, instance, slots, run.windowSize, scan.categorySlotCount, null)
   const hitSlots: number[] = []
   const hitMs: number[] = []
   const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
   // A category scan reads no AOI slot, so it resolves no hits and visits every
   // segment, a saccade without a gaze point included (see scanAccumulator).
-  const reader = scanCatSlots === null ? new CellHitReader(resolved, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
+  const reader = scan.catSlots === null ? new CellHitReader(resolved, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
 
-  const origin = extent.origin
-  let from = sStart
-  for (let j = 0; j < extent.shifts.length; j++) {
-    const spanStart = extent.spans[j * 2]
-    const spanEnd = extent.spans[j * 2 + 1]
-    const shift = extent.shifts[j]
-    frame.span = j
-    while (from < sEnd && endMs[scanIdx[from]] < spanStart) from++
-    for (let k = from; k < sEnd; k++) {
-      const i = scanIdx[k]
-      // Null on every fixation scan: one predictable branch (see scanAccumulator).
-      if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
-      const start = startMs[i]
-      const end = endMs[i]
-      // Scanned segments are time-ordered by start; once past the span none can overlap.
-      if (start > spanEnd) break
-      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
-
-      // Sweep: close every window the cursor has passed. The covered start only
-      // grows, so a window ending before it can receive no further piece →
-      // finalize+free.
-      const coveredStart = (start > spanStart ? start : spanStart) - shift
-      while (nextClose < W && timeline[nextClose] + windowSize < coveredStart) {
-        finalizeWindow(nextClose)
-        nextClose++
-      }
-
-      const duration = end - start
-      fixEvent.start = start
-      fixEvent.duration = duration
-      // A piece belongs to window w by `segmentInRange` on the window's part
-      // in this span. Take a superset range arithmetically, then trim both
-      // edges with the exact predicate (robust to float ms); satisfying
-      // windows are contiguous because timeline[w] is monotonic.
-      let wLo = Math.floor((start - shift - windowSize - origin) / step)
-      let wHi = Math.ceil((end - shift - origin) / step)
-      // Lower edge never precedes `nextClose`: those windows are already closed.
-      if (wLo < nextClose) wLo = nextClose
-      if (wHi > W - 1) wHi = W - 1
-      while (wLo <= wHi && !inWindowPiece(start, end, timeline[wLo] + shift, timeline[wLo] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wLo++
-      while (wHi >= wLo && !inWindowPiece(start, end, timeline[wHi] + shift, timeline[wHi] + shift + windowSize, spanStart, spanEnd, rStart, rEnd)) wHi--
-
-      const mid = start + duration * 0.5
-      for (let w = wLo; w <= wHi; w++) {
-        let acc = accs[w]
-        // Init BEFORE the membership gate: a window whose overlapping fixations are
-        // all non-members has still been evaluated, so a count reports 0, not NaN.
-        if (acc === undefined) acc = accs[w] = init(ctx)
-        const binStart = timeline[w] + shift
-        const binEnd = binStart + windowSize
-        const wStart = binStart > spanStart ? binStart : spanStart
-        const wEnd = binEnd < spanEnd ? binEnd : spanEnd
-        // THE membership gate, for every metric, written once. Declared per recipe
-        // (`windowMembership`), never as an `if` inside an `onFixation`.
-        if (ownWindowOnly && end > start && !(mid >= wStart && mid < wEnd)) continue
-        // Inlined `fillWindowFrame` to avoid a call per dispatch in the hot loop.
-        const fStartClip = start > wStart ? start : wStart
-        const fEndClip = end < wEnd ? end : wEnd
-        frame.windowStart = wStart
-        frame.windowEnd = wEnd
-        frame.start = fStartClip
-        frame.end = fEndClip
-        frame.duration = fEndClip - fStartClip
-        // Hits in this window: the union per unit, clipped like the frame.
-        if (reader !== null && !reader.read(fixEvent, i, fStartClip, fEndClip)) continue
-        onFixation(acc, fixEvent, ctx)
-      }
-    }
-  }
-
-  // Finalize every window still open after the last fixation (incl. trailing gaps).
-  while (nextClose < W) {
-    finalizeWindow(nextClose)
-    nextClose++
-  }
+  // accs[w] holds an accumulator only while window w is open (sparse).
+  const accs: any[] = new Array(run.W)
+  walkWindows(run, cells, scan, rStart, rEnd, recipe.windowMembership === 'own', frame, fixEvent, reader, {
+    open: w => {
+      if (accs[w] === undefined) accs[w] = init(ctx)
+    },
+    close: w => {
+      // An untouched window finalizes a fresh empty acc — what an isolated scan
+      // over an empty range would produce.
+      const raw = finalize(accs[w] ?? init(ctx), slots, ctx)
+      maskAbsent(recipe, raw, resolved, scope.participantId)
+      accs[w] = undefined // free the accumulator and anything it retained
+      run.emit(w, raw)
+    },
+    piece: w => onFixation(accs[w], fixEvent, ctx),
+  })
   return run.result()
 }
 
@@ -902,7 +896,7 @@ function computeFixationWindowed(
     values.push(recipe.windowedFinalize!(out.acc, start, start + windowSize, out.ctx))
     timeline.push(start)
   }
-  return timeseriesResult(false, slots, timeline, values, [], false)
+  return timeseriesResult(false, slots, timeline, values, NO_VECTORS, false)
 }
 
 // ─── Group-aggregated windowed dispatch ──────────────────────────────────────
@@ -994,17 +988,14 @@ function foldIn(fold: GroupFold, r: ProjectedResult, isVector: boolean, offset: 
   const { W, stride, sum, count } = fold
   if (r.refMissing) fold.refMissing = true
   if (isVector) {
-    const vs = r.vectors ?? []
-    const wMax = Math.min(vs.length, W - offset)
-    for (let w = 0; w < wMax; w++) {
-      const row = vs[w]
-      const base = (w + offset) * stride
-      for (let s = 0; s < stride; s++) {
-        const x = row[s]
-        if (Number.isFinite(x)) {
-          sum[base + s] += x
-          count[base + s]++
-        }
+    const vs = r.vectors ?? NO_VECTORS
+    const n = Math.min(vs.length, (W - offset) * stride)
+    const base = offset * stride
+    for (let c = 0; c < n; c++) {
+      const x = vs[c]
+      if (Number.isFinite(x)) {
+        sum[base + c] += x
+        count[base + c]++
       }
     }
   } else {
@@ -1031,15 +1022,10 @@ function reduceFold(
   const { W, stride, sum, count, refMissing } = fold
   const isSum = method === 'sum'
   if (isVector) {
-    const vectors: number[][] = new Array(W)
-    for (let w = 0; w < W; w++) {
-      const v = new Array<number>(stride)
-      const base = w * stride
-      for (let s = 0; s < stride; s++) {
-        const c = count[base + s]
-        v[s] = c === 0 ? Number.NaN : isSum ? sum[base + s] : sum[base + s] / c
-      }
-      vectors[w] = v
+    const vectors = new Float64Array(W * stride)
+    for (let c = 0; c < vectors.length; c++) {
+      const n = count[c]
+      vectors[c] = n === 0 ? Number.NaN : isSum ? sum[c] : sum[c] / n
     }
     return timeseriesResult(true, slots, timeline, [], vectors, refMissing)
   }
@@ -1048,7 +1034,7 @@ function reduceFold(
     const c = count[w]
     values[w] = c === 0 ? Number.NaN : isSum ? sum[w] : sum[w] / c
   }
-  return timeseriesResult(false, slots, timeline, values, [], refMissing)
+  return timeseriesResult(false, slots, timeline, values, NO_VECTORS, refMissing)
 }
 
 // ─── Internals ────────────────────────────────────────────────────────────────
@@ -1165,56 +1151,70 @@ export function scanAccumulator(
     }
     return { acc, ctx }
   }
-  const scan = resolveScanIndex(
-    recipe,
-    scope.engine,
-    cells,
-    scope.stimulusId,
-    scope.participantId,
-  )
-  const { idx: scanIdx, start: sStart, end: sEnd, catSlots: scanCatSlots } = scan
+  const scan = resolveScanIndex(recipe, scope.engine, cells, scope.stimulusId, scope.participantId)
   const ctx = scanCtx(recipe, instance, slots, scopeDurationMs, scan.categorySlotCount, visible)
   const acc = recipe.init(ctx)
-  const startMs = cells.startMs
-  const endMs = cells.endMs
+  const onFixation = recipe.onFixation
   const hitSlots: number[] = []
   const hitMs: number[] = []
   const { frame, fixEvent } = makeScanCursor(hitSlots, hitMs)
   // Only a fixation scan reads AOI slots. A category scan ranges over segment
   // types, so a row an outline cannot judge (a saccade or blink with no gaze
   // point) is still its unit: it resolves no hits and skips no row.
-  const reader = scanCatSlots === null ? new CellHitReader(slots, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
+  const reader = scan.catSlots === null ? new CellHitReader(slots, scope.stimulusId, scope.participantId, hitSlots, hitMs) : null
+  walkSpans(cells, scan, spans, spanCount, rStart, rEnd, ownWindowOnly, frame, fixEvent, reader, () => onFixation(acc, fixEvent, ctx))
+  return { acc, ctx }
+}
+
+/**
+ * THE walk of one window's spans, for every unwindowed scan of a scan index
+ * (`scanAccumulator`, `scanBatch`): each segment in the first `spanCount`
+ * spans, in time order, with `frame` filled for its piece (see
+ * `fillWindowFrame`) and its hits as the union per unit, clipped to the frame.
+ * A missing unit leaves numerator and denominator. With `ownWindowOnly` a
+ * segment whose midpoint is outside its span is skipped before its hits are
+ * read; else `visit` gets that fact, for callers judging it per recipe.
+ */
+export function walkSpans(
+  cells: CellView,
+  scan: ReturnType<typeof resolveScanIndex>,
+  spans: Float64Array,
+  spanCount: number,
+  recordingStart: number,
+  recordingEnd: number,
+  ownWindowOnly: boolean,
+  frame: WindowFrame,
+  fixEvent: FixationEvent,
+  reader: CellHitReader | null,
+  visit: (midInScope: boolean, span: number) => void,
+): void {
+  const { idx, start: sStart, end: sEnd, catSlots } = scan
+  const startMs = cells.startMs
+  const endMs = cells.endMs
   // Segments ascend by start: a span's scan starts at the first segment not
   // ended before it, and the spans ascend, so the cursor never moves back.
   let from = sStart
-
   for (let j = 0; j < spanCount; j++) {
     const spanStart = spans[j * 2]
     const spanEnd = spans[j * 2 + 1]
-    while (from < sEnd && endMs[scanIdx[from]] < spanStart) from++
+    while (from < sEnd && endMs[idx[from]] < spanStart) from++
     for (let k = from; k < sEnd; k++) {
-      const i = scanIdx[k]
-      // `scanIdx` is pre-resolved by construction, so no filter here; the null
-      // check is one predictable branch.
-      if (scanCatSlots !== null) fixEvent.axisSlot = scanCatSlots[k]
+      const i = idx[k]
+      // Null on every fixation scan: one predictable branch.
+      if (catSlots !== null) fixEvent.axisSlot = catSlots[k]
       const start = startMs[i]
       const end = endMs[i]
       if (start > spanEnd) break
-      if (!segmentInRange(start, end, spanStart, spanEnd, rStart, rEnd)) continue
-
-      const duration = end - start
+      if (!segmentInRange(start, end, spanStart, spanEnd, recordingStart, recordingEnd)) continue
       const midInScope = fillWindowFrame(frame, start, end, spanStart, spanEnd, j)
       // A span is one window, so the declared membership applies here too.
       if (ownWindowOnly && !midInScope) continue
-      // KEEP IN SYNC with scanBatch: hits as the union per unit, clipped to the
-      // frame. A missing unit leaves numerator and denominator.
       if (reader !== null && !reader.read(fixEvent, i, frame.start, frame.end)) continue
       fixEvent.start = start
-      fixEvent.duration = duration
-      recipe.onFixation(acc, fixEvent, ctx)
+      fixEvent.duration = end - start
+      visit(midInScope, j)
     }
   }
-  return { acc, ctx }
 }
 
 /**
@@ -1270,7 +1270,7 @@ function getAoiNames(scope: Scope): string[] {
 type ShelfKind = 'raw' | 'sample' | 'windowed' | 'group'
 
 /** What one lookup's shelf was chosen by: the memoized key parts, compared by identity. */
-type ShelfChoice = { sig: SlotSignatures; categories: string; events: string; medium: string; shelf: Shelf }
+type ShelfChoice = { sig: SlotSignatures; categories: string; events: string; medium: number; shelf: Shelf }
 
 /**
  * Per instance: its definition (compared by identity, as instances are
@@ -1313,14 +1313,14 @@ function shelfOf(bucket: MetricCacheBucket, kind: ShelfKind, engine: DataEngine,
   const source = memo.recipe?.scanSource
   const categories = categoryCacheToken(engine, source)
   const events = eventCacheToken(engine, source, stimulusId)
-  const medium = memo.recipe?.needsCoordinates ? mediumToken(engine, stimulusId) : ''
+  const medium = memo.recipe?.needsCoordinates ? mediumToken(engine, stimulusId) : 0
   let kinds = memo.byBucket.get(bucket)
   if (!kinds) memo.byBucket.set(bucket, (kinds = { raw: new WeakMap(), sample: new WeakMap(), windowed: new WeakMap(), group: new WeakMap() }))
   const choice = kinds[kind].get(sig)
   if (choice && choice.categories === categories && choice.events === events && choice.medium === medium) return choice.shelf
 
   const inputs = categories || events || medium
-    ? `${categories && idIn(bucket, categories)}.${events && idIn(bucket, events)}.${medium && idIn(bucket, medium)}`
+    ? `${categories && idIn(bucket, categories)}.${events && idIn(bucket, events)}.${medium}`
     : ''
   const st = kind === 'raw' ? projectionSummaryStatistic(memo.projection) : 'mean'
   const shape = kind === 'windowed' || kind === 'group'
@@ -1368,16 +1368,20 @@ export function cachedGroupResult(
  * The medium token, built once per (cell view, stimulus) while the media,
  * stimulus and participant tables and `mediaVersion` stay: the tables are
  * immutable, so their identities are its version. `shownMedium` walks every
- * participant, so a per-lookup build cost a pass over them.
+ * participant, so a per-lookup build cost a pass over them. The token is a
+ * number: the media's values packed as numbers ({@link mediumKey}) and given
+ * one number per distinct packing, so equal media share a token again.
  */
-type MediumMemo = { version: number; media: MediaTable; stimuli: PartTable; participants: PartTable; token: string }
+type MediumMemo = { version: number; media: MediaTable; stimuli: PartTable; participants: PartTable; token: number }
 const _mediumTokens = new WeakMap<CellView, Map<number, MediumMemo>>()
+const _mediumIds = memoKeyed<CellView, number>(256)
+let _nextMediumId = 1
 
-function mediumToken(engine: DataEngine, stimulusId: number): string {
+function mediumToken(engine: DataEngine, stimulusId: number): number {
   const version = engine.mediaVersion
   const cells = engine.cells
   const meta = engine.metadata
-  if (!cells || !meta) return `m${JSON.stringify(shownMedium(engine, stimulusId))}|`
+  if (!cells || !meta) return 0
   let byStimulus = _mediumTokens.get(cells)
   if (!byStimulus) _mediumTokens.set(cells, (byStimulus = new Map()))
   const memo = byStimulus.get(stimulusId)
@@ -1386,9 +1390,51 @@ function mediumToken(engine: DataEngine, stimulusId: number): string {
   }
   // Each participant's own video, when they saw different ones: a change to any of them changes the token.
   const shared = shownMedium(engine, stimulusId)
-  const token = `m${JSON.stringify(shared ?? cellMedia(engine, stimulusId))}|`
+  const token = _mediumIds(cells, mediumKey(shared ? [shared] : cellMedia(engine, stimulusId)), () => _nextMediumId++)
   byStimulus.set(stimulusId, { version, media: meta.media, stimuli: meta.stimuli, participants: meta.participants, token })
   return token
+}
+
+/** Numbers per medium in {@link mediumKey}. */
+const MEDIUM_FIELDS = 18
+
+/**
+ * What a medium is, as numbers: which medium, mapping and file, its rule, size,
+ * place, timing and frames (their identity: frame runs are immutable). A
+ * missing value is NaN; a missing medium is a row of NaN.
+ */
+function mediumKey(media: readonly (ShownMedium | null)[]): Float64Array {
+  const key = new Float64Array(1 + media.length * MEDIUM_FIELDS).fill(Number.NaN)
+  key[0] = media.length
+  for (let i = 0; i < media.length; i++) {
+    const m = media[i]
+    if (!m) continue
+    const r = m.region
+    key.set(
+      [
+        m.medium,
+        m.mapping,
+        m.fit === null ? -1 : FITS.indexOf(m.fit),
+        m.file,
+        m.kind === null ? -1 : m.kind === 'video' ? 1 : 0,
+        m.width,
+        m.height,
+        r ? r.x : Number.NaN,
+        r ? r.y : Number.NaN,
+        r ? r.width : Number.NaN,
+        r ? r.height : Number.NaN,
+        m.unplaced ? 1 : 0,
+        m.startUs,
+        m.timed ? 1 : 0,
+        m.frameUs,
+        m.frameSource === null ? -1 : FRAME_SOURCES.indexOf(m.frameSource),
+        m.lengthUs,
+        m.frames ? refId(m.frames) : 0,
+      ],
+      1 + i * MEDIUM_FIELDS
+    )
+  }
+  return key
 }
 
 /** The distinct media the cells of a stimulus read, with their mappings, in participant order. */

@@ -72,7 +72,7 @@ describe('metric-correlation transformer contract gate', () => {
     expect(result.sampleSize).toBe(3)
     // Every vector value finite: the valid instances compute normally.
     for (const v of result.vectors) {
-      expect(v.values.every(Number.isFinite)).toBe(true)
+      expect(Array.from(v.values).every(Number.isFinite)).toBe(true)
     }
   })
 

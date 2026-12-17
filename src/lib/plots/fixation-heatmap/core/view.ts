@@ -1,6 +1,6 @@
 import { scaleKey } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { plotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView } from '$lib/plots/definePlot'
 import { formatGaze, formatQuantity, sampleQualifier, withQualifiers } from '$lib/plots/shared/labels'
 import { countText } from '$lib/shared/format'
 import { hasEventBound, lockEventOf, noRangePlaceholder, rangeQualifierOf, takesEvery, timeRangeOf } from '$lib/plots/shared/timeRange'
@@ -152,9 +152,11 @@ export function heatmapNotes(data: FixationHeatmapData, isVideo: boolean, ownScr
   return notes.filter((n): n is string => typeof n === 'string')
 }
 
-/** What a fixation heatmap draws, screen and export. */
-export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatmapPlotSettings) {
-  const result = getFixationHeatmapData(engine, settings)
+function dressFixationHeatmapInput(
+  engine: DataEngine,
+  result: FixationHeatmapTransformResult,
+  settings: FixationHeatmapPlotSettings
+) {
   const data = result.kind === 'ok' ? result.data : null
   // The one screen the selected participants saw; none when they saw different ones.
   const selected = getRecordedParticipantsIds(engine, settings, settings.stimulusId)
@@ -194,12 +196,20 @@ export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatm
   }
 }
 
+/** What a fixation heatmap draws, screen and export. */
+export function fixationHeatmapInput(engine: DataEngine, settings: FixationHeatmapPlotSettings) {
+  return dressFixationHeatmapInput(engine, getFixationHeatmapData(engine, settings), settings)
+}
+
 /** The input the kit draws: the view's, with the host's note on a medium that failed to open. */
 export type FixationHeatmapInput = ReturnType<typeof fixationHeatmapInput>
 
-/** What a fixation heatmap draws; an auto-scaled map also offers its scale to the color sync. */
-export function deriveFixationHeatmapView(engine: DataEngine, settings: FixationHeatmapPlotSettings) {
-  const input = fixationHeatmapInput(engine, settings)
+function dressFixationHeatmapView(
+  engine: DataEngine,
+  result: FixationHeatmapTransformResult,
+  settings: FixationHeatmapPlotSettings
+) {
+  const input = dressFixationHeatmapInput(engine, result, settings)
   const { data } = input
   const meta =
     data && !(settings.scaleMax > 0)
@@ -219,4 +229,30 @@ export function deriveFixationHeatmapView(engine: DataEngine, settings: Fixation
   return plotView(fixationHeatmapSceneKit, input, { meta, stimulus: input })
 }
 
+/** What a fixation heatmap draws; an auto-scaled map also offers its scale to the color sync. */
+export function deriveFixationHeatmapView(engine: DataEngine, settings: FixationHeatmapPlotSettings) {
+  return dressFixationHeatmapView(engine, getFixationHeatmapData(engine, settings), settings)
+}
+
 export type FixationHeatmapView = ReturnType<typeof deriveFixationHeatmapView>
+
+export const fixationHeatmapViewConfig = definePlotView<
+  FixationHeatmapPlotSettings,
+  FixationHeatmapTransformResult,
+  FixationHeatmapView
+>({
+  displayKeys: [
+    'view',
+    'colorScale',
+    'scaleMax',
+    'opacity',
+    'maskColor',
+    'maskOpacity',
+    'showFixations',
+    'background',
+    'trailLength',
+    'playbackSpeed',
+  ],
+  compute: (engine, settings) => getFixationHeatmapData(engine, settings),
+  dress: (engine, result, settings) => dressFixationHeatmapView(engine, result, settings),
+})

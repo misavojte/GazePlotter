@@ -282,11 +282,10 @@ export function createWorkspaceCommandRegistry(
     updateSettings: command => {
       for (const { itemId, settings } of command.updates) {
         requireItem(itemId, `Grid item ${itemId} not found`)
-
+        // `item.settings` is reactive; `redrawTimestamp` is reserved for engine-data
+        // epochs so ignored keys (`highlights`) and display-only settings never force
+        // data re-derivation.
         gridStore.updateSettings(itemId, settings)
-        gridStore.updateLayout(itemId, {
-          redrawTimestamp: Date.now(),
-        })
       }
 
       // No collision resolution here: settings patches never touch x/y/w/h, so

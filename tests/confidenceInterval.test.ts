@@ -41,7 +41,7 @@ describe('95 % confidence interval of a mean', () => {
     // statsmodels: OLS(y, 1).fit(cov_type='cluster', groups=g), SE 2.8394542 (CR1),
     // times t(0.975, 3 − 1 df): half-width 12.2171852.
     const values = [1, 3, 5, 8, 10, 12]
-    const stats = computeSummaryStatistics(values, ['A', 'A', 'B', 'C', 'C', 'C'])
+    const stats = computeSummaryStatistics(values, [0, 0, 1, 2, 2, 2])
     expect(stats.mean).toBeCloseTo(6.5, 10)
     expect(stats.participants).toBe(3)
     expect(stats.ci95).toBeCloseTo(12.2171852, 5)
@@ -51,12 +51,12 @@ describe('95 % confidence interval of a mean', () => {
 
   it('is the ordinary interval when each participant gives one value', () => {
     const values = [9, 2, 4, 5, 4]
-    const named = computeSummaryStatistics(values, ['P1', 'P2', 'P3', 'P4', 'P5'])
+    const named = computeSummaryStatistics(values, [0, 1, 2, 3, 4])
     expect(named.ci95).toBeCloseTo(computeSummaryStatistics(values).ci95, 12)
     expect(named.participants).toBe(5)
   })
 
   it('has no interval from one participant, however many fixations', () => {
-    expect(computeSummaryStatistics([200, 250, 310], ['P1', 'P1', 'P1']).ci95).toBeNaN()
+    expect(computeSummaryStatistics([200, 250, 310], [0, 0, 0]).ci95).toBeNaN()
   })
 })

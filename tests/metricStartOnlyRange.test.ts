@@ -6,6 +6,7 @@
  * the event scan. Excluding the first second (central bias) is this case.
  */
 import { describe, it, expect } from 'vitest'
+import { windowRows } from './helpers/results'
 import { makeTestEngine } from './helpers/testEngine'
 import { query, queryBatch, type MetricInstance, type Scope } from '../src/lib/metrics'
 import { fillWindowFrame, type WindowFrame } from '../src/lib/metrics/core/dsl'
@@ -131,7 +132,7 @@ describe('zero-length segments on range edges', () => {
       projection: { kind: 'windowed', window: { windowSize: 540, stepSize: 540 }, inner: { kind: 'identity-aoi-vector' } },
     } as MetricInstance
     const r = query(i, { engine: one(segs), stimulusId: STIM, participantId: 0, spans: wholeRecording(), ...scope })
-    return (r as { vectors: readonly (readonly number[])[] }).vectors
+    return r.shape === 'aoi-vector-timeseries' ? windowRows(r) : []
   }
 
   it('an instant at the recording end belongs to a..R exactly like to a..0 (RQA)', () => {

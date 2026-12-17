@@ -1,4 +1,4 @@
-import { deriveTransitionMatrixView, type TransitionMatrixView } from './core/view'
+import { transitionMatrixViewConfig, type TransitionMatrixView } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
 import { paletteScale } from '$lib/color/scale'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
@@ -41,9 +41,7 @@ export const transitionMatrixDefinition = definePlot<
     },
     'aoi',
   ],
-  view: {
-    deriveView: deriveTransitionMatrixView,
-  },
+  view: transitionMatrixViewConfig,
   highlights: ['aoi'],
   onCommand: reconcileHighlights<TransitionMatrixPlotSettings>((engine, s) => aoiLayerHighlights(engine, s.stimulusId)),
   // Matrices sharing metric, color scale and grid size share the largest data

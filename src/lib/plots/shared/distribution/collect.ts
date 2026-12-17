@@ -3,6 +3,7 @@ import {
   query,
   queryPooledIndividuals,
   type MetricInstance,
+  type PooledIndividuals,
   type PlotMetricContract,
 } from '$lib/metrics'
 import {
@@ -39,30 +40,32 @@ export interface DistributionSettings {
  * the subtitle says so); `refused` holds the first.
  */
 function pooledScalars(instance: MetricInstance, slots: NonNullable<DistributionAxis['slotScopes']>) {
-  const values: number[][] = []
-  const names: string[][] = []
+  const values: Float64Array[] = []
+  const owners: Uint32Array[] = []
+  const names: (readonly string[])[] = []
   let refused: PlotPlaceholderContent | null = null
   for (const { scopes, participantNames } of slots) {
+    names.push(participantNames)
     const first = scopes[0]
     const refusal = first ? refusalOf(first.engine, instance, first.stimulusId, first.aoiSelectionId) : null
     if (refusal) {
       refused ??= refusal
-      values.push([])
-      names.push([])
+      values.push(new Float64Array(0))
+      owners.push(new Uint32Array(0))
       continue
     }
     const slotValues: number[] = []
-    const slotNames: string[] = []
+    const slotOwners: number[] = []
     scopes.forEach((scope, i) => {
       const result = query(instance, scope)
       if (result.shape !== 'scalar' || !Number.isFinite(result.value)) return
       slotValues.push(result.value)
-      slotNames.push(participantNames[i])
+      slotOwners.push(i)
     })
-    values.push(slotValues)
-    names.push(slotNames)
+    values.push(Float64Array.from(slotValues))
+    owners.push(Uint32Array.from(slotOwners))
   }
-  return { values, names, refused }
+  return { values, owners, names, refused }
 }
 
 /**
@@ -122,7 +125,7 @@ export function collectDistribution(args: {
 
   const pooled = axis.slotScopes
     ? pooledScalars(instance, axis.slotScopes)
-    : { ...queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot)), refused: null }
+    : pooledOnOne(queryPooledIndividuals(instance, axis.scopes, axis.participantNames, axis.slots.map(s => s.slot)))
 
   // A stimulus on which nobody has a value has no row: a bar at 0 there would
   // read as a measured zero. (An AOI or a type with no values keeps its row,
@@ -131,7 +134,7 @@ export function collectDistribution(args: {
   if (drawn.length === 0) return pooled.refused ? { ...emptyResult(), refusal: pooled.refused } : { ...emptyResult(), noParticipants: true }
   const data: CategoryDistribution[] = drawn.map(({ slot, i }) => {
     const values = pooled.values[i]
-    const stats = computeSummaryStatistics(values, pooled.names[i])
+    const stats = computeSummaryStatistics(values, pooled.owners[i])
     return {
       value: stats.mean,
       id: slot.id,
@@ -139,7 +142,8 @@ export function collectDistribution(args: {
       color: slot.color,
       stats,
       individualValues: values,
-      individualParticipantNames: pooled.names[i],
+      individualOwners: pooled.owners[i],
+      ownerNames: pooled.names[i],
     }
   })
 
@@ -177,6 +181,14 @@ export function collectDistribution(args: {
     samples,
   }
 }
+
+/** One selection's pool in the per-slot form `pooledScalars` gives: every slot names the same participants. */
+const pooledOnOne = ({ values, owners, participantNames }: PooledIndividuals) => ({
+  values,
+  owners,
+  names: values.map(() => participantNames),
+  refused: null,
+})
 
 const sampleOf = (part: Pick<DistributionAxis, 'scopes' | 'leftOut'>): Sample => ({
   used: part.scopes.length,

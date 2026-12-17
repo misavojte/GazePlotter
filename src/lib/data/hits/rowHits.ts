@@ -100,6 +100,12 @@ export class RowHits {
   restMs = 0
   state = UNIT_ON_MEDIUM
   label = NO_AOI
+  /**
+   * Whether the last row had a partial hit (a moving outline's interval). Without
+   * one, its hits do not depend on the clip beyond its length: each slot's ms
+   * and the rest are the clipped span or 0, its slots and label stay.
+   */
+  partial = false
   readonly pairs: number[] = []
   // Parallel to `slots`: the start of the slot's first hit interval.
   private readonly first: number[] = []
@@ -119,6 +125,7 @@ export class RowHits {
     this.pairs.length = 0
     const state = block?.state ? block.state[row] : UNIT_ON_MEDIUM
     this.state = state === UNIT_MISSING && !itemSlots.judgesPoints ? UNIT_ON_MEDIUM : state
+    this.partial = false
     if (!block) {
       this.restMs = span
       return
@@ -139,6 +146,7 @@ export class RowHits {
         partial = true
       }
     }
+    this.partial = partial
     const whole = this.count
     const merged = partial ? this.addPartials(block, e0, e1, itemSlots, lo, hi, unitStart, unitEnd) : 0
     this.findPairs(merged, whole, lo, hi)

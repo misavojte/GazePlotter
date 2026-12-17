@@ -9,7 +9,7 @@ import { asShape, resolveMetric } from '$lib/plots/shared'
 import { scanpathParticipantIds } from '$lib/metrics/core/scanpathEncoding'
 import { refusalOf } from '$lib/plots/shared/refusalPlaceholder'
 import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 import { maximalCliques } from './cliques'
 import { SCANPATH_SIMILARITY_DEFAULTS } from '../const'
 import type {

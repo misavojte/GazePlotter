@@ -12,7 +12,7 @@ import { aoiStreamSceneKit as kit, type AoiStreamDecision } from '$lib/plots/aoi
 import { prepare } from '$lib/plots/aoi-stream/core/scenePrepare'
 import { deriveAoiStreamView, isAutoTimeline, type AoiStreamInput, type AoiStreamView } from '$lib/plots/aoi-stream/core/view'
 import { aoiStreamPlotDefinition } from '$lib/plots/aoi-stream/definition'
-import { syncChannel, syncKey, type SyncKind, type SyncValues } from '$lib/plots/shared/plotSync.svelte'
+import { syncChannel, type SyncKind, type SyncValues } from '$lib/plots/shared/plotSync.svelte'
 import type { PlotSyncContext, PlotSyncSpecOf } from '$lib/plots/definePlot'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { ingest } from '$lib/data/ingest/ingest'
@@ -188,10 +188,10 @@ function synced(engine: DataEngine, plots: SyncedPlot[]): { view: AoiStreamView;
     if (stage === 'settings' ? !spec.settings : !spec.input) return
     const channel = syncChannel(kind)
     const offers = plots.map((_, i) => spec.offer(ctx(i)))
-    offers.forEach((o, i) => o && channel.set(i, { key: syncKey(o.key), value: o.own }))
+    offers.forEach((o, i) => o && channel.set(i, { group: channel.groupOf(o.key), value: o.own }))
     offers.forEach((o, i) => {
       if (!o) return
-      const group: SyncValues[K] = channel.fold(syncKey(o.key), o.own)
+      const group: SyncValues[K] = channel.fold(channel.groupOf(o.key), o.own)
       if (group === o.own) return
       const view = views[i]
       if (stage === 'settings' && spec.settings) settings[i] = spec.settings(settings[i], group)
@@ -206,7 +206,7 @@ function synced(engine: DataEngine, plots: SyncedPlot[]): { view: AoiStreamView;
   }
   each('settings')
   plots.forEach((p, i) => {
-    const view = deriveAoiStreamView(engine, settings[i], { itemWidth: p.item.w, itemHeight: p.item.h })
+    const view = deriveAoiStreamView(engine, settings[i], { itemWidth: p.item.w, itemHeight: p.item.h })!
     views[i] = view
     inputs[i] = { ...view.input }
   })
@@ -238,7 +238,7 @@ describe('AOI Timeline value-scale sync on the demo study', () => {
       item: ITEM,
     }))
   const own = (plots: SyncedPlot[]) =>
-    plots.map(p => deriveAoiStreamView(demo, p.settings, { itemWidth: p.item.w, itemHeight: p.item.h }).input)
+    plots.map(p => deriveAoiStreamView(demo, p.settings, { itemWidth: p.item.w, itemHeight: p.item.h })!.input)
 
   it('Yarbus Free viewing draws Outside the stimulus with time, alone and in a synced group', () => {
     const plots = plotsOf(() => ({ alignment: 'ridgeline' }))

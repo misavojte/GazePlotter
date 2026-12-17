@@ -43,7 +43,7 @@ import type {
   ScarfStyleItem,
   ScarfStyling,
 } from '../types'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 import { hasEventBound, type LockedRows } from '$lib/plots/shared/timeRange'
 
 interface ResolvedSlices {

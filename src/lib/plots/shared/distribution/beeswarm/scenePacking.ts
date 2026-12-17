@@ -15,7 +15,7 @@ import { ladderRung } from '$lib/render/placement'
 import { cssPalette } from '$lib/render/chrome/tokens'
 import type { CategoryDistribution } from '../types'
 import type { BeeswarmInput } from './input'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 /**
  * Every dot is this radius, for every dataset and every row: the cells derive from it, so a
@@ -58,8 +58,10 @@ export interface PreparedSwarm {
   readonly packs: Map<string, Packing>
 }
 
-function valuesOf(item: CategoryDistribution): readonly number[] {
-  return item.individualValues ?? []
+const NO_VALUES = new Float64Array(0)
+
+function valuesOf(item: CategoryDistribution): ArrayLike<number> {
+  return item.individualValues ?? NO_VALUES
 }
 
 /** The largest power of two that keeps the axis within 2^30 ticks. */

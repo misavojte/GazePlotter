@@ -17,7 +17,7 @@ function data(
 ): RecurrenceData {
   return {
     matrix: new Uint8Array(spans.length * spans.length),
-    durationMatrix: null,
+    showDuration: false,
     fixationCount: spans.length,
     fixationAoiColors: spans.map(() => null),
     fixationAois: null,

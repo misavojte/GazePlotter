@@ -227,7 +227,7 @@ export function usePlotDriver(o: {
     state: () => playbackState,
   })
 
-  // Time, trail and the stimulus from the same moment.
+  // Time and trail, every playback tick.
   $effect(() => {
     const h = plotHandle.current
     if (!h || stimulus === null) return
@@ -235,7 +235,13 @@ export function usePlotDriver(o: {
     const kept = trail > 0 ? trail : Infinity
     h.setTime(time, kept)
     stripHandle.current?.setTime(time, kept)
-    if (file !== null) h.setImage(STIMULUS_SLOT, kind === 'video' ? frame : image)
+  })
+
+  // The stimulus, only when the picture or decoded frame itself changes (not on every tick).
+  $effect(() => {
+    const h = plotHandle.current
+    if (!h || stimulus === null || file === null) return
+    h.setImage(STIMULUS_SLOT, kind === 'video' ? frame : image)
   })
 
   $effect(() => {

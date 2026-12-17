@@ -14,14 +14,17 @@ export interface SplomCells {
   readonly participantIds: readonly number[]
 }
 
-/** Reads the result's vectors into one Float64Array. Call once per result (the view is memoised). */
-export function splomCells(result: MetricCorrelationResult): SplomCells {
+/** Reads the result's vectors into one Float64Array (reusing `flatValues` directly when contiguous). */
+export function splomCells(result: MetricCorrelationResult & { flatValues?: Float64Array }): SplomCells {
   const metricCount = result.metrics.length
   const participantCount = metricCount > 0 ? result.vectors[0].values.length : 0
-  const values = new Float64Array(metricCount * participantCount)
-  for (let m = 0; m < metricCount; m++) {
-    const v = result.vectors[m].values
-    for (let p = 0; p < participantCount; p++) values[m * participantCount + p] = v[p]
+  let values = result.flatValues
+  if (!values || values.length !== metricCount * participantCount) {
+    values = new Float64Array(metricCount * participantCount)
+    for (let m = 0; m < metricCount; m++) {
+      const v = result.vectors[m].values
+      for (let p = 0; p < participantCount; p++) values[m * participantCount + p] = v[p]
+    }
   }
   return {
     values,

@@ -55,7 +55,7 @@ export const SHARED = NONE
  * measured (`file`), or assumed (1/30 s).
  */
 export type FrameSource = 'measured' | 'assumed' | 'file'
-const FRAME_SOURCES: readonly FrameSource[] = ['measured', 'assumed', 'file']
+export const FRAME_SOURCES: readonly FrameSource[] = ['measured', 'assumed', 'file']
 /** The frame source code of a still medium; a source is its index in {@link FRAME_SOURCES} plus one. */
 const STILL = 0
 

@@ -61,7 +61,7 @@ export type {
   AoiSlotInfo,
 } from './core/dsl'
 export type { MetricInstance } from './instances'
-export type { MetricResult, MetricProvenance, Scope, GroupScope } from './query'
+export type { MetricResult, MetricProvenance, PooledIndividuals, Scope, GroupScope } from './query'
 
 // ─── Plot contract + filters ───────────────────────────────────────────────
 export {

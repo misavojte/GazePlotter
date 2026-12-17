@@ -30,14 +30,18 @@ const COLORS = ['#e5484d', '#f7851b', '#f5c518', '#a3d64a', '#30a46c', '#3cc0e0'
 const aoi = (id: number) => highlightRef('aoi', id)
 
 function slot(label: string, values: number[], color: string, id?: HighlightRef, names?: string[]): CategoryDistribution {
+  const named = names ?? values.map((_, i) => `P${i + 1}`)
+  const ownerNames = [...new Set(named)]
+  const owners = Uint32Array.from(named, n => ownerNames.indexOf(n))
   return {
     value: values.reduce((a, b) => a + b, 0) / (values.length || 1),
     ...(id === undefined ? {} : { id }),
     label,
     color,
-    stats: values.length ? computeSummaryStatistics(values, names) : null,
-    individualValues: values,
-    individualParticipantNames: names ?? values.map((_, i) => `P${i + 1}`),
+    stats: values.length ? computeSummaryStatistics(values, names ? owners : undefined) : null,
+    individualValues: Float64Array.from(values),
+    individualOwners: owners,
+    ownerNames,
   }
 }
 
@@ -56,7 +60,7 @@ function small(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
     slot('AOI B', skewed(r, 14, 600), COLORS[6], aoi(2)),
     slot('AOI C', skewed(r, 14, 150), COLORS[4], aoi(3)),
   ]
-  const hi = Math.max(...data.flatMap(d => d.individualValues ?? []))
+  const hi = Math.max(...data.flatMap(d => Array.from(d.individualValues ?? [])))
   return {
     data, timeline: timelineDomain(0, hi), axisLabel: 'Dwell time / ms', orientation: 'horizontal',
     statisticalOverlay: 'meanCi95', unit: 'ms', itemTooltipKey: 'AOI', cannotFitHints: ['Merge some AOIs'], ...over,
@@ -73,7 +77,7 @@ function dense(over: Partial<BeeswarmInput> = {}): BeeswarmInput {
     const label = i % 4 === 0 ? `Product shelf ${i + 1} with the long promotional banner` : `AOI ${i + 1}`
     return slot(label, values, COLORS[i % COLORS.length], aoi(i + 1), names)
   })
-  const hi = Math.max(...data.flatMap(d => d.individualValues ?? []))
+  const hi = Math.max(...data.flatMap(d => Array.from(d.individualValues ?? [])))
   return {
     data, timeline: timelineDomain(0, hi), axisLabel: 'Fixation duration / ms (per fixation)', orientation: 'horizontal',
     statisticalOverlay: 'boxplot', unit: 'ms', itemTooltipKey: 'AOI', cannotFitHints: ['Merge some AOIs'], ...over,

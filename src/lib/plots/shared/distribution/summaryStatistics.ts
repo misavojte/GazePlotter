@@ -7,13 +7,14 @@ import type { SummaryStatistics } from './types'
  * standard 1.5*IQR rule, clamped to observed values.
  *
  * The confidence interval of the mean respects who each value came from:
- * `clusters[i]` names the participant of `values[i]`. Several fixations of one
+ * `clusters[i]` is the participant of `values[i]` (their index in the plot's
+ * participants, so two people of one name stay two). Several fixations of one
  * participant are not independent observations, so the standard error is the
  * cluster-robust one (CR1: the residuals summed per participant), with
  * Student's t on (participants − 1) degrees of freedom. With one value per
  * participant, or without `clusters`, it is exactly the ordinary SD / √n.
  */
-export function computeSummaryStatistics(values: number[], clusters?: readonly string[]): SummaryStatistics {
+export function computeSummaryStatistics(values: ArrayLike<number>, clusters?: ArrayLike<number>): SummaryStatistics {
   const empty: SummaryStatistics = {
     mean: 0,
     median: 0,
@@ -29,7 +30,8 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
 
   if (values.length === 0) return empty
 
-  const sorted = [...values].sort((a, b) => a - b)
+  // Finite by contract, so the typed array's numeric sort is the ascending order.
+  const sorted = Float64Array.from(values).sort()
   const n = sorted.length
 
   let sum = 0
@@ -44,11 +46,11 @@ export function computeSummaryStatistics(values: number[], clusters?: readonly s
   const sd = sampleSd(sorted, mean)
 
   // Residuals summed per participant (each value its own when unnamed).
-  const residualSums = new Map<string | number, number>()
-  values.forEach((v, i) => {
+  const residualSums = new Map<number, number>()
+  for (let i = 0; i < values.length; i++) {
     const key = clusters ? clusters[i] : i
-    residualSums.set(key, (residualSums.get(key) ?? 0) + (v - mean))
-  })
+    residualSums.set(key, (residualSums.get(key) ?? 0) + (values[i] - mean))
+  }
   const participants = residualSums.size
   let sumSqResidualSums = 0
   for (const e of residualSums.values()) sumSqResidualSums += e * e

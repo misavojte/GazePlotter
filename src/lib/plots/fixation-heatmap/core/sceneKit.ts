@@ -33,7 +33,7 @@ import { buildHeatmapTooltipContent } from './tooltip'
 import type { FixationHeatmapInput } from './view'
 import { FIXATION_HEATMAP_COLORS as C, FIXATION_HEATMAP_LAYOUT as L } from '../const'
 import type { FixationHeatmapAccumulate, FixationHeatmapData, FixationHeatmapNormalization } from '../types'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 /**
  * The desk: the plot's width less its sides, from the top pad to the colour bar's title. The dots

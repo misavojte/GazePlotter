@@ -11,6 +11,7 @@ import { PART_FILE, counts, type AoiTable } from '../aois/table'
 import { kernelTracks, mediumRange, sameMedium } from '../aois/tracks'
 import { extentOf, hasExtent, transformOf, type MediaTable, type ShownMedium } from '../media/table'
 import { gazeToMediumX, gazeToMediumY } from '../media/stimulusMedia'
+import { sameNumbers } from '$lib/shared/memo'
 
 /**
  * What changed in the derived core, carried by the data epoch:
@@ -334,7 +335,7 @@ export class HitIndex {
         const old = shownBefore[cell] ?? null
         const now = this.shown[cell] ?? null
         // A file's frame runs are compared as the object the table holds: a new read is a new object.
-        if (!relabelled && sameKey(keysBefore[cell] ?? null, this.keys[cell] ?? null) && (old?.frames ?? null) === (now?.frames ?? null) && !(now && moved(now.medium))) continue
+        if (!relabelled && sameNumbers(keysBefore[cell] ?? null, this.keys[cell] ?? null) && (old?.frames ?? null) === (now?.frames ?? null) && !(now && moved(now.medium))) continue
         changed = true
         // The state it had: kept from a recount still in flight, else the one now replaced.
         if (!was.has(p)) was.set(p, { outlines: old ? (this.outlines.get(old.medium) ?? outlinesOf(before.tracks, old.medium, old.timed)) : NO_OUTLINES, shown: old })
@@ -541,7 +542,7 @@ export class HitIndex {
     const P = this.cells.participantCount
     for (let p = 0; p < P; p++) {
       const cell = stimulus * P + p
-      if (!sameKey(this.keys[cell] ?? null, other.keys[cell] ?? null) || (this.shown[cell]?.frames ?? null) !== (other.shown[cell]?.frames ?? null)) return false
+      if (!sameNumbers(this.keys[cell] ?? null, other.keys[cell] ?? null) || (this.shown[cell]?.frames ?? null) !== (other.shown[cell]?.frames ?? null)) return false
     }
     const media = this.mediaOn(stimulus)
     return media.every(m => sameMedium(this.table.tracks, other.table.tracks, m) && timedOf(this.media, m) === timedOf(other.media, m))
@@ -668,12 +669,6 @@ function outlinesOf(tracks: AoiTable['tracks'], medium: number, timed: boolean):
   const items = new Uint32Array(t1 - t0)
   for (let i = t0; i < t1; i++) items[i - t0] = tracks[i].part
   return { parts: kernelTracks(tracks, t0, t1, !timed), items }
-}
-
-function sameKey(a: Float64Array | null, b: Float64Array | null): boolean {
-  if (!a || !b || a.length !== b.length) return a === b
-  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false
-  return true
 }
 
 function sameItemSlots(a: ItemSlots, b: ItemSlots): boolean {

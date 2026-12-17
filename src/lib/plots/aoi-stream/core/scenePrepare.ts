@@ -16,10 +16,10 @@ import { heatPosition, heatScale, type HeatScale, type LegendSpec } from '$lib/r
 import type { NamesSpec } from '$lib/render/chrome/names'
 import { cssPalette, FACE } from '$lib/render/chrome/tokens'
 import { RIDGELINE_CONTENT_FILL, RIDGELINE_SCALE, STREAM_SYMMETRY_FACTOR, Y_AXIS } from '../const'
-import type { AoiStreamPlotResult } from '../types'
+import type { AoiStreamPlotResult, AoiStreamPlotSeries } from '../types'
 import { calculateIdealStripHeight, computeMTop } from './ridgeline'
 import type { AoiStreamInput } from './view'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 export type Alignment = 'stream' | 'distribution' | 'ridgeline' | 'heatmap'
 
@@ -129,6 +129,24 @@ export function resolveHeatRange(colorValueRange: [number, number], scaleMax: nu
 
 const finite = (v: number) => (Number.isFinite(v) ? v : 0)
 
+/** Reuses the transformer's contiguous backing buffer zero-copy when series remain in slab order. */
+function packSeriesValues(series: readonly AoiStreamPlotSeries[], bins: number): Float32Array {
+  const n = series.length
+  if (n === 0 || bins === 0) return new Float32Array(0)
+  const first = series[0].values
+  const buf = first.buffer
+  const base = first.byteOffset
+  let contiguous = first.length === bins
+  for (let s = 1; s < n && contiguous; s++) {
+    const v = series[s].values
+    contiguous = v.buffer === buf && v.byteOffset === base + s * bins * 4 && v.length === bins
+  }
+  if (contiguous) return new Float32Array(buf, base, n * bins)
+  const out = new Float32Array(n * bins)
+  for (let s = 0; s < n; s++) out.set(series[s].values.subarray(0, bins), s * bins)
+  return out
+}
+
 export const prepare = memoByRef((input: AoiStreamInput): Prepared => {
   const { data, settings } = input
   const alignment = alignmentOf(input)
@@ -141,8 +159,7 @@ export const prepare = memoByRef((input: AoiStreamInput): Prepared => {
   const labels = data.series.map(s => s.label)
   const refs = Int32Array.from(data.series, s => highlightRef('aoi', s.id))
   const colors = cssPalette(data.series.map(s => s.color))
-  const values = new Float32Array(n * bins)
-  for (let s = 0; s < n; s++) values.set(data.series[s].values.subarray(0, bins), s * bins)
+  const values = packSeriesValues(data.series, bins)
   const value = (s: number, k: number) => (k === 0 || k === knots - 1 ? 0 : finite(values[s * bins + k - 1]))
 
   const xs = new Float32Array(knots)

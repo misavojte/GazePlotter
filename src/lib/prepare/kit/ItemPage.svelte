@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { KitOutcome, NamedLibraryData } from './libraryData'
   import type { NamedCommand, NamedItem } from '$lib/data/library/namedItems'
-  import type { LibraryUi } from './libraryUi.svelte'
+  import type { LibraryUi, ScreenValue } from './libraryUi.svelte'
   import type { PageLink } from './PageLinks.svelte'
   import type { PaneTableRow } from '$lib/workspace/pane/PaneTable.svelte'
   import { plural } from '$lib/data/library/format'
@@ -37,7 +37,7 @@
    * off the page (the row's right-click still says why).
    */
   export function namedPage<X extends { kind: string }, T extends { kind: string }>(
-    ui: LibraryUi<NamedItem, NamedCommand | X, T, KitOutcome, number, NamedLibraryData<X>, unknown>,
+    ui: LibraryUi<NamedItem, NamedCommand | X, T, KitOutcome, number, NamedLibraryData<X>, ScreenValue>,
     item: NamedItem,
     back: string,
     links: readonly PageLink[] = [],

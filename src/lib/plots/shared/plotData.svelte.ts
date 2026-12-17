@@ -31,6 +31,13 @@ import { sameValue } from '$lib/data/fields'
  * `$state.raw` (the result lives outside the proxy layer entirely; `$derived`
  * does not deep-proxy its value).
  */
+export interface PlotDataStages<TSettings extends object, TComputed, TResult> {
+  /** Settings keys read ONLY by `dress` (never by `compute`). */
+  readonly displayKeys: readonly string[]
+  compute: (settings: TSettings) => TComputed
+  dress: (computed: TComputed, settings: TSettings) => TResult
+}
+
 export interface PlotDataOptions<TSettings extends object, TResult> {
   /** The engine-data epoch: `() => item.redrawTimestamp`. */
   epoch: () => number
@@ -51,6 +58,8 @@ export interface PlotDataOptions<TSettings extends object, TResult> {
   watch?: () => unknown
   /** Pure derivation. `settings` is a plain, deeply-frozen snapshot. */
   derive: (settings: TSettings) => TResult
+  /** Optional two-stage split: edits to `displayKeys` re-run `dress` only. */
+  stages?: PlotDataStages<TSettings, any, TResult>
 }
 
 export interface PlotDataHandle<TResult> {
@@ -102,18 +111,65 @@ function plainClone<T>(value: T): T {
   return out as T
 }
 
+/**
+ * The pure two-stage memoizer behind `usePlotData`: `compute` runs only when
+ * `epoch`, `watchKey`, or a non-display setting changes; `dress` runs when
+ * `computed` or a display setting changes; changes to `ignore` keys run
+ * neither.
+ */
+export function createStagedDeriver<TSettings extends object, TComputed, TResult>(
+  stages: PlotDataStages<TSettings, TComputed, TResult>,
+  ignore?: readonly string[]
+): (raw: TSettings, epoch: number, watchKey?: unknown) => TResult {
+  const computeGate = createSettingsGate<TSettings>([...(ignore ?? []), ...stages.displayKeys])
+  const fullGate = createSettingsGate<TSettings>(ignore)
+  let lastComputeSettings: TSettings | undefined
+  let lastFullSettings: TSettings | undefined
+  let lastEpoch: number | undefined
+  let lastWatch: unknown = Symbol()
+  let lastComputed!: TComputed
+  let lastResult!: TResult
+
+  return (raw, epoch, watchKey) => {
+    const computeSettings = computeGate(raw)
+    const fullSettings = fullGate(raw)
+    const computeChanged =
+      computeSettings !== lastComputeSettings || epoch !== lastEpoch || !sameValue(watchKey, lastWatch)
+    if (computeChanged) {
+      lastComputeSettings = computeSettings
+      lastEpoch = epoch
+      lastWatch = watchKey
+      lastComputed = stages.compute(computeSettings)
+    }
+    if (computeChanged || fullSettings !== lastFullSettings) {
+      lastFullSettings = fullSettings
+      lastResult = stages.dress(lastComputed, fullSettings)
+    }
+    return lastResult
+  }
+}
+
 export function usePlotData<TSettings extends object, TResult>(
   options: PlotDataOptions<TSettings, TResult>
 ): PlotDataHandle<TResult> {
-  const gate = createSettingsGate<TSettings>(options.ignore)
-  const settingsSnapshot = $derived.by(() => gate(options.settings()))
-
-  const current = $derived.by(() => {
-    void options.epoch()
+  // One derivation is the two-stage one with no display keys and `dress` the identity.
+  const stages = options.stages ?? { displayKeys: [], compute: options.derive, dress: (result: TResult) => result }
+  // The gates read the settings tracked; the stages run untracked, so what they read never re-derives.
+  const derive = createStagedDeriver<TSettings, unknown, TResult>(
+    {
+      displayKeys: stages.displayKeys,
+      compute: settings => untrack(() => stages.compute(settings)),
+      dress: (computed, settings) => untrack(() => stages.dress(computed, settings)),
+    },
+    options.ignore
+  )
+  // `watch` declares dependencies, its value ignored: each re-run is a new tick, so a list changed in place re-derives too.
+  let watched = 0
+  const watchTick = $derived.by(() => {
     void options.watch?.()
-    const settings = settingsSnapshot
-    return untrack(() => options.derive(settings))
+    return ++watched
   })
+  const current = $derived.by(() => derive(options.settings(), options.epoch(), watchTick))
 
   return {
     get current() {

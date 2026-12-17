@@ -1,6 +1,6 @@
 import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { plotView, type PlotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { toFixedMinus, unitFraction } from '$lib/shared/format'
 import {
@@ -14,7 +14,7 @@ import {
   NO_PARTICIPANTS_MESSAGE,
   type PlotPlaceholderContent,
 } from '$lib/plots/shared/placeholderContent'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 import { scangraphSceneKit } from './sceneKit'
 import { reorderSimilarity, similarityOrder } from './order'
 import {
@@ -64,12 +64,11 @@ export type ScanpathSimilarityView = PlotView<ScangraphInput> | PlotView<MatrixI
 /** The clustering order, once per cached matrix: an edit that keeps the matrix (colours, a rename) does not recluster. */
 const orderOf = memoByRef((matrix: ArrayLike<number>) => similarityOrder(matrix, Math.round(Math.sqrt(matrix.length))))
 
-/** The matrix or scangraph figure, by `settings.view`. */
-export function deriveScanpathSimilarityView(
+function dressScanpathSimilarityView(
   engine: DataEngine,
+  similarityData: ScanpathSimilarityData,
   settings: ScanpathSimilaritySettings
 ): ScanpathSimilarityView {
-  const similarityData = similarityDataFor(engine, settings)
   const refusal = similarityData.refusal ?? null
   const hasData = similarityData.size > 0 || refusal !== null
   if (settings.view === 'scangraph') {
@@ -134,3 +133,34 @@ export function deriveScanpathSimilarityView(
     { hasData }
   )
 }
+
+/** The matrix or scangraph figure, by `settings.view`. */
+export function deriveScanpathSimilarityView(
+  engine: DataEngine,
+  settings: ScanpathSimilaritySettings
+): ScanpathSimilarityView {
+  return dressScanpathSimilarityView(engine, similarityDataFor(engine, settings), settings)
+}
+
+export const scanpathSimilarityViewConfig = definePlotView<
+  ScanpathSimilaritySettings,
+  ScanpathSimilarityData,
+  ScanpathSimilarityView
+>({
+  displayKeys: [
+    'view',
+    'orderBy',
+    'threshold',
+    'edgePercent',
+    'minCliqueSize',
+    'selectedClique',
+    'colorScale',
+    'stimuliColorValueRanges',
+    'belowMinColor',
+    'aboveMaxColor',
+    'showBelowMinLabels',
+    'showAboveMaxLabels',
+  ],
+  compute: (engine, settings) => similarityDataFor(engine, settings),
+  dress: (engine, similarityData, settings) => dressScanpathSimilarityView(engine, similarityData, settings),
+})

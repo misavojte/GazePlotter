@@ -106,17 +106,23 @@ export function usePlotHost<K extends PlotType>(options: {
 
   const syncedSettings = $derived(syncs.reduce((s, sync) => sync.settings(s), settings))
 
+  const ctxOf = () => ({
+    itemWidth: live.item.w,
+    itemHeight: live.item.h,
+  })
+  const viewStages = definition.view.stages
   const view = usePlotData({
     epoch: () => live.item.redrawTimestamp,
     settings: () => syncedSettings,
     // The host hands highlights to the kit's state: they never re-derive.
     ignore: definition.highlights ? ['highlights'] : [],
     watch: definition.view.viewDependsOnWidth ? () => live.item.w : undefined,
-    derive: s =>
-      definition.view.deriveView(engine, s, {
-        itemWidth: live.item.w,
-        itemHeight: live.item.h,
-      }),
+    derive: s => definition.view.deriveView(engine, s, ctxOf()),
+    stages: viewStages && {
+      displayKeys: viewStages.displayKeys,
+      compute: s => viewStages.compute(engine, s, ctxOf()),
+      dress: (computed, s) => viewStages.dress(engine, computed, s, ctxOf()),
+    },
   })
   data = view
 

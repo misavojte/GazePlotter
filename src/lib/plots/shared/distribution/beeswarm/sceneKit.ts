@@ -32,7 +32,7 @@ import { CURSOR_DASH, CURSOR_GAP, FACE, INK, chromeColor, chromeInks, cssRgba, e
 import type { CategoryDistribution, StatisticalOverlayType } from '../types'
 import type { BeeswarmInput } from './input'
 import { DOT_PITCH, DOT_RADIUS, cellLevel, offsetsAt, prepareSwarm, type Offsets, type PreparedSwarm } from './scenePacking'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 // ---------------------------------------------------------------------------------------------
 // Constants
@@ -456,24 +456,24 @@ function hit(input: BeeswarmInput, d: BeeswarmDecision, probe: HitProbe): PlotHi
   // On a dot means within its radius along the axis; a bar has no dots to be on.
   const tolerance = input.proportion ? 0 : DOT_RADIUS * p.contentScale
   const values = item.individualValues
-  const names = item.individualParticipantNames
-  const nearby: string[] = []
-  if (values && names) {
+  const owners = item.individualOwners
+  // Who is near the pointer, by owner: a name is looked up only for those listed.
+  const nearby = new Map<number, number>()
+  if (values && owners) {
     for (let k = 0; k < values.length; k++) {
-      if (!names[k]) continue
+      if (!item.ownerNames[owners[k]]) continue
       const ratio = real > 0 ? (clampValue(prep, values[k]) - prep.lo) / real : 0
       const at = horizontal ? ratio : 1 - ratio
-      if (Math.abs(at - unit) * lengthPx <= tolerance) nearby.push(names[k])
+      if (Math.abs(at - unit) * lengthPx <= tolerance) nearby.set(owners[k], (nearby.get(owners[k]) ?? 0) + 1)
     }
   }
-  if (nearby.length > 0 && names) {
+  if (nearby.size > 0 && owners) {
     // A participant with several values in the slot is listed once, with a count.
-    const isMultiValue = names.length > new Set(names).size
-    const counts = new Map<string, number>()
-    for (const name of nearby) counts.set(name, (counts.get(name) ?? 0) + 1)
-    const listed = [...counts].sort((a, b) => b[1] - a[1])
+    const isMultiValue = owners.length > new Set(owners).size
+    const listed = [...nearby].sort((a, b) => b[1] - a[1])
     const maxShow = 4
-    listed.slice(0, maxShow).forEach(([name, count], i) => {
+    listed.slice(0, maxShow).forEach(([owner, count], i) => {
+      const name = item.ownerNames[owner] ?? ''
       rows.push({ key: i === 0 ? 'Nearby' : '', value: isMultiValue ? `${name} × ${count}` : name })
     })
     if (listed.length > maxShow) rows.push({ key: '', value: `+${listed.length - maxShow} others` })

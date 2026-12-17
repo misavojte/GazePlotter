@@ -19,6 +19,7 @@ import {
   type Schedule, type Surface, type SurfaceHit, type SurfaceOptions,
 } from '../surface'
 import { createClock } from './clock'
+import { sameNumbers } from '$lib/shared/memo'
 
 /** First scenes built in one frame stop once this much of it is spent; at least one is always built. */
 const BUILD_BUDGET_MS = 6
@@ -106,16 +107,6 @@ const TRANSPARENT: readonly [number, number, number, number] = [0, 0, 0, 0]
 
 function isPixels(source: ImageSource): source is ImagePixels {
   return 'data' in source && (source.data instanceof Uint8Array || source.data instanceof Uint8ClampedArray)
-}
-
-function sameNumbers(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    const p = a[i]
-    const q = b[i]
-    if (p !== q && !(p !== p && q !== q)) return false
-  }
-  return true
 }
 
 function snapshotOf(placement: PlotPlacement): Sent {
@@ -690,6 +681,8 @@ export const createSurface: CreateSurface = (backend: Backend, text: Typesetter,
         mark(plot, DIRTY_PLACE)
       },
       setImage(slot, source) {
+        // Same source already held (or pending): skip the full-texture re-upload.
+        if ((plot.images[slot] ?? null) === source) return
         plot.images[slot] = source
         plot.pendingImages.add(slot)
         mark(plot, DIRTY_PLACE)

@@ -1,4 +1,4 @@
-import { deriveScanpathView } from './core/view'
+import { scanpathViewConfig } from './core/view'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantSubtitle } from '$lib/plots/shared'
 import { paletteScale } from '$lib/color/scale'
@@ -51,7 +51,7 @@ export const scanpathPlotDefinition = definePlot<'scanpath', ScanpathPlotSetting
       ],
     },
   ],
-  view: { deriveView: deriveScanpathView },
+  view: scanpathViewConfig,
   cursor: { time: s => s.stimulusId, stimulus: s => s.stimulusId },
   playback: true,
   getSubtitle: stimulusParticipantSubtitle,

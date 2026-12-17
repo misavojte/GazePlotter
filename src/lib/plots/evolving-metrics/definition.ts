@@ -1,4 +1,4 @@
-import { deriveEvolvingMetricsView } from './core/view'
+import { evolvingMetricsViewConfig } from './core/view'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import type { EvolvingMetricsSettings } from './types'
@@ -43,10 +43,7 @@ export const evolvingMetricsDefinition = definePlot<
     },
     'aoi',
   ],
-  view: {
-    deriveView: deriveEvolvingMetricsView,
-    viewDependsOnWidth: true,
-  },
+  view: evolvingMetricsViewConfig,
   // x is absolute ms in both presentations, except locked on a start event
   // (time from each participant's own onset), which shares no ms.
   cursor: { time: s => (lockEventOf(s) ? null : s.stimulusId), stimulus: s => s.stimulusId },

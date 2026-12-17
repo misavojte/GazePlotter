@@ -8,7 +8,7 @@
   import NameField from './NameField.svelte'
   import PickSeveral from '$lib/shared/components/steps/PickSeveral.svelte'
   import type { Step } from '$lib/shared/components/steps/step'
-  import type { KitTask, LibraryUi } from './libraryUi.svelte'
+  import type { KitTask, LibraryUi, ScreenValue } from './libraryUi.svelte'
   import type { KitCommand, KitItem, KitOutcome, ListLibraryData } from './libraryData'
 
   /**
@@ -35,7 +35,7 @@
    * A refused commit says why and stays off.
    */
   interface Props {
-    ui: LibraryUi<I, C, T, O, F, ListLibraryData<I, C, O, F>, unknown>
+    ui: LibraryUi<I, C, T, O, F, ListLibraryData<I, C, O, F>, ScreenValue>
     task: KitTask
   }
 

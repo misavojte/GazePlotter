@@ -1,4 +1,4 @@
-<script lang="ts" generics="I extends KitItem, C extends { kind: string }, T extends { kind: string }, O extends KitOutcome, F, D extends ListLibraryData<I, C, O, F>, S">
+<script lang="ts" generics="I extends KitItem, C extends { kind: string }, T extends { kind: string }, O extends KitOutcome, F, D extends ListLibraryData<I, C, O, F>, S extends ScreenValue">
   import type { KitItem, KitOutcome, ListLibraryData } from './libraryData'
   import type { Snippet } from 'svelte'
   import { responsive } from '$lib/workspace/responsive.svelte'
@@ -12,7 +12,7 @@
   import SelectionPage from './SelectionPage.svelte'
   import SelectionTask from './SelectionTask.svelte'
   import { linksAsMenu, type PageLink } from './PageLinks.svelte'
-  import { isKitTask, type JoinPreview, type LibraryUi } from './libraryUi.svelte'
+  import { isKitTask, type JoinPreview, type LibraryUi, type ScreenValue } from './libraryUi.svelte'
   import { getLibraryHost } from './host'
 
   /**

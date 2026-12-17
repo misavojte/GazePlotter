@@ -12,8 +12,10 @@ import { describe, expect, it } from 'vitest'
 import { sameValue } from '$lib/data/fields'
 import {
   createSettingsGate,
+  createStagedDeriver,
   snapshotSettings,
 } from '$lib/plots/shared/plotData.svelte'
+import { memoKeyed } from '$lib/shared/memo'
 
 type Settings = {
   stimulusId: number
@@ -131,5 +133,67 @@ describe('sameValue', () => {
     expect(sameValue({ a: 1 }, { a: 1, b: undefined })).toBe(false)
     expect(sameValue({ a: undefined }, { b: undefined })).toBe(false)
     expect(sameValue({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true)
+  })
+
+  it('typed arrays without Object.keys string allocations', () => {
+    expect(sameValue(Float64Array.of(1, NaN, 3), Float64Array.of(1, NaN, 3))).toBe(true)
+    expect(sameValue(Float64Array.of(1, 2), Float32Array.of(1, 2))).toBe(false)
+    expect(sameValue(Uint32Array.of(1, 2), [1, 2])).toBe(false)
+  })
+})
+
+describe('createStagedDeriver & memoKeyed', () => {
+  it('skips compute on displayKeys edits and skips both on ignored edits', () => {
+    let computes = 0
+    let dresses = 0
+    const derive = createStagedDeriver<Settings & { colorScale?: string }, { stim: number }, { stim: number; color: string }>(
+      {
+        displayKeys: ['colorScale'],
+        compute: s => {
+          computes++
+          return { stim: s.stimulusId }
+        },
+        dress: (c, s) => {
+          dresses++
+          return { stim: c.stim, color: s.colorScale ?? 'default' }
+        },
+      },
+      ['highlights']
+    )
+
+    expect(derive({ ...base(), colorScale: 'viridis' }, 1)).toEqual({ stim: 0, color: 'viridis' })
+    expect([computes, dresses]).toEqual([1, 1])
+
+    // Highlight toggle: neither compute nor dress runs.
+    expect(derive({ ...base(), colorScale: 'viridis', highlights: ['aoi-1'] }, 1)).toEqual({ stim: 0, color: 'viridis' })
+    expect([computes, dresses]).toEqual([1, 1])
+
+    // Display-only change: dress runs, compute stays cached.
+    expect(derive({ ...base(), colorScale: 'magma', highlights: ['aoi-1'] }, 1)).toEqual({ stim: 0, color: 'magma' })
+    expect([computes, dresses]).toEqual([1, 2])
+
+    // Compute-key change: both run.
+    expect(derive({ ...base(), stimulusId: 3, colorScale: 'magma' }, 1)).toEqual({ stim: 3, color: 'magma' })
+    expect([computes, dresses]).toEqual([2, 3])
+  })
+
+  it('memoKeyed matches numeric keys value by value, keeping the most recent', () => {
+    const cache = memoKeyed<object, { n: number }>(2)
+    const anchor = {}
+    let builds = 0
+    const build = () => ({ n: ++builds })
+    const a = cache(anchor, Float64Array.of(1, 0, 100), build)
+    expect(cache(anchor, Float64Array.of(1, 0, 100), build)).toBe(a)
+    expect(builds).toBe(1)
+    // NaN (a missing part) matches NaN.
+    const b = cache(anchor, Float64Array.of(2, Number.NaN), build)
+    expect(cache(anchor, Float64Array.of(2, Number.NaN), build)).toBe(b)
+    // Key 1 is used again, so key 2 is the oldest and goes when key 3 arrives.
+    expect(cache(anchor, Float64Array.of(1, 0, 100), build)).toBe(a)
+    cache(anchor, Float64Array.of(3), build)
+    expect(cache(anchor, Float64Array.of(1, 0, 100), build)).toBe(a)
+    expect(builds).toBe(3)
+    // Another anchor has its own results.
+    expect(cache({}, Float64Array.of(1, 0, 100), build)).not.toBe(a)
   })
 })

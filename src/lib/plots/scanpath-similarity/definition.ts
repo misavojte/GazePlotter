@@ -1,4 +1,4 @@
-import { deriveScanpathSimilarityView, type ScanpathSimilarityView } from './core/view'
+import { scanpathSimilarityViewConfig, type ScanpathSimilarityView } from './core/view'
 import {
   edgeSharePercent,
   getScangraphCliques,
@@ -172,9 +172,7 @@ export const scanpathSimilarityDefinition = definePlot<
     },
     'aoi',
   ],
-  view: {
-    deriveView: deriveScanpathSimilarityView,
-  },
+  view: scanpathSimilarityViewConfig,
   highlights: ['participant'],
   // Both views mark participants (matrix rows and columns, graph nodes); no time
   // axis, so no time channel.

@@ -89,8 +89,12 @@ export interface CategoryDistribution {
   label: string
   color: string
   stats: SummaryStatistics | null
-  individualValues: number[] | null
-  individualParticipantNames: string[] | null
+  /** Every dot's value, in participant order. */
+  individualValues: Float64Array | null
+  /** Who each dot came from: an index into `ownerNames`. */
+  individualOwners: Uint32Array | null
+  /** The participants the owners index, shared by the slots that pool the same ones (a name is looked up when shown, never stored per dot). */
+  ownerNames: readonly string[]
 }
 
 export interface DistributionResult {

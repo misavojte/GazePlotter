@@ -34,7 +34,15 @@ function isSelectionCommand(command: unknown): command is Extract<KitCommand, { 
 
 /** The keys of an item's page and of a library's own screen (`place`). What opens one carries its key (`data-opens`), so the focus finds it again on the way back. */
 export const itemKey = (id: number): string => `item:${id}`
-export const screenKey = (screen: unknown): string => `screen:${JSON.stringify(screen)}`
+/** A library's own screen: a name, or a view with what it shows (fixed words, numbers, number lists, a trial). */
+export type ScreenValue = string | { readonly [field: string]: string | number | null | readonly number[] }
+export const screenKey = (screen: ScreenValue): string =>
+  typeof screen === 'string'
+    ? `screen:${screen}`
+    : `screen:${Object.keys(screen)
+        .sort()
+        .map(field => `${field}=${String(screen[field])}`)
+        .join(';')}`
 
 /** Whether a running task is NamedTask's (else the library's own). */
 export function isKitTask<T extends { kind: string }>(task: KitTask | T): task is KitTask {
@@ -130,7 +138,7 @@ export class LibraryUi<
   O extends KitOutcome = KitOutcome,
   F = number,
   D extends ListLibraryData<I, C, O, F> = ListLibraryData<I, C, O, F>,
-  S = never,
+  S extends ScreenValue = never,
 > {
   readonly data: D
   readonly notices: Notices

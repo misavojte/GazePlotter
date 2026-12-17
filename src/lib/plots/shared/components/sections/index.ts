@@ -345,6 +345,12 @@ export function crossTypeSectionKeys(types: readonly string[]): ReadonlySet<stri
   const keys = new Set(Object.keys(SHARED_SECTIONS))
   const contracts = types.map(t => resolvePlotDefinition(t).consumesMetrics)
   const first = contracts[0]
+  const sameShape = (a: unknown, b: unknown): boolean => {
+    if (a === b) return true
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
+  }
   const metricsCompatible = contracts.every(
     c =>
       !!c &&
@@ -352,7 +358,7 @@ export function crossTypeSectionKeys(types: readonly string[]): ReadonlySet<stri
       (c.multiSelect ?? false) === (first.multiSelect ?? false) &&
       c.windowing === first.windowing &&
       c.crossParticipant === first.crossParticipant &&
-      JSON.stringify(c.outputShape) === JSON.stringify(first.outputShape)
+      sameShape(c.outputShape, first.outputShape)
   )
   if (!metricsCompatible) keys.delete('metric')
   return keys

@@ -16,6 +16,7 @@ import { US_PER_MS } from '$lib/data/evidence/store'
 import { maskSlots, type AoiSlotInfo, type FixationEvent, type MetricNeed, type MetricRecipe, type OutputShape, type VisibleSpans } from './dsl'
 import type { MetricInstance } from '../instances'
 import { instanceNeeds } from '../filters'
+import { memoKeyed } from '$lib/shared/memo'
 
 /**
  * The scan-side superset of `AoiSlotInfo` (dsl.ts): the layout PLUS what a
@@ -174,19 +175,21 @@ export function maskAbsent(recipe: Pick<MetricRecipe<never, never>, 'rawShape' |
   else values[resolved.anyFixationSlot] = Number.NaN
 }
 
-/** A cache of answers by hit index, then by key, each kept while its stimulus reads the same ({@link HitIndex.versionOf}). */
-function memoOnHits<T>(): (hits: HitIndex, stimulusId: number, key: string, build: () => T) => T {
-  const cache = new WeakMap<HitIndex, Map<string, { version: number; value: T }>>()
-  return (hits, stimulusId, key, build) => {
-    const version = hits.versionOf(stimulusId)
-    let byKey = cache.get(hits)
-    const known = byKey?.get(key)
-    if (known && known.version === version) return known.value
-    const value = build()
-    if (!byKey) cache.set(hits, (byKey = new Map()))
-    byKey.set(key, { version, value })
-    return value
-  }
+/** Answers kept per hit index: enough for every stimulus and AOI selection a workspace shows. */
+const HITS_MEMO_SIZE = 64
+
+/**
+ * The numeric key of an answer on the hits: the stimulus's hit version
+ * ({@link HitIndex.versionOf}), so an answer goes stale with its hits, then
+ * `head`, then the shown AOI ids in slot order.
+ */
+function hitsKey(resolved: ResolvedAoiSlots, head: readonly number[]): Float64Array {
+  const key = new Float64Array(1 + head.length + resolved.aoiLookup.size)
+  key[0] = resolved.hits.versionOf(resolved.stimulusId)
+  key.set(head, 1)
+  let k = 1 + head.length
+  for (const id of resolved.aoiLookup.keys()) key[k++] = id
+  return key
 }
 
 /**
@@ -195,7 +198,7 @@ function memoOnHits<T>(): (hits: HitIndex, stimulusId: number, key: string, buil
  * AOI list and its slots, never reruns the pass. Kept while the stimulus's
  * hits and remap stand.
  */
-const overlapsOnHits = memoOnHits<Uint32Array>()
+const overlapsOnHits = memoKeyed<HitIndex, Uint32Array>(HITS_MEMO_SIZE)
 
 /**
  * The shown AOIs that share fixations on the stimulus, as (slotA, slotB,
@@ -208,11 +211,16 @@ const overlapsOnHits = memoOnHits<Uint32Array>()
  * stimulus's hits or remap change.
  */
 export function aoiOverlaps(resolved: ResolvedAoiSlots): Uint32Array {
-  const { cells, hits, stimulusId, itemToSlot, noAoiSlot, aoiLookup } = resolved
-  const key = `${stimulusId}|${[...aoiLookup.keys()].join(',')}`
-  return overlapsOnHits(hits, stimulusId, key, () => {
+  const { cells, hits, stimulusId, itemToSlot, noAoiSlot } = resolved
+  return overlapsOnHits(hits, hitsKey(resolved, [stimulusId]), () => {
     const rh = new RowHits()
     const counts = new Map<number, number>()
+    // A pair needs two slots on a row: two hit entries, or one item that
+    // counts in two AOIs. Without such an item, a row with fewer than two
+    // entries (most fixations) is passed over unread.
+    let fans = false
+    for (let item = 0; item + 1 < itemToSlot.start.length && !fans; item++) fans = itemToSlot.start[item + 1] - itemToSlot.start[item] > 1
+    const fewest = fans ? 1 : 2
     for (const p of cells.participantItems) {
       const block = hits.block(stimulusId, p)
       if (!block) continue
@@ -220,6 +228,7 @@ export function aoiOverlaps(resolved: ResolvedAoiSlots): Uint32Array {
       const { startIndex, endIndex } = cells.fixationRange(stimulusId, p)
       for (let f = startIndex; f < endIndex; f++) {
         const row = cells.fixationIndex[f]
+        if (block.rowOffsets[row - r0 + 1] - block.rowOffsets[row - r0] < fewest) continue
         const a = cells.startMs[row]
         const b = cells.endMs[row]
         rh.resolve(block, row - r0, itemToSlot, a, b, a, b)
@@ -250,7 +259,7 @@ export interface AoiVisibility {
 }
 
 /** Visibility answers by hit index, keyed like {@link overlapsOnHits} and by medium. */
-const visibilityOnHits = memoOnHits<AoiVisibility>()
+const visibilityOnHits = memoKeyed<HitIndex, AoiVisibility>(HITS_MEMO_SIZE)
 
 /**
  * When each shown AOI is visible to a cell that reads `medium` (NONE: a
@@ -272,8 +281,8 @@ export function aoiVisibility(resolved: ResolvedAoiSlots, medium: number): AoiVi
   const { hits, stimulusId, itemToSlot, aoiLookup } = resolved
   const shown = resolved.media.shown(medium, NONE, null)
   // The video's end reads its file's length, which a measurement may fill in without a recount.
-  const key = `${stimulusId}|${medium}|${shown?.lengthUs}|${[...aoiLookup.keys()].join(',')}`
-  return visibilityOnHits(hits, stimulusId, key, () => {
+  const key = hitsKey(resolved, [stimulusId, medium, shown ? 1 : 0, shown?.lengthUs ?? Number.NaN])
+  return visibilityOnHits(hits, key, () => {
     const n = aoiLookup.size
     const raw: number[][] = Array.from({ length: n }, () => [])
     const unknown = new Set<number>()
@@ -599,5 +608,25 @@ export class CellHitReader {
     // NO_AOI (-1) to the No AOI slot, OUTSIDE (-2) to the outside slot after it.
     fix.label = this.unjudged ? MISSING : rh.label >= 0 ? rh.label : this.resolved.noAoiSlot - 1 - rh.label
     return true
+  }
+
+  /**
+   * Whether the last read depends on its clip beyond the clip's length: a
+   * moving outline's hit interval. Without one, a read of the whole unit
+   * stands for any clip of it: {@link rescale} gives the clip's values.
+   */
+  get clips(): boolean {
+    return this.rowHits.partial
+  }
+
+  /**
+   * Turns a read of the whole unit into the read of a clip `span` ms long,
+   * for a row that does not {@link clips}: each hit and the rest are the span
+   * or nothing. `rested` is whether the whole read had a rest.
+   */
+  rescale(fix: FixationEvent, span: number, rested: boolean): void {
+    const hitMs = this.hitMs
+    for (let h = 0; h < hitMs.length; h++) hitMs[h] = span
+    fix.restMs = rested ? span : 0
   }
 }

@@ -9,6 +9,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { sessionScoped } from '$lib/session/context'
 import type { HighlightRef } from '$lib/data/highlightRef'
+import { sameValue } from '$lib/data/fields'
 
 /**
  * Folds another plot's value `b` into `a`. Returns `a` itself when `b` adds
@@ -32,14 +33,17 @@ const COMBINE: { [K in SyncKind]: Combine<SyncValues[K]> } = {
 }
 
 interface SyncEntry<T> {
-  key: string
+  /** The plot's group number ({@link PlotSyncChannel.groupOf}). */
+  group: number
   value: T
 }
 
-/** One sync channel: each participating plot's own value under its group key. */
+/** One sync channel: each participating plot's own value under its group number. */
 export class PlotSyncChannel<T> {
   private entries = new SvelteMap<number, SyncEntry<T>>()
   private readonly combine: Combine<T>
+  /** The group tuples seen, each with its number: a handful per session (widths, layouts, measures). */
+  private readonly groups: { key: readonly unknown[]; id: number }[] = []
 
   constructor(combine: Combine<T>) {
     this.combine = combine
@@ -53,11 +57,23 @@ export class PlotSyncChannel<T> {
     this.entries.delete(plotId)
   }
 
-  /** `own` folded with every value registered under `key`: `own` itself when they add nothing. */
-  fold(key: string, own: T): T {
+  /**
+   * The number of the group a tuple names: equal tuples (compared value by
+   * value, so no part's separator can collide) get one number. Asked when a
+   * plot's contribution changes; folding then compares numbers only.
+   */
+  groupOf(key: readonly unknown[]): number {
+    for (const g of this.groups) if (sameValue(g.key, key)) return g.id
+    const id = this.groups.length + 1
+    this.groups.push({ key, id })
+    return id
+  }
+
+  /** `own` folded with every value registered in `group`: `own` itself when they add nothing. */
+  fold(group: number, own: T): T {
     let value = own
     for (const e of this.entries.values()) {
-      if (e.key === key) value = this.combine(value, e.value)
+      if (e.group === group) value = this.combine(value, e.value)
     }
     return value
   }
@@ -65,9 +81,6 @@ export class PlotSyncChannel<T> {
 
 /** A channel of `kind`, folding by its combine. */
 export const syncChannel = <K extends SyncKind>(kind: K) => new PlotSyncChannel(COMBINE[kind])
-
-/** A group key compared as a tuple; JSON so no part's separator can collide. */
-export const syncKey = (parts: readonly unknown[]): string => JSON.stringify(parts)
 
 const sessionChannels = sessionScoped(
   (): { [K in SyncKind]: Map<string, PlotSyncChannel<SyncValues[K]>> } => ({ max: new Map(), union: new Map() })
@@ -96,7 +109,7 @@ export function useSynced<K extends SyncKind>(
   if (!sync) channels.set(channel, (sync = syncChannel(kind)))
   const entry = $derived.by(() => {
     const c = contribution()
-    return c ? { key: syncKey(c.key), value: c.own } : null
+    return c ? { group: sync.groupOf(c.key), value: c.own } : null
   })
 
   $effect(() => {
@@ -108,7 +121,7 @@ export function useSynced<K extends SyncKind>(
 
   return () => {
     if (entry === null) return null
-    const group = sync.fold(entry.key, entry.value)
+    const group = sync.fold(entry.group, entry.value)
     return group === entry.value ? null : group
   }
 }

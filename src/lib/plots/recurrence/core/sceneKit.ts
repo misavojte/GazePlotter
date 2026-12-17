@@ -27,7 +27,7 @@ import type { RecurrenceData, RecurrenceHighlight } from '../types'
 import { fixationAt, fixationMidpoint } from './collector'
 import { buildRecurrenceTooltipContent } from './tooltip'
 import type { RecurrenceInput } from './view'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 const L = RECURRENCE_LAYOUT
 
@@ -158,17 +158,42 @@ const prepare = memoByRef((input: RecurrenceInput): Prepared | null => {
   writeStops(stops, ACCENT, cssRgba(highlightColor(highlight)))
   for (const [css, c] of aoiIndex) writeStops(stops, c, cssRgba(css))
 
-  // The duration weighting, as the old dots: only with a duration matrix and a positive maximum.
-  const durations = data.durationMatrix
+  // Duration weighting computed on the fly from 1D fixation durations (4N bytes instead of 4N²).
+  let durs: Float32Array | null = null
   let maxDuration = 0
-  if (durations) for (let k = 0; k < durations.length; k++) if (durations[k] > maxDuration) maxDuration = durations[k]
-  const weighted = durations !== null && maxDuration > 0
+  if (data.showDuration) {
+    durs = new Float32Array(n)
+    let maxSingle = 0
+    let allDiag = true
+    for (let k = 0; k < n; k++) {
+      const d = Math.fround(data.fixationEnds[k] - data.fixationStarts[k])
+      durs[k] = d
+      if (d > maxSingle) maxSingle = d
+      if (!data.matrix[k * n + k]) allDiag = false
+    }
+    if (allDiag) {
+      maxDuration = Math.fround(maxSingle + maxSingle)
+    } else {
+      for (let i = 0; i < n; i++) {
+        const di = durs[i]
+        const rowOffset = i * n
+        for (let j = 0; j < n; j++) {
+          if (data.matrix[rowOffset + j]) {
+            const sum = Math.fround(di + durs[j])
+            if (sum > maxDuration) maxDuration = sum
+          }
+        }
+      }
+    }
+  }
+  const weighted = durs !== null && maxDuration > 0
 
   const values = new Float32Array(n * n).fill(Number.NaN)
   let recurrent = 0
   let masked = 0
   for (let i = 0; i < n; i++) {
     const top = (n - 1 - i) * n
+    const di = durs ? durs[i] : 0
     for (let j = 0; j < n; j++) {
       const at = i * n + j
       // Masking the lower half keeps only the upper-left triangle (j < i); the diagonal and the
@@ -184,7 +209,7 @@ const prepare = memoByRef((input: RecurrenceInput): Prepared | null => {
         if (!mask[at]) c = DIMMED
         else if (columnColor[j] < 0) c = ACCENT
       }
-      values[top + j] = weighted && durations ? c * STOPS + Math.max(RATIO_FLOOR, durations[at] / maxDuration) : c * STOPS + FULL
+      values[top + j] = weighted && durs ? c * STOPS + Math.max(RATIO_FLOOR, Math.fround(di + durs[j]) / maxDuration) : c * STOPS + FULL
       recurrent++
     }
   }

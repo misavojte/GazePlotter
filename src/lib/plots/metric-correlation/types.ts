@@ -33,7 +33,7 @@ export interface MetricDescriptor {
 
 export interface MetricVector {
   metricId: string
-  values: number[]
+  values: ArrayLike<number>
 }
 
 export interface CorrelationCell {

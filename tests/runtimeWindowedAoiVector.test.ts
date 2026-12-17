@@ -14,6 +14,7 @@
  * sums to be scientifically meaningful (any-overlap full duration would
  * inflate totals across overlapping windows).
  */
+import { windowRows } from './helpers/results'
 import { describe, it, expect } from 'vitest'
 import {
   makeSingleParticipantEngine,
@@ -63,7 +64,7 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     expect(result.shape).toBe('aoi-vector-timeseries')
     if (result.shape !== 'aoi-vector-timeseries') return
     expect(result.timeline).toEqual([])
-    expect(result.vectors).toEqual([])
+    expect(windowRows(result)).toEqual([])
   })
 
   it('per-window aoi-vectors — fixations cleanly inside their windows', () => {
@@ -79,15 +80,15 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
 
     expect(result.shape).toBe('aoi-vector-timeseries')
     if (result.shape !== 'aoi-vector-timeseries') return
-    expect(result.vectors).toHaveLength(3)
+    expect(windowRows(result)).toHaveLength(3)
     expect(result.timeline).toEqual([0, 100, 200])
     // each vector is [AOI1, AOI2, noAoi, outside, anyFixation]
-    expect(result.vectors[0][0]).toBe(100) // window 0: AOI1=100
-    expect(result.vectors[0][1]).toBe(0)   // window 0: AOI2=0
-    expect(result.vectors[1][0]).toBe(0)   // window 1: AOI1=0
-    expect(result.vectors[1][1]).toBe(100) // window 1: AOI2=100
-    expect(result.vectors[2][0]).toBe(100) // window 2: AOI1=100
-    expect(result.vectors[2][1]).toBe(0)   // window 2: AOI2=0
+    expect(windowRows(result)[0][0]).toBe(100) // window 0: AOI1=100
+    expect(windowRows(result)[0][1]).toBe(0)   // window 0: AOI2=0
+    expect(windowRows(result)[1][0]).toBe(0)   // window 1: AOI1=0
+    expect(windowRows(result)[1][1]).toBe(100) // window 1: AOI2=100
+    expect(windowRows(result)[2][0]).toBe(100) // window 2: AOI1=100
+    expect(windowRows(result)[2][1]).toBe(0)   // window 2: AOI2=0
   })
 
   it('the whole trial runs from time 0 to the recording end', () => {
@@ -97,7 +98,7 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     expect(result.shape).toBe('aoi-vector-timeseries')
     if (result.shape !== 'aoi-vector-timeseries') return
     expect(result.timeline).toEqual([0])
-    expect(result.vectors[0][0]).toBe(100)
+    expect(windowRows(result)[0][0]).toBe(100)
   })
 
   it('a window shorter than one bin gives empty vectors and an empty timeline', () => {
@@ -106,7 +107,7 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
 
     expect(result.shape).toBe('aoi-vector-timeseries')
     if (result.shape !== 'aoi-vector-timeseries') return
-    expect(result.vectors).toHaveLength(0)
+    expect(windowRows(result)).toHaveLength(0)
     expect(result.timeline).toHaveLength(0)
   })
 
@@ -135,12 +136,12 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     const result = query(windowedAoiVectorInst('absoluteTime'), scope(engine, span(0, 300)))
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(3)
-    expect(result.vectors[0][0]).toBe(50)
-    expect(result.vectors[1][0]).toBe(100)
-    expect(result.vectors[2][0]).toBe(50)
+    expect(windowRows(result)).toHaveLength(3)
+    expect(windowRows(result)[0][0]).toBe(50)
+    expect(windowRows(result)[1][0]).toBe(100)
+    expect(windowRows(result)[2][0]).toBe(50)
     // Sum across windows = original fixation duration
-    const total = result.vectors.reduce((s, v) => s + v[0], 0)
+    const total = windowRows(result).reduce((s, v) => s + v[0], 0)
     expect(total).toBe(200)
   })
 
@@ -157,11 +158,11 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     const result = query(windowedAoiVectorInst('fixationCount'), scope(engine, span(0, 200)))
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(2)
-    expect(result.vectors[0][0]).toBe(1) // window 0: AOI1 count=1
-    expect(result.vectors[0][1]).toBe(1) // window 0: AOI2 count=1
-    expect(result.vectors[1][0]).toBe(1) // window 1: AOI1 count=1
-    expect(result.vectors[1][1]).toBe(0) // window 1: AOI2 count=0
+    expect(windowRows(result)).toHaveLength(2)
+    expect(windowRows(result)[0][0]).toBe(1) // window 0: AOI1 count=1
+    expect(windowRows(result)[0][1]).toBe(1) // window 0: AOI2 count=1
+    expect(windowRows(result)[1][0]).toBe(1) // window 1: AOI1 count=1
+    expect(windowRows(result)[1][1]).toBe(0) // window 1: AOI2 count=0
   })
 
   it('provenance carries the windowed projection', () => {
@@ -192,16 +193,16 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(3)
-    expect(result.vectors[0][0]).toBe(0) // [0,100): AOI1
-    expect(result.vectors[1][0]).toBe(1) // [100,200): AOI1
-    expect(result.vectors[2][0]).toBe(0) // [200,300): AOI1
+    expect(windowRows(result)).toHaveLength(3)
+    expect(windowRows(result)[0][0]).toBe(0) // [0,100): AOI1
+    expect(windowRows(result)[1][0]).toBe(1) // [100,200): AOI1
+    expect(windowRows(result)[2][0]).toBe(0) // [200,300): AOI1
     // anyFixation slot also obeys the rule.
-    expect(result.vectors[0][4]).toBe(0)
-    expect(result.vectors[1][4]).toBe(1)
-    expect(result.vectors[2][4]).toBe(0)
+    expect(windowRows(result)[0][4]).toBe(0)
+    expect(windowRows(result)[1][4]).toBe(1)
+    expect(windowRows(result)[2][4]).toBe(0)
     // Sum across windows = unwindowed count.
-    const total = result.vectors.reduce((s, v) => s + v[0], 0)
+    const total = windowRows(result).reduce((s, v) => s + v[0], 0)
     expect(total).toBe(1)
   })
 
@@ -218,11 +219,11 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(3)
-    expect(result.vectors[0][0]).toBe(0)
-    expect(result.vectors[1][0]).toBe(1)
-    expect(result.vectors[2][0]).toBe(0)
-    const total = result.vectors.reduce((s, v) => s + v[0], 0)
+    expect(windowRows(result)).toHaveLength(3)
+    expect(windowRows(result)[0][0]).toBe(0)
+    expect(windowRows(result)[1][0]).toBe(1)
+    expect(windowRows(result)[2][0]).toBe(0)
+    const total = windowRows(result).reduce((s, v) => s + v[0], 0)
     expect(total).toBe(1)
   })
 
@@ -243,10 +244,10 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(3)
-    expect(result.vectors[0][0]).toBe(200) // overlaps [0,100) — 50..100
-    expect(result.vectors[1][0]).toBe(200) // covers [100,200) entirely
-    expect(result.vectors[2][0]).toBe(200) // overlaps [200,300) — 200..250
+    expect(windowRows(result)).toHaveLength(3)
+    expect(windowRows(result)[0][0]).toBe(200) // overlaps [0,100) — 50..100
+    expect(windowRows(result)[1][0]).toBe(200) // covers [100,200) entirely
+    expect(windowRows(result)[2][0]).toBe(200) // overlaps [200,300) — 200..250
   })
 
   it('windowed fixationDuration: a window with no fixation at all is still NaN', () => {
@@ -259,9 +260,9 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors[0][0]).toBe(100)                // overlaps [0,100)
-    expect(result.vectors[1][0]).toBe(100)                // overlaps [100,200)
-    expect(Number.isNaN(result.vectors[2][0])).toBe(true) // nothing in [200,300)
+    expect(windowRows(result)[0][0]).toBe(100)                // overlaps [0,100)
+    expect(windowRows(result)[1][0]).toBe(100)                // overlaps [100,200)
+    expect(Number.isNaN(windowRows(result)[2][0])).toBe(true) // nothing in [200,300)
   })
 
   it('windowed fixated: an AOI covered for the whole window is fixated in it', () => {
@@ -272,7 +273,7 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     const result = query(windowedAoiVectorInst('fixated'), scope(engine, span(0, 300)))
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors.map(v => v[0])).toEqual([100, 100, 100])
+    expect(windowRows(result).map(v => v[0])).toEqual([100, 100, 100])
   })
 
   it('windowed fixationCount stays midpoint-owned, so per-window counts still sum', () => {
@@ -282,7 +283,7 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     const result = query(windowedAoiVectorInst('fixationCount'), scope(engine, span(0, 300)))
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    const counts = result.vectors.map(v => v[0])
+    const counts = windowRows(result).map(v => v[0])
     expect(counts).toEqual([0, 1, 0])
     expect(counts.reduce((a, b) => a + b, 0)).toBe(1)
   })
@@ -303,9 +304,9 @@ describe('runTimeWindowed × identity-aoi-vector → aoi-vector-timeseries', () 
     // Window [0,100):   overlap = 100 - 50  = 50
     // Window [100,200): overlap = 200 - 100 = 100
     // Window [200,300): overlap = 250 - 200 = 50
-    expect(result.vectors[0][0]).toBe(50)
-    expect(result.vectors[1][0]).toBe(100)
-    expect(result.vectors[2][0]).toBe(50)
+    expect(windowRows(result)[0][0]).toBe(50)
+    expect(windowRows(result)[1][0]).toBe(100)
+    expect(windowRows(result)[2][0]).toBe(50)
   })
 })
 
@@ -338,10 +339,10 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(2)
+    expect(windowRows(result)).toHaveLength(2)
     for (let w = 0; w < 2; w++) {
-      expect(result.vectors[w][0]).toBeCloseTo(2 / 3, 6) // AOI1
-      expect(result.vectors[w][1]).toBeCloseTo(1 / 3, 6) // AOI2
+      expect(windowRows(result)[w][0]).toBeCloseTo(2 / 3, 6) // AOI1
+      expect(windowRows(result)[w][1]).toBeCloseTo(1 / 3, 6) // AOI2
     }
   })
 
@@ -361,9 +362,9 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(2)
-    expect(result.vectors[0][0]).toBeCloseTo(160 / 3, 6) // AOI1 w0: (80+80+0)/3
-    expect(result.vectors[1][0]).toBeCloseTo(180 / 3, 6) // AOI1 w1: (90+90+0)/3
+    expect(windowRows(result)).toHaveLength(2)
+    expect(windowRows(result)[0][0]).toBeCloseTo(160 / 3, 6) // AOI1 w0: (80+80+0)/3
+    expect(windowRows(result)[1][0]).toBeCloseTo(180 / 3, 6) // AOI1 w1: (90+90+0)/3
   })
 
   it('threads result.slots so consumers never reconstruct slot layout', () => {
@@ -395,7 +396,7 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
       { engine, stimulusId: STIM, ranges: sharedRanges([0, 1]), range: {} },
     )
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors.length).toBeGreaterThanOrEqual(2)
+    expect(windowRows(result).length).toBeGreaterThanOrEqual(2)
   })
 
   it('ragged-length recordings: a short participant does not dilute later windows toward zero', () => {
@@ -424,15 +425,15 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(2)
+    expect(windowRows(result)).toHaveLength(2)
     // w0: both participants contribute 1.
-    expect(result.vectors[0][0]).toBeCloseTo(1, 6) // AOI1
-    expect(result.vectors[0][4]).toBeCloseTo(1, 6) // anyFixation
+    expect(windowRows(result)[0][0]).toBeCloseTo(1, 6) // AOI1
+    expect(windowRows(result)[0][4]).toBeCloseTo(1, 6) // anyFixation
     // w1: P1's recording ended at 100, so only P0 (count 1) is averaged.
     // The mean is 1 — NOT 0.5 (which is what counting P1's empty window
     // as a real 0 would give).
-    expect(result.vectors[1][0]).toBeCloseTo(1, 6) // AOI1 — undiluted
-    expect(result.vectors[1][4]).toBeCloseTo(1, 6) // anyFixation — undiluted
+    expect(windowRows(result)[1][0]).toBeCloseTo(1, 6) // AOI1 — undiluted
+    expect(windowRows(result)[1][4]).toBeCloseTo(1, 6) // anyFixation — undiluted
   })
 
   it('per-instance reduction `sum` overrides the metric default and tapers the tail as the cohort drops out', () => {
@@ -454,9 +455,9 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
       groupScope(engine, [0, 1], 0, 200),
     )
     if (summed.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(summed.vectors[0][0]).toBeCloseTo(170, 6) // w0 AOI1: 80 + 90
-    expect(summed.vectors[1][0]).toBeCloseTo(90, 6)  // w1 AOI1: P0 only → tapers
-    expect(summed.vectors[1][0]).toBeLessThan(summed.vectors[0][0])
+    expect(windowRows(summed)[0][0]).toBeCloseTo(170, 6) // w0 AOI1: 80 + 90
+    expect(windowRows(summed)[1][0]).toBeCloseTo(90, 6)  // w1 AOI1: P0 only → tapers
+    expect(windowRows(summed)[1][0]).toBeLessThan(windowRows(summed)[0][0])
 
     // Default (mean) on the SAME data does not taper — the contrast the fix targets.
     const meaned = queryGroup(
@@ -464,9 +465,9 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
       groupScope(engine, [0, 1], 0, 200),
     )
     if (meaned.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(meaned.vectors[0][0]).toBeCloseTo(85, 6)
-    expect(meaned.vectors[1][0]).toBeCloseTo(90, 6)
-    expect(meaned.vectors[1][0]).toBeGreaterThanOrEqual(meaned.vectors[0][0])
+    expect(windowRows(meaned)[0][0]).toBeCloseTo(85, 6)
+    expect(windowRows(meaned)[1][0]).toBeCloseTo(90, 6)
+    expect(windowRows(meaned)[1][0]).toBeGreaterThanOrEqual(windowRows(meaned)[0][0])
   })
 
   it('a per-instance `sum` override that is unsound for the metric falls back to its default reduction', () => {
@@ -486,7 +487,7 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
     )
     if (forced.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
     // Falls back to mean: w1 is P0 only, 100% on AOI1 (not a summed 100+).
-    expect(forced.vectors[1][0]).toBeCloseTo(100, 6)
+    expect(windowRows(forced)[1][0]).toBeCloseTo(100, 6)
   })
 
   it('ragged-length recordings: relativeTime tail is not diluted by absent participants', () => {
@@ -505,10 +506,10 @@ describe('queryGroup: windowed × aoi-vector cross-participant aggregation', () 
     )
 
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('wrong shape')
-    expect(result.vectors).toHaveLength(2)
+    expect(windowRows(result)).toHaveLength(2)
     // w1: only P0 present, 100% of its dwell on AOI1. A spurious 0 from P1
     // would have made this mean(100, 0) = 50.
-    expect(result.vectors[1][0]).toBeCloseTo(100, 6)
+    expect(windowRows(result)[1][0]).toBeCloseTo(100, 6)
   })
 
   it('relativeTime is intensive: `sum` is not sound and resolves to mean (shape-independent)', () => {

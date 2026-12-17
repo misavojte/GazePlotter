@@ -35,7 +35,7 @@ const LAYOUT_STEP = 'Switch Layout to Ridgeline or Heatmap'
  * fallbacks; the discriminator is `refusal` (set only when the plot cannot
  * draw the configured instance, and saying why).
  */
-function emptyAoiStreamResult(refusal: PlotPlaceholderContent | null, leftOut?: LeftOut): AoiStreamPlotResult {
+export function emptyAoiStreamResult(refusal: PlotPlaceholderContent | null, leftOut?: LeftOut): AoiStreamPlotResult {
   return {
     series: [],
     entries: [],
@@ -175,27 +175,64 @@ export function getAoiStreamPlotData(
   // vectors by hardcoded indices.
   const nonAoi = nonAoiEntries(meta, result.slots, settings.hideNoAoi ?? false)
   const orderedAois = getAois(engine, stimulusId, settings.aoiSelectionId)
-  const vectors = result.vectors
+  // Window w's vector at w × stride of one flat array.
+  const { vectors } = result
+  const stride = result.slots.totalSlots
+  const windowCount = result.timeline.length
   // Unlocked, the axis is the asked range: the group's windows stop at the
   // last recording end, the bins after it stay empty.
   const rangeBins = windows ? 0 : Math.floor((timeEnd - timeStart - windowSize) / display.displayStep) + 1
-  const binCount = Math.max(1, vectors.length, rangeBins)
-  const seriesOf = (slot: number, id: number, label: string, color: string): AoiStreamPlotSeries => {
-    const values = new Float32Array(binCount)
-    for (let w = 0; w < vectors.length; w++) {
-      const x = vectors[w][slot]
-      if (Number.isFinite(x)) values[w] = x
+  const binCount = Math.max(1, windowCount, rangeBins)
+
+  // Partition non-AOI entries into active (some non-zero bin) vs zero-only so drawn
+  // series occupy a single contiguous prefix of `slab` (zero-copy in scenePrepare).
+  const activeNonAoi: typeof nonAoi = []
+  const inactiveNonAoi: typeof nonAoi = []
+  for (const e of nonAoi) {
+    let hasValue = false
+    for (let w = 0; w < windowCount; w++) {
+      const x = vectors[w * stride + e.slot]
+      if (Number.isFinite(x) && x !== 0) {
+        hasValue = true
+        break
+      }
+    }
+    if (hasValue) activeNonAoi.push(e)
+    else inactiveNonAoi.push(e)
+  }
+
+  const slab = new Float32Array((orderedAois.length + nonAoi.length) * binCount)
+  let slabIdx = 0
+  const seriesOf = (slot: number, id: number, label: string, color: string, copyValues: boolean): AoiStreamPlotSeries => {
+    const offset = slabIdx * binCount
+    slabIdx++
+    const values = slab.subarray(offset, offset + binCount)
+    if (copyValues) {
+      for (let w = 0; w < windowCount; w++) {
+        const x = vectors[w * stride + slot]
+        if (Number.isFinite(x)) values[w] = x
+      }
     }
     return { id, label, color, values }
   }
 
   // Every AOI is drawn; an entry only where it has a value in some bin.
   const aoiSeries = orderedAois.map((aoi, slot) =>
-    seriesOf(slot, aoi.id, aoi.name || 'Unknown', aoi.color || COLOR_FALLBACKS.BLACK)
+    seriesOf(slot, aoi.id, aoi.name || 'Unknown', aoi.color || COLOR_FALLBACKS.BLACK, true)
   )
-  const entries = nonAoi.map(e => seriesOf(e.slot, e.id, e.name, e.color))
-  const listed = new Set(entries.filter(e => e.values.some(v => v !== 0)).map(e => highlightRef('aoi', e.id)))
-  const series = [...aoiSeries, ...entries.filter(e => listed.has(highlightRef('aoi', e.id)))]
+  const listed = new Set<HighlightRef>()
+  const entryById = new Map<number, AoiStreamPlotSeries>()
+  const activeSeries = activeNonAoi.map(e => {
+    const s = seriesOf(e.slot, e.id, e.name, e.color, true)
+    entryById.set(e.id, s)
+    listed.add(highlightRef('aoi', e.id))
+    return s
+  })
+  for (const e of inactiveNonAoi) {
+    entryById.set(e.id, seriesOf(e.slot, e.id, e.name, e.color, false))
+  }
+  const entries = nonAoi.map(e => entryById.get(e.id)!)
+  const series = [...aoiSeries, ...activeSeries]
 
   let maxTotal = 0
   let maxValue = 0
@@ -282,6 +319,15 @@ export function listEntries(data: AoiStreamPlotResult, listed: ReadonlySet<Highl
  * refused, as is a shown set whose AOIs share fixations on the stimulus.
  * Ridgeline and Heatmap draw each AOI on its own and need neither.
  */
+export function stackRefusalForSettings(
+  engine: DataEngine,
+  settings: Pick<AoiStreamPlotSettings, 'stimulusId' | 'aoiSelectionId' | 'alignment' | 'metricInstanceIds'>
+): PlotPlaceholderContent | null {
+  const resolved = resolveMetric({ engine, id: settings.metricInstanceIds?.[0] ?? null, contract: CONTRACT })
+  if (!resolved.ok) return null
+  return stackRefusal(engine, settings, resolved.instance)
+}
+
 function stackRefusal(
   engine: DataEngine,
   settings: Pick<AoiStreamPlotSettings, 'stimulusId' | 'aoiSelectionId' | 'alignment'>,

@@ -49,7 +49,8 @@ export type MetricResult =
   | { shape: 'aoi-pair-matrix';            metricId: string; unit: string; matrix: readonly number[]; size: number; slots: AoiSlotInfo; provenance: MetricProvenance }
   | { shape: 'participant-pair-matrix';    metricId: string; unit: string; matrix: readonly number[]; size: number; participantIds: readonly number[]; provenance: MetricProvenance }
   | { shape: 'scalar-timeseries';          metricId: string; unit: string; values: readonly number[]; timeline: readonly number[]; provenance: MetricProvenance }
-  | { shape: 'aoi-vector-timeseries';      metricId: string; unit: string; vectors: readonly (readonly number[])[]; timeline: readonly number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
+  /** Window w's aoi-vector at `[w × slots.totalSlots, (w + 1) × slots.totalSlots)` of one flat array (read it, never write: it is cached). */
+  | { shape: 'aoi-vector-timeseries';      metricId: string; unit: string; vectors: Float64Array; timeline: readonly number[]; slots: AoiSlotInfo; provenance: MetricProvenance }
 
 /** Compute a metric instance for a single participant. */
 export function query(instance: MetricInstance, scope: Scope): MetricResult {
@@ -162,10 +163,15 @@ export function queryIndividualsAllSlots(instance: MetricInstance, scope: Scope)
   return runIndividualsAllSlots(recipe, instance, scope)
 }
 
-/** Per-slot pooled sample, each array parallel to the requested `slots`. */
+/**
+ * Per-slot pooled sample, parallel to the requested `slots`: each dot's value,
+ * and who contributed it as an index into `participantNames` (the table the
+ * caller passed, shared, never copied per dot).
+ */
 export interface PooledIndividuals {
-  values: number[][]
-  names: string[][]
+  values: Float64Array[]
+  owners: Uint32Array[]
+  participantNames: readonly string[]
 }
 
 /**
@@ -189,49 +195,57 @@ export function queryPooledIndividuals(
   participantNames: readonly string[],
   slots: readonly number[],
 ): PooledIndividuals {
-  const values: number[][] = slots.map(() => [])
-  const names: string[][] = slots.map(() => [])
-
-  for (let p = 0; p < scopes.length; p++) {
-    const scope = scopes[p]
-    const name = participantNames[p]
-    const perSlot = queryIndividualsAllSlots(instance, scope)
-    // Lazy + reused: the fallback for slots with no individuals, and the only
-    // source for metrics without the hook. `query` is cached, so this scans at
-    // most once per participant.
-    let aggregate: readonly number[] | undefined
-    const aggregateAt = (slot: number): number => {
-      if (!aggregate) {
-        const r = query(instance, scope)
-        // Whichever vector shape the plot's contract admitted.
-        aggregate =
-          r.shape === 'aoi-vector' || r.shape === 'category-vector' || r.shape === 'event-vector'
-            ? r.values
-            : []
-      }
-      return aggregate[slot] ?? Number.NaN
+  const perParticipant = scopes.map(scope => queryIndividualsAllSlots(instance, scope))
+  // Lazy + reused per participant: the fallback for slots with no individuals,
+  // and the only source for metrics without the hook. `query` is cached, so
+  // this scans at most once per participant.
+  const aggregates: (readonly number[] | undefined)[] = new Array(scopes.length)
+  const dotOf = (p: number, slot: number): number => {
+    let aggregate = aggregates[p]
+    if (!aggregate) {
+      const r = query(instance, scopes[p])
+      // Whichever vector shape the plot's contract admitted.
+      aggregate = aggregates[p] = r.shape === 'aoi-vector' || r.shape === 'category-vector' || r.shape === 'event-vector' ? r.values : []
     }
+    return aggregate[slot] ?? Number.NaN
+  }
 
-    for (let i = 0; i < slots.length; i++) {
-      const individuals = perSlot?.[slots[i]]
+  const values: Float64Array[] = []
+  const owners: Uint32Array[] = []
+  for (const slot of slots) {
+    // Two passes over the participants: count the dots, then fill exactly sized arrays.
+    let n = 0
+    for (let p = 0; p < scopes.length; p++) {
+      const individuals = perParticipant[p]?.[slot]
+      if (individuals && individuals.length > 0) {
+        for (let k = 0; k < individuals.length; k++) if (Number.isFinite(individuals[k])) n++
+      } else if (Number.isFinite(dotOf(p, slot))) n++
+    }
+    const v = new Float64Array(n)
+    const o = new Uint32Array(n)
+    let at = 0
+    for (let p = 0; p < scopes.length; p++) {
+      const individuals = perParticipant[p]?.[slot]
       if (individuals && individuals.length > 0) {
         for (let k = 0; k < individuals.length; k++) {
-          const v = individuals[k]
-          if (Number.isFinite(v)) {
-            values[i].push(v)
-            names[i].push(name)
+          const x = individuals[k]
+          if (Number.isFinite(x)) {
+            v[at] = x
+            o[at++] = p
           }
         }
       } else {
-        const v = aggregateAt(slots[i])
-        if (Number.isFinite(v)) {
-          values[i].push(v)
-          names[i].push(name)
+        const x = dotOf(p, slot)
+        if (Number.isFinite(x)) {
+          v[at] = x
+          o[at++] = p
         }
       }
     }
+    values.push(v)
+    owners.push(o)
   }
-  return { values, names }
+  return { values, owners, participantNames }
 }
 
 /**
@@ -275,7 +289,7 @@ function wrapProjectedResult(
     return { shape, metricId, unit, values, timeline: projected.timeline ?? [], provenance }
   }
   if (shape === 'aoi-vector-timeseries') {
-    const vectors = projected.vectors ?? []
+    const vectors = projected.vectors ?? new Float64Array(0)
     return { shape, metricId, unit, vectors, timeline: projected.timeline ?? [], slots, provenance }
   }
   if (shape === 'participant-pair-matrix') {

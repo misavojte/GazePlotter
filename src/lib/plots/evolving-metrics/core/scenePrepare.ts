@@ -15,7 +15,7 @@ import { FACE } from '$lib/render/chrome/tokens'
 import type { NamesSpec } from '$lib/render/chrome/names'
 import { heatScale, type HeatScale } from '$lib/render/chrome/legend'
 import type { EvolvingMetricsInput } from './view'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef, memoKeyed } from '$lib/shared/memo'
 
 /**
  * The overlay's lattice bounds: time columns over the timeline and value rows over the value axis.
@@ -94,9 +94,42 @@ export interface Heat extends HeatScale {
   readonly field: ValueSpanField
 }
 
-/** The windows of every participant as parallel arrays; memoised by the transformer's result. */
+/** The windows of every participant as parallel arrays; zero-copy over `data.packed` when present. */
 export const seriesOf = (input: EvolvingMetricsInput): Series => seriesOfData(input.data)
 const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
+  const tMin = data.timeline.minValue
+  const tMax = data.timeline.maxValue
+  const duration = Math.max(1, tMax - tMin)
+
+  if (data.packed) {
+    const p = data.packed
+    const vLo = Math.min(0, p.value.length > 0 ? Math.min(0, data.valueMin) : 0)
+    const top = Math.max(data.valueMax, 0)
+    const vHi = top > vLo ? top : vLo + 1
+    return {
+      n: p.ids.length,
+      ids: p.ids,
+      labels: p.labels,
+      rowStart: p.rowStart,
+      start: p.start,
+      end: p.end,
+      value: p.value,
+      windowStart: p.windowStart,
+      windowEnd: p.windowEnd,
+      tMin,
+      tMax,
+      duration,
+      tBase: p.lowest,
+      tTicks: timeTicks(p.highest - p.lowest),
+      valueMin: data.valueMin,
+      valueMax: data.valueMax,
+      vLo,
+      vHi,
+      vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
+      names: { side: 'left', labels: p.labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
+    }
+  }
+
   const n = data.participants.length
   let total = 0
   for (const p of data.participants) total += p.windows.length
@@ -108,9 +141,6 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
   const windowEnd = new Float64Array(total)
   const ids = new Int32Array(n)
   const labels: string[] = []
-  const tMin = data.timeline.minValue
-  const tMax = data.timeline.maxValue
-  const duration = Math.max(1, tMax - tMin)
   let lowest = tMin
   let highest = tMin + duration
   let k = 0
@@ -124,7 +154,7 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
     for (const w of participant.windows) {
       start[k] = w.startMs
       end[k] = w.endMs
-      value[k] = w.value
+      value[k] = Number.isFinite(w.value) ? w.value : NaN
       windowStart[k] = w.windowStartMs
       windowEnd[k] = w.windowEndMs
       lowest = Math.min(lowest, w.startMs, w.windowStartMs)
@@ -138,10 +168,9 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
   }
   rowStart[n] = k
   const vLo = Math.min(0, Number.isFinite(vMin) ? vMin : 0)
-  // The old axis ran from 0 to the data max (timelineDomain(0, valueMax)).
   const top = Math.max(data.valueMax, Number.isFinite(vMax) ? vMax : 0, 0)
   const vHi = top > vLo ? top : vLo + 1
-  const series: Series = {
+  return {
     n, ids, labels, rowStart, start, end, value, windowStart, windowEnd,
     tMin, tMax, duration,
     tBase: lowest,
@@ -150,11 +179,9 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
     valueMax: data.valueMax,
     vLo,
     vHi,
-    // Under 2^31 ticks over the extent: a y offset from the window is a signed tick count.
     vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
     names: { side: 'left', labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
   }
-  return series
 })
 
 /** The index of the window of row p that holds t (start inclusive, end exclusive), or -1. */
@@ -175,13 +202,17 @@ export function windowAt(s: Series, p: number, t: number): number {
  * A pixel shows the time-weighted mean of the values under it through the scale, over the inactive
  * colour where no window is. Memoised by the input (the colour scale is a setting).
  */
+const heatFieldOf = memoByRef((s: Series): ValueSpanField =>
+  packValueSpans({ rowStart: s.rowStart, start: s.start, end: s.end, value: s.value, base: s.tBase, ticksPerUnit: s.tTicks })
+)
+
+/**
+ * The heatmap: one value span row per participant, a segment per window at its exact paint span.
+ * The packed span field is memoised on the underlying series so editing `colorScale` reuses it.
+ */
 export const heatOf = memoByRef((input: EvolvingMetricsInput): Heat => {
   const s = seriesOf(input)
-  const value = new Float64Array(s.value.length)
-  for (let k = 0; k < value.length; k++) value[k] = Number.isFinite(s.value[k]) ? s.value[k] : NaN
-  const field = packValueSpans({ rowStart: s.rowStart, start: s.start, end: s.end, value, base: s.tBase, ticksPerUnit: s.tTicks })
-  const heat: Heat = { ...heatScale(resolveScale(input.settings.colorScale, 'ylorrd'), input.data.yAxisLabel, s.valueMin, 0, s.valueMax), field }
-  return heat
+  return { ...heatScale(resolveScale(input.settings.colorScale, 'ylorrd'), input.data.yAxisLabel, s.valueMin, 0, s.valueMax), field: heatFieldOf(s) }
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -204,9 +235,8 @@ export interface Overlay {
   readonly bandYs: Float32Array
 }
 
-/** Per transformer result, the lattices built most recently (a zoom back and forth reuses them). */
-const latticesOf = memoByRef((_data: EvolvingMetricsInput['data']) => new Map<string, Overlay>())
 const OVERLAY_MEMO_SIZE = 4
+const overlayCache = memoKeyed<Series, Overlay>(OVERLAY_MEMO_SIZE)
 /** Scratch for countLines' per-cell line stamps, reused across lattices. */
 let stampScratch = new Int32Array(0)
 
@@ -324,29 +354,19 @@ function bandLines(s: Series, p25: Float32Array, p75: Float32Array): { xs: Float
   return { xs: xs.slice(0, n), ys }
 }
 
-/** The overlay's density, band and mean on a lattice (overlayLattice); memoised per input and lattice. */
+/** The overlay's density, band and mean on a lattice (overlayLattice); memoised per series and lattice. */
 export function cohortOf(input: EvolvingMetricsInput, { cols, rows }: Lattice): Overlay {
-  const key = `${cols}x${rows}`
-  const byLattice = latticesOf(input.data)
-  const known = byLattice.get(key)
-  if (known) {
-    // Most recent last, so the oldest is evicted first.
-    byLattice.delete(key)
-    byLattice.set(key, known)
-    return known
-  }
   const s = seriesOf(input)
-  const counts = new Int32Array(cols * rows)
-  const maxCount = countLines(s, cols, rows, counts)
-  const density = new Float32Array(counts.length)
-  const alpha = lineAlpha(s.n)
-  const byCount = new Float32Array(maxCount + 1)
-  for (let c = 1; c <= maxCount; c++) byCount[c] = 1 - Math.pow(1 - alpha, c)
-  for (let k = 0; k < counts.length; k++) density[k] = byCount[counts[k]]
-  const { mean, p25, p75 } = aggregates(s, cols)
-  const band = bandLines(s, p25, p75)
-  const overlay: Overlay = { cols, rows, density, maxCount, mean, p25, p75, bandXs: band.xs, bandYs: band.ys }
-  byLattice.set(key, overlay)
-  if (byLattice.size > OVERLAY_MEMO_SIZE) byLattice.delete(byLattice.keys().next().value!)
-  return overlay
+  return overlayCache(s, Float64Array.of(cols, rows), () => {
+    const counts = new Int32Array(cols * rows)
+    const maxCount = countLines(s, cols, rows, counts)
+    const density = new Float32Array(counts.length)
+    const alpha = lineAlpha(s.n)
+    const byCount = new Float32Array(maxCount + 1)
+    for (let c = 1; c <= maxCount; c++) byCount[c] = 1 - Math.pow(1 - alpha, c)
+    for (let k = 0; k < counts.length; k++) density[k] = byCount[counts[k]]
+    const { mean, p25, p75 } = aggregates(s, cols)
+    const band = bandLines(s, p25, p75)
+    return { cols, rows, density, maxCount, mean, p25, p75, bandXs: band.xs, bandYs: band.ys }
+  })
 }

@@ -1,4 +1,4 @@
-import { deriveMetricCorrelationView } from './core/view'
+import { metricCorrelationViewConfig } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
 import { stimulusParticipantsSubtitle } from '$lib/plots/shared'
 import {
@@ -54,7 +54,7 @@ export const metricCorrelationDefinition = definePlot<
     },
     'aoi',
   ],
-  view: { deriveView: deriveMetricCorrelationView },
+  view: metricCorrelationViewConfig,
   cursor: { stimulus: s => s.stimulusId },
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({

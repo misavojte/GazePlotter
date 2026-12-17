@@ -1,7 +1,7 @@
 import { resolveScale } from '$lib/color/scale'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import type { TooltipRow } from '$lib/tooltip/tooltipState.svelte'
-import { plotView, type PlotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView, type PlotView } from '$lib/plots/definePlot'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
@@ -34,11 +34,11 @@ const REFUSED_LABEL: Record<MetricNeed, string> = {
  * the matrix kit leaves it without ink and suppresses the cell
  * value; the tooltip (`STATE_LABEL`) still discloses the exact NA reason.
  */
-export function deriveMetricMatrixView(
+function dressMetricMatrixView(
   engine: DataEngine,
+  data: MetricMatrixData,
   settings: MetricMatrixPlotSettings
 ): PlotView<MatrixInput> {
-  const data = getMetricMatrixData(engine, settings)
   const events = eventColumns(settings)
   const colKey = events ? 'Event' : 'Stimulus'
   const rowLabels = data.rows.map(r => r.label)
@@ -64,8 +64,6 @@ export function deriveMetricMatrixView(
           : null
 
   const instance = resolvePickedInstance(engine, settings.metricInstanceIds)
-
-  // [min, max]; max 0 = auto (the figure derives the finite data max itself).
   const colorValueRange: [number, number] = settings.scaleRange ?? [0, 0]
   const colorRamp = resolveScale(settings.colorScale, 'ylorrd')
 
@@ -73,22 +71,16 @@ export function deriveMetricMatrixView(
     matrix: data.values,
     rowLabels,
     colLabels,
-    // Rows are participants (columns are stimuli or events), so only rows join the PLOT
-    // CURSOR's participant channel.
     rowParticipantIds: data.rows.map(r => r.id),
     xAxisTitle: colKey,
     yAxisTitle: METRIC_MATRIX_DEFAULTS.yAxisTitle,
     colorRamp,
     colorValueRange,
-    // NA buckets (state !== null) store NaN — never the scale minimum: a
-    // missing recording must not read as a low value.
     belowMinColor: settings.belowMinColor,
     aboveMaxColor: settings.aboveMaxColor,
     showBelowMinLabels: settings.showBelowMinLabels,
     showAboveMaxLabels: settings.showAboveMaxLabels,
     legendTitle: placeholder ? null : getMetricMatrixLegendTitle(instance, data.samples),
-    // Participants × stimuli are two kinds of thing: columns widen into the
-    // free width so the stimulus names can read horizontally.
     cells: 'fit',
     placeholder,
     fitSteps: [
@@ -99,6 +91,30 @@ export function deriveMetricMatrixView(
     getCellTooltip: (row: number, col: number) => buildTooltip(data, row, col, colKey),
   })
 }
+
+export function deriveMetricMatrixView(
+  engine: DataEngine,
+  settings: MetricMatrixPlotSettings
+): PlotView<MatrixInput> {
+  return dressMetricMatrixView(engine, getMetricMatrixData(engine, settings), settings)
+}
+
+export const metricMatrixViewConfig = definePlotView<
+  MetricMatrixPlotSettings,
+  MetricMatrixData,
+  PlotView<MatrixInput>
+>({
+  displayKeys: [
+    'colorScale',
+    'scaleRange',
+    'belowMinColor',
+    'aboveMaxColor',
+    'showBelowMinLabels',
+    'showAboveMaxLabels',
+  ],
+  compute: (engine, settings) => getMetricMatrixData(engine, settings),
+  dress: (engine, data, settings) => dressMetricMatrixView(engine, data, settings),
+})
 
 function buildTooltip(
   data: MetricMatrixData,

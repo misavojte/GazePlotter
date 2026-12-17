@@ -46,8 +46,8 @@ import {
 import { resolveParams } from '$lib/metrics/core/params'
 import { getEvolvingMetricsXAxisLabel } from '../const'
 import { coveredJoins, lockEventOf, type LockedRows, type TimelineRangeSettings } from '$lib/plots/shared/timeRange'
-import { coveredLength, coveredTime, spansAt, type LeftOut } from '$lib/data/engine/timeRange'
-import { fixationWindowSpans, timeWindowSpans } from './windowSpans'
+import { coveredLength, spansAt, type LeftOut } from '$lib/data/engine/timeRange'
+import { appendFixationWindowSpans, appendTimeWindowSpans, SpanBuffer } from './windowSpans'
 import type {
   EvolvingMetricsSettings,
   EvolvingMetricsResult,
@@ -201,11 +201,26 @@ export function getEvolvingMetricsData(
 
   let valueMin = Infinity
   let valueMax = -Infinity
+  const estWindowsPerParticipant = Math.max(1, Math.min(maxColumns, Math.max(1, fullW)))
+  const buf = new SpanBuffer(estWindowsPerParticipant * numParticipants)
+  const rowStart = new Uint32Array(numParticipants + 1)
+  const ids = new Int32Array(numParticipants)
+  const labels: string[] = new Array(numParticipants)
   const participants: EvolvingMetricsParticipant[] = new Array(numParticipants)
+  const fixedNoAoi = windowUnit === 'fixations' ? resolveParams(metric.meta.params, instance.params).no_aoi : undefined
+
+  const duration = Math.max(1, timelineMax - timelineMin)
+  let lowest = timelineMin
+  let highest = timelineMin + duration
 
   for (let p = 0; p < numParticipants; p++) {
     const pid = participantIds[p]
     const label = getParticipant(engine, pid).name
+    const fromIdx = buf.length
+    rowStart[p] = fromIdx
+    ids[p] = pid
+    labels[p] = label
+
     // A grid start before time 0 keeps its grid: skip whole (queried) steps,
     // never shift (as runWindowedGroup). Fixation windows have no time grid.
     const gridStart = spans[p].timeStart
@@ -214,9 +229,7 @@ export function getEvolvingMetricsData(
       : windowUnit === 'fixations' ? 0
       : gridStart + Math.ceil(-gridStart / effStep) * effStep
     // Clamp to this participant's own run end so windows past their data
-    // aren't synthesised: they'd report 0 (count) or NaN (mean), conflating
-    // missing data with real zero observations. A window of several spans
-    // keeps its spans, its first one starting on the grid.
+    // aren't synthesised. A window of several spans keeps its spans, its first one starting on the grid.
     const own = locked ? spansAt(locked.windows, p).slice() : Float64Array.of(timeStart, spans[p].timeEnd)
     own[0] = timeStart
     for (let i = 1; i < own.length; i += 2) own[i] = Math.min(own[i], participantEnds[p])
@@ -226,45 +239,41 @@ export function getEvolvingMetricsData(
       aoiSelectionId: settings.aoiSelectionId,
     }
     const result = asShape(query(effInstance, scope), 'scalar-timeseries')
-    if (!result || !result.timeline) {
-      participants[p] = { id: pid, label, windows: [] }
-      continue
+    if (result && result.timeline) {
+      const anchor = spans[p].anchor
+      if (windowUnit === 'fixations') {
+        const seq = extractFixationSequence(engine, stimulusId, pid, {
+          noAoi: fixedNoAoi,
+          aoiSelectionId: settings.aoiSelectionId,
+          spans: scope.spans,
+        })
+        appendFixationWindowSpans(
+          buf, result.timeline, result.values, seq.timestamps, seq.endTimestamps,
+          window.windowSize, effStep, midOffsetFix, anchor, covered ? own : undefined,
+        )
+      } else {
+        appendTimeWindowSpans(buf, result.timeline, result.values, window.windowSize, anchor)
+      }
+      for (let k = fromIdx; k < buf.length; k++) {
+        const v = buf.value[k]
+        if (v < valueMin) valueMin = v
+        if (v > valueMax) valueMax = v
+        lowest = Math.min(lowest, buf.start[k], buf.windowStart[k])
+        highest = Math.max(highest, buf.end[k], buf.windowEnd[k])
+      }
     }
 
-    const values = result.values
-    const timeline = result.timeline
-    let windows: EvolvingMetricsWindow[]
-
-    if (windowUnit === 'fixations') {
-      // Keep extract's filter in lock-step with the recipe's onFixation AND its
-      // scope with the query's, or `timeline`'s indices address a different
-      // sequence and every cell lands on the wrong fixation. The filter half is
-      // the instance's resolved `no_aoi`.
-      const seq = extractFixationSequence(engine, stimulusId, pid, {
-        noAoi: resolveParams(metric.meta.params, instance.params).no_aoi,
-        aoiSelectionId: settings.aoiSelectionId,
-        spans: scope.spans,
-      })
-      // Strided step: the query emitted windows `stride` fixations apart.
-      windows = fixationWindowSpans(
-        timeline, values, seq.timestamps, seq.endTimestamps,
-        window.windowSize, effStep, midOffsetFix,
-      )
-    } else {
-      windows = timeWindowSpans(timeline, values, window.windowSize)
+    const toIdx = buf.length
+    let cachedWindows: EvolvingMetricsWindow[] | null = null
+    participants[p] = {
+      id: pid,
+      label,
+      get windows() {
+        return (cachedWindows ??= buf.toWindows(fromIdx, toIdx))
+      },
     }
-    // Time windows come on the covered clock from the first start; fixation
-    // windows sit on recording time, so on a covered axis they map through it.
-    const anchor = spans[p].anchor
-    if (covered && windowUnit === 'fixations') windows = windows.map(w => onCovered(w, own))
-    else if (anchor !== 0) windows = windows.map(w => shiftWindow(w, anchor))
-    for (const w of windows) {
-      if (w.value < valueMin) valueMin = w.value
-      if (w.value > valueMax) valueMax = w.value
-    }
-
-    participants[p] = { id: pid, label, windows }
   }
+  rowStart[numParticipants] = buf.length
 
   if (!Number.isFinite(valueMin)) valueMin = 0
   if (valueMax <= valueMin) valueMax = valueMin + 1
@@ -275,13 +284,23 @@ export function getEvolvingMetricsData(
     used: numParticipants,
     leftOut: locked?.leftOut?.count ?? 0,
   })
-  // Time-axis plot: the window is on x, so the y label takes the projection's
-  // SLICE only: which AOI / type / matrix cell this series is, so two plots of
-  // different AOIs never share a y label.
   const yAxisLabel = buildMetricLabel(instance, { projection: 'leaf' })
+  const total = buf.length
 
   return {
     participants,
+    packed: {
+      ids,
+      labels,
+      rowStart,
+      start: buf.start.subarray(0, total),
+      end: buf.end.subarray(0, total),
+      value: buf.value.subarray(0, total),
+      windowStart: buf.windowStart.subarray(0, total),
+      windowEnd: buf.windowEnd.subarray(0, total),
+      lowest,
+      highest,
+    },
     timeline,
     xAxisLabel,
     yAxisLabel,
@@ -292,23 +311,3 @@ export function getEvolvingMetricsData(
     ...(covered && locked ? { joins: coveredJoins(locked.windows) } : {}),
   }
 }
-
-/** A window placed on covered time: each of its times mapped through the participant's spans (gaps left out). */
-const onCovered = (w: EvolvingMetricsWindow, spans: Float64Array): EvolvingMetricsWindow => ({
-  ...w,
-  startMs: coveredTime(spans, w.startMs),
-  endMs: coveredTime(spans, w.endMs),
-  centerMs: coveredTime(spans, w.centerMs),
-  windowStartMs: coveredTime(spans, w.windowStartMs),
-  windowEndMs: coveredTime(spans, w.windowEndMs),
-})
-
-/** A window placed at its time from `anchor` (recording ms). */
-const shiftWindow = (w: EvolvingMetricsWindow, anchor: number): EvolvingMetricsWindow => ({
-  ...w,
-  startMs: w.startMs - anchor,
-  endMs: w.endMs - anchor,
-  centerMs: w.centerMs - anchor,
-  windowStartMs: w.windowStartMs - anchor,
-  windowEndMs: w.windowEndMs - anchor,
-})

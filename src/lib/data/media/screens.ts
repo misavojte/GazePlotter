@@ -365,10 +365,32 @@ export function geometryOf(record: Pick<SampleRecord, 'display'>, screen: Surfac
   return { display, eye: [c[0] + (u[0] + v[0]) / 2 + n[0] * k, c[1] + (u[1] + v[1]) / 2 + n[1] * k, c[2] + (u[2] + v[2]) / 2 + n[2] * k] }
 }
 
-const geometryKey = (g: Geometry): string => JSON.stringify([g.display.corners, g.display.widthPx, g.display.heightPx, g.eye])
+/** Numbers per stretch in {@link sourceKey}: its start, the display's corners (9) and size, the eye (NaN without one). */
+const STRETCH_FIELDS = 15
 
-/** A source's geometry as a value to compare: a recording classifies alike exactly while its key is equal. */
-export const sourceKey = ({ stretches }: GazeSource): string => (stretches ?? []).map(s => `${s.startUs} ${geometryKey(s.geometry)}`).join('\n')
+/** A source's geometry as numbers: a recording classifies alike exactly while its key holds the same ones ({@link sameNumbers}). */
+export function sourceKey({ stretches }: GazeSource): Float64Array {
+  const list = stretches ?? []
+  const key = new Float64Array(list.length * STRETCH_FIELDS).fill(Number.NaN)
+  list.forEach(({ startUs, geometry: { display, eye } }, i) => {
+    const at = i * STRETCH_FIELDS
+    key[at] = startUs
+    for (let c = 0; c < 9; c++) key[at + 1 + c] = display.corners[c]
+    key[at + 10] = display.widthPx
+    key[at + 11] = display.heightPx
+    if (eye) key.set(eye, at + 12)
+  })
+  return key
+}
+
+/** Two geometries place gaze alike. */
+function sameGeometry(a: Geometry, b: Geometry): boolean {
+  const [ca, cb] = [a.display.corners, b.display.corners]
+  if (a.display.widthPx !== b.display.widthPx || a.display.heightPx !== b.display.heightPx || ca.length !== cb.length) return false
+  for (let i = 0; i < ca.length; i++) if (!Object.is(ca[i], cb[i])) return false
+  if (!a.eye || !b.eye) return a.eye === b.eye
+  return a.eye.every((v, i) => Object.is(v, b.eye![i]))
+}
 
 /** Each sample record with the geometry of its sections, in the evidence's order. */
 export function gazeSources(evidence: Evidence, media: MediaTable): GazeSource[] {
@@ -386,7 +408,7 @@ export function gazeSources(evidence: Evidence, media: MediaTable): GazeSource[]
       const geometry = on(section.stimulus)
       if (!geometry) return { record, stretches: null }
       const last = stretches[stretches.length - 1]
-      if (last && geometryKey(last.geometry) === geometryKey(geometry)) continue
+      if (last && sameGeometry(last.geometry, geometry)) continue
       if (last) last.endUs = section.startUs
       stretches.push({ startUs: last ? section.startUs : -Infinity, endUs: Infinity, geometry })
     }

@@ -1,13 +1,13 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { mediumOfCell, participantItemOf } from '$lib/data/engine/selectors/entitySelectors'
-import { plotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView } from '$lib/plots/definePlot'
 import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { trailLengthOf } from '$lib/plots/shared/playbackFields'
 import { lockEventOf, noRangePlaceholder, takesEvery } from '$lib/plots/shared/timeRange'
 import { coveredPlay } from '$lib/plots/shared/stimulusSpace'
 import { scanpathSceneKit } from './sceneKit'
 import { getScanpathData } from './transformer'
-import type { ScanpathPlotSettings, ScanpathUnavailableReason } from '../types'
+import type { ScanpathPlotSettings, ScanpathTransformResult, ScanpathUnavailableReason } from '../types'
 
 const PLACEHOLDERS: Record<Exclude<ScanpathUnavailableReason, 'no-window'>, PlotPlaceholderContent> = {
   'no-spatial-data': {
@@ -28,9 +28,11 @@ const PLACEHOLDERS: Record<Exclude<ScanpathUnavailableReason, 'no-window'>, Plot
   },
 }
 
-/** What a scanpath draws, screen and export. */
-export function scanpathInput(engine: DataEngine, settings: ScanpathPlotSettings) {
-  const result = getScanpathData(engine, settings)
+function dressScanpathInput(
+  engine: DataEngine,
+  result: ScanpathTransformResult,
+  settings: ScanpathPlotSettings
+) {
   const data = result.kind === 'ok' ? result.data : null
   // An ok result has at least one fixation; the last one ends the data.
   const last = data?.fixations[data.fixations.length - 1]
@@ -56,6 +58,11 @@ export function scanpathInput(engine: DataEngine, settings: ScanpathPlotSettings
   }
 }
 
+/** What a scanpath draws, screen and export. */
+export function scanpathInput(engine: DataEngine, settings: ScanpathPlotSettings) {
+  return dressScanpathInput(engine, getScanpathData(engine, settings), settings)
+}
+
 export type ScanpathInput = ReturnType<typeof scanpathInput>
 
 /** The scene kit over the input; the input is also the stimulus the host's player reads. */
@@ -63,3 +70,21 @@ export function deriveScanpathView(engine: DataEngine, settings: ScanpathPlotSet
   const input = scanpathInput(engine, settings)
   return plotView(scanpathSceneKit, input, { stimulus: input })
 }
+
+export const scanpathViewConfig = definePlotView({
+  displayKeys: [
+    'showFixationOrder',
+    'showNumbers',
+    'colorMode',
+    'colorScale',
+    'solidColor',
+    'background',
+    'trailLength',
+    'playbackSpeed',
+  ] as const satisfies readonly (keyof ScanpathPlotSettings & string)[],
+  compute: (engine: DataEngine, settings: ScanpathPlotSettings) => getScanpathData(engine, settings),
+  dress: (engine, result, settings) => {
+    const input = dressScanpathInput(engine, result, settings)
+    return plotView(scanpathSceneKit, input, { stimulus: input })
+  },
+})

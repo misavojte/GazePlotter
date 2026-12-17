@@ -1,4 +1,4 @@
-import { deriveFixationHeatmapView, heatmapUnit, type FixationHeatmapView } from './core/view'
+import { fixationHeatmapViewConfig, heatmapUnit, type FixationHeatmapView } from './core/view'
 import { autoRadiusFor } from '$lib/metrics/core/fixationDensity'
 import { commonIs, definePlot, type SectionFieldCtx } from '$lib/plots/definePlot'
 import { formatGaze, stimulusParticipantsGazeSubtitle } from '$lib/plots/shared'
@@ -147,7 +147,7 @@ export const fixationHeatmapDefinition = definePlot<'fixationHeatmap', FixationH
       ],
     },
   ],
-  view: { deriveView: deriveFixationHeatmapView },
+  view: fixationHeatmapViewConfig,
   // A cell's set is "who looked HERE", meaningless on another stimulus.
   cursor: { time: s => s.stimulusId, stimulus: s => s.stimulusId, publishes: 'stimulus' },
   // Auto-scaled maps of the same measure and grid footprint share the largest

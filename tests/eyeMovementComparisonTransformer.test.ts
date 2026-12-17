@@ -13,6 +13,7 @@
  * semantics as scarf).
  */
 import { describe, it, expect } from 'vitest'
+import { dotNames, dotValues } from './helpers/results'
 import { makeTestEngine } from './helpers/testEngine'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { eyeMovementComparisonDefinition } from '../src/lib/plots/eye-movement-comparison/definition'
@@ -85,12 +86,12 @@ describe('eye-movement comparison transformer', () => {
   it('count: one bar per type in type order, per-participant dots, mean bar value', () => {
     const result = getEyeMovementComparisonData(createEngine(), makeSettings())
     expect(result.data.map(d => d.label)).toEqual(['Fixation', 'Saccade', 'Blink'])
-    expect(result.data[0].individualValues).toEqual([4, 2])
-    expect(result.data[1].individualValues).toEqual([2, 1])
+    expect(dotValues(result.data[0]!)).toEqual([4, 2])
+    expect(dotValues(result.data[1]!)).toEqual([2, 1])
     // P1 recorded no blinks: a genuine 0 stays a dot (unlike NaN, which drops).
-    expect(result.data[2].individualValues).toEqual([1, 0])
+    expect(dotValues(result.data[2]!)).toEqual([1, 0])
     expect(result.data.map(d => d.value)).toEqual([3, 1.5, 0.5])
-    expect(result.data[1].individualParticipantNames).toEqual(['P0', 'P1'])
+    expect(dotNames(result.data[1]!)).toEqual(['P0', 'P1'])
     expect(result.data[1].color).toBe('#111111')
     expect(result.dataMax).toBe(4)
   })
@@ -104,12 +105,12 @@ describe('eye-movement comparison transformer', () => {
     const blink = result.data.find(d => d.label === 'Blink')
     // P0's saccades (30, 40 ms) + P1's (50 ms): every EVENT is a dot, exactly
     // as fixationDuration pools raw fixations on the AOI Comparison.
-    expect(saccade?.individualValues).toEqual([30, 40, 50])
-    expect(saccade?.individualParticipantNames).toEqual(['P0', 'P0', 'P1'])
+    expect(dotValues(saccade!)).toEqual([30, 40, 50])
+    expect(dotNames(saccade!)).toEqual(['P0', 'P0', 'P1'])
     expect(saccade?.value).toBe(40)
     // P1 has no blink segments → no dots from them; P0's single blink remains.
-    expect(blink?.individualValues).toEqual([20])
-    expect(blink?.individualParticipantNames).toEqual(['P0'])
+    expect(dotValues(blink!)).toEqual([20])
+    expect(dotNames(blink!)).toEqual(['P0'])
   })
 
   it('total time and share of recording (per-participant denominator, distribution kept)', () => {
@@ -117,7 +118,7 @@ describe('eye-movement comparison transformer', () => {
       createEngine(),
       makeSettings({ metricInstanceIds: ['mt'] })
     )
-    expect(time.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([70, 50])
+    expect(dotValues(time.data.find(d => d.label === 'Saccade')!)).toEqual([70, 50])
     expect(time.proportion).toBe(false)
 
     const share = getEyeMovementComparisonData(
@@ -125,7 +126,7 @@ describe('eye-movement comparison transformer', () => {
       makeSettings({ metricInstanceIds: ['share'] })
     )
     // P0: 70 of 400 ms = 17.5 %; P1: 50 of 250 ms = 20 %.
-    expect(share.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([17.5, 20])
+    expect(dotValues(share.data.find(d => d.label === 'Saccade')!)).toEqual([17.5, 20])
     expect(share.data.find(d => d.label === 'Saccade')?.value).toBe(18.75)
     // movementTimeShare is INTENSIVE, not proportion: a continuous
     // per-participant percentage (like relativeTime), so it keeps its
@@ -140,14 +141,14 @@ describe('eye-movement comparison transformer', () => {
     const bounded = makeSettings({ timelineStart: 0, timelineEnd: 320 })
     const count = getEyeMovementComparisonData(createEngine(), bounded)
     // P0's second saccade has midpoint 320 → outside [0, 320).
-    expect(count.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([1, 1])
+    expect(dotValues(count.data.find(d => d.label === 'Saccade')!)).toEqual([1, 1])
 
     const share = getEyeMovementComparisonData(
       createEngine(),
       makeSettings({ metricInstanceIds: ['share'], timelineStart: 0, timelineEnd: 320 })
     )
     // P0: 30 + 20 (clipped) of 320 ms; P1: 50 of 320 ms.
-    expect(share.data.find(d => d.label === 'Saccade')?.individualValues).toEqual([15.625, 15.625])
+    expect(dotValues(share.data.find(d => d.label === 'Saccade')!)).toEqual([15.625, 15.625])
   })
 
   it('a missing or contract-rejected instance yields the pick-a-metric card', () => {
@@ -191,7 +192,7 @@ describe('eye-movement comparison transformer', () => {
       makeSettings({ categorySelectionId: 7 })
     )
     expect(justFixations.data.map(d => d.label)).toEqual(['Fixation'])
-    expect(justFixations.data[0].individualValues).toEqual([4, 2])
+    expect(dotValues(justFixations.data[0]!)).toEqual([4, 2])
 
     // An emptied row is the only way to an empty plot now.
     const nothing = getEyeMovementComparisonData(

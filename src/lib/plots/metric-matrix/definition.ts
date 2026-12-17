@@ -1,4 +1,4 @@
-import { deriveMetricMatrixView } from './core/view'
+import { metricMatrixViewConfig } from './core/view'
 import { definePlot } from '$lib/plots/definePlot'
 import { paletteScale } from '$lib/color/scale'
 import { OUT_OF_BOUNDS_DEFAULTS, outOfBoundsFields } from '$lib/plots/shared/outOfBounds'
@@ -49,7 +49,7 @@ export const metricMatrixDefinition = definePlot<
       ],
     },
   ],
-  view: { deriveView: deriveMetricMatrixView },
+  view: metricMatrixViewConfig,
   // Rows are participants: an identity cursor across stimuli, no time axis.
   cursor: {},
   getSubtitle: metricMatrixSubtitle,

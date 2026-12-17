@@ -4,6 +4,7 @@ import { firstAtOrAbove } from '$lib/data/sorted'
 import { FIXATION_CATEGORY_ID } from '$lib/data/types'
 import { readSamples } from '$lib/data/evidence/samples'
 import { displayMm, hasOrigins, sourceKey, type GazeSource } from '$lib/data/media/screens'
+import { sameNumbers } from '$lib/shared/memo'
 import { readRows, rowRanges } from '$lib/data/evidence/store'
 import type { Evidence, Recording, SampleRecord } from '$lib/data/evidence/types'
 import { derivedRecordings, replaceDerivedRows, type MovementRows } from '$lib/data/evidence/derivedRows'
@@ -120,7 +121,7 @@ function trackedDistance(distances: readonly number[]): string {
  */
 export function withoutStaleRows(evidence: Evidence, before: readonly GazeSource[], after: readonly GazeSource[], setting: Classifier | null): Evidence | null {
   const was = new Map(before.map(source => [source.record.recording, sourceKey(source)]))
-  const changed = after.map(source => source.record.recording).filter((r, i) => was.get(r) !== sourceKey(after[i]))
+  const changed = after.map(source => source.record.recording).filter((r, i) => !sameNumbers(was.get(r) ?? null, sourceKey(after[i])))
   if (changed.length === 0) return null
   const has = derivedRecordings(evidence)
   const drop = new Map(changed.filter(r => has[r]).map(r => [r, null]))

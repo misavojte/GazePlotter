@@ -21,18 +21,23 @@ import type {
 import { correlate } from './correlations'
 import { METRIC_CORRELATION_CONTRACT, MIN_CORRELATION_SAMPLES } from '../const'
 
+export type MetricCorrelationBase = Omit<MetricCorrelationResult, 'cells' | 'correlationMethod'> & {
+  /** Contiguous metric-major values (`M * P`), shared with `vectors[m].values` subarrays. */
+  flatValues?: Float64Array
+}
+
 /**
- * Correlates scalar-valued metric instances across participants. The context
- * filter already ensures every selected instance has projection.target =
- * 'scalar' — any AOI binding is baked into the instance's projection, not the
- * plot — so the transformer has no plot-level scope to resolve.
+ * Stage 1: evaluates the selected scalar metric instances across participants
+ * into one contiguous `Float64Array(M * P)`. Independent of `view` and
+ * `correlationMethod`, so toggling Pearson ↔ Spearman or Heatmap ↔ SPLOM
+ * never re-queries the metric runtime.
  */
-export function getMetricCorrelationData(
+export function computeMetricCorrelationVectors(
   engine: DataEngine,
   settings: MetricCorrelationSettings
-): MetricCorrelationResult {
+): MetricCorrelationBase {
   const meta = engine.metadata
-  if (!meta) return emptyResult(settings)
+  if (!meta) return emptyBase(settings)
 
   // Each participant's own window; one without (an event the trial lacks) is left out, and said.
   const windows = resolveRanges(
@@ -48,23 +53,23 @@ export function getMetricCorrelationData(
     meta.metricInstances,
     engine.studyBits
   )
-  if (metrics.length < 2) return emptyResult(settings, true)
-  // A metric the shown AOIs refuse on the stimulus (they share fixations, or
-  // when one is visible is not known): every cell of its row and column would
-  // fail, so the plot does.
+  if (metrics.length < 2) return emptyBase(settings, true)
   const { stimulusId, aoiSelectionId } = settings
   for (const inst of instances) {
     const refusal = refusalOf(engine, inst, stimulusId, aoiSelectionId)
-    if (refusal) return { ...emptyResult(settings), refusal }
+    if (refusal) return { ...emptyBase(settings), refusal }
   }
-  if (participantIds.length === 0) return emptyResult(settings)
+  const P = participantIds.length
+  if (P === 0) return emptyBase(settings)
 
-  const vectors: MetricVector[] = metrics.map(m => ({
+  const M = metrics.length
+  const flatValues = new Float64Array(M * P)
+  const vectors: MetricVector[] = metrics.map((m, mIdx) => ({
     metricId: m.id,
-    values: new Array<number>(participantIds.length),
+    values: flatValues.subarray(mIdx * P, (mIdx + 1) * P),
   }))
 
-  for (let p = 0; p < participantIds.length; p++) {
+  for (let p = 0; p < P; p++) {
     const pid = participantIds[p]
     const pScope: Scope = {
       engine,
@@ -74,25 +79,45 @@ export function getMetricCorrelationData(
       aoiSelectionId: settings.aoiSelectionId,
     }
     const results = queryBatch(instances, pScope)
-    for (let mIdx = 0; mIdx < metrics.length; mIdx++) {
+    for (let mIdx = 0; mIdx < M; mIdx++) {
       const result = results.get(instances[mIdx].id)
       const scalar = result ? asShape(result, 'scalar') : null
-      vectors[mIdx].values[p] = scalar?.value ?? Number.NaN
+      flatValues[mIdx * P + p] = scalar?.value ?? Number.NaN
     }
   }
-
-  const cells = computeCells(metrics, vectors, settings.correlationMethod)
 
   return {
     metrics,
     vectors,
-    cells,
-    correlationMethod: settings.correlationMethod,
-    sampleSize: participantIds.length,
+    flatValues,
+    sampleSize: P,
     participantIds,
     ...rangeFields(settings),
     ...(leftOut ? { leftOut } : {}),
   }
+}
+
+export function withCorrelationCells(
+  base: MetricCorrelationBase,
+  correlationMethod: MetricCorrelationSettings['correlationMethod']
+): MetricCorrelationResult {
+  const cells = base.metrics.length >= 2 && base.sampleSize > 0
+    ? computeCells(base.metrics, base.vectors, correlationMethod)
+    : []
+  return { ...base, cells, correlationMethod }
+}
+
+/**
+ * Correlates scalar-valued metric instances across participants. The context
+ * filter already ensures every selected instance has projection.target =
+ * 'scalar' — any AOI binding is baked into the instance's projection, not the
+ * plot — so the transformer has no plot-level scope to resolve.
+ */
+export function getMetricCorrelationData(
+  engine: DataEngine,
+  settings: MetricCorrelationSettings
+): MetricCorrelationResult {
+  return withCorrelationCells(computeMetricCorrelationVectors(engine, settings), settings.correlationMethod)
 }
 
 function resolveMetrics(
@@ -130,31 +155,30 @@ function computeCells(
   vectors: MetricVector[],
   method: MetricCorrelationSettings['correlationMethod']
 ): CorrelationCell[] {
-  const cells: CorrelationCell[] = []
-  for (let row = 0; row < metrics.length; row++) {
-    for (let col = 0; col < metrics.length; col++) {
-      const rowVec = vectors[row].values
-      const colVec = vectors[col].values
-      const outcome = correlate(colVec, rowVec, method)
+  const M = metrics.length
+  const cells = new Array<CorrelationCell>(M * M)
+  for (let row = 0; row < M; row++) {
+    const rowVec = vectors[row].values
+    for (let col = row; col < M; col++) {
+      const outcome = correlate(vectors[col].values, rowVec, method)
       const n = outcome.n
       // Statistical-soundness display floor: a coefficient over too few complete
       // pairs is uninformative, so render the cell as missing ("—") rather than
-      // painting near-deterministic noise as signal. The math is unchanged; only
-      // the display is gated. (n is still carried for the tooltip.)
+      // painting near-deterministic noise as signal.
       const r = n < MIN_CORRELATION_SAMPLES ? null : outcome.r
-
-      cells.push({ rowMetricId: metrics[row].id, colMetricId: metrics[col].id, r, n })
+      cells[row * M + col] = { rowMetricId: metrics[row].id, colMetricId: metrics[col].id, r, n }
+      if (col !== row) {
+        cells[col * M + row] = { rowMetricId: metrics[col].id, colMetricId: metrics[row].id, r, n }
+      }
     }
   }
   return cells
 }
 
-function emptyResult(settings: MetricCorrelationSettings, noMetric = false): MetricCorrelationResult {
+function emptyBase(_settings: MetricCorrelationSettings, noMetric = false): MetricCorrelationBase {
   return {
     metrics: [],
     vectors: [],
-    cells: [],
-    correlationMethod: settings.correlationMethod,
     sampleSize: 0,
     participantIds: [],
     ...(noMetric ? { noMetric: true as const } : {}),

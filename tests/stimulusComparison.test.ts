@@ -4,6 +4,7 @@
  * production, so the definition initializes inside the registry's import cycle.
  */
 import { describe, it, expect } from 'vitest'
+import { dotNames, dotValues } from './helpers/results'
 import { plotRegistry } from '../src/lib/plots/registry'
 import { makeTestEngine } from './helpers/testEngine'
 import { METRIC_MISSING_MESSAGE } from '$lib/plots/shared/placeholderContent'
@@ -46,8 +47,8 @@ describe('stimulus comparison', () => {
     const result = def.collect(engine(), settings())
     // S2, where nobody has a value, has no row: a bar at 0 would read as a measured zero.
     expect(result.data.map(d => d.label)).toEqual(['S0', 'S1'])
-    expect(result.data.map(d => d.individualValues)).toEqual([[2, 1], [3]])
-    expect(result.data.map(d => d.individualParticipantNames)).toEqual([['P0', 'P1'], ['P0']])
+    expect(result.data.map(dotValues)).toEqual([[2, 1], [3]])
+    expect(result.data.map(dotNames)).toEqual([['P0', 'P1'], ['P0']])
     // The bar is the mean across participants; one not shown a stimulus is not a zero there.
     expect(result.data.map(d => d.value)).toEqual([1.5, 3])
     expect(result.data.map(d => d.stats?.count)).toEqual([2, 1])

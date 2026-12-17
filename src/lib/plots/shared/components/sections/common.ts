@@ -1,4 +1,5 @@
 import type { PaneSectionItem } from '$lib/plots/definePlot'
+import { sameValue } from '$lib/data/fields'
 import { getGazePlotterSession } from '$lib/session'
 import { getPaneEditItems } from '$lib/workspace/pane/paneEditItems'
 import { createCommandSourcePlotPattern } from '$lib/workspace/commands/utils'
@@ -13,12 +14,7 @@ import { createCommandSourcePlotPattern } from '$lib/workspace/commands/utils'
  */
 export function computeCommonValue<T>(values: T[]): { value: T; mixed: boolean } {
   const first = values[0]
-  return { value: first, mixed: values.some(v => !valuesEqual(v, first)) }
-}
-
-function valuesEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  return JSON.stringify(a) === JSON.stringify(b)
+  return { value: first, mixed: values.some(v => !sameValue(v, first)) }
 }
 
 /** The items a section edits: the live multi-selection, or just its own item. */
@@ -71,7 +67,7 @@ export function createBulkContext<S = Record<string, unknown>>(
     /** The distinct values of one field across the live selection, first-seen order. */
     distinct<T>(read: (settings: S) => T): T[] {
       const values = targets().map(t => read(t.settings as S))
-      return values.filter((v, i) => values.findIndex(w => valuesEqual(w, v)) === i)
+      return values.filter((v, i) => values.findIndex(w => sameValue(w, v)) === i)
     },
     /** Broadcast the same scalar patch to every selected plot (one undo step). */
     update(patch: Partial<S>): void {

@@ -3,12 +3,12 @@ import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { typographicMinus } from '$lib/shared/format'
 import { resolvePickedInstance } from '$lib/plots/shared/metricResolver'
-import { plotView, type PlotView } from '$lib/plots/definePlot'
+import { definePlotView, plotView, type PlotView } from '$lib/plots/definePlot'
 import { matrixSceneKit, type MatrixInput } from '$lib/plots/shared/matrix/sceneKit'
 import { getTransitionMatrixData } from './transformer'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { getLegendTitle, TRANSITION_MATRIX_DEFAULTS } from '../const'
-import type { TransitionMatrixPlotSettings } from '../types'
+import type { TransitionMatrixData, TransitionMatrixPlotSettings } from '../types'
 
 /** `meta` carries what the screen recipe's color sync keys on; export ignores it. */
 export type TransitionMatrixView = PlotView<
@@ -20,11 +20,8 @@ export type TransitionMatrixView = PlotView<
  * What a transition matrix draws, screen and export. `input.colorValueRange` is
  * the unsynced per-stimulus range; the screen recipe may swap in a synced one.
  */
-export function deriveTransitionMatrixView(
-  engine: DataEngine,
-  settings: TransitionMatrixPlotSettings
-): TransitionMatrixView {
-  const transitionData = getTransitionMatrixData(
+function computeTransitionMatrix(engine: DataEngine, settings: TransitionMatrixPlotSettings): TransitionMatrixData {
+  return getTransitionMatrixData(
     engine,
     settings.stimulusId,
     settings,
@@ -33,6 +30,13 @@ export function deriveTransitionMatrixView(
     settings.hideNoAoi ?? false,
     settings.aoiSelectionId
   )
+}
+
+function dressTransitionMatrixView(
+  engine: DataEngine,
+  transitionData: TransitionMatrixData,
+  settings: TransitionMatrixPlotSettings
+): TransitionMatrixView {
   const { matrix, labels, labelIds } = transitionData
 
   const resolvedInstance = resolvePickedInstance(engine, settings.metricInstanceIds)
@@ -90,3 +94,27 @@ export function deriveTransitionMatrixView(
     }
   )
 }
+
+export function deriveTransitionMatrixView(
+  engine: DataEngine,
+  settings: TransitionMatrixPlotSettings
+): TransitionMatrixView {
+  return dressTransitionMatrixView(engine, computeTransitionMatrix(engine, settings), settings)
+}
+
+export const transitionMatrixViewConfig = definePlotView<
+  TransitionMatrixPlotSettings,
+  TransitionMatrixData,
+  TransitionMatrixView
+>({
+  displayKeys: [
+    'colorScale',
+    'stimuliColorValueRanges',
+    'belowMinColor',
+    'aboveMaxColor',
+    'showBelowMinLabels',
+    'showAboveMaxLabels',
+  ],
+  compute: computeTransitionMatrix,
+  dress: dressTransitionMatrixView,
+})

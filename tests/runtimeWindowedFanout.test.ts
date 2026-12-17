@@ -10,6 +10,7 @@
  * a code path the fan-out does not touch — for SLIDING windows (step < size),
  * where a single fixation lands in several overlapping windows.
  */
+import { windowRows } from './helpers/results'
 import { describe, it, expect } from 'vitest'
 import {
   makeTestEngine,
@@ -110,7 +111,7 @@ describe('runTimeWindowed fan-out == per-window oracle (sliding windows)', () =>
       expect(oracle.timeline.length).toBeGreaterThan(1)
 
       const gotCells: readonly (readonly number[])[] = c.vector
-        ? (result.shape === 'aoi-vector-timeseries' ? result.vectors : [])
+        ? (result.shape === 'aoi-vector-timeseries' ? windowRows(result) : [])
         : (result.shape === 'scalar-timeseries' ? result.values.map(v => [v]) : [])
       expect(gotCells).toHaveLength(oracle.cells.length)
 
@@ -135,7 +136,7 @@ describe('runTimeWindowed fan-out == per-window oracle (sliding windows)', () =>
     expect(result.timeline).toEqual(oracle.timeline)
     for (let w = 0; w < oracle.cells.length; w++) {
       for (let s = 0; s < oracle.cells[w].length; s++) {
-        expect(sameNum(result.vectors[w][s], oracle.cells[w][s])).toBe(true)
+        expect(sameNum(windowRows(result)[w][s], oracle.cells[w][s])).toBe(true)
       }
     }
   })
@@ -149,7 +150,7 @@ describe('runTimeWindowed fan-out == per-window oracle (sliding windows)', () =>
     const oracle = oracleTimeline(engine, 'absoluteTime', { kind: 'identity-aoi-vector' }, true, 0, 600, 200, 100)
     if (result.shape !== 'aoi-vector-timeseries') throw new Error('shape')
     for (let w = 0; w < oracle.cells.length; w++) {
-      expect(result.vectors[w][0]).toBe(oracle.cells[w][0])
+      expect(windowRows(result)[w][0]).toBe(oracle.cells[w][0])
     }
   })
 })
@@ -188,8 +189,8 @@ describe('fused windowed driver — wide stimuli (120 AOIs, array slot-set path)
       for (let w = 0; w < oracle.cells.length; w++) {
         for (let s = 0; s < oracle.cells[w].length; s++) {
           expect(
-            sameNum(result.vectors[w][s], oracle.cells[w][s]),
-            `window ${w} slot ${s}: fused=${result.vectors[w][s]} oracle=${oracle.cells[w][s]}`
+            sameNum(windowRows(result)[w][s], oracle.cells[w][s]),
+            `window ${w} slot ${s}: fused=${windowRows(result)[w][s]} oracle=${oracle.cells[w][s]}`
           ).toBe(true)
         }
       }

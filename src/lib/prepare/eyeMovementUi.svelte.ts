@@ -8,6 +8,7 @@ import type { KitOutcome } from './kit/libraryData'
 import { LibraryUi, type KitTask } from './kit/libraryUi.svelte'
 import { CLASSIFIERS, paramsProblemOf } from '$lib/data/eyeMovements/methods'
 import type { Classifier } from '$lib/data/eyeMovements/setting'
+import { sameValue } from '$lib/data/fields'
 import { presetSetting, type Measure } from './classification'
 
 /**
@@ -166,14 +167,17 @@ export class I2mcValuesTask {
 /** A method's values task, told apart by `method`. */
 export type ValuesTask = IvtValuesTask | I2mcValuesTask
 
+/** What a comparison is of: a Compare with row ("i2mc:authors", "file"), or the setting a values task holds. */
+export type ComparedKey = string | Classifier
+
 /**
  * One comparison of the study's eye movements with another classification,
  * running or landed. A new key starts a new one (the runner stops the old);
  * the same key keeps what it has. Never saved.
  */
 export class ClassificationComparison {
-  /** What is compared, with the study it was compared on; null: nothing. */
-  key = $state<string | null>(null)
+  /** What is compared, with the study it was compared on: a Compare with row, or a values task's setting; null: nothing. */
+  key = $state.raw<ComparedKey | null>(null)
   /** Per recording, once landed. */
   result = $state.raw<RecordingComparison[] | null>(null)
   /** Recordings counted so far, while it runs. */
@@ -181,8 +185,8 @@ export class ClassificationComparison {
   failure = $state<string | null>(null)
 
   /** Compares under `key` with `start`, unless that key is the one held. */
-  want(key: string | null, start: (progress: (done: number, total: number) => void) => Promise<RecordingComparison[] | null>): void {
-    if (key === this.key) return
+  want(key: ComparedKey | null, start: (progress: (done: number, total: number) => void) => Promise<RecordingComparison[] | null>): void {
+    if (sameValue(key, this.key)) return
     this.key = key
     this.result = null
     this.failure = null
@@ -229,11 +233,11 @@ export class EyeMovementLibraryUi extends LibraryUi<NamedItem, NamedCommand | Co
    * key names the classification: the study's own rows are counted beside
    * it on the main thread, so a pick or an undo needs no new run.
    */
-  get compared(): { key: string; setting: Classifier | null } | undefined {
+  get compared(): { key: ComparedKey; setting: Classifier | null } | undefined {
     const task = this.task
     if (task?.kind === 'values') {
       const setting = task.setting
-      return paramsProblemOf(setting) === null ? { key: `task ${JSON.stringify(setting)}`, setting } : undefined
+      return paramsProblemOf(setting) === null ? { key: setting, setting } : undefined
     }
     const value = this.compareWith
     if (value === null) return undefined

@@ -37,7 +37,7 @@ import { declareStage, emitPaper, emitPicture, grabPoint, stageOf, stageToDevice
 import { SCANPATH_COLORS, SCANPATH_LAYOUT as L } from '../const'
 import { buildScanpathTooltipContent } from './tooltip'
 import type { ScanpathInput } from './view'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 /** A fixation (its index), the bare panel (no tooltip, still a cursor), or the chrome. */
 export type ScanpathTarget = { readonly kind: 'fixation'; readonly index: number } | { readonly kind: 'panel' } | ChromeTarget

@@ -27,7 +27,7 @@ import { SCANGRAPH_LAYOUT } from '../const'
 import type { ScangraphData } from '../types'
 import { computeForceLayout, distanceToSegment } from './forceLayout'
 import type { ScangraphInput } from './view'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoByRef } from '$lib/shared/memo'
 
 // ---------------------------------------------------------------------------------------------
 // Constants

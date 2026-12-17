@@ -3,7 +3,7 @@ import { getParticipant, getRecordedParticipantsIds, shownMedium } from '$lib/da
 import { pictureRegion } from '$lib/data/media/table'
 import type { CellView } from '$lib/data/engine/cellView'
 import type { Rect } from '$lib/data/media/mediaAlignment'
-import { memoByRef } from '$lib/plots/shared/memoByRef'
+import { memoKeyed, refId } from '$lib/shared/memo'
 import { timeRangeOf } from '$lib/plots/shared/timeRange'
 import { resolveRanges, type LeftOut, type Ranges } from '$lib/data/engine/timeRange'
 import {
@@ -24,11 +24,58 @@ import type {
   HeatmapParticipant,
 } from '../types'
 
-/** Recent maps per cell view by their compute key, so colour, opacity and scale edits never recompute. */
-const mapsOf = memoByRef((_cells: CellView) => new Map<string, FixationHeatmapTransformResult>())
+/** Recent maps per cell view by their numeric compute key, so colour, opacity and scale edits never recompute. */
+const cachedHeatmap = memoKeyed<CellView, FixationHeatmapTransformResult>(16)
 
-/** Recent maps kept per cell view: enough for a workspace of side-by-side heatmaps. */
-const MAP_CACHE_SIZE = 16
+/** Per cached map, the copy carrying the last left-out note: one object while the note reads the same. */
+const noted = new WeakMap<FixationHeatmapTransformResult, FixationHeatmapTransformResult>()
+
+/** `result` with who the time range left out; the note is presentation, so it stays out of the compute key. */
+function withLeftOut(result: FixationHeatmapTransformResult, leftOut: LeftOut | undefined): FixationHeatmapTransformResult {
+  if (!leftOut) return result
+  const last = noted.get(result)
+  const had = last && (last.kind === 'ok' ? last.data.leftOut : last.leftOut)
+  if (last && had && had.count === leftOut.count && had.reason === leftOut.reason) return last
+  const out: FixationHeatmapTransformResult =
+    result.kind === 'ok' ? { ...result, data: { ...result.data, leftOut } } : { ...result, leftOut }
+  noted.set(result, out)
+  return out
+}
+
+/**
+ * Everything the map depends on as numbers; view-only settings (colours,
+ * opacity, scale) are not in it. Participant names enter as their table's
+ * identity (tables are immutable: a rename is a new one); a missing picture
+ * as NaN.
+ */
+function heatmapKey(
+  engine: DataEngine,
+  settings: FixationHeatmapPlotSettings,
+  radius: number,
+  windows: Ranges,
+  picture: Rect | null
+): Float64Array {
+  const { participantIds: ids, offsets, spans } = windows
+  const head = [
+    settings.stimulusId,
+    settings.accumulate === 'duration' ? 1 : 0,
+    settings.normalization === 'share' ? 1 : 0,
+    radius,
+    engine.metadata ? refId(engine.metadata.participants) : 0,
+    picture ? picture.x : Number.NaN,
+    picture ? picture.y : Number.NaN,
+    picture ? picture.width : Number.NaN,
+    picture ? picture.height : Number.NaN,
+    ids.length,
+    offsets.length,
+  ]
+  const key = new Float64Array(head.length + ids.length + offsets.length + spans.length)
+  key.set(head)
+  key.set(ids, head.length)
+  key.set(offsets, head.length + ids.length)
+  key.set(spans, head.length + ids.length + offsets.length)
+  return key
+}
 
 const inside = (r: Rect, x: number, y: number) =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
@@ -63,31 +110,10 @@ export function getFixationHeatmapData(
   if (ids.length === 0 && leftOut) return unavailable('no-window', leftOut)
   const names = ids.map(id => getParticipant(engine, id).name)
 
-  // Everything the map depends on; view-only settings (colours, opacity, scale) are not in it.
-  const region = picture
-  const key = JSON.stringify([
-    stimulusId,
-    settings.accumulate,
-    settings.normalization,
-    radius,
-    Array.from(windows.offsets),
-    Array.from(windows.spans),
-    leftOut,
-    ids,
-    names,
-    region && [region.x, region.y, region.width, region.height],
-  ])
-  const maps = mapsOf(cells)
-  const cached = maps.get(key)
-  if (cached) {
-    maps.delete(key)
-    maps.set(key, cached)
-    return cached
-  }
-  const result = computeHeatmap(cells, settings, picture, radius, windows, names, leftOut)
-  maps.set(key, result)
-  if (maps.size > MAP_CACHE_SIZE) maps.delete(maps.keys().next().value!)
-  return result
+  const result = cachedHeatmap(cells, heatmapKey(engine, settings, radius, windows, picture), () =>
+    computeHeatmap(cells, settings, picture, radius, windows, names)
+  )
+  return withLeftOut(result, leftOut)
 }
 
 function computeHeatmap(
@@ -96,8 +122,7 @@ function computeHeatmap(
   media: Rect | null,
   radius: number,
   windows: Ranges,
-  names: string[],
-  leftOut: LeftOut | undefined
+  names: string[]
 ): FixationHeatmapTransformResult {
   const { stimulusId } = settings
   const ids = windows.participantIds
@@ -109,9 +134,9 @@ function computeHeatmap(
     settings.accumulate
   )
   const count = xs.length
-  if (total === 0) return unavailable('no-fixations', leftOut)
-  if (inRange === 0) return unavailable('none-in-range', leftOut)
-  if (count === 0) return unavailable('no-coordinates', leftOut)
+  if (total === 0) return unavailable('no-fixations')
+  if (inRange === 0) return unavailable('none-in-range')
+  if (count === 0) return unavailable('no-coordinates')
   const totals = new Float64Array(ids.length)
   let lastEnd = 0
   for (let k = 0; k < count; k++) {
@@ -145,7 +170,7 @@ function computeHeatmap(
     : { x: extent.x - radius, y: extent.y - radius, width: extent.width + 2 * radius, height: extent.height + 2 * radius }
   let outside = 0
   for (let k = 0; k < count; k++) if (!inside(drawn, xs[k], ys[k])) outside++
-  if (media && outside === count) return unavailable('none-on-media', leftOut)
+  if (media && outside === count) return unavailable('none-on-media')
 
   const grid = gridFor(extent, radius)
   const values = new Float32Array(grid.cols * grid.rows)
@@ -193,7 +218,6 @@ function computeHeatmap(
         participantsWithout: recorded - n,
         selected: recorded,
       },
-      ...(leftOut ? { leftOut } : {}),
     },
   }
 }

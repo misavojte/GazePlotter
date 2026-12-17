@@ -15,7 +15,7 @@ const aoiVector:               MetricResult = { shape: 'aoi-vector', metricId: '
 const aoiPairMatrix:           MetricResult = { shape: 'aoi-pair-matrix', metricId: 'm', unit: 'count', matrix: [0, 1, 2, 3, 4, 5, 6, 7, 8], size: 3, slots, provenance }
 const participantPairMatrix:   MetricResult = { shape: 'participant-pair-matrix', metricId: 'm', unit: '%', matrix: [0, 0.5, 0.5, 0], size: 2, participantIds: [1, 2], provenance }
 const scalarTimeseries:        MetricResult = { shape: 'scalar-timeseries', metricId: 'm', unit: 'ms', values: [1, 2], timeline: [0, 100], provenance }
-const aoiVectorTimeseries:     MetricResult = { shape: 'aoi-vector-timeseries', metricId: 'm', unit: 'ms', vectors: [[1, 2], [3, 4]], timeline: [0, 100], slots, provenance }
+const aoiVectorTimeseries:     MetricResult = { shape: 'aoi-vector-timeseries', metricId: 'm', unit: 'ms', vectors: Float64Array.of(1, 2, 0, 0, 3, 4, 0, 0), timeline: [0, 100], slots, provenance }
 
 describe('asShape: happy path', () => {
   it('narrows a scalar result and preserves fields', () => {
@@ -52,7 +52,7 @@ describe('asShape: happy path', () => {
   it('aoi-vector-timeseries preserves vectors, timeline, and slots', () => {
     const r = asShape(aoiVectorTimeseries, 'aoi-vector-timeseries')
     expect(r).not.toBeNull()
-    expect(r!.vectors).toEqual([[1, 2], [3, 4]])
+    expect(Array.from(r!.vectors)).toEqual([1, 2, 0, 0, 3, 4, 0, 0])
     expect(r!.timeline).toEqual([0, 100])
     expect(r!.slots).toEqual(slots)
   })

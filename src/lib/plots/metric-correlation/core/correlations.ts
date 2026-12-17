@@ -21,7 +21,7 @@ export interface CorrelationOutcome {
  * effective n is below the computable minimum or either vector is constant
  * (zero variance — correlation is mathematically undefined there).
  */
-export function pearson(xs: readonly number[], ys: readonly number[]): CorrelationOutcome {
+export function pearson(xs: ArrayLike<number>, ys: ArrayLike<number>): CorrelationOutcome {
   if (xs.length !== ys.length) {
     throw new Error('pearson: input vectors must have equal length')
   }
@@ -67,60 +67,62 @@ export function pearson(xs: readonly number[], ys: readonly number[]): Correlati
  * ranking for ties) and applying Pearson to the ranks. Missing pairs (NaN on
  * either side) are dropped before ranking.
  */
-export function spearman(xs: readonly number[], ys: readonly number[]): CorrelationOutcome {
+export function spearman(xs: ArrayLike<number>, ys: ArrayLike<number>): CorrelationOutcome {
   if (xs.length !== ys.length) {
     throw new Error('spearman: input vectors must have equal length')
   }
 
-  const cleanX: number[] = []
-  const cleanY: number[] = []
+  const cleanX = new Float64Array(xs.length)
+  const cleanY = new Float64Array(xs.length)
+  let m = 0
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i]
     const y = ys[i]
     if (Number.isNaN(x) || Number.isNaN(y)) continue
-    cleanX.push(x)
-    cleanY.push(y)
+    cleanX[m] = x
+    cleanY[m] = y
+    m++
   }
 
-  if (cleanX.length < MIN_COMPUTABLE_SAMPLES) {
-    return { r: null, n: cleanX.length }
-  }
+  if (m < MIN_COMPUTABLE_SAMPLES) return { r: null, n: m }
 
-  return pearson(rank(cleanX), rank(cleanY))
+  const rx = new Float64Array(m)
+  const ry = new Float64Array(m)
+  rankInto(cleanX, m, rx)
+  rankInto(cleanY, m, ry)
+  return pearson(rx, ry)
 }
 
 export function correlate(
-  xs: readonly number[],
-  ys: readonly number[],
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
   method: CorrelationMethod
 ): CorrelationOutcome {
   return method === 'spearman' ? spearman(xs, ys) : pearson(xs, ys)
+}
+
+function rankInto(values: ArrayLike<number>, n: number, out: Float64Array | number[]): void {
+  const order = new Uint32Array(n)
+  for (let i = 0; i < n; i++) order[i] = i
+  order.sort((a, b) => values[a] - values[b])
+
+  let i = 0
+  while (i < n) {
+    let j = i
+    const v = values[order[i]]
+    while (j + 1 < n && values[order[j + 1]] === v) j++
+    const meanRank = (i + j) / 2 + 1
+    for (let k = i; k <= j; k++) out[order[k]] = meanRank
+    i = j + 1
+  }
 }
 
 /**
  * Fractional ranking — ties receive the mean of the ranks they span.
  * Returns a parallel array of ranks aligned with the input.
  */
-export function rank(values: readonly number[]): number[] {
-  const n = values.length
-  const indexed = new Array<{ value: number; index: number }>(n)
-  for (let i = 0; i < n; i++) {
-    indexed[i] = { value: values[i], index: i }
-  }
-  indexed.sort((a, b) => a.value - b.value)
-
-  const ranks = new Array<number>(n)
-  let i = 0
-  while (i < n) {
-    let j = i
-    while (j + 1 < n && indexed[j + 1].value === indexed[i].value) {
-      j++
-    }
-    const meanRank = (i + j) / 2 + 1
-    for (let k = i; k <= j; k++) {
-      ranks[indexed[k].index] = meanRank
-    }
-    i = j + 1
-  }
+export function rank(values: ArrayLike<number>): number[] {
+  const ranks = new Array<number>(values.length)
+  rankInto(values, values.length, ranks)
   return ranks
 }

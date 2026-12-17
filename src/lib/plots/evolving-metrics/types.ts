@@ -51,8 +51,24 @@ export interface EvolvingMetricsParticipant {
   windows: EvolvingMetricsWindow[]
 }
 
+/** Pre-packed columnar window spans across all participants, ready for `scenePrepare` without repacking. */
+export interface PackedEvolvingWindows {
+  readonly ids: Int32Array
+  readonly labels: readonly string[]
+  readonly rowStart: Uint32Array
+  readonly start: Float64Array
+  readonly end: Float64Array
+  readonly value: Float64Array
+  readonly windowStart: Float64Array
+  readonly windowEnd: Float64Array
+  readonly lowest: number
+  readonly highest: number
+}
+
 export interface EvolvingMetricsResult {
   participants: EvolvingMetricsParticipant[]
+  /** Present when built by `getEvolvingMetricsData`; omitted by synthetic test literals. */
+  packed?: PackedEvolvingWindows
   timeline: TimelineDomain
   xAxisLabel: string
   yAxisLabel: string

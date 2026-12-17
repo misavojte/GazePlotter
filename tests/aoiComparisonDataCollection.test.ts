@@ -24,7 +24,7 @@ function values(result: ReturnType<typeof query>): readonly number[] {
   if (result.shape === 'scalar') return [result.value]
   if (result.shape === 'aoi-pair-matrix') return result.matrix
   if (result.shape === 'participant-pair-matrix') return result.matrix
-  if (result.shape === 'aoi-vector-timeseries') return result.vectors.flat()
+  if (result.shape === 'aoi-vector-timeseries') return Array.from(result.vectors)
   return result.values
 }
 

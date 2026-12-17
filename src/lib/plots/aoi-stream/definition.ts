@@ -1,4 +1,4 @@
-import { deriveAoiStreamView, isAutoTimeline, type AoiStreamView } from './core/view'
+import { aoiStreamViewConfig, isAutoTimeline, type AoiStreamView } from './core/view'
 import { ownScaleMax } from './core/scenePrepare'
 import { listEntries } from './core/transformer'
 import { commonIs, definePlot } from '$lib/plots/definePlot'
@@ -91,10 +91,7 @@ export const aoiStreamPlotDefinition = definePlot<
     },
     'aoi',
   ],
-  view: {
-    deriveView: deriveAoiStreamView,
-    viewDependsOnWidth: true,
-  },
+  view: aoiStreamViewConfig,
   // x is absolute ms in all four alignments, except locked on a start event
   // (time from each participant's own onset), which shares no ms.
   cursor: { time: s => (lockEventOf(s) ? null : s.stimulusId) },
