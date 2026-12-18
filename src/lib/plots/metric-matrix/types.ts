@@ -46,7 +46,7 @@ export type MetricMatrixPlotSettings = ParticipantScope & OutOfBoundsSettings & 
  *                       fixations, or when one is visible is not known (the
  *                       column's `refusal`).
  *
- * `absent` / `no-fixations` / `no-window` are decided BEFORE the value is computed and
+ * `absent` / `no-fixations` / `no-events` / `no-window` are decided BEFORE the value is computed and
  * `aoi-not-present` / `not-computable` come from provenance/finiteness — never
  * from `value === 0` or `isFinite` alone — so the verdict never flips with the
  * chosen metric's measurement class.
@@ -55,6 +55,7 @@ export type CellState =
   | null
   | 'absent'
   | 'no-fixations'
+  | 'no-events'
   | 'no-window'
   | 'aoi-not-present'
   | 'not-computable'

@@ -51,12 +51,12 @@ describe('participant axis migration', () => {
     ])
   })
 
-  it('keeps the empty-participant toggle only where a participant has a row', () => {
+  it('keeps the empty-participant toggle only where a participant has a row whether recorded or not', () => {
     const types = ['scarf', 'evolvingMetrics', 'metricMatrix', 'scanpathSimilarity', 'aoiComparison', 'fixationHeatmap']
     const out = migrate([], types.map(() => -2))
     types.forEach((type, i) => Object.assign(out.gridItems[i], { type }))
     const again = runMigrations(structuredClone(out)) as any
-    expect(again.gridItems.map((i: any) => i.settings.hideEmptyParticipants)).toEqual([true, true, true, undefined, undefined, undefined])
+    expect(again.gridItems.map((i: any) => i.settings.hideEmptyParticipants)).toEqual([true, undefined, true, undefined, undefined, undefined])
   })
 
   it('renumbers an id-0 row (now All) past every id in use, idempotently', () => {

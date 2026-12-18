@@ -14,6 +14,7 @@ import {
   getAllParticipants,
   getAois,
   getEventChannels,
+  eventsPastEnd,
   getNumberOfFixations,
   getParticipant,
   getParticipantEndTime,
@@ -62,6 +63,11 @@ export interface Inspection {
   /** The AOIs and the event channels, once, when every stimulus has the same; else each stimulus lists its own. */
   aois?: string[]
   events?: string[]
+  /**
+   * Event occurrences that start after their recording ended, by the end the
+   * source gave: no time range reaches them. Left out when there are none.
+   */
+  eventsPastEnd?: { occurrences: number; recordings: number }
   stimuli: {
     name: string
     aois?: string[]
@@ -386,6 +392,7 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
     }
   })
   const classification = await classificationOf(engine, data, compareWith)
+  const pastEnd = eventsPastEnd(engine)
   return {
     gazeplotter: GAZEPLOTTER_VERSION,
     capabilities: engine.capabilities,
@@ -393,6 +400,7 @@ export async function inspect(engine: DataEngine, compareWith?: { setting: Class
     participants: participants.map(p => p.name),
     ...(sharedAois && stimuli[0].aois.length > 0 ? { aois: stimuli[0].aois } : {}),
     ...(sharedEvents && stimuli[0].events.length > 0 ? { events: stimuli[0].events } : {}),
+    ...(pastEnd.occurrences > 0 ? { eventsPastEnd: pastEnd } : {}),
     stimuli: rows,
     categories: getAllCategories(engine).map(c => c.name),
     ...(data.participantsVariables.columns.length > 0 ? { variables: variablesOf(data) } : {}),

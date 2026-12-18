@@ -103,7 +103,7 @@ describe('fixation heatmap view', () => {
 
   it('refuses with the unavailable message when there is nothing to draw', () => {
     const input = must(viewOf({ timelineStart: 5000 })).input
-    expect(input.unavailableMessage).toMatchObject({ message: 'No fixations in the selected time range.' })
+    expect(input.unavailableMessage).toMatchObject({ message: 'No participant has a time range here: recording ended before the range' })
     expect(input.dataEnd).toBeNull()
     const d = kit.decide(input, { width: 400, height: 400, text })
     expect(isRefusal(d) && d.refusal).toBe(input.unavailableMessage)

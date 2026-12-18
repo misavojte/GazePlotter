@@ -32,14 +32,6 @@ export const getParticipantStartTime = (engine: DataEngine, stimulusId: number, 
 export const getParticipantEndTime = (engine: DataEngine, stimulusId: number, particIndex: number): number =>
   requireCells(engine).endTime(stimulusId, particIndex)
 
-export const getStimulusHighestEndTime = (engine: DataEngine, stimulusIndex: number): number => {
-  const meta = engine.metadata
-  if (!meta) throw new Error('Data engine metadata not available')
-  let max = 0
-  for (const p of meta.participants.order) max = Math.max(max, getParticipantEndTime(engine, stimulusIndex, p))
-  return max
-}
-
 const rowHits = new RowHits()
 
 /** One segment of a cell with the AOIs it counts in (the union of its hit intervals, per AOI). */

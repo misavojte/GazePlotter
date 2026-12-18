@@ -11,7 +11,7 @@ On this page: [Reading the matrix](#reading-the-matrix), [Reading the ScanGraph]
 | Answers | Whose scanpaths are alike? Are there groups of people who looked in the same order? |
 | Shows | One stimulus; all participants, a selection or a group, each compared with each |
 | Metric | A [similarity metric](/docs/metrics/scanpath-similarity/); *Levenshtein similarity* by default, based on the string edit distance |
-| Left out | Participants not recorded on the stimulus, and those who [lack the event](/docs/visualizations/#who-is-left-out-by-a-time-range) that the time range needs. A participant who was recorded but has no fixation stays in, see [Who is compared](#who-is-compared) |
+| Left out | Participants with no fixation on the stimulus, and those who [lack the event](/docs/visualizations/#who-is-left-out-by-a-time-range) that the time range needs. See [Who is compared](#who-is-compared) |
 | Not drawn when | No participant is left; no metric is picked; two of the shown AOIs share a fixation (*Heatmap overlap* is drawn anyway); the plot is too small |
 
 GazePlotter does not test whether a score is higher than chance.
@@ -89,13 +89,13 @@ The plot cannot color participants by a group you already know, such as experts 
 
 | The participant | What you see |
 | --- | --- |
-| has no recording on the stimulus | Not in the plot |
-| lacks the event of the time range | Not in the plot. The title says, for example, *N = 12 of 13* |
-| has a recording, but no fixation to compare | *Levenshtein* and *Needleman-Wunsch similarity*: a row of zeros, with an empty cell where the other participant has no fixation either. The other metrics: an empty row |
+| has no fixation on the stimulus | Not in the plot, as in every other plot: they [count as not recorded](/docs/methods/counting/#empty-and-0) |
+| lacks the event of the time range, or their recording ended before it | Not in the plot. The title says, for example, *N = 12 of 13* |
+| has fixations on the stimulus, but none in the time range | *Levenshtein* and *Needleman-Wunsch similarity*: a row of zeros, with an empty cell where the other participant has none either. The other metrics: an empty row |
 | has fixations, but none with a gaze position | *Heatmap overlap*: an empty row |
 | has fixations, but no transition | *Transition similarity*: an empty row |
 
-A row of zeros can mean that a person had no usable fixations, not that they looked differently. Leave such people out with a [participant selection](/docs/workspace/participant-library/#participant-selections).
+A row of zeros can mean that a person made no fixation in the range, not that they looked differently. Leave such people out with a [participant selection](/docs/workspace/participant-library/#participant-selections).
 
 *Levenshtein* and *Needleman-Wunsch similarity* use only fixations that begin within the time range. *Transition similarity* also uses a fixation that began before the range, and *Heatmap overlap* adds the part of it inside the range. See [fixations at the edge of a time range](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range).
 

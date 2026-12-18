@@ -15,7 +15,8 @@ import { eventColumns } from '$lib/plots/shared/columns'
 /** Tooltip status text per NA bucket (the exact, honest reason). */
 const STATE_LABEL: Record<Exclude<CellState, null>, string> = {
   absent: 'No recording',
-  'no-fixations': 'Recording present, no fixations (capture failure)',
+  'no-fixations': 'Recorded, no fixations on this stimulus',
+  'no-events': 'No events imported for this recording',
   'no-window': 'No time range in this recording',
   'aoi-not-present': 'AOI not defined on this stimulus',
   'not-computable': 'Present with fixations, value not computable',

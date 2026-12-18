@@ -8,6 +8,7 @@ import { plotRegistry } from '../src/lib/plots/registry'
 import { makeTestEngine } from './helpers/testEngine'
 import { createDefaultMetricInstances } from '../src/lib/metrics/instances'
 import '../src/lib/metrics/init'
+import { ingest } from '../src/lib/data/ingest/ingest'
 
 
 const engine = () =>
@@ -58,14 +59,13 @@ describe('distribution plots: empty category axis', () => {
     expect([...(result.data[0].individualValues ?? [])].sort((a, b) => a - b)).toEqual([0, 100])
   })
 
-  it('event comparison keeps participants with events and no gaze', () => {
-    const e = makeTestEngine([[[], [], []]], {
-      eventData: [[['blink', 'Blink']]],
-      events: [[[[10, 20], [], [5, 5, 40, 5]]]],
-      metricInstances: createDefaultMetricInstances(),
-    })
+  it('event comparison keeps participants with events and no gaze', async () => {
+    // An event file alone, as a person loads it: each participant's recording lasts to its last event.
+    const file = new File(['stimulus,participant,eventName,start,duration\nS,P0,Blink,10,20\nS,P2,Blink,5,5\nS,P2,Blink,40,5\n'], 'events.csv')
+    const { engine: e } = await ingest([file])
+    const stimulusId = e.metadata?.stimuli.itemNamed('S') ?? -1
     const def = plotRegistry.eventComparison
-    const result = def.collect(e, { ...def.getDefaultSettings(), ...base, orderBy: 'channel', metricInstanceIds: ['eventCount'] })
+    const result = def.collect(e, { ...def.getDefaultSettings(), ...base, stimulusId, orderBy: 'channel', metricInstanceIds: ['eventCount'] })
     expect([...(result.data[0].individualValues ?? [])].sort((a, b) => a - b)).toEqual([1, 2])
   })
 })

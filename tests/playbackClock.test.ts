@@ -5,6 +5,7 @@
  * (scope-gated), and the scanpath's time range cut. Video frames come from
  * the frame source (frameSource.test.ts).
  */
+import { ENDED_BEFORE } from '../src/lib/data/engine/timeRange'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { PlaybackClocks, type PlaybackClock } from '$lib/plots/shared/playbackClock.svelte'
 import { PlotCursorState, createPlotCursorPort } from '$lib/plots/shared/plotCursor.svelte'
@@ -273,7 +274,7 @@ describe('scanpath time range', () => {
 
   it('reports an empty range distinctly', () => {
     const r = getScanpathData(engine, settings(5000, 6000))
-    expect(r).toEqual({ kind: 'unavailable', reason: 'none-in-range' })
+    expect(r).toEqual({ kind: 'unavailable', reason: 'no-window', detail: ENDED_BEFORE })
   })
 
   it('draws everything without a range', () => {

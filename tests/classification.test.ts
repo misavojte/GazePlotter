@@ -375,7 +375,7 @@ describe('the engine', () => {
     const at = header.split(',').indexOf('Classified_By')
     expect(new Set(lines.map(line => `${line.split(',')[1]} ${line.split(',')[at]}`))).toEqual(new Set(['P1 GazePlotter I-VT', 'P2 The file']))
     // P3 has no fixation: no row, said in the result.
-    expect(table.noFixation.map(r => r.participant)).toEqual(['P3'])
+    expect(table.notRecorded.map(r => r.participant)).toEqual(['P3'])
   })
 
   it('the methods text per state: the files; a method with a file kept and a recording left out', async () => {

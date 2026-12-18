@@ -4,11 +4,10 @@ import { countText } from '$lib/shared/format'
 import { reportProgress, type ExportProgress } from '../progress'
 import {
   getParticipant,
-  getNumberOfFixations,
-  getParticipantEndTime,
   getStimulus,
   getAois,
-  getStimulusHighestEndTime,
+  isRecordedFor,
+  type Reads,
 } from '$lib/data/engine'
 import {
   queryBatch,
@@ -32,7 +31,7 @@ import {
   type CsvFormatOptions,
   resolveCsvFormatOptions,
 } from '../encoders/csv'
-import type { PlotMetricContract } from '$lib/metrics/filters'
+import { instanceReads, type PlotMetricContract } from '$lib/metrics/filters'
 import { refusalCause, refusalMessage, unmetNeed } from '$lib/metrics/core/aoiSlots'
 import { bitOf } from '$lib/data/capabilities'
 import { classificationSources, recordingClassifiedBy } from '$lib/data/eyeMovements/provenance'
@@ -416,9 +415,12 @@ export function longFormatMetricColumns(
   return { header, needWindow, needAoi, needMatrix, needParticipantB }
 }
 
-/** The recordings the table leaves out for want of a fixation, in words: the app's toast and the CLI's note say it alike. */
-export const noFixationText = (count: number) =>
-  `${countText(count, 'recording')} with no fixation`
+/**
+ * The recordings the table leaves out as not recorded for what its metrics
+ * read (`isRecordedFor`), in words: the app's toast and the CLI's note say it alike.
+ */
+export const notRecordedText = (count: number, reads: readonly Reads[]) =>
+  `${countText(count, 'recording')} with ${[reads.includes('eyeMovements') && 'no fixation', reads.includes('events') && 'no events imported'].filter(Boolean).join(' and ')}`
 
 export async function exportMetrics(
   engine: DataEngine,
@@ -434,8 +436,10 @@ export async function exportMetrics(
   refMissing: string[]
   /** Recordings left out for having no time range (an event they lack). */
   leftOut: { participant: string; stimulus: string; reason: string }[]
-  /** Recordings with no fixation: the participant was not recorded there, so they have no rows. */
-  noFixation: { participant: string; stimulus: string }[]
+  /** Recordings not recorded for any of the metrics (no fixation, no events imported): no rows, never zeros. */
+  notRecorded: { participant: string; stimulus: string }[]
+  /** What the metrics read, for {@link notRecordedText}. */
+  reads: Reads[]
   /** Metrics left out on a stimulus whose exported AOIs refuse them: the full reason, and its cause in a few words. */
   notComputed: { metric: string; stimulus: string; reason: string; cause: string }[]
 }> {
@@ -449,34 +453,24 @@ export async function exportMetrics(
   const sliceColumns = rangeColumns(options.ranges, options.rowsPer)
   // Recordings with no range (an event they lack), each said once per range.
   const leftOut = new Map<string, { participant: string; stimulus: string; reason: string }>()
-  // A participant with no fixation on a stimulus was not recorded there: no rows, since their zeros would read as
-  // data. Said once per recording, in the result.
-  const noFixation = new Map<string, { participant: string; stimulus: string }>()
+  // Who was recorded on a stimulus for what the metrics read (`isRecordedFor`): a row where any of them is, a value only
+  // for the metrics it was recorded for. Anyone else has no rows, since their zeros would read as data. Said once per
+  // recording, in the result.
+  const notRecorded = new Map<string, { participant: string; stimulus: string }>()
+  const recordedFor = (stimulusId: number, participantId: number, inst: MetricInstance) => isRecordedFor(engine, stimulusId, participantId, instanceReads(inst))
   const recorded = (stimulusId: number, participantIds: number[]) =>
     participantIds.filter(id => {
-      if (getNumberOfFixations(engine, stimulusId, id) > 0) return true
-      noFixation.set(`${stimulusId}|${id}`, {
+      if (selectedInstances.some(inst => recordedFor(stimulusId, id, inst))) return true
+      notRecorded.set(`${stimulusId}|${id}`, {
         participant: getParticipant(engine, id).name,
         stimulus: getStimulus(engine, stimulusId).name,
       })
       return false
     })
-  /** Spans from time 0, each clamped to the participant's own recording end (so windowed timelines stay ragged per participant). */
-  const cut = (stimulusId: number, participantId: number, spans: Float64Array) => {
-    const recordingEnd = getParticipantEndTime(engine, stimulusId, participantId)
-    const highestEnd = getStimulusHighestEndTime(engine, stimulusId)
-    const kept: number[] = []
-    for (let i = 0; i < spans.length; i += 2) {
-      const start = Math.max(0, spans[i])
-      const end = Math.min(spans[i + 1] < Infinity ? spans[i + 1] : highestEnd, recordingEnd)
-      if (end > start) kept.push(start, end)
-    }
-    return Float64Array.from(kept)
-  }
-  /** The recording's window over a range, cut, or null without one (said in `leftOut`). */
+  /** The recording's window over a range, cut to its recorded part, or null without one (said in `leftOut`). */
   const recordingSpans = (stimulusId: number, participantId: number, rangeIndex: number) => {
     const window = resolveRange(engine, stimulusId, participantId, ranges[rangeIndex])
-    if (window.ok) return cut(stimulusId, participantId, window.spans)
+    if (window.ok) return window.spans
     leftOut.set(`${rangeIndex}|${stimulusId}|${participantId}`, {
       participant: getParticipant(engine, participantId).name,
       stimulus: getStimulus(engine, stimulusId).name,
@@ -513,7 +507,7 @@ export async function exportMetrics(
     const range = ranges[slice.rangeIndex]
     if (slice.occurrence !== undefined) {
       const one = resolveRange(engine, stimulusId, participantId, { ...range, startOccurrence: slice.occurrence })
-      return one.ok ? { spans: cut(stimulusId, participantId, one.spans), occurrence: slice.occurrence } : null
+      return one.ok ? { spans: one.spans, occurrence: slice.occurrence } : null
     }
     if (!range.startEvent) return { spans: whole }
     const n = range.startOccurrence ?? 1
@@ -710,7 +704,7 @@ export async function exportMetrics(
         }
         rows.set(participantId, recording)
         if (!isLong) wideRows.push(recording)
-        const instances = computableOver(perParticipantHere, stimulusId, slice)
+        const instances = computableOver(perParticipantHere, stimulusId, slice).filter(inst => recordedFor(stimulusId, participantId, inst))
         for (const { inst, result } of participantResults(stimulusId, participantId, window.spans, instances)) {
           for (const cell of resultCells(result, inst, aoiNames)) if (keepCell(cell)) put(recording, inst, result.unit, cell)
         }
@@ -722,7 +716,9 @@ export async function exportMetrics(
     // grid itself, participant A's row with a column per participant B,
     // verbatim from the result, the diagonal included.
     for (const { slice, rows } of slices) {
-      for (const { inst, result } of pairMatrices(stimulusId, slice, recordedIds, computableOver(relationalHere, stimulusId, slice))) {
+      // Pairs compare scanpaths: only who was recorded with fixations.
+      const compared = recordedIds.filter(id => isRecordedFor(engine, stimulusId, id, 'eyeMovements'))
+      for (const { inst, result } of pairMatrices(stimulusId, slice, compared, computableOver(relationalHere, stimulusId, slice))) {
         const { size, matrix, participantIds: ids } = result
         for (let i = 0; i < size; i++) {
           const recording = rows.get(ids[i])
@@ -903,7 +899,8 @@ export async function exportMetrics(
     stimulusCount: options.stimulusIds.length,
     refMissing: [...refMissingMap.keys()],
     leftOut: [...leftOut.values()],
-    noFixation: [...noFixation.values()],
+    notRecorded: [...notRecorded.values()],
+    reads: [...new Set(selectedInstances.map(instanceReads))],
     notComputed: [...notComputed.values()],
   }
 }

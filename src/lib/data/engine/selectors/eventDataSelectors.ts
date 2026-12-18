@@ -1,5 +1,6 @@
 import type { ColouredItemView } from '$lib/data/types'
 import type { DataEngine } from '../dataEngine.svelte'
+import { countText } from '$lib/shared/format'
 
 /** Whether the stimulus row's item has any event occurrence. */
 export const hasEventsForStimulus = (engine: DataEngine, stimulusId: number): boolean => {
@@ -48,4 +49,43 @@ export const getSelectedEventChannels = (engine: DataEngine, stimulusId: number,
 export const getEventBuffer = (engine: DataEngine, stimulusId: number, channelId: number, participantId: number): Float32Array | null => {
   const buffer = engine.events?.occurrences(stimulusId, channelId, participantId)
   return buffer && buffer.length > 0 ? buffer : null
+}
+
+/**
+ * The event occurrences that start after their recording ended, by the end the
+ * source gave ({@link CellView.endTime}). No time range reaches them, so they
+ * count nowhere; the import note and `inspect` say how many, and in how many
+ * recordings, so a mismatched event file is never silent.
+ */
+export const eventsPastEnd = (engine: DataEngine): { occurrences: number; recordings: number } => {
+  const meta = engine.metadata
+  const view = engine.events
+  const cells = engine.cells
+  if (!meta || !view || !cells) return { occurrences: 0, recordings: 0 }
+  let occurrences = 0
+  let recordings = 0
+  for (const s of meta.stimuli.order) {
+    const channels = view.channelsOn(s)
+    if (channels.length === 0) continue
+    for (const p of meta.participants.order) {
+      if (cells.recording(s, p) < 0) continue
+      const end = cells.endTime(s, p)
+      let past = 0
+      for (const c of channels) {
+        const buffer = view.occurrences(s, c, p)
+        for (let i = 0; i < buffer.length; i += 2) if (buffer[i] >= end) past++
+      }
+      occurrences += past
+      if (past > 0) recordings++
+    }
+  }
+  return { occurrences, recordings }
+}
+
+/** {@link eventsPastEnd} in words, or null when there are none. */
+export const eventsPastEndText = (engine: DataEngine): string | null => {
+  const { occurrences, recordings } = eventsPastEnd(engine)
+  return occurrences > 0
+    ? `${countText(occurrences, 'event')} in ${countText(recordings, 'recording')} ${occurrences === 1 ? 'starts' : 'start'} after the recording ended; no time range reaches them`
+    : null
 }

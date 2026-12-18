@@ -9,8 +9,8 @@ Event Comparison measures the events, not the gaze during them. For a gaze metri
 | Answers | How long did each task take? How often, and how soon, did each event happen? |
 | Shows | One stimulus; all participants, a selection or a group |
 | Metric | One with a value per event; *Event duration* by default |
-| Left out | From the whole plot: participants with neither a fixation nor an event on the stimulus, everyone outside a picked selection or group, and recordings that the [time range leaves out](/docs/visualizations/#who-is-left-out-by-a-time-range). From one row of durations or latencies: participants without that event |
-| Counted as 0 | Participants without the event, in counts, times and shares. This includes people whose [event file is missing](#who-counts-as-0) |
+| Left out | From the whole plot: participants whose imported events do not name them, as when their event file is missing, everyone outside a picked selection or group, and recordings that the [time range leaves out](/docs/visualizations/#who-is-left-out-by-a-time-range). From one row of durations or latencies: participants without that event |
+| Counted as 0 | Participants named by the imported events, but without this event, in counts, times and shares. See [who counts as 0](#who-counts-as-0) |
 | Not drawn when | The stimulus has no events; no participant is left; no metric is picked; the picked selection holds none of its events; the plot is too small for its rows |
 
 The plot needs [events in the data](/docs/upload-data/events/). It is the only plot that also works without any eye movements.
@@ -29,11 +29,11 @@ The plot works like [AOI Comparison](/docs/visualizations/aoi-comparison/), with
 
 ### Who counts as 0
 
-In *Event count*, *Event time* and *Event time share*, a participant who has gaze on the stimulus but not the event is in the mean as 0. GazePlotter cannot know whether the event did not happen or was not recorded.
+In *Event count*, *Event time* and *Event time share*, a participant whose imported events name them, but who does not have this event, is in the mean as 0: the events were recorded for them, and this one did not happen. A participant the imported events do not name is left out, because nothing tells whether their events happened.
 
-> 13 participants looked at a picture. The event file holds *Task* for 2 of them, once and twice. The mean *Event count* of *Task* is 0.23, over 13 people. The mean *Event duration* is over the 3 occurrences of the 2 people.
+> 13 participants looked at a picture. The event file holds *Task* for 2 of them, once and twice, and *Click* for 3 others. The mean *Event count* of *Task* is 0.6, over the 5 people the file names. The mean *Event duration* is over the 3 occurrences of the 2 people.
 
-If some event files are missing, pick a [selection](/docs/workspace/participant-library/#participant-selections) of the people who have theirs.
+A participant whose events are all in a file that was not loaded is therefore left out, not 0. One whose event file lacks rows for some events is still 0 for those.
 
 ### Values that can surprise
 

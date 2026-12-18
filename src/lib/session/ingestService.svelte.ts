@@ -56,6 +56,7 @@ import type {
 import type { ModalState } from '$lib/modals/modalState.svelte'
 import type { ToastState } from '$lib/toaster/toastState.svelte'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
+import { eventsPastEndText } from '$lib/data/engine/selectors/eventDataSelectors'
 import type { GridState } from '$lib/workspace/grid/gridState.svelte'
 import type { GridItemSnapshot } from '$lib/workspace/grid/types'
 import type { WorkspaceCommand } from '$lib/workspace/commands'
@@ -1090,6 +1091,7 @@ export class IngestService {
       return false
     }
     this.deps.toastState.addSuccess(`${countText(merged.channels, 'event')} added.`)
+    this.warnEventsPastEnd()
     return true
   }
 
@@ -1132,5 +1134,12 @@ export class IngestService {
     // imported events stay invisible until an unrelated command fires.
     this.deps.grid.triggerRedraw()
     this.deps.toastState.addSuccess(`${countText(csvFiles.length, 'event file')} added.`)
+    this.warnEventsPastEnd()
+  }
+
+  /** Events an import placed after their recording's end count nowhere: said, never silent. */
+  private warnEventsPastEnd(): void {
+    const text = eventsPastEndText(this.deps.engine)
+    if (text) this.deps.toastState.addWarning(`${text}.`)
   }
 }

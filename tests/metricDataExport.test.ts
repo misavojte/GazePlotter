@@ -516,7 +516,7 @@ describe('Metric Data Export Mapping', () => {
     const lines = res.dataContent.split('\n')
     expect(lines.some(l => l.includes(',ParticipantOne,StimulusTwo,The file,'))).toBe(true)
     expect(lines.some(l => l.includes(',ParticipantTwo,'))).toBe(false)
-    expect(res.noFixation).toEqual([{ participant: 'ParticipantTwo', stimulus: 'StimulusTwo' }])
+    expect(res.notRecorded).toEqual([{ participant: 'ParticipantTwo', stimulus: 'StimulusTwo' }])
   })
 
   it('rejects a non-finite or inverted time range', async () => {

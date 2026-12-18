@@ -12,6 +12,7 @@ import {
   endIsSameOccurrence,
   eventRangeText,
   finiteBound,
+  ENDED_BEFORE,
   isDuring,
   nthWord,
   occurrenceWord,
@@ -433,7 +434,7 @@ export const noRangeMessage = (reason: string): string => `No participant has a 
 /** The same as a canvas placeholder, with the way out. */
 export const noRangePlaceholder = (reason: string): PlotPlaceholderContent => ({
   message: noRangeMessage(reason),
-  steps: ['Pick another event or clear it in Time range'],
+  steps: [reason === ENDED_BEFORE ? 'Set an earlier Start in Time range, or clear it' : 'Pick another event or clear it in Time range'],
 })
 
 /**

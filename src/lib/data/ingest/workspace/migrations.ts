@@ -1228,11 +1228,11 @@ export function runMigrations(parsedJson: unknown): MigratedJsonFormat {
   migrateParticipantAxis(Array.isArray(participantRows) ? participantRows : [], Array.isArray(data.gridItems) ? data.gridItems : [])
 
   // Version-independent, after the axis pass above (which may set the key):
-  // only plots with a row per participant have `hideEmptyParticipants`; the
-  // others always leave out participants with no recording, and a saved one
-  // would bring its toggle back.
+  // only plots with a row per participant shown whether recorded or not have
+  // `hideEmptyParticipants`; the others always leave out participants not
+  // recorded for what they read, and a saved one would bring its toggle back.
   mapItemSettings(data, (item, s) => {
-    if (['scarf', 'evolvingMetrics', 'metricMatrix'].includes(item.type) || !('hideEmptyParticipants' in s)) return item
+    if (['scarf', 'metricMatrix'].includes(item.type) || !('hideEmptyParticipants' in s)) return item
     const { hideEmptyParticipants: _, ...rest } = s
     return { ...item, settings: rest }
   })

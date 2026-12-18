@@ -1,5 +1,5 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getParticipantsIds } from '$lib/data/engine'
+import { getRecordedParticipantsIds } from '$lib/data/engine'
 import { CellHitReader, type ResolvedAoiSlots } from './aoiSlots'
 import { makeScanCursor } from './runtime'
 import { symbolOf } from './scanpathAlphabet'
@@ -63,15 +63,16 @@ function encodeScanpath(
 
 /**
  * The participants whose scanpaths are compared on a stimulus: the selection's
- * participants (unset = all) that have a recording there. One without has no
- * scanpath to compare, so the Scanpath Similarity plot and the ScanGraph export
- * both leave them out, through this one rule.
+ * participants (unset = all) recorded there, with a fixation. One without has
+ * no scanpath to compare, never a similarity of 0 with everyone, so the
+ * Scanpath Similarity plot, the ScanGraph export and the metric export all
+ * leave them out.
  */
 export const scanpathParticipantIds = (
   engine: DataEngine,
   stimulusId: number,
   participantSelectionId?: number
-): number[] => getParticipantsIds(engine, { participantSelectionId, hideEmptyParticipants: true }, stimulusId)
+): number[] => getRecordedParticipantsIds(engine, { participantSelectionId }, stimulusId)
 
 /**
  * Scanpath strings ({@link encodeScanpath}) for the given participants in

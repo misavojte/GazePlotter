@@ -25,9 +25,10 @@ import { METRIC_MISSING_MESSAGE, type PlotPlaceholderContent } from '$lib/plots/
 import type { ParticipantScope } from '$lib/data/types'
 import {
   getParticipant,
-  getParticipantsIds,
+  getRecordedParticipantsIds,
   getParticipantEndTime,
 } from '$lib/data/engine'
+import { instanceReads } from '$lib/metrics/filters'
 import { eventLockedDomain, timelineDomain } from '$lib/plots/shared/timelineUtils'
 import { buildMetricLabel } from '$lib/plots/shared/labels'
 import { atDisplayStep, resolveDisplayStride, DEFAULT_MAX_COLUMNS } from '$lib/plots/shared/displayBudget'
@@ -114,7 +115,8 @@ export function getEvolvingMetricsData(
   if (!metric) return emptyEvolvingMetricsResult(METRIC_MISSING_MESSAGE)
 
   const { locked } = settings
-  const participantIds = locked ? locked.participantIds : getParticipantsIds(engine, settings, stimulusId)
+  // Who was recorded for what the metric reads: a recording without a fixation is no value, never a 0 in the mean.
+  const participantIds = locked ? locked.participantIds : getRecordedParticipantsIds(engine, settings, stimulusId, instanceReads(instance))
   const numParticipants = participantIds.length
   if (numParticipants === 0) return emptyEvolvingMetricsResult(null, locked?.leftOut)
 

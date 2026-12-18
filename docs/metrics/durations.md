@@ -9,7 +9,7 @@ Dwell time is the summed duration of a participant's fixations on an Area of Int
 | [Fixation duration](#fixation-duration) | the mean duration of the participant's fixations on the AOI | ms | no value | `fixationDuration` |
 | [First fixation duration](#first-fixation-duration) | the duration of the first fixation on the AOI | ms | no value | `firstFixationDuration` |
 | [Visit duration](#visit-duration) | the mean duration of the participant's visits to the AOI | ms | no value | `visitDuration` |
-| [Trial duration](#trial-duration) | the time from time 0 to the participant's last record on the stimulus | ms | their trial duration; the metric is not per AOI | `trialDuration` |
+| [Trial duration](#trial-duration) | the recorded part of the time range, from time 0 to the end of the recording | ms | their trial duration; the metric is not per AOI | `trialDuration` |
 | [Visible time](#visible-time) | the time the AOI was visible while the participant was recorded | ms | the time the AOI was visible; looking does not matter | `visibleTime` |
 
 A participant without any fixation on the stimulus is left out of all seven metrics. Metric Timeline is [the one exception](/docs/methods/counting/#empty-and-0).
@@ -123,10 +123,10 @@ The other metrics in AOI Comparison have one value per participant, so their mea
 
 ## Trial duration
 
-Trial duration is the time from time 0 to the end of the participant's last record on the stimulus. It includes saccades, blinks and lost gaze. Time after the last record does not count, even if the stimulus was still shown. Time 0 depends on the format: see [Time 0 and the end of a recording](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
+Trial duration is the recorded part of the time range: from time 0 to the end of the recording, or less within a narrower range. It includes saccades, blinks and lost gaze. The end is where the stimulus left the screen when the file records it (an SMI BeGaze experiment folder), and otherwise the end of the participant's last record on the stimulus. Events never move it. See [Time 0 and the end of a recording](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
 
 - Unit: ms.
-- At the edge of a time range: the length of the range itself. If a recording ends before the **End** you set, a plot shows the full length of the range, and an exported table stops at the end of the recording. A recording that ended before the range starts is 0 in the table.
+- At the edge of a time range: the length of the range, up to the end of the recording. A recording that ended before the range starts has no value and is left out.
 - Overlapping AOIs: no effect, AOIs are not read.
 - No value when: never.
 - Across participants: the mean of one value per participant.

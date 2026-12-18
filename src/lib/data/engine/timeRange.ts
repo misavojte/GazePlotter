@@ -34,13 +34,19 @@
  * a recording where a lasting event the range is anchored on skipped a marker
  * in pairing: there no occurrence of it has a defined extent, so it has none.
  *
- * A span that would start before time 0 is kept from 0, and an occurrence of
- * 0 ms gives no time: both follow from the recording, so neither is a report.
+ * Every range is cut to the recorded part, from time 0 to the recording's
+ * end (`CellView.endTime`: where the source says the stimulus ended, never
+ * stretched by events), so plots, exports and the command line count the
+ * same time. A span that would start before time 0 is kept from 0, one
+ * past the end stops there, and an occurrence of 0 ms gives no time. A
+ * recording the range misses has no range ("recording ended before the
+ * range"): what was not recorded is never counted as 0.
  */
 import type { DataEngine } from './dataEngine.svelte'
 import { roundHalfAway } from '$lib/shared/math'
 import { typographicMinus } from '$lib/shared/format'
 import { getEventChannels } from './selectors/eventDataSelectors'
+import { getParticipantEndTime } from './selectors/segmentSelectors'
 import { shownOccurrences } from '$lib/metrics/core/aoiSlots'
 
 /** Which point of an occurrence a bound is at. */
@@ -78,9 +84,6 @@ export type RecordingRange = { ok: true; spans: Float64Array } | { ok: false; re
 /** The whole recording, a fresh array each call (a typed array with elements cannot be frozen). */
 export const wholeRecording = (): Float64Array => Float64Array.of(-Infinity, Infinity)
 
-/** Whether a range has a bound: its first start is finite. Never read from `[0, Infinity]`, which is a bound at 0. */
-export const isBounded = (spans: ArrayLike<number>): boolean => spans[0] > -Infinity
-
 /** Covered time from time 0 (or the range's first start) to recording time `t`: the gaps between spans left out. */
 export function coveredTime(spans: ArrayLike<number>, t: number): number {
   let covered = 0
@@ -102,15 +105,15 @@ export function intoSpans(spans: ArrayLike<number>, t: number): number {
 }
 
 /**
- * The time a range covers, summed over its spans: each from time 0 at the
- * earliest, an open end closed at `recordingEnd`. An end the range sets stays
- * where it is, past the recording too: a range asked for is the denominator
- * of every share of time, the same for every participant.
+ * The recorded time a range covers, summed over its spans: each from time 0
+ * at the earliest to `recordingEnd` at the latest. The denominator of every
+ * share of time: time after the recording ended was not recorded, so it is
+ * not time without fixations.
  */
 export function coveredLength(spans: ArrayLike<number>, recordingEnd: number): number {
   let covered = 0
   for (let i = 0; i < spans.length; i += 2) {
-    const length = (spans[i + 1] < Infinity ? spans[i + 1] : recordingEnd) - Math.max(spans[i], 0)
+    const length = Math.min(spans[i + 1], recordingEnd) - Math.max(spans[i], 0)
     if (length > 0) covered += length
   }
   return covered
@@ -284,11 +287,39 @@ function scratchFor(pairs: number): Float64Array {
 /** `1st`, `2nd`, `last`, `every`: an occurrence named on its own, as a reason or an option says it. */
 export const nthWord = (n: number): string => (n === 1 ? '1st' : occurrenceWord(n))
 
+/** Why a recording has no range when the range lies after its end. */
+export const ENDED_BEFORE = 'recording ended before the range'
+
 /**
- * The range of one recording. A span that would start before time 0 starts at
- * 0. See the module comment for how the bounds resolve.
+ * The range of one recording, cut to its recorded part `[0, end]`. See the
+ * module comment for how the bounds resolve.
  */
 export function resolveRange(
+  engine: DataEngine,
+  stimulusId: number,
+  participantId: number,
+  range: TimeRange
+): RecordingRange {
+  const resolved = resolveBounds(engine, stimulusId, participantId, range)
+  return resolved.ok ? withinRecording(resolved.spans, getParticipantEndTime(engine, stimulusId, participantId)) : resolved
+}
+
+/** `spans` cut to `[0, end]`: what is left of them, or no range when nothing is. */
+function withinRecording(spans: Float64Array, end: number): RecordingRange {
+  let n = 0
+  const out = new Float64Array(spans.length)
+  for (let i = 0; i < spans.length; i += 2) {
+    const start = Math.max(spans[i], 0)
+    const stop = Math.min(spans[i + 1], end)
+    if (stop <= start) continue
+    out[n++] = start
+    out[n++] = stop
+  }
+  return n > 0 ? { ok: true, spans: out.slice(0, n) } : { ok: false, reason: ENDED_BEFORE }
+}
+
+/** The range's spans from its bounds alone, before the cut to the recording. */
+function resolveBounds(
   engine: DataEngine,
   stimulusId: number,
   participantId: number,

@@ -76,23 +76,13 @@ npx gazeplotter set again.gazeplotter recordings.csv events.csv --do analysis.tx
 
 `set` changes the study file in place. To keep the earlier state, copy the file first. For a paper, name the version in every command, such as `npx gazeplotter@2.0.0 run`.
 
-### Studies with gaze samples
-
-In 2.0.0, do not run `set` on an existing study that holds [gaze samples](/docs/upload-data/tobii-pro-lab/#gaze-samples). The command reports success, but the file it writes is damaged and cannot be opened again.
-
-Your study holds gaze samples if you made it from a Tobii Pro Lab project folder. A study from a Pro Lab TSV export holds them if the export has the gaze point columns of one or both eyes, such as `Gaze point left X`. For such a study:
-
-- Give all recordings, event files and operations in the one `set` that makes the study.
-- To change it later, make it again from the recordings, under a new name.
-- `plan`, `inspect`, `run` and `plot` only read the study and are safe.
-
 ## Hand the study to a person
 
 The `.gazeplotter` file opens in the app at [gazeplotter.com](https://gazeplotter.com). A study made on the command line has no plots: the board is empty and says **No plots**. Do one of these:
 
 - Tell the person which plots to [add](/docs/workspace/#add-a-plot), with the stimulus, the group and the metric of each. This is usually enough.
 - Send the figures that `plot` drew with the study.
-- Let the person open the recordings in the app first, add the plots and save the study. `set` on that file keeps its plots, pictures, videos and AOI outlines. Studies [with gaze samples](#studies-with-gaze-samples) are the exception.
+- Let the person open the recordings in the app first, add the plots and save the study. `set` on that file keeps its plots, pictures, videos and AOI outlines.
 
 Everything else is in the study: names, joins, groups, selections, metrics, screens and classification. Ask the person to check these:
 
@@ -104,7 +94,7 @@ Everything else is in the study: names, joins, groups, selections, metrics, scre
 | AOIs that were joined, and AOIs still to be drawn | [Areas of Interest](/docs/workspace/aoi-library/) |
 | Every change, as lines of text | **Export**, then [**Edit log**](/docs/export/#edit-log) |
 
-Pictures can be attached and AOIs drawn only in the app. If a study needs them, make it with `set`, let the person attach the pictures, draw the AOIs and save. Then go on with `set` and `run` on the saved file. A study [with gaze samples](#studies-with-gaze-samples) cannot take this route: do everything except `run` in the app.
+Pictures can be attached and AOIs drawn only in the app. If a study needs them, make it with `set`, let the person attach the pictures, draw the AOIs and save. Then go on with `set` and `run` on the saved file.
 
 ## Work with an AI agent
 
@@ -373,7 +363,7 @@ With `--out metrics.csv`, a file `metrics.run.json` is written beside the table.
 - the participants, stimuli, AOIs and conditions
 - each metric as a full line, and the metrics left out (`leftOut`)
 - the time range, and whether a row is a recording or an occurrence (`rowsPer`)
-- the recordings without a fixation (`noFixation`) or without the event of the time range (`noTimeRange`)
+- the recordings not recorded for the metrics, with no fixation or no events imported (`notRecorded`), and those the time range leaves out, with the reason (`noTimeRange`)
 - the metrics not computed on a stimulus, with the reason (`notComputed`), and what `--lenient` left out (`notApplied`)
 - the layout and the number of rows
 - the arguments that repeat the run (`rerun`), without `--out` and `--codebook`

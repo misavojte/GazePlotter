@@ -13,7 +13,7 @@ On this page: [reading the plot](#reading-the-plot), [who is in the mean](#who-i
 | Answers | When during the stimulus does a metric rise or fall, and for whom? |
 | Shows | One stimulus; all participants, a selection or a group |
 | Metric | One computed in time bins, with one number per bin; *Average fixation duration* by default |
-| Left out | Everyone outside the chosen group or selection, and participants who lack the event that the [time range](#time-range) starts or ends at. A participant not recorded on the stimulus keeps an empty row. The overlay mean at each time leaves out everyone without a value. For counts and summed times such as dwell time, a bin without a fixation is in it [as 0](#who-is-in-the-mean) |
+| Left out | Everyone outside the chosen group or selection, participants with no fixation on the stimulus (for an event metric: whose events were not imported), and participants who lack the event that the [time range](#time-range) starts or ends at. The overlay mean at each time leaves out everyone without a value. For counts and summed times such as dwell time, a bin without a fixation is in it [as 0](#who-is-in-the-mean) |
 | Not drawn when | No metric is picked; no participant has a time range, for example because nobody has its event; the AOIs [cannot give the metric](/docs/metrics/#metrics-that-are-not-computed); the heatmap is too low for its rows (make it taller, or pick *Overlay*) |
 
 ## Reading the plot
@@ -24,7 +24,7 @@ The horizontal axis is time, from [time 0](/docs/methods/counting/#time-0-and-th
 | --- | --- | --- |
 | *Heatmap* | Row | One participant |
 | *Heatmap* | Color | The value at that time. The scale runs from the smallest to the largest value in this plot, not from 0. The title of the color bar names the metric and its unit |
-| *Heatmap* | Gray | No value. The bin has nothing to measure (such as a duration without a fixation), the recording has ended, or the participant was not recorded on the stimulus. A measured 0 has the first color of the scale |
+| *Heatmap* | Gray | No value. The bin has nothing to measure (such as a duration without a fixation), or the recording has ended. A measured 0 has the first color of the scale |
 | *Overlay* | Gray line | One participant. The vertical axis starts at 0. The line breaks where there is no value |
 | *Overlay* | Red line | The mean of the participants who have a value at that time |
 | *Overlay* | Red band | The middle half of these participants, from the first to the third [quartile](/docs/guide/words/). No band where only one participant has a value |
@@ -35,7 +35,7 @@ The first and the last half bin of a row usually stay gray, because each value i
 
 The figure does not show how many people are behind the red line. In the demo study, on *Yarbus Remember clothes*, the mean of *Average fixation duration* is 254 ms in the first bin, over all 13 participants. In the bin from 12000 to 13000 ms it is 397 ms, over 4 participants. The other 9 recordings ended before 13000 ms. A rise at the end can come from who is left, without a change in anyone.
 
-For counts and summed times such as dwell time, a participant without a fixation in a bin has 0 there and is in the mean until their recording ends. This includes a participant with no fixation on the stimulus at all, whom other plots leave out. Find such recordings in [Metric Matrix](/docs/visualizations/metric-matrix/#why-a-cell-is-blank) and leave them out with a participant selection.
+For counts and summed times such as dwell time, a participant without a fixation in a bin has 0 there and is in the mean until their recording ends. A participant with no fixation on the stimulus at all is not in the plot, as in every other plot.
 
 ### Two groups
 
@@ -55,7 +55,6 @@ Hover to read the participant, the bin and the value. In the overlay, the toolti
     - **Color scale** (*Yellow to red*).
   - *Overlay*: to read the mean of the group.
 - **Participants**: *All* (default), a selection or a group. To show only some people, click **Edit participants & selections**, make a selection of them and pick it here.
-  - **Hide empty** (off): removes the rows of participants not recorded on the stimulus. A recording without fixations keeps its row.
 - **Areas of Interest**: *All* (default) or a saved selection. It changes metrics of visits, transitions and recurrence: fixations only on AOIs left out count as *No AOI*. It does not change the two metrics of a new study, which count all fixations on the stimulus.
 
 **Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot.

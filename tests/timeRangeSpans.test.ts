@@ -15,7 +15,6 @@ import {
   coveredTime,
   eventOccurrences,
   eventRangeText,
-  isBounded,
   resolveRange,
   resolveRanges,
   spansAt,
@@ -74,7 +73,7 @@ describe('every occurrence', () => {
     const short = engineWith({ Start: [[100, 0, 500, 0], []], Answer: [[300, 0], []] })
     expect(spans(short, { startEvent: 'Start', startOccurrence: 0, endEvent: 'Answer' })).toBe('no Answer after the 2nd Start')
     // An open end runs to the recording end: the occurrences join into one span.
-    expect(spans(e, { startEvent: 'Start', startOccurrence: 0 })).toEqual([100, Infinity])
+    expect(spans(e, { startEvent: 'Start', startOccurrence: 0 })).toEqual([100, 1000])
     // Without the event the trial is left out.
     expect(spans(e, during('Start'), 1)).toBe('no Start')
   })
@@ -86,11 +85,12 @@ describe('an end at the start\'s own occurrence', () => {
   const e = () => engineWith({ Response: [[300, 0, 900, 0], [100, 0]] })
 
   it('ends each span at its own occurrence, never at the previous one', () => {
-    // The 2nd alone: 700 to its own 900 + 800, not the 1st Response's 1100.
-    expect(spans(e(), { ...epoch, startOccurrence: 2 })).toEqual([700, 1700])
-    expect(spans(e(), { ...epoch, startOccurrence: 1 })).toEqual([100, 1100])
+    // The 2nd alone: 700 to its own 900 + 800, not the 1st Response's 1100; cut at the recording's end, 1000.
+    expect(spans(e(), { ...epoch, startOccurrence: 2 })).toEqual([700, 1000])
+    expect(spans(e(), { ...epoch, startOccurrence: 1 })).toEqual([100, 1000])
+    expect(spans(e(), { ...epoch, startOccurrence: 1, end: 400 })).toEqual([100, 700])
     // Every: the overlapping epochs join, their union counted once.
-    expect(spans(e(), epoch)).toEqual([100, 1700])
+    expect(spans(e(), { ...epoch, end: 300 })).toEqual([100, 600, 700, 1000])
   })
 
   it('keeps Response to next Response', () => {
@@ -99,8 +99,8 @@ describe('an end at the start\'s own occurrence', () => {
   })
 
   it('keeps a start before the recording from 0 ms', () => {
-    // P1's Response at 100: 200 ms before it is before the recording.
-    expect(resolveRange(e(), STIM, 1, epoch)).toEqual({ ok: true, spans: Float64Array.of(0, 900) })
+    // P1's Response at 100: 200 ms before it is before the recording, 800 after it past its end at 500.
+    expect(resolveRange(e(), STIM, 1, epoch)).toEqual({ ok: true, spans: Float64Array.of(0, 500) })
     expect(resolveRanges(e(), STIM, [0, 1], epoch)).toMatchObject({ participantIds: [0, 1] })
   })
 
@@ -159,11 +159,8 @@ describe('the covered clock', () => {
     // An open end closes at the recording end; time before 0 is not covered.
     expect(coveredLength(Float64Array.of(-50, 100, 500, Infinity), 800)).toBe(400)
     expect(coveredLength(wholeRecording(), 800)).toBe(800)
-  })
-
-  it('reads the whole trial as unbounded', () => {
-    expect(isBounded(wholeRecording())).toBe(false)
-    expect(isBounded(two)).toBe(true)
+    // A set end past the recording's end stops there: what was not recorded is not covered.
+    expect(coveredLength(two, 550)).toBe(150)
   })
 })
 

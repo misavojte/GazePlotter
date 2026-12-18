@@ -50,7 +50,6 @@ export const evolvingMetricsDefinition = definePlot<
   getSubtitle: stimulusParticipantsSubtitle,
   getDefaultSettings: (params = {}) => ({
     stimulusId: params.stimulusId ?? 0,
-    hideEmptyParticipants: false,
     metricInstanceIds: ['avgFixationDuration-any-windowed'],
     timelineStart: 0,
     timelineEnd: 0,

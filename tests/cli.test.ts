@@ -7,13 +7,14 @@ import { DiskFile } from '../src/cli/diskFile'
 import { main } from '../src/cli/gazeplotter'
 import { ingest } from '../src/lib/data/ingest/ingest'
 import { heapToRaise } from '../src/cli/memory'
-import { sha256 } from '../src/cli/load'
+import { readStudy, sha256 } from '../src/cli/load'
 import { testMobileTsvData } from './TobiiRowParser.test.data'
 import { workspaceFile } from './helpers/workspaceFile'
 import { makeDataType } from './helpers/dataTypeFixtures'
-import { tableOfRows } from './helpers/libraryTables'
+import { tableOfNames, tableOfRows } from './helpers/libraryTables'
 import { mediaTable } from './helpers/media'
 import { studyFolder, Untouchable } from './begazeFolder.fixtures'
+import { SampleBuffers, readSamples } from '../src/lib/data/evidence/samples'
 
 // Every temporary folder a test makes is removed when the file finishes.
 const madeDirs: string[] = []
@@ -184,9 +185,14 @@ describe('cli', () => {
     // A shift moves the start: 5 ms before the event is 20 ms, so Region_2 is 10 ms away.
     expect((await ttff('--start', 'Task start-5')).out).toContain('0,P1,S,The file,Region_2,timeToFirstFixation,ms,10\n')
     // "#2" picks the second occurrence (45–55 ms), ":end" its end; the run record words the window.
-    const second = await ttff('--start', 'Task start#2:end-5', '--out', join(dir, 'ev2.csv'))
+    const second = await ttff('--start', 'Task start#2:end-15', '--out', join(dir, 'ev2.csv'))
     expect(second.code).toBe(0)
-    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).timeRange).toBe('t ≥ end of 2nd Task start − 5 ms')
+    expect(JSON.parse(await readFile(join(dir, 'ev2.run.json'), 'utf8')).timeRange).toBe('t ≥ end of 2nd Task start − 15 ms')
+    // From 50 ms on, P1's recording has ended: left out with the reason, never a row of zeros or empties.
+    const after = await ttff('--start', 'Task start#2:end-5')
+    expect(after.out).not.toContain(',P1,')
+    expect(after.code).toBe(2)
+    expect(after.err).toContain('the table has no rows: 2 left out, recording ended before the range (P1 on S)')
     expect((await ttff('--start', 'Task start#0')).err).toContain('--start is ms from time 0 or an event')
     // Names are checked against the files' event channels.
     const typo = await ttff('--start', 'Task strat')
@@ -195,6 +201,22 @@ describe('cli', () => {
     const noEvents = await run(['run', rec, '--metrics', 'timeToFirstFixation', '--start', 'Task start'])
     expect(noEvents.err).toContain('these files have no event data; add the event files to the same command')
     expect((await run(['run', rec, '--metrics', 'visitCount', '--start', '-5'])).err).toContain('--start is ms from time 0 or an event')
+  })
+
+  it('exports event metrics from a study of events alone, and says the events after a recording ended', async () => {
+    const { file } = await study()
+    const events = await file('events.csv', 'stimulus,participant,eventName,start,duration\nS,P1,Blink,10,20\nS,P2,Blink,5,5\nS,P2,Blink,40,5\n')
+    const result = await run(['run', events, '--do', 'metric blinks = eventCount of channel Blink', '--metrics', 'blinks'])
+    expect(result.code).toBe(0)
+    const rows = result.out.trim().split('\n').slice(1)
+    expect(rows.map(row => row.split(',')[1])).toEqual(['P1', 'P2'])
+    expect(rows.map(row => row.split(',').at(-1))).toEqual(['1', '2'])
+
+    // Events past the end of a gaze recording count nowhere, and the import says so.
+    const rec = await file('trial.csv', 'Time,Participant,Stimulus,AOI\n0,P1,S,Region_1\n10,P1,S,Region_1\n20,P1,S,Region_1\n')
+    const late = await file('late.csv', 'stimulus,participant,eventName,start,duration\nS,P1,Blink,5,2\nS,P1,Blink,500,2\n')
+    const inspected = await run(['inspect', rec, late])
+    expect(JSON.parse(inspected.out).eventsPastEnd).toEqual({ occurrences: 1, recordings: 1 })
   })
 
   it('ranges over a lasting event with --during, a row per occurrence with --rows, and lists the lasting events', async () => {
@@ -241,6 +263,11 @@ describe('cli', () => {
     const similar = await run(['run', rec, events, '--metrics', 'fixationCount-any,scanpathLevenshteinSimilarity', '--during', 'Task'])
     expect(similar.err).toContain('scanpathLevenshteinSimilarity on S: not computed, Scanpath similarity compares one stretch of gaze per participant. Choose one occurrence.')
     expect(similar.out).not.toContain('scanpathLevenshteinSimilarity')
+    // A range past one recording's end leaves that recording out; the other is compared over its own part.
+    const late = await run(['run', rec, '--metrics', 'fixationCount-any,scanpathLevenshteinSimilarity', '--start', '45', '--end', '1000'])
+    expect(late.code).toBe(0)
+    expect(table(late.out).map(r => r.Participant)).toEqual(['P1'])
+    expect(late.notes).toContain('note: 1 of 2 recordings (45–1000 ms; 1 left out: recording ended before the range (P2 on S))')
 
     const problems = await during('--during', 'Task', '--start', '5', '--end', 'Task#every', '--rows', 'each')
     expect(problems.code).toBe(1)
@@ -299,7 +326,7 @@ describe('cli', () => {
     expect(record.participants).toEqual(['P1', 'P2'])
     expect(record.notApplied).toEqual([])
     // A trial with no fixation has no rows: said, and listed in the run record.
-    expect(record.noFixation).toEqual([{ participant: 'P2', stimulus: 'Map_B' }])
+    expect(record.notRecorded).toEqual([{ participant: 'P2', stimulus: 'Map_B' }])
     expect(wrote.notes).toContain('note: 3 of 4 recordings (1 recording with no fixation)')
     expect(wrote.notes).toContain('metrics.run.json lists the rest')
 
@@ -1339,6 +1366,32 @@ describe('a study made in the app', () => {
     expect(after.gridItems).toEqual(before.gridItems)
     expect(sizes(after.mediaBlobs)).toEqual(sizes(before.mediaBlobs))
     expect(await bytes(after.mediaBlobs![0])).toEqual(first)
+  })
+
+  it('keeps its gaze samples through a change', async () => {
+    // Stored entries open as slices of the study on disk, which the change writes over.
+    const buffers = new SampleBuffers()
+    buffers.begin(500, 'left', false, false)
+    for (let i = 0; i < 500; i++) {
+      buffers.timeUs[i] = i * 3333
+      buffers.lx[i] = 100 + i
+      buffers.ly[i] = 200 - i
+    }
+    const packed = await buffers.pack(300, null)
+    const data = makeDataType([[[[0, 100, 0]], [[0, 80, 0]]]], { participants: tableOfNames(['P1', 'P2']) })
+    const withSamples = { ...data, evidence: { ...data.evidence, samples: [{ recording: 0, importRecord: null, ...packed }] } }
+    const dir = await mkdtemp(join(tmpdir(), 'gazeplotter-samples-'))
+    const made = join(dir, 'samples.gazeplotter')
+    await writeFile(made, Buffer.from(await (await workspaceFile(withSamples)).arrayBuffer()))
+    const samplesOf = async () => {
+      const [record] = (await readStudy(made)).evidence.samples
+      const { timeUs, columns } = await readSamples(record, ['lx', 'ly'])
+      return [Array.from(timeUs), ...columns.map(c => Array.from(c))]
+    }
+    const before = await samplesOf()
+    expect((await call(['set', made, '--do', 'rename participants P1 P9'])).code).toBe(0)
+    expect(await samplesOf()).toEqual(before)
+    expect((await call(['inspect', made])).code).toBe(0)
   })
 
   it('prints the source block with the same keys when there is nothing to list', async () => {

@@ -15,7 +15,7 @@ import {
   recordingMsText,
   resolveRange,
   resolveRanges,
-  wholeRecording,
+  ENDED_BEFORE,
 } from '../src/lib/data/engine/timeRange'
 import { exportMetrics } from '../src/lib/data/export/mappers/metrics'
 import { distributionParticipants } from '../src/lib/plots/shared/distribution'
@@ -97,10 +97,10 @@ describe('time ranges from events', () => {
       ok: true,
       spans: Float64Array.of(150, 350),
     })
-    // A negative shift reaches before the event; never before time 0.
+    // A negative shift reaches before the event; never before time 0, and never past the recording's end.
     expect(resolveRange(e, STIM, 0, { startEvent: 'Task start', start: -500 })).toEqual({
       ok: true,
-      spans: Float64Array.of(0, Infinity),
+      spans: Float64Array.of(0, 400),
     })
     // Without the event there is no window, and the reason names it.
     expect(resolveRange(e, STIM, 1, { startEvent: 'Task start' })).toEqual({ ok: false, reason: 'no Task start' })
@@ -111,12 +111,16 @@ describe('time ranges from events', () => {
     })
     // Plain ms ranges are as before.
     expect(resolveRange(e, STIM, 1, { start: 50, end: 100 })).toMatchObject({ ok: true, spans: Float64Array.of(50, 100) })
+    // A range past the recording's end stops there; one that starts after it has no range, never a 0.
+    expect(resolveRange(e, STIM, 1, { start: 50, end: 1000 })).toMatchObject({ ok: true, spans: Float64Array.of(50, 200) })
+    expect(resolveRange(e, STIM, 1, { start: 300 })).toEqual({ ok: false, reason: ENDED_BEFORE })
+    expect(resolveRanges(e, STIM, [0, 1], { start: 300 })).toMatchObject({ participantIds: [0], leftOut: { count: 1, reason: ENDED_BEFORE } })
   })
 
   it('reads a non-finite bound as absent, as the labels do', () => {
     const e = engine()
-    expect(resolveRange(e, STIM, 1, { start: NaN, end: NaN })).toMatchObject({ ok: true, spans: wholeRecording() })
-    expect(resolveRange(e, STIM, 1, { start: 50, end: Infinity })).toMatchObject({ ok: true, spans: Float64Array.of(50, Infinity) })
+    expect(resolveRange(e, STIM, 1, { start: NaN, end: NaN })).toMatchObject({ ok: true, spans: Float64Array.of(0, 200) })
+    expect(resolveRange(e, STIM, 1, { start: 50, end: Infinity })).toMatchObject({ ok: true, spans: Float64Array.of(50, 200) })
     expect(resolveRange(e, STIM, 0, { startEvent: 'Task start', start: NaN })).toEqual(
       resolveRange(e, STIM, 0, { startEvent: 'Task start' })
     )
@@ -133,14 +137,14 @@ describe('time ranges from events', () => {
     // GIS visible (onset) → GIS visible (end): exactly while it was visible, one occurrence.
     expect(window({ startEvent: 'GIS visible', endEvent: 'GIS visible', endPoint: 'end' })).toMatchObject({ ok: true, spans: Float64Array.of(50, 150) })
     // Task start → Task start +2000: a fixed window from the same occurrence.
-    expect(window({ startEvent: 'Task start', endEvent: 'Task start', end: 2000 })).toMatchObject({ ok: true, spans: Float64Array.of(120, 2120) })
+    expect(window({ startEvent: 'Task start', endEvent: 'Task start', end: 2000 })).toMatchObject({ ok: true, spans: Float64Array.of(120, 400) })
     // 2nd Task start → Response: the answer that followed the second task.
     expect(window({ startEvent: 'Task start', startOccurrence: 2, endEvent: 'Response' })).toMatchObject({ ok: true, spans: Float64Array.of(300, 350) })
     // Task start −50 → Task start: a 50 ms baseline before the event.
     expect(window({ startEvent: 'Task start', start: -50, endEvent: 'Task start' })).toMatchObject({ ok: true, spans: Float64Array.of(70, 120) })
     // The last occurrence, and the end of an interval as the start.
-    expect(window({ startEvent: 'Task start', startOccurrence: -1 })).toMatchObject({ ok: true, spans: Float64Array.of(300, Infinity) })
-    expect(window({ startEvent: 'GIS visible', startPoint: 'end', startOccurrence: 2 })).toMatchObject({ ok: true, spans: Float64Array.of(300, Infinity) })
+    expect(window({ startEvent: 'Task start', startOccurrence: -1 })).toMatchObject({ ok: true, spans: Float64Array.of(300, 400) })
+    expect(window({ startEvent: 'GIS visible', startPoint: 'end', startOccurrence: 2 })).toMatchObject({ ok: true, spans: Float64Array.of(300, 400) })
     // The 2nd occurrence after the start: GIS visible ends at 150 and 300, both after 0.
     expect(window({ endEvent: 'GIS visible', endPoint: 'end', endOccurrence: 2 })).toMatchObject({ ok: true, spans: Float64Array.of(0, 300) })
     // What is missing is named.
@@ -157,7 +161,7 @@ describe('time ranges from events', () => {
     expect(resolveRanges(e, STIM, [0, 1], { startEvent: 'Task start' })).toEqual({
       participantIds: [0],
       offsets: Uint32Array.of(0, 1),
-      spans: Float64Array.of(120, Infinity),
+      spans: Float64Array.of(120, 400),
       leftOut: { count: 1, reason: 'no Task start' },
     })
     const axis = distributionParticipants(e, { stimulusId: STIM, timelineStartEvent: 'Task start', timelineStart: 10 })

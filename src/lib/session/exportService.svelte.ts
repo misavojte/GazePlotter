@@ -18,7 +18,7 @@ import { writeBlobZip } from '$lib/data/zip/blobZip'
 import {
   type MetricDataExportOptions,
   exportMetrics,
-  noFixationText,
+  notRecordedText,
   notComputedText,
 } from '$lib/data/export/mappers/metrics'
 import type { SaveFile } from './download'
@@ -300,7 +300,7 @@ export class ExportService {
   ): Promise<boolean> {
     let exportedRows = 0
     let leftOutRecordings: { reason: string }[] = []
-    let unrecorded = 0
+    let unrecorded = ''
     let notComputed: { metric: string; stimulus: string; cause: string }[] = []
     return this.runExport(async () => {
       if (options.metricInstanceIds.length === 0) {
@@ -324,7 +324,7 @@ export class ExportService {
       )
       exportedRows = result.rows
       leftOutRecordings = result.leftOut
-      unrecorded = result.noFixation.length
+      unrecorded = result.notRecorded.length > 0 ? notRecordedText(result.notRecorded.length, result.reads) : ''
       notComputed = result.notComputed
 
       if (options.includeCodebook && result.codebookContent !== null) {
@@ -346,8 +346,8 @@ export class ExportService {
         const left = leftOutRecordings.length
           ? `; ${countText(leftOutRecordings.length, 'recording')} left out (${leftOutRecordings[0].reason})`
           : ''
-        // Recordings with no fixation have no rows, as in the CLI.
-        const none = unrecorded ? `; ${noFixationText(unrecorded)} left out` : ''
+        // Recordings not recorded for these metrics have no rows, as in the CLI.
+        const none = unrecorded ? `; ${unrecorded} left out` : ''
         // A metric the AOIs of a stimulus refuse: never a silent gap.
         const shared = notComputed.length ? `; ${notComputedText(notComputed)}` : ''
         return `Exported ${exportedRows} rows (${countText(metricCount, 'metric')} across ${countText(stimulusCount, 'stimulus', 'stimuli')})${left}${none}${shared}`

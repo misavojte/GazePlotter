@@ -7,6 +7,7 @@
  * files by path.
  */
 import { DataEngine } from '../engine/dataEngine.svelte'
+import { eventsPastEndText } from '../engine/selectors/eventDataSelectors'
 import type { DataType } from '../types'
 import { cellParticipants, type EventEntry } from '../events/store'
 import type { PartPatch } from '../parts/table'
@@ -380,6 +381,8 @@ export async function ingest(items: readonly Upload[], options: IngestOptions = 
     if (resolved.update) engine.applyEvents(resolved.update.patch, [resolved.update.entry], [])
     else if (resolved.matched) warnings.push('Nothing new in these files.')
   }
+  const pastEnd = eventsPastEndText(engine)
+  if (pastEnd) warnings.push(`${pastEnd}.`)
   return {
     engine,
     kind: result.kind,

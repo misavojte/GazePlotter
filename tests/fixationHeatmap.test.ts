@@ -1,3 +1,4 @@
+import { ENDED_BEFORE } from '../src/lib/data/engine/timeRange'
 import { renamePatch } from '../src/lib/data/parts/library'
 import { migrateColorList } from '$lib/color/scale'
 import { describe, it, expect, vi } from 'vitest'
@@ -420,7 +421,8 @@ describe('getFixationHeatmapData', () => {
 
   it('names why it cannot draw', () => {
     const e = engine()
-    expect(getFixationHeatmapData(e, settings({ timelineStart: 5000 }))).toEqual({ kind: 'unavailable', reason: 'none-in-range' })
+    // Every recording ended before the range: nobody has one, and the reason is said.
+    expect(getFixationHeatmapData(e, settings({ timelineStart: 5000 }))).toEqual({ kind: 'unavailable', reason: 'no-window', leftOut: { count: 2, reason: ENDED_BEFORE } })
     expect(getFixationHeatmapData(engineOf([[[[0, 100, 5, 5]]], [[], []]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-fixations' })
     expect(getFixationHeatmapData(engineOf([[], [[[0, 100, NaN, NaN]]]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-coordinates' })
     expect(getFixationHeatmapData(makeTestEngine([[], [[[0, 100, 0]]]]), settings())).toEqual({ kind: 'unavailable', reason: 'no-spatial-data' })
@@ -458,9 +460,10 @@ describe('background', () => {
 
 describe('labels', () => {
   it('titles the colour: quantity, R, N, time range', () => {
+    // P1's recording ended before 1000 ms: left out of the N, not counted as no fixation.
     const data = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ timelineStart: 1000 })))
     expect(heatmapLegendTitle(settings({ timelineStart: 1000 }), data)).toBe(
-      'Fixation duration share / % (R = 30; N\u00a0=\u00a01; t ≥ 1000 ms)'
+      'Fixation duration share / % (R = 30; N\u00a0=\u00a01\u00a0of\u00a02; t ≥ 1000 ms)'
     )
     const all = ok(getFixationHeatmapData(engineOf([[], [P0, P1]]), settings({ normalization: 'mean' })))
     expect(heatmapLegendTitle(settings({ normalization: 'mean', scaleMax: 5 }), all)).toBe(

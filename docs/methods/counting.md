@@ -25,7 +25,7 @@ Where time 0 lies depends on the imported file:
 | Tobii Pro Lab export, gaze mapped onto a Snapshot | the start of the marked interval | no |
 | SMI BeGaze export or experiment folder | the start of the trial, one showing of a stimulus to one participant | yes |
 | SMI BeGaze experiment folder, custom trial | the start of the custom trial | only if it was cut at the onset |
-| Gazepoint | the 0 of the file's clock; a later stimulus starts later than 0 | no |
+| Gazepoint | halfway between the last row before the stimulus and its first row; for the first stimulus of the file, its first row or the start of the fixation running there | yes, within half a sample interval |
 | Varjo | the first row with a time | no |
 | Pupil Cloud | the start of the participant's first fixation | no |
 | CSV, time series | the participant's first row on the stimulus | if the file starts there |
@@ -40,7 +40,9 @@ A gaze sample is one measured gaze position. In a Tobii Pro Lab TSV export, time
 
 Do not compare latencies between files whose time 0 differs. Where time 0 is the first fixation, Time to first fixation of the whole stimulus is always 0.
 
-In every format, the end of a recording is the end of the participant's last eye movement on the stimulus, of any type. The time from there until the stimulus left the screen is not counted.
+The end of a recording is where the stimulus left the screen when the file records it, as an SMI BeGaze experiment folder does. Other formats do not record it, so the end is the end of the participant's last eye movement on the stimulus, of any type, and the time after it is not counted. For an event file loaded on its own, the end is the end of the last event.
+
+Events never move the end. An event that starts after it is in no time range, and the import and `inspect` say how many there are.
 
 Times in a separate [event file](/docs/upload-data/events/) count from the same time 0.
 
@@ -59,7 +61,7 @@ How a fixation across the edge counts depends on the metric. In the example colu
 | In the sequence if any part is inside | Transitions, Transition probability, Transition relative frequency, Mean transition dwell time, Transition dwell sum, Returns, Transition similarity, Recurrence rate, Determinism, Laminarity | in the sequence | in the sequence |
 | In the sequence if it starts inside | Levenshtein similarity, Needleman-Wunsch similarity | in the sequence | not in the sequence |
 | Counted from the start of the range, 0 if in progress | Time to first fixation, Time to first eye movement, Time to first event | 900 ms | 0 ms |
-| The length of the range itself | Trial duration | 1000 ms | 1000 ms |
+| The recorded part of the range | Trial duration | 1000 ms | 1000 ms |
 
 - In the range 0 to 1000 ms, the example fixation makes Was fixated 100% while Fixation count is 0. Its **Min dwell** is compared with the part of the fixation inside the range.
 - A visit is one or more fixations in a row on the same AOI. A visit across the edge keeps only the fixations that are at least partly in the range, each at full length.
@@ -68,14 +70,11 @@ How a fixation across the edge counts depends on the metric. In the example colu
 - An instant event or a fixation of 0 ms that lies exactly on an edge belongs to the range that starts there. At the very end of the recording, it belongs to the range that ends there.
 - Only full bins are computed. A shorter rest at the end is left out.
 
-A metric export always stops at time 0 and at the end of the recording. A plot does not, so the two can differ:
+Plots and exports cut every time range at time 0 and at the end of the recording, so a range that reaches past either holds only the recorded part. Time shares and Trial duration use that part.
 
-- When a recording stops before the **End** you set, a plot divides time shares by the whole range and shows the whole range as Trial duration. An export uses the time up to the end of the recording.
-- Events can lie before time 0 or after the last eye movement. A plot of the whole recording includes them in full. An export leaves that part out, also without a time range.
+> A recording lasts 4000 ms, and 3600 ms of it are fixations. With **End** at 10000 ms, the time share of fixations is 90% and Trial duration is 4000 ms.
 
-> A recording lasts 4000 ms, and 3600 ms of it are fixations. With **End** at 10000 ms, the time share of fixations is 36% in a plot and 90% in an export.
-
-To get the same number from both, leave **End** empty, or set it to a time when every recording still runs. For event metrics, set both **Start** and **End** inside every recording.
+A recording that ends before the range starts has no part in it. It is left out, as *N = 12 of 13* says, and a metric export names it in its note.
 
 ## Which AOI a fixation counts on
 
@@ -152,11 +151,9 @@ A value is 0 when the participant was recorded and the thing did not happen. It 
 | has fewer than 2 fixations in the sequence | none | Recurrence rate, Determinism, Laminarity |
 | has no fixation time in the range | Absolute dwell time | Relative dwell time |
 
-A participant without a fixation on a stimulus counts as not recorded there, even if the file has their other eye movements. They are in no mean and have no rows in a metric export. Three plots keep them:
+A participant without a fixation on a stimulus counts as not recorded there, even if the file has their other eye movements. They are in no mean and have no rows in a metric export.
 
-- Event Comparison, if they have an event.
-- Metric Timeline, if they have other eye movements. In counts and times they are 0 in every bin of their recording, and [these zeros are in the mean](/docs/visualizations/metric-timeline/#who-is-in-the-mean) of *Overlay*.
-- Scanpath Similarity, if they have other eye movements.
+Event metrics ask a different question: were the participant's events imported? A participant whose imported events name them counts in Event Comparison and in event metrics, with or without a fixation, and has 0 for an event they do not have. One the events do not name has no value there.
 
 Levenshtein and Needleman-Wunsch similarity are 0 when one of the two participants has no fixation in the sequence. They are empty when neither has one. Heatmap overlap is empty when one of the two has no fixation with a gaze position.
 
@@ -169,7 +166,7 @@ Some values cannot be known. They are empty, not 0:
   - No AOI, AOIs fixated and the visits of the whole stimulus
   - the sequence metrics, if they need an AOI that counts by outlines
 
-When a recording ended before the time range starts, its counts and dwell time are 0, not empty. These zeros enter the mean. To find them, look for a Trial duration of 0 in an export. Timelines have no such zeros: a participant has bins only up to the end of their own recording.
+A recording that ended before the time range starts has no value, not 0: it is left out, as above. Timelines follow the same rule per bin: a participant has bins only up to the end of their own recording.
 
 ## Across participants
 

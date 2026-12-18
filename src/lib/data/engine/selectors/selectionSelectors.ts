@@ -9,6 +9,12 @@ import { groupsOf, MOST_GROUPS } from '$lib/data/variables/column'
 import type { DataEngine } from '../dataEngine.svelte'
 import { getStimuli, itemOfRow } from './entitySelectors'
 import { getNumberOfFixations, getNumberOfSegments, getParticipantEndTime } from './segmentSelectors'
+import { bitOf } from '$lib/data/capabilities'
+
+const EVENTS = bitOf('events')
+
+/** What a metric reads, which decides who was recorded for it: eye movements or events. */
+export type Reads = 'eyeMovements' | 'events'
 
 /**
  * Saved selections on the participants, stimuli and eye-movement types hold
@@ -103,11 +109,18 @@ export const getParticipantsIds = (
 }
 
 /**
- * The participants a plot pools or averages on a stimulus. One with no
- * fixation there was not shown it, and is left out: a zero would read as data.
+ * Whether a participant was recorded on a stimulus for what a metric reads.
+ * Eye movements: a fixation there (one with none was not shown it). Events:
+ * a recording an event import covers (one without an occurrence then truly
+ * has 0). Anyone else is left out of plots and exports: a zero would read as
+ * data. The one rule; a time range then leaves out who it misses.
  */
-export const getRecordedParticipantsIds = (engine: DataEngine, scope: ParticipantScope, stimulusId: number): number[] =>
-  getParticipantsIds(engine, scope, stimulusId).filter(id => getNumberOfFixations(engine, stimulusId, id) > 0)
+export const isRecordedFor = (engine: DataEngine, stimulusId: number, participantId: number, reads: Reads): boolean =>
+  reads === 'events' ? (engine.bitsOf(stimulusId, participantId) & EVENTS) !== 0 : getNumberOfFixations(engine, stimulusId, participantId) > 0
+
+/** The participants a plot pools or averages on a stimulus: the scope's, recorded for what its metric reads ({@link isRecordedFor}). */
+export const getRecordedParticipantsIds = (engine: DataEngine, scope: ParticipantScope, stimulusId: number, reads: Reads = 'eyeMovements'): number[] =>
+  getParticipantsIds(engine, scope, stimulusId).filter(id => isRecordedFor(engine, stimulusId, id, reads))
 
 /** Latest end time on a stimulus across the participants a plot ranges over. */
 export const getParticipantsMaxEndTime = (

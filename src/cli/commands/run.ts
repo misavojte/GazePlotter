@@ -2,7 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { didYouMean } from '$lib/data/analysis'
 import { getParticipant, getStimulus } from '$lib/data/engine/selectors'
-import { exportMetrics, inDefaultExport, noFixationText } from '$lib/data/export/mappers/metrics'
+import { exportMetrics, inDefaultExport, notRecordedText } from '$lib/data/export/mappers/metrics'
 import { printMetric } from '$lib/data/analysis/metricWords'
 import { listMetrics } from '$lib/metrics/core/defineMetric'
 import { projectionOutputShape } from '$lib/metrics/core/projection'
@@ -130,8 +130,9 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   for (const { metric, stimulus, reason } of result.notComputed)
     io.stderr(`warning: ${metric} on ${stimulus}: not computed, ${reason}\n`)
   if (result.rows === 0) {
-    // Never done, --lenient or not: exit 0 is read as a result.
-    throw new Unmatched('the table has no rows')
+    // Never done, --lenient or not: exit 0 is read as a result. Recordings the range left out are why, when there are any.
+    const first = result.leftOut[0]
+    throw new Unmatched(first ? `the table has no rows: ${result.leftOut.length} left out, ${first.reason} (${first.participant} on ${first.stimulus})` : 'the table has no rows')
   }
   // Last, so a reader who keeps only the tail still gets the facts that change the table.
   if (by) io.stderr(by.note)
@@ -143,11 +144,11 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
   const why = [
     ...summaries,
     ...(left ? [`${result.leftOut.length} left out: ${left.reason}${out ? '' : ` (${left.participant} on ${left.stimulus})`}`] : []),
-    ...(result.noFixation.length > 0 ? [noFixationText(result.noFixation.length)] : []),
+    ...(result.notRecorded.length > 0 ? [notRecordedText(result.notRecorded.length, result.reads)] : []),
   ]
   if (why.length > 0)
     io.stderr(
-      `note: ${recordings - result.leftOut.length - result.noFixation.length * ranges.length} of ${recordings} ${ranges.length > 1 ? 'recording ranges' : 'recordings'} (${why.join('; ')})` +
+      `note: ${recordings - result.leftOut.length - result.notRecorded.length * ranges.length} of ${recordings} ${ranges.length > 1 ? 'recording ranges' : 'recordings'} (${why.join('; ')})` +
         (out ? `; ${stem}.run.json lists the rest\n` : '\n')
     )
 
@@ -187,7 +188,7 @@ export async function runCommand(paths: string[], values: Values, io: Io): Promi
       format,
       decimal,
       rows: result.rows,
-      noFixation: result.noFixation,
+      notRecorded: result.notRecorded,
       noTimeRange: result.leftOut,
       notComputed: result.notComputed,
       notApplied,

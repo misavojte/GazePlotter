@@ -137,7 +137,7 @@ describe('eye-movement comparison transformer', () => {
     expect(share.dataMax).toBe(80)
   })
 
-  it('bounded time range: values clip and the share denominator is the range', () => {
+  it('bounded time range: values clip and the share denominator is the recorded part of the range', () => {
     const bounded = makeSettings({ timelineStart: 0, timelineEnd: 320 })
     const count = getEyeMovementComparisonData(createEngine(), bounded)
     // P0's second saccade has midpoint 320 → outside [0, 320).
@@ -147,8 +147,8 @@ describe('eye-movement comparison transformer', () => {
       createEngine(),
       makeSettings({ metricInstanceIds: ['share'], timelineStart: 0, timelineEnd: 320 })
     )
-    // P0: 30 + 20 (clipped) of 320 ms; P1: 50 of 320 ms.
-    expect(dotValues(share.data.find(d => d.label === 'Saccade')!)).toEqual([15.625, 15.625])
+    // P0: 30 + 20 (clipped) of 320 ms; P1, recorded to 250 ms: 50 of 250 ms, not of time after its recording ended.
+    expect(dotValues(share.data.find(d => d.label === 'Saccade')!)).toEqual([15.625, 20])
   })
 
   it('a missing or contract-rejected instance yields the pick-a-metric card', () => {

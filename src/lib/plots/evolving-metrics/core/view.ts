@@ -1,6 +1,7 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { definePlotView, plotView, type PlotViewContext } from '$lib/plots/definePlot'
-import { getParticipantsIds, getParticipantsMaxEndTime } from '$lib/data/engine'
+import { getParticipantsMaxEndTime, getRecordedParticipantsIds } from '$lib/data/engine'
+import { instanceReads } from '$lib/metrics/filters'
 import { hasEventBound, lockedRows } from '$lib/plots/shared/timeRange'
 import { columnBudgetForItem } from '$lib/plots/shared/displayBudget'
 import { evolvingMetricsSceneKit } from './sceneKit'
@@ -13,8 +14,10 @@ function computeEvolvingMetricsData(
   ctx?: PlotViewContext
 ): EvolvingMetricsResult {
   const { stimulusId } = settings
+  const instance = engine.metadata?.metricInstances.find(i => i.id === settings.metricInstanceIds?.[0])
+  const recorded = getRecordedParticipantsIds(engine, settings, stimulusId, instance ? instanceReads(instance) : 'eyeMovements')
   const range = hasEventBound(settings)
-    ? { locked: lockedRows(engine, stimulusId, getParticipantsIds(engine, settings, stimulusId), settings) }
+    ? { locked: lockedRows(engine, stimulusId, recorded, settings) }
     : {
         timelineMin: settings.timelineStart ?? 0,
         timelineMax:

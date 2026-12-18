@@ -63,10 +63,7 @@ Some people are in a mean as 0 although nothing was measured for them. They lowe
 
 | Who | Metrics | What to do |
 | --- | --- | --- |
-| People whose recording ended before the time range starts | Counts, Absolute dwell time and Was fixated, except in timelines | Look for a [Trial duration](/docs/visualizations/metric-matrix/#a-0-that-was-not-observed) of 0, or choose a range that lies within every recording |
-| People with gaze whose event file is missing | Event count, Event time, Event time share | Pick a selection of those [who have the file](/docs/visualizations/event-comparison/#who-counts-as-0) |
 | People whose file has no saccades or blinks, beside others whose file has them | Eye-movement count, time and time share | Pick a selection of those [whose files have them](/docs/visualizations/eye-movement-comparison/#a-type-nobody-recorded) |
-| People with no fixation on the stimulus, but other eye movements | Levenshtein and Needleman-Wunsch similarity in [Scanpath Similarity](/docs/visualizations/scanpath-similarity/#who-is-compared); counts and times in [Metric Timeline](/docs/visualizations/metric-timeline/#who-is-in-the-mean) | Pick a selection without them |
 
 ## An AOI, event, stimulus or metric is missing
 

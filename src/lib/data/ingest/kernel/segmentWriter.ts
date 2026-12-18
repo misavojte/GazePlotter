@@ -278,6 +278,8 @@ export class SegmentWriter implements DatasetSink {
   /** Non-fatal issues, said after the upload: each pushed where it arises. */
   readonly warnings: string[] = []
   private readonly events: EventContribution[] = []
+  /** Each trial's end as its source recorded it, µs, by stimulus and participant name. */
+  private readonly trialEnds = new Map<string, number>()
   private readonly exclusions: DatasetExclusionNotice[] = []
   // The interval marker pairs the files' formats declare, each once.
   private readonly markers: SuffixPair[] = []
@@ -545,6 +547,12 @@ export class SegmentWriter implements DatasetSink {
     this.events.push(event)
   }
 
+  addTrialEnd(stimulus: string, participant: string, endMs: number): void {
+    if (!(endMs > 0)) return
+    const key = `${stimulus}\u0000${participant}`
+    this.trialEnds.set(key, Math.max(this.trialEnds.get(key) ?? 0, endMs * US_PER_MS))
+  }
+
   addWarning(message: string): void {
     this.warnings.push(message)
   }
@@ -743,7 +751,7 @@ export class SegmentWriter implements DatasetSink {
 
         // A cell's gaze is in the screen's pixels only when every file that holds it says so.
         const frame = runs.every((f, at) => at % 2 === 1 || this.frames.get(f) === 'screen') ? 'screen' : 'unknown'
-        out.endRecording(s, p, this.participantNames[p] ?? '', frame)
+        out.endRecording(s, p, this.participantNames[p] ?? '', frame, this.trialEnds.get(`${stimuliNames[s]}\u0000${this.participantNames[p]}`) ?? 0)
         if (joined) this.joined.push({ s, p, files: [...new Set(runs.filter((_, at) => at % 2 === 0))], identical, overlapping })
       }
 

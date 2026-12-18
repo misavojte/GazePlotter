@@ -111,3 +111,19 @@ describe('evolving-metrics lazy decimation', () => {
     }
   })
 })
+
+describe('evolving-metrics: who is in the mean', () => {
+  it('leaves out a participant recorded with no fixation, never a line of 0', () => {
+    const engine = makeTestEngine([[[[0, 150, 0, 0]], [[0, 150, 1]]]], {
+      aoiData: [[['A', 'A', 'red']]],
+      aoiOrderVector: [[]],
+      participants: [['P0', 'P0'], ['P1', 'P1']],
+      participantsOrderVector: [0, 1],
+      stimuli: [['S0', 'S0']],
+      stimuliOrderVector: [0],
+      metricInstances: [scalarWindowedInstance()],
+    })
+    const result = getEvolvingMetricsData(engine, { ...base, timelineMax: 2000 })
+    expect(result.participants.map(p => p.label)).toEqual(['P0'])
+  })
+})

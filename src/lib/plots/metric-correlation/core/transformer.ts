@@ -1,5 +1,6 @@
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getRecordedParticipantsIds } from '$lib/data/engine'
+import { getParticipantsIds, isRecordedFor } from '$lib/data/engine'
+import { instanceReads } from '$lib/metrics/filters'
 import { resolveRanges, spansAt } from '$lib/data/engine/timeRange'
 import { rangeFields, timeRangeOf } from '$lib/plots/shared/timeRange'
 import {
@@ -39,21 +40,25 @@ export function computeMetricCorrelationVectors(
   const meta = engine.metadata
   if (!meta) return emptyBase(settings)
 
-  // Each participant's own window; one without (an event the trial lacks) is left out, and said.
-  const windows = resolveRanges(
-    engine,
-    settings.stimulusId,
-    getRecordedParticipantsIds(engine, settings, settings.stimulusId),
-    timeRangeOf(settings)
-  )
-  const { participantIds, leftOut } = windows
-
   const { metrics, instances } = resolveMetrics(
     settings.metricInstanceIds,
     meta.metricInstances,
     engine.studyBits
   )
   if (metrics.length < 2) return emptyBase(settings, true)
+
+  // Who was recorded for what any of the metrics reads (fixations, or an event
+  // import); a metric whose reads a participant lacks has no value there, so
+  // only its cells lose them. Each participant's own window; one without (an
+  // event the trial lacks) is left out, and said.
+  const reads = instances.map(instanceReads)
+  const windows = resolveRanges(
+    engine,
+    settings.stimulusId,
+    getParticipantsIds(engine, settings, settings.stimulusId).filter(id => reads.some(r => isRecordedFor(engine, settings.stimulusId, id, r))),
+    timeRangeOf(settings)
+  )
+  const { participantIds, leftOut } = windows
   const { stimulusId, aoiSelectionId } = settings
   for (const inst of instances) {
     const refusal = refusalOf(engine, inst, stimulusId, aoiSelectionId)
@@ -81,7 +86,7 @@ export function computeMetricCorrelationVectors(
     const results = queryBatch(instances, pScope)
     for (let mIdx = 0; mIdx < M; mIdx++) {
       const result = results.get(instances[mIdx].id)
-      const scalar = result ? asShape(result, 'scalar') : null
+      const scalar = result && isRecordedFor(engine, settings.stimulusId, pid, reads[mIdx]) ? asShape(result, 'scalar') : null
       flatValues[mIdx * P + p] = scalar?.value ?? Number.NaN
     }
   }

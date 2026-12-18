@@ -13,6 +13,7 @@ import {
   type MetricInstance,
 } from '../src/lib/metrics/instances'
 import { getMetric } from '../src/lib/metrics'
+import { ingest } from '../src/lib/data/ingest/ingest'
 
 // Segment row = [start, end, categoryId, ...rawAoiIds]; category 0 = fixation.
 type Seg = number[]
@@ -342,3 +343,23 @@ describe('Metric Matrix: participant row axis (union over stimuli)', () => {
 
 // ─── 9. Same displayed name → two disambiguated rows ────────────────────────────
 
+
+// ─── 10. What the metric reads decides who counts ──────────────────────────────
+
+describe('Metric Matrix: an event metric reads the event imports', () => {
+  it('leaves blank, as no events, a recording no event file covers, and gives 0 to one that has none of the event', async () => {
+    const gaze = new File(['Time,Participant,Stimulus,AOI\n0,P1,S,Region_1\n10,P1,S,Region_1\n0,P2,S,Region_1\n10,P2,S,Region_1\n0,P3,S,Region_1\n10,P3,S,Region_1\n'], 'trial.csv')
+    const events = new File(['stimulus,participant,eventName,start,duration\nS,P1,Blink,2,3\nS,P3,Click,4,0\n'], 'events.csv')
+    const { engine } = await ingest([gaze, events])
+    const blinks = createMetricInstance({ baseId: 'eventCount', id: 'blinks', projection: { kind: 'pick-event', eventName: 'Blink' } })
+    if (!blinks || !engine.metadata) throw new Error('no engine')
+    engine.metadata.metricInstances.push(blinks)
+    const data = getMetricMatrixData(engine, settings({ metricInstanceIds: ['blinks'] }))
+    expect(data.rows.map(r => r.label)).toEqual(['P1', 'P2', 'P3'])
+    expect([0, 1, 2].map(r => cellAt(data, r, 0))).toEqual([
+      { value: 1, state: null },
+      { value: Number.NaN, state: 'no-events' },
+      { value: 0, state: null },
+    ])
+  })
+})

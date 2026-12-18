@@ -419,11 +419,15 @@ export class CellView {
     return r0 < this.rowEnd(stimulus, participant) ? this.startMs[r0] : 0
   }
 
-  /** End of the cell's last row, 0 when it has none. */
+  /**
+   * The end of the recording on the stimulus, ms on the cell clock: where its
+   * section ends as the source recorded it (the media's end, the trial's
+   * length; a recording of events alone, its last event's end), or a row's
+   * end where one is later. Every time range is cut here: events cannot
+   * stretch it. 0 without a recording.
+   */
   endTime(stimulus: number, participant: number): number {
-    const r0 = this.rowStart(stimulus, participant)
-    const r1 = this.rowEnd(stimulus, participant)
-    return r1 > r0 ? this.endMs[r1 - 1] : 0
+    return this.sectionEndUs(stimulus, participant) / US_PER_MS
   }
 
   /** The row's gaze point, or null. */

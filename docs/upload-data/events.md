@@ -39,7 +39,9 @@ Map,*,Sound,2000,0
 
 Where time 0 lies depends on the [format of your recordings](/docs/methods/counting/#time-0-and-the-end-of-a-recording). In Pupil Cloud data, for example, it is the first fixation, not the start of the stimulus.
 
-A participant who has gaze on the stimulus but no row for an event counts as 0 for that event in Event count, Event time and Event time share. GazePlotter cannot tell an event that [did not happen](/docs/visualizations/event-comparison/#who-counts-as-0) from rows that are missing, for example because the event file of that participant was not loaded.
+A participant the event file names, but without a row for an event, counts as 0 for that event in Event count, Event time and Event time share. A participant the file does not name has no value in them: their events were [not recorded](/docs/visualizations/event-comparison/#who-counts-as-0), as far as GazePlotter knows.
+
+An event that starts after the end of the participant's recording on the stimulus is in no time range. The import says how many there are.
 
 Events can also come from other devices, such as a period in which skin conductance (GSR) was above a threshold. Write their times in ms from the same time 0.
 

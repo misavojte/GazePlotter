@@ -103,8 +103,8 @@ An empty value means that there was nothing to measure, such as the time to firs
 
 Some rows are missing altogether:
 
-- A participant with no fixation on a stimulus counts as not recorded there, and has no row for it in either format.
-- A recording without the event at which the time range starts or ends has no row in either format.
+- A participant with no fixation on a stimulus counts as not recorded there for metrics of eye movements. For [event metrics](/docs/metrics/events/), they count as recorded when the imported events name them. A participant recorded for none of the exported metrics has no row in either format; one recorded for some has empty values in the others.
+- A recording without the event at which the time range starts or ends has no row in either format, and neither has one that ended before the range starts.
 - A metric is [not computed on a stimulus](/docs/metrics/#metrics-that-are-not-computed) where its AOIs do not permit it. For example, transitions are not computed where two ticked AOIs share a fixation.
 - Levenshtein, Needleman-Wunsch and Transition similarity are not computed when **Start** is set to *Every* occurrence of an event. Set **Rows** to *One per event occurrence* to get them for each occurrence.
 - Only full bins are written. A recording shorter than one bin has no rows for metrics in bins, and a recording that ended early has fewer rows.
@@ -202,4 +202,3 @@ Click **Export Metrics**. Without the codebook, the download is `<study>-MetricD
 - It has no means over participants and no significance tests.
 - It does not export metrics with one value per eye-movement type or per event. Add the metric with [one type or one event](/docs/metrics/#one-value-per-aoi-or-one-number) to the library, and export that one.
 - It takes one time range at a time. Export once per range, or use the [command line](/docs/advanced/headless/#time-range), which writes several ranges into one table.
-- It writes no rows for a study that has only events. Use the [event export](/docs/export/event-data/) instead.

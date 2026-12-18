@@ -118,6 +118,13 @@ export interface DatasetSink {
   addSegment(row: SegmentRow): void
   /** Emit one event-channel occurrence. */
   addEvent(event: EventContribution): void
+  /**
+   * Where a trial written through `addSegmentBytes` ends as the source
+   * recorded it, ms from its time 0 (a trial's length): the recording ends
+   * there, or at its last row where that is later. Without it, at its last
+   * row. COLD PATH.
+   */
+  addTrialEnd(stimulus: string, participant: string, endMs: number): void
   /** Report a non-fatal issue (surfaced as a toast after the upload). */
   addWarning(message: string): void
   /**

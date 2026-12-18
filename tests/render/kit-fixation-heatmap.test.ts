@@ -444,9 +444,10 @@ describe('fixation heatmap kit: playback, tint and placeholders', () => {
   })
 
   it('shows the data placeholder when there is nothing to draw', () => {
+    // A Start after every recording ended: nobody has a part of the range, and the placeholder says why.
     const input = small({ timelineStart: 5000 })
     const s = plotStill(kit, input, text, 480, 320, 1, parked(input))
-    expect(new TextDecoder().decode(s.scene.strings)).toContain('No fixations in the selected time range.')
+    expect(new TextDecoder().decode(s.scene.strings)).toContain('recording ended before the range')
     expect(hit(input, kit.decide(input, { width: 480, height: 320, text }), { scene: s.scene, placement: s.placement, text, x: 240, y: 100 })).toBeNull()
   })
 

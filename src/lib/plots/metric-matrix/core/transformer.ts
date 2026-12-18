@@ -3,12 +3,13 @@ import {
   getParticipant,
   getParticipantsIds,
   getParticipantOrderVector,
-  getNumberOfSegments,
   getNumberOfFixations,
   getAois,
+  isRecordedFor,
 } from '$lib/data/engine'
-import { isBounded, resolveRange, spansAt } from '$lib/data/engine/timeRange'
+import { resolveRange, spansAt } from '$lib/data/engine/timeRange'
 import { getMetric, query } from '$lib/metrics'
+import { instanceReads } from '$lib/metrics/filters'
 import { fixationsInSpans } from '$lib/metrics/core/fixations'
 import { columnRanges, comparisonColumns } from '$lib/plots/shared/columns'
 import { refusalMessage, unmetNeed } from '$lib/metrics/core/aoiSlots'
@@ -51,6 +52,7 @@ export function getMetricMatrixData(
   if (!resolved.ok) return { ...emptyData(), noMetric: true }
 
   const instance = resolved.instance
+  const reads = instanceReads(instance)
   const metric = getMetric(instance.baseId)
   const unit = metric?.meta.unit ?? ''
 
@@ -109,10 +111,13 @@ export function getMetricMatrixData(
       let st: CellState
       let v = Number.NaN
 
-      if (getNumberOfSegments(engine, sid, pid) === 0) {
+      const held = (engine.cells?.recording(sid, pid) ?? -1) >= 0
+      if (held) fixations[i] = getNumberOfFixations(engine, sid, pid)
+      if (!held) {
         st = 'absent' // no recording
-      } else if ((fixations[i] = getNumberOfFixations(engine, sid, pid)) === 0) {
-        st = 'no-fixations' // recording present, zero fixations → capture failure
+      } else if (!isRecordedFor(engine, sid, pid, reads)) {
+        // Not recorded for what the metric reads: no fixation here, or no event import covering it.
+        st = reads === 'events' ? 'no-events' : 'no-fixations'
       } else if (at < 0) {
         st = 'no-window' // the column's range is not defined in this trial
         sample.leftOut++
@@ -122,7 +127,7 @@ export function getMetricMatrixData(
         const spans = spansAt(windows, at)
         sample.used++
         // The sample size behind the value is the window's own.
-        if (isBounded(spans)) fixations[i] = fixationsInSpans(engine, sid, pid, spans)
+        fixations[i] = fixationsInSpans(engine, sid, pid, spans)
         if (cols[c].refusal) {
           st = 'refused' // the stimulus's AOIs refuse the metric (the column's refusal)
         } else {

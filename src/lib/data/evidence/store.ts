@@ -111,11 +111,16 @@ export class EvidenceBuilder {
     this.runStart = this.rows
   }
 
-  /** Closes the rows written since the last call as one `cell` recording of `participant` on `stimulus`, of the import's unit set, its gaze in `frame`. */
-  endRecording(stimulus: number, participant: number, name: string, frame: GazeFrame): void {
+  /**
+   * Closes the rows written since the last call as one `cell` recording of
+   * `participant` on `stimulus`, of the import's unit set, its gaze in
+   * `frame`. It ends at `endUs`, the trial's end as the source recorded it,
+   * or at its last row where that is later.
+   */
+  endRecording(stimulus: number, participant: number, name: string, frame: GazeFrame, endUs = 0): void {
     const r0 = this.segRowStart[this.segRowStart.length - 1]
     this.endRun(this.unitSet)
-    let durationUs = 0
+    let durationUs = endUs
     for (let i = r0; i < this.rows; i++) if (this.endUs[i] > durationUs) durationUs = this.endUs[i]
     const id = this.recordings.length
     this.recordings.push({

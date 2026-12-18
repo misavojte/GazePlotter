@@ -6,6 +6,7 @@
 import { maskOf, meets, type Requirement } from '$lib/data/capabilities'
 import type { Metric, MetricMeta, MetricNeed, OutputShape } from './core/dsl'
 import type { MetricInstance } from './instances'
+import type { Reads } from '$lib/data/engine/selectors/selectionSelectors'
 import { getRecipe } from './core/defineMetric'
 import {
   PROJECTION_LEAVES,
@@ -114,6 +115,9 @@ export function metricLeafKindsInContract(
     return recipeSupports(recipe, projection, params) === true
   })
 }
+
+/** What an instance reads, for who was recorded for it (`isRecordedFor`): the scan source {@link metricRequires} keys on. */
+export const instanceReads = (inst: MetricInstance): Reads => (getRecipe(inst.baseId)?.rawShape === 'event-vector' ? 'events' : 'eyeMovements')
 
 const requirements = new Map<string, { keys: Requirement; mask: number }>()
 
