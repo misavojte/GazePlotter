@@ -571,6 +571,9 @@ export class TobiiRowParser extends RowParser {
   override finalize(): void {
     this.endRecording()
     this.declareAois()
+    if (!this.hasSensorColumn) {
+      this.sink.addWarning('The export has no Sensor column, so rows of events and of other sensors are read as eye-tracker rows. The eye movements can come out shorter than in Pro Lab: in one checked glasses recording, saccades by 6 %. Export again with Sensor for exact times.')
+    }
     const missing = this.sampleColumns.missingGeometry
     if (this.samplesRead && missing.length > 0) {
       this.sink.addWarning(`The gaze samples were read without ${listNames(missing, missing.length)}, so the file does not give their visual angle: type the screen's size and the viewing distance in Prepare, Stimuli, to classify them.`)

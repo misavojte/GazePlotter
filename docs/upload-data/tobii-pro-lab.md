@@ -28,7 +28,7 @@ On this page: [TSV export](#export-a-tsv-from-pro-lab), [project folder](#load-t
 | `Presented Stimulus name` | Stimuli |
 | `Recording media name` | For glasses: the scene video as a stimulus |
 | `Eye movement type`, `Eye movement type index` | Fixations, saccades and the other types |
-| `Sensor` | Only rows of the eye tracker are read as gaze. Without this column, a fixation or a stimulus can be cut in two |
+| `Sensor` | Only rows of the eye tracker are read as gaze. Without this column, the times of eye movements can be shorter, and a note says so |
 | `Event`, `Event value` | Events, and the addresses of web pages |
 | `AOI hit` | AOIs |
 | `Fixation point X`, `Fixation point Y` | Positions, for the Scanpath, the Fixation Heatmap and AOIs you draw in GazePlotter |
@@ -196,6 +196,7 @@ Gaze samples make the saved file larger: see [what it includes](/docs/export/wor
 | --- | --- |
 | *Unknown file type*, or *No recording format reads ...*, for a folder | Pick the folder that holds `tobii.project`. If you did, the project comes from an older Pro Lab: export a TSV. |
 | *Unknown file type*, or *No recording format reads ...*, for a file | Export again as a single standard file, with the column `Recording timestamp`. |
+| *The export has no Sensor column ...* | Export again with `Sensor`. Without it, the times of eye movements can be shorter than in Pro Lab. Counts are not affected in the recording that was checked. |
 | *No stimuli found* | Export again with `Presented Stimulus name`. If you chose web pages, load the file again with the media column. |
 | *... recordings not imported* | Click **Show why**. See [Not imported](/docs/advanced/source-metadata/#not-imported). |
 | *Pro Lab has changes to this project not yet saved into its database.* | Close Pro Lab, copy the folder again and load it. |

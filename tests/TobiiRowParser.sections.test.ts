@@ -55,6 +55,20 @@ describe('Tobii TSV: media sections', () => {
   })
 })
 
+describe('Tobii TSV: without a Sensor column', () => {
+  it('reads the rows and says that times can differ from Pro Lab', () => {
+    const header = HEADER.filter(name => name !== 'Sensor')
+    const rows = [1000, 2000, 3000].map(ts => tobiiRow({ ts, gaze: true, catIdx: 1, cells: { [MEDIA]: 'Pic' } }, header))
+    const without = runTobiiParser(rows, {}, header)
+    expect(without.outputs).toHaveLength(1)
+    expect(without.warnings).toContain(
+      'The export has no Sensor column, so rows of events and of other sensors are read as eye-tracker rows. The eye movements can come out shorter than in Pro Lab: in one checked glasses recording, saccades by 6 %. Export again with Sensor for exact times.'
+    )
+    const withSensor = runTobiiParser([1000, 2000, 3000].map(ts => tobiiRow({ ts, gaze: true, catIdx: 1, cells: { [MEDIA]: 'Pic' } }, HEADER)), {}, HEADER)
+    expect(withSensor.warnings.some(w => w.includes('no Sensor column'))).toBe(false)
+  })
+})
+
 describe('Tobii TSV: web sections', () => {
   it('web mode: a page from URLStart to URLEnd, named by its URL', () => {
     const { outputs, data } = runTobiiParser(
