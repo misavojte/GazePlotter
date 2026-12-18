@@ -90,13 +90,8 @@ export async function setCommand(args: string[], values: Values, io: Io): Promis
     source: { gazeplotter: GAZEPLOTTER_VERSION, inputs: [...(engine.metadata!.source?.inputs ?? []), ...sources] },
     history: [...(engine.metadata!.history ?? []), entry],
   }
-  // The plots and media of a study made in the app stay. Media are read whole: the zip writer takes real Blobs.
-  const media = Object.fromEntries(
-    await Promise.all(
-      Object.entries(mediaBlobs).map(async ([id, blob]) => [id, new Blob([await blob.arrayBuffer()], { type: blob.type })])
-    )
-  ) as Record<string, Blob>
-  const { content } = await buildWorkspace(data, gridItems, reads, { getBlob: id => media[id] ?? null })
+  // The plots and media of a study made in the app stay.
+  const { content } = await buildWorkspace(data, gridItems, reads, { getBlob: id => mediaBlobs[id] ?? null })
   // Write beside, then move over, so a study is never left half written.
   const temporary = `${study}.writing`
   await writeFile(temporary, Buffer.from(await content.arrayBuffer()))

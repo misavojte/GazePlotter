@@ -129,6 +129,18 @@ export interface ZipWriteEntry {
 }
 
 /**
+ * An entry's bytes as a part of the archive. A Blob goes in by reference. The
+ * command line opens files from disk as look-alikes of a File (DiskFile), and
+ * `new Blob(parts)` takes anything but a real Blob as the text
+ * "[object Object]": those are read here, so a study's stored entries (gaze
+ * samples, media) keep their bytes when it is written again.
+ */
+async function blobPart(data: Blob): Promise<BlobPart> {
+  const real: unknown = data
+  return real instanceof Blob ? data : new Uint8Array(await data.arrayBuffer())
+}
+
+/**
  * Build the archive. An entry whose bytes can't be read (e.g. its source file
  * was moved or is an online-only placeholder) is left out and reported, so
  * one bad medium never fails the whole archive.
@@ -210,7 +222,7 @@ export async function writeBlobZip(
       header.setBigUint64(at + 20, BigInt(offset), true)
     }
 
-    parts.push(local.buffer, data)
+    parts.push(local.buffer, await blobPart(data))
     central.push(new Uint8Array(header.buffer))
     offset += local.byteLength + compSize
   }
