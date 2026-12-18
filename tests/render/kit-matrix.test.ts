@@ -48,6 +48,7 @@ function rng(seed: number): () => number {
 
 const GREYS = smoothRamp(['#ffffff', '#000000'])
 const YLORRD = resolveScale(undefined, 'ylorrd')
+const DIVERGING = smoothRamp(['#2166ac', '#ffffff', '#ca0020'])
 const STEPPED: ColorRamp = { colors: ['#fee5d9', '#fcae91', '#fb6a4a', '#de2d26', '#a50f15'], stepped: true }
 const aoi = (id: number) => highlightRef('aoi', id)
 
@@ -168,8 +169,8 @@ function correlationInput(result: MetricCorrelationResult, splom: boolean): Matr
     getCellTooltip: () => [],
   }
   return splom
-    ? { ...shared, colorRamp: smoothRamp(['#eef1f7', '#f5f6f8', '#f8eeee']), legendTitleOnly: true, minLegibleCellSize: 12, splom: splomCells(result) }
-    : { ...shared, colorRamp: smoothRamp(['#2166ac', '#ffffff', '#ca0020']) }
+    ? { ...shared, colorRamp: DIVERGING, minLegibleCellSize: 12, splom: splomCells(result) }
+    : { ...shared, colorRamp: DIVERGING }
 }
 
 const NONE: MatrixState = { hover: null, highlights: [], cursor: NO_CURSOR, playback: PARKED_PLAYBACK }
@@ -320,7 +321,7 @@ describe('matrix kit: nothing dropped', () => {
     expect(semanticCount(s.scene, ROLE.TICK_LABEL)).toBe(24 + 2)
   })
 
-  it('draws one disc per complete pair in the SPLOM and the coefficients and units', () => {
+  it('draws one disc per complete pair in the SPLOM, the heatmap above the diagonal and the units on it', () => {
     const result = correlation(5, 40)
     const input = correlationInput(result, true)
     const s = plotStill(matrixSceneKit, input, text, 900, 760, 1)
@@ -331,12 +332,17 @@ describe('matrix kit: nothing dropped', () => {
       }
     }
     expect(marksOfKind(s.scene, MARK.DISC)).toBe(pairs)
+    // A value per defined coefficient above the diagonal (the generator leaves (1, 3) undefined), none below it.
+    let upper = 0
+    for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) if (Number.isFinite(input.matrix[a * 5 + b])) upper++
+    expect(valuedCount(s.scene, ROLE.ANNOTATION)).toBe(upper)
     const texts = runTexts(s.scene)
-    expect(texts).toContain(LONG_DASH)
+    expect(texts).not.toContain(LONG_DASH)
     expect(texts).toContain('ms')
     expect(texts).toContain('Fixation count')
-    // The caption alone, no bar.
     expect(texts).toContain('Pearson correlation coefficient (N = 30)')
+    // The colour bar's ends are tick labels, as in the heatmap.
+    expect(semanticCount(s.scene, ROLE.TICK_LABEL)).toBe(2 * 5 + 2)
   })
 
   it('holes the masked diagonal and keeps it out of the values', async () => {
@@ -504,7 +510,8 @@ describe('matrix kit: colours, hits and highlights', () => {
     const input = transitions(31)
     for (let width = 220; width <= 300; width += 10) {
       const f = fitFrame(drawn(matrixSceneKit.decide(input, { width, height: width, text })).frame, width, width)
-      expect(f, `at ${width}`).toMatchObject({ rows: { cut: 0, titled: true }, columns: { cut: 0, titled: true }, colorbar: { bar: true } })
+      expect(f, `at ${width}`).toMatchObject({ rows: { cut: 0, titled: true }, columns: { cut: 0, titled: true } })
+      expect(f.colorbar, `at ${width}`).not.toBeNull()
     }
     const texts = runTexts(plotStill(matrixSceneKit, input, text, 240, 240, 1).scene)
     expect(texts).toContain(input.xAxisTitle)
@@ -602,17 +609,6 @@ describe('matrix kit: colours, hits and highlights', () => {
     }
   })
 
-  it('keeps a key of a title alone inside the sheet, under the matrix', () => {
-    const input = correlationInput(correlation(6, 30), true)
-    let keyed = 0
-    for (let width = 200; width <= 900; width += 10) {
-      const { frame } = fitted(input, width, width * 0.7)
-      if (frame.colorbar === null) continue
-      keyed++
-      expect(frame.colorbar).toMatchObject({ bar: false })
-    }
-    expect(keyed).toBeGreaterThan(0)
-  })
 })
 
 describe('matrix kit: stills', () => {

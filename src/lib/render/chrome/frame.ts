@@ -246,8 +246,6 @@ export interface ColorbarBand {
   /** Whether the out-of-range caps stand beside the bar. */
   readonly below: boolean
   readonly above: boolean
-  /** False for a title alone: the band is its line. */
-  readonly bar: boolean
   /**
    * Width of its title without qualifiers: in a plot of fixed aspect the band stands only where that
    * fits. In a fitted frame (fitFrame), of the title that stands.
@@ -257,10 +255,6 @@ export interface ColorbarBand {
   readonly titleWhole: number
 }
 
-/** The band's height without its gap, content px. */
-function keyBand(cb: ColorbarBand): number {
-  return cb.bar ? COLORBAR_BAND : COLORBAR_TITLE_LINE
-}
 
 /** A band's names as drawn at a cut, content px. A cut ends on a whole word, so a name may be well short of it. */
 export interface DrawnNames {
@@ -319,9 +313,10 @@ export interface NamesBand {
 
 /**
  * The run of names the header's title stands over at a DATA width: the longest name shown within
- * the title's own width and an em beside it, so a long name elsewhere does not lift the title. In
- * steps of a line, so it moves seldom; a wider DATA spreads the names and only lowers it. Over names
- * read level, the widest.
+ * the title's own width and an em beside it, so a long name elsewhere does not lift the title, and
+ * at least the shorter of the nearest names on either side, so it never stands enclosed among them.
+ * In steps of a line, so it moves seldom; a wider DATA spreads the names and only lowers it. Over
+ * names read level, the widest.
  */
 function titleSeat(b: NamesBand, dw: number): number {
   if (b.form !== COLUMN_FORM.STEEP || b.cut === 0 || b.title === 0) return b.name
@@ -331,7 +326,15 @@ function titleSeat(b: NamesBand, dw: number): number {
   const drawn = b.drawn(b.cut).widths
   const reach = b.title / 2 + TEXT_SIZE + NAME_PITCH / 2
   let most = 0
-  for (const i of namedItems(n, nameStride(pitch, need), pitch, need)) if (Math.abs((i + 0.5) / n - 0.5) * dw < reach) most = Math.max(most, drawn[i])
+  let leftOf = 0
+  let rightOf = 0
+  for (const i of namedItems(n, nameStride(pitch, need), pitch, need)) {
+    const off = ((i + 0.5) / n - 0.5) * dw
+    if (Math.abs(off) < reach) most = Math.max(most, drawn[i])
+    else if (off < 0) leftOf = drawn[i]
+    else if (rightOf === 0) rightOf = drawn[i]
+  }
+  most = Math.max(most, Math.min(leftOf, rightOf))
   return Math.min(Math.ceil((most + TITLE_CLEAR) / NAME_PITCH) * NAME_PITCH, b.name)
 }
 
@@ -420,10 +423,9 @@ export type FrameRooms = { readonly [K in keyof FrameTitles]: number }
 /**
  * How far the bar's centre stands right of the plot's centre, content px: the group of its end
  * values (with their caps) and the bar is centred, so the bar shifts by half their difference. Its
- * title, centred on the plot, is drawn back by this. 0 for a title alone.
+ * title, centred on the plot, is drawn back by this.
  */
 export function colorbarShift(cb: ColorbarBand): number {
-  if (!cb.bar) return 0
   const low = cb.low + COLORBAR_VALUE_GAP + (cb.below ? COLORBAR_CAP : 0)
   const high = cb.high + COLORBAR_VALUE_GAP + (cb.above ? COLORBAR_CAP : 0)
   return (low - high) / 2
@@ -482,7 +484,7 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   const cols = f.columns
   const topH = Math.min(f.top * cs, SIDE_SHARE * height)
   const bottomH = cols !== null && cols.side === 'bottom' ? Math.min(f.bottom * cs, SIDE_SHARE * height) : f.bottom * cs
-  const colorbarH = f.colorbar === null ? 0 : keyBand(f.colorbar) * cs + gap
+  const colorbarH = f.colorbar === null ? 0 : COLORBAR_BAND * cs + gap
   const legendH = f.legend === null ? 0 : Math.min(f.legend.height * cs, LEGEND_SHARE * height)
   const belowH = bottomH + colorbarH + (f.legend === null ? 0 : legendH + gap)
 
@@ -539,10 +541,6 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   const cb = f.colorbar
   if (cb === null) {
     setBox(boxes, BOX.COLORBAR, dx, below + bottomH, 0, 0)
-  } else if (!cb.bar) {
-    // A title alone: centred on the plot (on the ink, which stands centred) on the band's one line,
-    // the box placed so the title drawn COLORBAR_TITLE_BELOW under it stands on that line.
-    setBox(boxes, BOX.COLORBAR, (width - dw) / 2, bandTop + (COLORBAR_TITLE_LINE / 2 - COLORBAR_TITLE_BELOW) * cs, dw, 0)
   } else {
     // The bar is always its share of DATA, the group of values and bar centred on the plot; under an
     // aspect-held DATA with names, centred under DATA. A title longer than DATA ends with it and runs
@@ -943,7 +941,7 @@ function shownRows(l: FrameLayout, width: number, height: number): FrameLayout {
 
 /** The height the gradient band takes with its gap to the data, 0 without one. */
 function keyHeight(cb: ColorbarBand | null): number {
-  return cb === null ? 0 : keyBand(cb) + LEGEND_GAP
+  return cb === null ? 0 : COLORBAR_BAND + LEGEND_GAP
 }
 
 /** Whether two bands name the same items, in order (a square matrix's rows and columns). */

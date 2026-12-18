@@ -666,7 +666,7 @@ describe('chrome: the frame under zoom', () => {
 describe('chrome: titles', () => {
   it('shows a title without its qualifiers where the whole one does not fit', () => {
     const title = 'Fixation duration share / % (R = 75; N = 13)'
-    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, bar: true, title: titleRun(text, 'Count'), titleWhole: titleRun(text, 'Count') }
+    const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, title: titleRun(text, 'Count'), titleWhole: titleRun(text, 'Count') }
     const layout: FrameLayout = { ...BARE_FRAME, colorbar, titles: { bottom: title, left: title, colorbar: 'Count' } }
     const at = (w: number, h: number) => {
       const fades = new Float32Array(FADE_CHANNELS)

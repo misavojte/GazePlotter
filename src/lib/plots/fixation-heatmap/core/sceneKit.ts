@@ -21,7 +21,7 @@ import type { DecideFrame, Decision, HitProbe } from '$lib/render/kit'
 import { dataAt, isParked } from '$lib/render/placement'
 import { BOX_STRIDE, FADE_CHANNELS, GRID_SMOOTH, PLACE_CHANNELS, RAMP_CLAMP, ROLE, type SceneBuilder } from '$lib/render/scene'
 import { clockTrail } from '$lib/render/chrome/playback'
-import { BARE_FRAME, BOX, cannotFit, COLORBAR_BAR_TOP, COLORBAR_TITLE_BELOW, COLORBAR_TITLE_LINE, FADE, frameBoxes, KIT_BOX, placeFrame, type FrameLayout } from '$lib/render/chrome/frame'
+import { BARE_FRAME, BOX, cannotFit, COLORBAR_BAR_TOP, FADE, frameBoxes, KIT_BOX, placeFrame, type FrameLayout } from '$lib/render/chrome/frame'
 import { emitRing, hitChrome, regionAt, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideColorbar, emitColorbar, emitColorbarTitle, type ColorbarSpec } from '$lib/render/chrome/legend'
 import { defineSceneKit, fitGuard, refuse, type Refusal, type SceneDecision } from '$lib/render/chrome/placeholder'
@@ -345,8 +345,7 @@ function placeMap(d: FixationHeatmapDecision, width: number, height: number, cs:
   const top = PAD_TOP * cs
   // The desk ends at the colour bar's band, read back from where the frame put its box.
   const cb = d.frame.colorbar
-  const bandAt = cb === null ? 0 : cb.bar ? COLORBAR_BAR_TOP : COLORBAR_TITLE_LINE / 2 - COLORBAR_TITLE_BELOW
-  const bottom = cb !== null ? boxes[BOX.COLORBAR * BOX_STRIDE + 1] - bandAt * cs : height - PAD_BOTTOM * cs
+  const bottom = cb !== null ? boxes[BOX.COLORBAR * BOX_STRIDE + 1] - COLORBAR_BAR_TOP * cs : height - PAD_BOTTOM * cs
   const o = BOX_DESK * BOX_STRIDE
   boxes[o] = side
   boxes[o + 1] = top

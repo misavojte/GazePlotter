@@ -10,7 +10,9 @@
 //            widest value fits the cell at its stepped size, or none.
 //   names    the chrome's names axes: rows at the left, columns on top standing on CELLS, each
 //            with its axis title, every k-th name where they cannot all stand.
-//   legend   the chrome's gradient bar under the grid; the SPLOM has its title alone.
+//   legend   the chrome's gradient bar under the grid.
+//   SPLOM    the heatmap above the diagonal (fill and values); below it one disc per participant
+//            on a neutral sheet; on it the metric's unit.
 //
 // Highlights dim cell pairs (a cell whose row and column are both off the highlight), which no
 // palette entry can say for one cell, so the overlay draws the dimmed cells and their muted values
@@ -19,7 +21,6 @@ import { getContrastTextColor } from '$lib/color/contrast'
 import { UI_COLORS } from '$lib/color/palettes'
 import { getColorForValue, type ColorRamp } from '$lib/color/scale'
 import type { HighlightRef } from '$lib/data/highlightRef'
-import { CORRELATION_NEGATIVE_TEXT_COLOR, CORRELATION_POSITIVE_TEXT_COLOR } from '$lib/plots/metric-correlation/const'
 import { cannotFitPlaceholder, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { toFixedMinus } from '$lib/shared/format'
 import type { Typesetter } from '$lib/render/font'
@@ -80,8 +81,6 @@ export interface MatrixInput {
   readonly maskDiagonal?: boolean
   /** null hides the colour bar. */
   readonly legendTitle?: string | null
-  /** The legend title alone, as a caption (the SPLOM, whose tint only echoes printed values). */
-  readonly legendTitleOnly?: boolean
   /**
    * `square`: rows and columns are the same kind of thing, cells are square. `fit`: they differ
    * (participants by stimuli), a cell is as many times wider than high as there are more rows than
@@ -99,11 +98,11 @@ export interface MatrixInput {
    */
   readonly minLegibleCellSize?: number
   readonly getCellTooltip: (row: number, col: number) => readonly TooltipRow[]
-  /** The SPLOM's cells: discs below the diagonal, coefficients above it, units on it. */
+  /** The SPLOM's cells: discs below the diagonal, units on it; above it the cells are the heatmap's. */
   readonly splom?: SplomCells | null
 }
 
-/** The cell under which the SPLOM cannot be read: it needs room for a scatter and a coefficient. */
+/** The cell under which the SPLOM cannot be read: it needs room for a scatter. */
 export const MIN_LEGIBLE_SPLOM_CELL = 12
 
 /** A cell, or the chrome: a name (axis 0 rows, 1 columns), an out-of-range cap of the colour bar. */
@@ -120,8 +119,7 @@ export interface MatrixDecision extends MatrixLayout {
   readonly valueSize: number
   /** Width of the sheet's gaps between cells at this size, content px; 0 for none. */
   readonly gutter: number
-  /** SPLOM: whether the coefficients stand, and per diagonal width class whether its units do (bits). */
-  readonly coefficients: boolean
+  /** SPLOM: per diagonal width class, whether its units stand (bits). */
   readonly units: number
   readonly rowNames: NamesDecision
   readonly colNames: NamesDecision
@@ -171,11 +169,8 @@ const GUTTER_WIDE = 64
 const DOT_R = 1.8
 const DOT_ALPHA = 0.65
 const SPLOM_PAD = 0.08
-const R_SIZE = 12
 const UNIT_SIZE = 11
 const SPLOM_TEXT_PAD = 4
-/** The mark of an undefined coefficient: a long dash. */
-const NO_VALUE = String.fromCharCode(0x2014)
 
 // ---------------------------------------------------------------------------------------------
 // Input, once per input object
@@ -185,9 +180,8 @@ interface SplomPrepared {
   readonly cells: SplomCells
   /** Per metric: low end and span. */
   readonly ranges: Float64Array
-  readonly rTexts: readonly string[]
-  /** Per cell: 0 secondary, 1 positive, 2 negative ink. */
-  readonly rInk: Uint8Array
+  /** Per cell: 1 below the diagonal, where the scatters stand on the sheet, else 0. */
+  readonly sheet: Float32Array
 }
 
 interface Prepared {
@@ -206,7 +200,7 @@ interface Prepared {
   readonly valueTexts: readonly string[]
   readonly valueValues: Float64Array
   readonly valueWhite: Uint8Array
-  /** The colour bar, or its title alone (no stops) for the SPLOM. */
+  /** The colour bar, null without a legend title. */
   readonly colorbar: ColorbarSpec | null
   readonly splom: SplomPrepared | null
 }
@@ -229,6 +223,8 @@ function prepare(input: MatrixInput): Prepared {
   const [min, rangeMax] = input.colorValueRange ?? [0, 0]
   const masked = input.maskDiagonal ?? false
   const isMasked = (r: number, c: number) => masked && r === c
+  // The SPLOM's scatters stand below the diagonal, on the sheet instead of a fill.
+  const scatter = (r: number, c: number) => input.splom != null && r > c
 
   // The effective max: the range's, the metric's bound, or the data's exact max.
   let max = rangeMax
@@ -242,7 +238,6 @@ function prepare(input: MatrixInput): Prepared {
   }
 
   const title = input.legendTitle ?? null
-  const titleOnly = input.legendTitleOnly ?? false
   const heat = heatScale(ramp, title ?? '', min, rangeMax, max, input.belowMinColor, input.aboveMaxColor)
   const belowCss = heat.below === null ? undefined : input.belowMinColor
   const aboveCss = heat.above === null ? undefined : input.aboveMaxColor
@@ -258,7 +253,7 @@ function prepare(input: MatrixInput): Prepared {
     for (let c = 0; c < C; c++) {
       const i = r * C + c
       const v = matrix[i] ?? 0
-      if (isMasked(r, c) || !Number.isFinite(v)) {
+      if (isMasked(r, c) || scatter(r, c) || !Number.isFinite(v)) {
         t[i] = NaN
         continue
       }
@@ -277,8 +272,7 @@ function prepare(input: MatrixInput): Prepared {
         color = getColorForValue(v, min, max, ramp)
       }
       const show = !(v === 0 && input.hideZeroValues) && (below ? showBelow : above ? showAbove : true)
-      // The SPLOM prints its coefficients and units instead of the values.
-      if (!show || input.splom) continue
+      if (!show) continue
       valueIndex.push(i)
       valueTexts.push(format(v))
       valueValues.push(v)
@@ -286,19 +280,13 @@ function prepare(input: MatrixInput): Prepared {
     }
   }
 
-  // The SPLOM's title stands alone: the bar's band holds its line only.
-  const colorbar = title === null ? null : titleOnly ? { ...heat.colorbar, stops: new Float32Array(0) } : heat.colorbar
+  const colorbar = title === null ? null : heat.colorbar
 
   let splom: SplomPrepared | null = null
   if (input.splom) {
-    const rTexts: string[] = []
-    const rInk = new Uint8Array(R * C)
-    for (let i = 0; i < R * C; i++) {
-      const r = matrix[i]
-      rTexts.push(Number.isFinite(r) ? format(r) : NO_VALUE)
-      rInk[i] = !Number.isFinite(r) || Math.abs(r) < 0.5 ? 0 : r > 0 ? 1 : 2
-    }
-    splom = { cells: input.splom, ranges: splomRanges(input.splom, R), rTexts, rInk }
+    const sheet = new Float32Array(R * C)
+    for (let r = 0; r < R; r++) for (let c = 0; c < r; c++) sheet[r * C + c] = 1
+    splom = { cells: input.splom, ranges: splomRanges(input.splom, R), sheet }
   }
 
   const result: Prepared = {
@@ -324,7 +312,6 @@ function prepare(input: MatrixInput): Prepared {
 interface Measured {
   readonly text: Typesetter
   readonly valueEm: number
-  readonly rText: number
   readonly unitText: Float64Array
   /** Per diagonal cell: its width class. */
   readonly unitClass: Uint8Array
@@ -343,9 +330,7 @@ function measure(input: MatrixInput, prep: Prepared, text: Typesetter): Measured
   if (known && known.text === text) return known
   const unitText = new Float64Array(UNIT_CLASSES)
   const unitClass = new Uint8Array(prep.rowNames.labels.length)
-  let rText = 0
   if (prep.splom) {
-    rText = widest(text, prep.splom.rTexts, FACE.SEMIBOLD, R_SIZE)
     // Classes by width rank, so one long unit does not hide every short one.
     const units = prep.splom.cells.units
     const widths = units.map(u => text.measure(u, FACE.REGULAR) * UNIT_SIZE)
@@ -356,7 +341,7 @@ function measure(input: MatrixInput, prep: Prepared, text: Typesetter): Measured
       unitText[k] = Math.max(unitText[k], widths[i])
     })
   }
-  const result: Measured = { text, valueEm: widest(text, prep.valueTexts, FACE.REGULAR, 1), rText, unitText, unitClass }
+  const result: Measured = { text, valueEm: widest(text, prep.valueTexts, FACE.REGULAR, 1), unitText, unitClass }
   measuredCache.set(input, result)
   return result
 }
@@ -432,11 +417,10 @@ function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | 
   const bare = frameBoxes({ ...layout, rows: null, columns: null, colorbar: null, left: 0, top: 0, bottom: 0, spillRight: 0 }, frame.width, frame.height)
   const sheet = Math.min(boxValue(bare, BOX.DATA, 2) / C, boxValue(bare, BOX.DATA, 3) / R)
   const gutter = sheet >= GUTTER_WIDE ? 2 : sheet >= GUTTER_FROM ? 1 : 0
-  const coefficients = prep.splom !== null && cell >= m.rText + SPLOM_TEXT_PAD
   let units = 0
   if (prep.splom !== null) for (let k = 0; k < UNIT_CLASSES; k++) if (cell >= m.unitText[k] + SPLOM_TEXT_PAD) units |= 1 << k
-  const emitKey = `${valueSize}|${gutter}|${coefficients ? 'r' : ''}${units}|${rowNames.key}|${colNames.key}`
-  return { emitKey, fades, frame: layout, fit, valueSize, gutter, coefficients, units, rowNames, colNames }
+  const emitKey = `${valueSize}|${gutter}|${units}|${rowNames.key}|${colNames.key}`
+  return { emitKey, fades, frame: layout, fit, valueSize, gutter, units, rowNames, colNames }
 }
 
 function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): void {
@@ -453,16 +437,18 @@ function emitMatrix(input: MatrixInput, d: MatrixDecision, b: SceneBuilder): voi
 
   const ramp = emitHeatRamp(b, prep.heat, 0, 1, missing)
   b.begin(ROLE.DATA)
+  if (prep.splom) {
+    const clear = b.colors(cssRgba(UI_COLORS.SURFACE_SUBTLE, 0))
+    b.colors(cssRgba(UI_COLORS.SURFACE_SUBTLE))
+    b.gridMark(CELLS, 0, 0, 1, 1, 0, 0, 0, 0, b.grid(prep.splom.sheet, C, R, b.ramp(clear, 2, 0, 1)))
+  }
   b.gridMark(CELLS, 0, 0, 1, 1, 0, 0, 0, 0, b.grid(prep.t, C, R, ramp))
   if (d.gutter > 0) {
     for (let c = 1; c < C; c++) b.line(CELLS, c / C, 0, c / C, 1, 0, 0, 0, 0, d.gutter, INK.SHEET)
     for (let r = 1; r < R; r++) b.line(CELLS, 0, r / R, 1, r / R, 0, 0, 0, 0, d.gutter, INK.SHEET)
   }
-  if (prep.splom) {
-    emitSplom(b, prep.splom, measure(input, prep, b.text), d, R, C)
-  } else if (d.valueSize > 0) {
-    emitValues(b, prep, (_, k) => (prep.valueWhite[k] === 1 ? white : black), d.valueSize, true)
-  }
+  if (prep.splom) emitSplom(b, prep.splom, measure(input, prep, b.text), d, R, C)
+  if (d.valueSize > 0) emitValues(b, prep, (_, k) => (prep.valueWhite[k] === 1 ? white : black), d.valueSize, true)
   b.plain()
   b.end()
 
@@ -507,12 +493,9 @@ function splomPoint(s: SplomPrepared, r: number, c: number, p: number, R: number
   return true
 }
 
-/** Unit on the diagonal, coefficient above it, one disc per complete pair below it. */
+/** Unit on the diagonal, one disc per complete pair below it. */
 function emitSplom(b: SceneBuilder, s: SplomPrepared, m: Measured, d: MatrixDecision, R: number, C: number): void {
   const dot = b.colors(cssRgba(UI_COLORS.INK, DOT_ALPHA))
-  const positive = b.colors(cssRgba(CORRELATION_POSITIVE_TEXT_COLOR))
-  const negative = b.colors(cssRgba(CORRELATION_NEGATIVE_TEXT_COLOR))
-  const rCap = (capHeight(b.text, FACE.SEMIBOLD) * R_SIZE) / 2
   const unitCap = (capHeight(b.text, FACE.REGULAR) * UNIT_SIZE) / 2
   const at = new Float64Array(4)
   for (let r = 0; r < R; r++) {
@@ -521,10 +504,7 @@ function emitSplom(b: SceneBuilder, s: SplomPrepared, m: Measured, d: MatrixDeci
       const cy = (r + 0.5) / R
       if (r === c) {
         if (d.units & (1 << m.unitClass[r])) b.label(s.cells.units[r] ?? '', FACE.REGULAR, UNIT_SIZE, CELLS, cx, cy, 0, unitCap, INK.NAME, 0.5)
-      } else if (r < c) {
-        const ink = s.rInk[r * C + c]
-        if (d.coefficients) b.label(s.rTexts[r * C + c], FACE.SEMIBOLD, R_SIZE, CELLS, cx, cy, 0, rCap, ink === 1 ? positive : ink === 2 ? negative : INK.SCALE, 0.5)
-      } else {
+      } else if (r > c) {
         for (let p = 0; p < s.cells.participantCount; p++) {
           if (splomPoint(s, r, c, p, R, C, at)) b.disc(CELLS, at[0], at[1], at[2], at[3], DOT_R, dot)
         }

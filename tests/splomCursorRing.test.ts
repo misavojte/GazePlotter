@@ -46,11 +46,10 @@ function input(): MatrixInput {
     labels: ['a', 'b', 'c'],
     xAxisTitle: 'Metric',
     yAxisTitle: 'Metric',
-    colorRamp: smoothRamp(['#eef1f7', '#f5f6f8', '#f8eeee']),
+    colorRamp: smoothRamp(['#2166ac', '#ffffff', '#ca0020']),
     colorValueRange: [-1, 1],
     maskDiagonal: true,
     legendTitle: 'Pearson correlation coefficient',
-    legendTitleOnly: true,
     getCellTooltip: () => [],
     splom: splomCells(result()),
   }

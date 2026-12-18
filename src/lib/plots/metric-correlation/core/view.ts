@@ -8,7 +8,6 @@ import { matrixSceneKit, MIN_LEGIBLE_SPLOM_CELL, type MatrixInput } from '$lib/p
 import { splomCells } from '$lib/plots/shared/matrix/sceneSplom'
 import { METRIC_MISSING_MULTI_MESSAGE } from '$lib/plots/shared/placeholderContent'
 import { computeMetricCorrelationVectors, withCorrelationCells, type MetricCorrelationBase } from './transformer'
-import { SPLOM_COLOR_RAMP } from './splom'
 import {
   CORRELATION_NEGATIVE_COLOR,
   CORRELATION_POSITIVE_COLOR,
@@ -92,22 +91,8 @@ function dressMetricCorrelationView(
     flatMatrix[i] = c.r === null ? Number.NaN : c.r
   }
 
-  if (isSplom) {
-    // The same field as every matrix (the diagonal a hole), faintly tinted by
-    // r; the dots, r values and units are drawn on top of it.
-    return plotView(matrixSceneKit, {
-      ...shared,
-      matrix: flatMatrix,
-      colorRamp: SPLOM_COLOR_RAMP,
-      colorValueRange: [-1, 1],
-      maskDiagonal: true,
-      legendTitle: buildLegendTitle(result),
-      legendTitleOnly: true,
-      minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL,
-      splom: splomCells(result),
-    })
-  }
-
+  // One heatmap (the diagonal a hole); the SPLOM puts its scatters below the
+  // diagonal and the units on it.
   return plotView(matrixSceneKit, {
     ...shared,
     matrix: flatMatrix,
@@ -115,6 +100,7 @@ function dressMetricCorrelationView(
     colorValueRange: [-1, 1],
     maskDiagonal: true,
     legendTitle: buildLegendTitle(result),
+    ...(isSplom ? { minLegibleCellSize: MIN_LEGIBLE_SPLOM_CELL, splom: splomCells(result) } : {}),
   })
 }
 

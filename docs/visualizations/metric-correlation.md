@@ -26,12 +26,12 @@ Rows and columns are the same metrics, so every pair appears twice, on both side
 | *Heatmap matrix* | Number | The coefficient, written without the zero: *.83* is 0.83. Shown only [where the column names fit](#names-and-numbers-that-do-not-fit) |
 | *Heatmap matrix* | Blank cell | No coefficient. A coefficient near 0 is white too; hover the cell to tell them apart |
 | *Scatterplot matrix (SPLOM)* | Dots below the diagonal | One participant each: across, the metric of the column; up, the metric of the row |
-| *Scatterplot matrix (SPLOM)* | Number above the diagonal | The coefficient; red from .50 up, blue from −.50 down. A dash means no coefficient |
+| *Scatterplot matrix (SPLOM)* | Above the diagonal | The same colors and numbers as the heatmap matrix |
 | *Scatterplot matrix (SPLOM)* | Diagonal | The unit of the metric, or its name if it has no unit |
 
 ### Names and numbers that do not fit
 
-When the names of the metrics do not fit above the columns, the plot leaves them out, and the heatmap matrix prints no numbers. The columns are then in the same order as the rows. At the size of a new plot, the names do not fit even with five metrics. To bring names and numbers back, make the plot larger or pick fewer metrics. The scatterplot matrix prints its coefficients also without the names.
+When the names of the metrics do not fit above the columns, the plot leaves them out, and neither view prints numbers. The columns are then in the same order as the rows. At the size of a new plot, the names do not fit even with five metrics. To bring names and numbers back, make the plot larger or pick fewer metrics.
 
 ### Dots and the number of participants
 

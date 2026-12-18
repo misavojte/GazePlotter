@@ -440,15 +440,13 @@ export function decideColorbar(spec: ColorbarSpec, text: Typesetter): ColorbarBa
   const decimals = legendDecimals(spec.hi - spec.lo)
   const lowText = formatEnd(spec.lo, decimals)
   const highText = formatEnd(spec.hi, decimals)
-  const bar = spec.stops.length >= 8
   return {
     lowText,
     highText,
-    low: bar ? text.measure(lowText, FACE.REGULAR) * TEXT_SIZE : 0,
-    high: bar ? text.measure(highText, FACE.REGULAR) * TEXT_SIZE : 0,
-    below: bar && spec.below !== null,
-    above: bar && spec.above !== null,
-    bar,
+    low: text.measure(lowText, FACE.REGULAR) * TEXT_SIZE,
+    high: text.measure(highText, FACE.REGULAR) * TEXT_SIZE,
+    below: spec.below !== null,
+    above: spec.above !== null,
     title: spec.title === '' ? 0 : text.measure(withoutQualifiers(spec.title), FACE.REGULAR) * TEXT_SIZE,
     titleWhole: spec.title === '' ? 0 : text.measure(spec.title, FACE.REGULAR) * TEXT_SIZE,
   }
@@ -456,12 +454,11 @@ export function decideColorbar(spec: ColorbarSpec, text: Typesetter): ColorbarBa
 
 /**
  * Writes the bar as a field over its own ramp (smooth, or a stepped scale's classes with exact
- * edges), the caps, the two values and the title; a spec without stops writes its title alone.
+ * edges), the caps, the two values and the title.
  * With a `region` id the title is a hit region. Returns the title's width, content px.
  */
 export function emitColorbar(b: SceneBuilder, spec: ColorbarSpec, band: ColorbarBand, region = 0): number {
   const stopCount = spec.stops.length / 4
-  if (!band.bar || stopCount < 2) return emitColorbarTitle(b, spec.title, spec.titleInk, band, region)
   const half = (capHeight(b.text, FACE.REGULAR) * TEXT_SIZE) / 2
   const first = b.colors(spec.stops)
   const ramp = b.ramp(first, stopCount, 0, 1, RAMP_CLAMP, RAMP_CLAMP, RAMP_CLAMP, spec.stepped)
