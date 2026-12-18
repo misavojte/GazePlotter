@@ -5,6 +5,14 @@ type InvalidRun = { start: number; end: number; stimulusBytes: Uint8Array | null
 
 /**
  * GazePoint CSV: one row per gaze sample, read into fixations and blinks.
+ * - TIME, FPOGS, FPOGD and BKDUR are seconds on one clock for the whole
+ *   recording (Gazepoint's Open Gaze API); they are read as ms.
+ * - Time 0 of a stimulus is its onset: halfway between the last row before
+ *   it and its first row. The stimulus that opens the file starts at its
+ *   first row, or earlier at the start of the fixation running there. A
+ *   stimulus shown again keeps its first onset, so its showings do not lie
+ *   over each other. A fixation or blink that began before the stimulus's
+ *   rows starts at their first row.
  * - A fixation starts on a row with FPOGD above 0 and ends when FPOGD stops
  *   growing or the fixation id or the stimulus changes; an emitted one (same
  *   id, duration not longer) never starts again.
@@ -34,6 +42,14 @@ export class GazePointRowParser extends RowParser {
   // Open run of consecutive FPOGV=0 (lost-track) samples, flushed as one
   // "Invalid" segment when tracking resumes (mirrors blinkBuffer).
   private invalidBuffer: InvalidRun | null = null
+  /** The stimulus of the rows being read, its time 0 and the first row of this showing, in ms of the file's clock. */
+  private stimulusBytes: Uint8Array | null = null
+  private zeroMs = 0
+  private showingMs = 0
+  /** Time 0 of each stimulus seen, by name. */
+  private readonly onsets = new Map<string, number>()
+  private lastTimeMs: number | null = null
+  private readonly stimulusDecoder: TextDecoder
 
   // Packed columns (strings)
   private readonly pTime = 0
@@ -57,6 +73,7 @@ export class GazePointRowParser extends RowParser {
     this.fixationNameBytes = encodeString('Fixation', this.encoding)
     this.blinkNameBytes = encodeString('Blink', this.encoding)
     this.invalidNameBytes = encodeString('Invalid', this.encoding)
+    this.stimulusDecoder = new TextDecoder(this.encoding)
 
     // In the order of the packed columns above.
     this.setupColumns([
@@ -66,21 +83,26 @@ export class GazePointRowParser extends RowParser {
   }
 
   protected override deserializeFromBytes(): void {
-    const time = this.getNumber(this.pTime)
-    const startRaw = this.getNumber(this.pStart)
-    const durFix = this.getNumber(this.pFixDur)
+    const timeMs = this.getNumber(this.pTime) * 1000
+    const startMs = this.getNumber(this.pStart) * 1000
+    const durFix = this.getNumber(this.pFixDur) * 1000
     const blinkIdNum = this.getNumber(this.pBlinkId)
-    const blinkDur = this.getNumber(this.pBlinkDur)
+    const blinkDur = this.getNumber(this.pBlinkDur) * 1000
 
     const blinkId = Number.isFinite(blinkIdNum) ? Math.trunc(blinkIdNum) : 0
     const fixDur = Number.isFinite(durFix) ? durFix : 0
     const blinkDuration = Number.isFinite(blinkDur) ? blinkDur : 0
 
-    if (!Number.isFinite(time) || !Number.isFinite(startRaw)) return
+    if (!Number.isFinite(timeMs) || !Number.isFinite(startMs)) return
 
     const aoiBytes = this.getBytes(this.pAoi)
     const fixIDBytes = this.getBytes(this.pId)
     const stimBytes = this.getBytes(this.pStim)
+    if (stimBytes.length > 0 && !bytesEqual(stimBytes, this.stimulusBytes)) this.openShowing(stimBytes, timeMs, startMs)
+    this.lastTimeMs = timeMs
+    // Times from the stimulus's time 0; nothing before this showing's first row.
+    const time = timeMs - this.zeroMs
+    const startRaw = Math.max(startMs, this.showingMs) - this.zeroMs
 
     // 0) Validity (FPOGV): lost-track samples are not valid gaze, so they must
     // not be folded into fixations. Reclassify each contiguous FPOGV=0 run as a
@@ -110,7 +132,7 @@ export class GazePointRowParser extends RowParser {
 
     // 1) Blink detection
     if (blinkId > 0) {
-      this.blinkBuffer = { start: time - blinkDuration, end: time }
+      this.blinkBuffer = { start: Math.max(timeMs - blinkDuration, this.showingMs) - this.zeroMs, end: time }
       this.blinkTerminated = false
       if (this.state === 'Fixation') {
         this.emitFixation()
@@ -162,6 +184,16 @@ export class GazePointRowParser extends RowParser {
       }
       this.state = 'Fixation'
     }
+  }
+
+  /** A row of another stimulus than the row before: its showing starts here. */
+  private openShowing(stimBytes: Uint8Array, timeMs: number, fixationStartMs: number): void {
+    const name = this.stimulusDecoder.decode(stimBytes)
+    const onset = this.lastTimeMs === null ? Math.min(timeMs, Math.max(fixationStartMs, 0)) : (this.lastTimeMs + timeMs) / 2
+    if (!this.onsets.has(name)) this.onsets.set(name, onset)
+    this.zeroMs = this.onsets.get(name) ?? onset
+    this.showingMs = onset
+    this.stimulusBytes = stimBytes.slice()
   }
 
   override finalize(): void {

@@ -40,7 +40,7 @@ An AOI is an area of interest. In the column AOIs, *names* means that the file s
 | Tobii Pro Lab project folder | computed by GazePlotter | computed by GazePlotter | yes | outlines | no | yes |
 | SMI BeGaze experiment folder | yes | yes | yes | outlines | mouse clicks | no |
 | SMI BeGaze export | yes | yes | if exported | names; outlines from AOI files | yes | no |
-| Gazepoint file | yes, but first [multiply the times by 1000](/docs/upload-data/gazepoint/) | no | no | names | no | no |
+| Gazepoint file | yes | no | no | names | no | no |
 | Pupil Cloud `.zip` | yes | no | no | names | no | no |
 | Varjo file | no. Rows that follow each other on one object become one fixation | no | no | names | no | no |
 | OGAMA file | only their order, without times | no | no | letters | no | no |

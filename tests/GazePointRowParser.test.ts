@@ -33,7 +33,7 @@ describe('GazePoint Reducer', () => {
     const reducer = new GazePointRowParser(header, 'P1', separator)
     expect(reducer).toBeInstanceOf(GazePointRowParser)
   })
-  it('Reduce Fixation', () => {
+  it('reads the seconds of the file as ms', () => {
     const reducer = new GazePointRowParser(header, 'P1', separator)
     const { outputs, processRow, finalize } = createAdapterHarness(reducer)
     processRow(fixRow1)
@@ -42,46 +42,71 @@ describe('GazePoint Reducer', () => {
     const result2 = outputs[0]
     expect(result2.aoi).toBeNull()
     expect(result2.categoryId).toBe(0)
-    expect(result2.end).toBeCloseTo(0.06689, 5)
-    expect(result2.participant).toBe('P1')
+    // The file opens on a fixation that began at 0 of its clock: time 0 is there.
     expect(result2.start).toBeCloseTo(0, 5)
+    expect(result2.end).toBeCloseTo(66.89, 5)
+    expect(result2.participant).toBe('P1')
     expect(result2.stimulus).toBe('Slide0')
     finalize()
     const result3 = outputs[1]
     expect(result3.aoi).toBeNull()
     expect(result3.categoryId).toBe(0)
-    expect(result3.end).toBeCloseTo(0.13378, 5)
+    expect(result3.start).toBeCloseTo(66.89, 5)
+    expect(result3.end).toBeCloseTo(133.78, 5)
     expect(result3.participant).toBe('P1')
-    expect(result3.start).toBeCloseTo(0.06689, 5)
     expect(result3.stimulus).toBe('Slide0')
   })
-  it('Reduce Raw', () => {
+  it('reads fixations and blinks, from the start of the fixation that opens the file', () => {
     const reducer = new GazePointRowParser(header, 'P1', separator)
     const { outputs, processRow } = createAdapterHarness(reducer)
+    // Time 0 is the start of the fixation running on the first row: 1386.35 ms on the file's clock.
     processRow(rawRow1)
     processRow(rawRow2)
     processRow(rawRow3)
     const result1 = outputs[0]
     expect(result1.aoi?.[0]).toBe('Right-AOI 4')
     expect(result1.categoryId).toBe(0)
-    expect(result1.end).toBeCloseTo(1.54968, 5)
+    expect(result1.start).toBeCloseTo(0, 5)
+    expect(result1.end).toBeCloseTo(1549.68 - 1386.35, 5)
     expect(result1.participant).toBe('P1')
-    expect(result1.start).toBeCloseTo(1.38635, 5)
     processRow(rawRow4)
     processRow(rawRow5)
     const blinkResult = outputs[1]
     expect(blinkResult.aoi).toBeNull()
-    expect(blinkResult.start).toBeCloseTo(1.5741, 5)
     expect(blinkResult.categoryId).toBe(1)
-    expect(blinkResult.end).toBeCloseTo(1.71008, 5)
+    expect(blinkResult.start).toBeCloseTo(1574.1 - 1386.35, 5)
+    expect(blinkResult.end).toBeCloseTo(1710.08 - 1386.35, 5)
     processRow(rawRow6)
     processRow(rawRow7)
     const result2 = outputs[2]
     expect(result2.aoi?.[0]).toBe('Right-AOI 4')
     expect(result2.categoryId).toBe(0)
-    expect(result2.end).toBeCloseTo(1.91528, 5)
-    processRow(rawRow8)
-    processRow(rawRow9)
+    expect(result2.start).toBeCloseTo(1728.27 - 1386.35, 5)
+    expect(result2.end).toBeCloseTo(1915.28 - 1386.35, 5)
+  })
+
+  it('starts each stimulus at its onset, and a stimulus shown again on its first clock', () => {
+    const reducer = new GazePointRowParser(header, 'P1', separator)
+    const { outputs, processRow, finalize } = createAdapterHarness(reducer)
+    // MEDIA_ID,MEDIA_NAME,TIME,FPOGS,FPOGD,FPOGID,BKID,BKDUR,AOI
+    processRow('0,A,0.100,0.100,0.010,1,0,0,,')
+    processRow('0,A,0.200,0.100,0.100,1,0,0,,')
+    // B appears between the rows at 0.200 and 0.220 s: time 0 at 210 ms. The fixation running across the change starts there on B.
+    processRow('1,B,0.220,0.150,0.070,1,0,0,,')
+    processRow('1,B,0.300,0.150,0.150,1,0,0,,')
+    processRow('1,B,0.400,0.350,0.050,2,0,0,,')
+    processRow('1,B,0.500,0.350,0.150,2,0,0,,')
+    // A again: on A's clock, after its first showing, so the two do not lie over each other.
+    processRow('0,A,0.600,0.550,0.050,3,0,0,,')
+    processRow('0,A,0.700,0.550,0.150,3,0,0,,')
+    finalize()
+    const fixations = outputs.map(o => [o.stimulus, Math.round(o.start * 100) / 100, Math.round(o.end * 100) / 100])
+    expect(fixations).toEqual([
+      ['A', 0, 100],
+      ['B', 0, 90],
+      ['B', 140, 290],
+      ['A', 450, 600],
+    ])
   })
 
   it('reclassifies FPOGV=0 (lost-track) runs as a distinct Invalid segment, not a fixation', () => {
@@ -103,8 +128,8 @@ describe('GazePoint Reducer', () => {
     // The lost-track run becomes its own segment, distinct from Fixation.
     const invalid = outputs[1]
     expect(invalid.categoryId).not.toBe(0) // not a fixation
-    expect(invalid.start).toBeCloseTo(0.2, 5)
-    expect(invalid.end).toBeCloseTo(0.3, 5)
+    expect(invalid.start).toBeCloseTo(200, 5)
+    expect(invalid.end).toBeCloseTo(300, 5)
     // The surrounding fixations are still fixations.
     expect(outputs[0].categoryId).toBe(0)
     expect(outputs[2].categoryId).toBe(0)

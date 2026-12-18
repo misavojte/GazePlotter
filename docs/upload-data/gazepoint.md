@@ -2,8 +2,6 @@
 
 Open Gazepoint data in the browser from the CSV export of Gazepoint Analysis, one file with all gaze rows per participant.
 
-Before you load the files, multiply the columns `TIME`, `FPOGS`, `FPOGD` and `BKDUR` by 1000 in every file. Gazepoint writes these times in seconds, and GazePlotter reads them as milliseconds: without the change, a fixation of 0.3 s shows as 0.3 ms. Counts and percentages are correct either way, as long as they cover the whole recording.
-
 GazePlotter finds the columns by their names and does not check the version of Gazepoint Analysis.
 
 ## Load the export
@@ -19,16 +17,16 @@ GazePlotter finds the columns by their names and does not check the version of G
 
 | Column | Content | Unit in the file | Needed |
 | --- | --- | --- | --- |
-| `TIME`, followed by a date in brackets | Time of the row | s | yes |
+| `TIME`, followed by a date in brackets | Time of the row | s, read as ms | yes |
 | `MEDIA_NAME` | Stimulus | none | yes |
-| `FPOGS` | Start of the fixation | s | yes |
-| `FPOGD` | Length of the fixation so far | s | yes |
+| `FPOGS` | Start of the fixation | s, read as ms | yes |
+| `FPOGD` | Length of the fixation so far | s, read as ms | yes |
 | `FPOGID` | Number of the fixation | none | yes |
 | `AOI` | The AOI (area of interest) the gaze is on | none | for AOIs |
 | `FPOGV` | 0 where tracking was lost | none | recommended: without it, lost gaze counts as valid |
-| `BKID`, `BKDUR` | Number and length of a blink | none, s | for blinks |
+| `BKID`, `BKDUR` | Number and length of a blink | none; s, read as ms | for blinks |
 
-- A fixation runs from `FPOGS` to the `TIME` of its last row.
+- A fixation runs from `FPOGS` to the `TIME` of its last row. A fixation that began before the stimulus starts at the stimulus's time 0.
 - A fixation has one AOI: the last one named in its rows. GazePlotter takes the whole cell as one AOI name.
 - A row without a readable `TIME` or `FPOGS` is left out without a message.
 - A blink starts and ends at the times of rows, so its times are approximate.
@@ -45,15 +43,16 @@ GazePlotter finds the columns by their names and does not check the version of G
 | AOIs | names per fixation. An AOI that nobody fixated is missing |
 | Events | no, use an [event file](/docs/upload-data/events/#event-files) |
 | Gaze samples | no |
-| Time 0 | 0 on the file's clock, not the start of the stimulus |
+| Time 0 | the [stimulus onset](#time-0) |
 | Checked against | nothing: the import was not compared with Gazepoint's own numbers |
 
-### Time 0 of later stimuli
+### Time 0
 
-The clock of the file does not start again for each stimulus. For a stimulus shown after one minute, Time to first fixation and Trial duration include that minute.
+The file has one clock for the whole recording. GazePlotter counts each stimulus from its onset: halfway between the last row before the stimulus and its first row. The stimulus that opens the file starts at its first row, or at the start of the fixation running there. The onset is known to within half a sample interval, 3.3 ms at 150 Hz.
 
-- Compare durations and counts, not latencies.
-- To count from the start of each stimulus, add an [event](/docs/upload-data/events/#event-files) at the moment the stimulus appeared, in ms on the clock of the file. Then pick that event at **Start** in the [time range](/docs/visualizations/#time-range).
+A stimulus shown a second time to the same participant keeps the time 0 of its first showing, so its later fixations follow the earlier ones. The time between the two showings counts in Trial duration.
+
+Times in an [event file](/docs/upload-data/events/#event-files) count from the stimulus's time 0, in ms.
 
 ### What needs positions
 
