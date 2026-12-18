@@ -11,6 +11,7 @@ import { frameTableTiming, readFrameTable } from './frames'
 import { blobRangeSource } from '$lib/media/demux/types'
 import { claimFolders, claimedFolder } from '../lib/folder'
 import { mediaTypeOf } from '../lib/mediaType'
+import { Showings } from '../lib/showings'
 import { isBeGazeIndex, readStudy, type BeGazeStimulus, type BeGazeTrial } from './study'
 
 /**
@@ -25,7 +26,9 @@ import { isBeGazeIndex, readStudy, type BeGazeStimulus, type BeGazeTrial } from 
  *   Center screen-recording stimulus ("Screen recording 1" on, in experiment
  *   order), each participant's recording that participant's own video; one
  *   stimulus per custom trial name, each participant's own video being the
- *   recording it was cut from, starting where the cut begins at 0.
+ *   recording it was cut from, starting where the cut begins at 0. A
+ *   stimulus shown again to a participant is a stimulus of its own from its
+ *   own time 0, `web.png (2)` (`Showings`).
  * - Segments as from the BeGaze export: Fixation (with its position),
  *   Saccade and Blink, of the eye asked for when the recordings hold both,
  *   in trial time (ms from the trial's start; a custom trial's own time).
@@ -96,12 +99,22 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
       const shared = trial.custom ? null : stimulusOf(trial)?.sharedStimulus
       if (shared && !recordingNames.has(shared)) recordingNames.set(shared, `Screen recording ${recordingNames.size + 1}`)
     }
-    const nameOf = (trial: BeGazeTrial): string | null => {
+    const baseName = (trial: BeGazeTrial): string | null => {
       if (trial.custom) return trial.custom.name || trial.name
       const s = stimulusOf(trial)
       if (!s) return null
       return s.kind === 'screenRecording' && s.sharedStimulus ? (recordingNames.get(s.sharedStimulus) ?? s.name) : s.name
     }
+    // A stimulus shown again to a participant is a stimulus of its own from its own time 0, named once for all.
+    const bases = new Map(trials.map(t => [t.id, baseName(t)]))
+    const taken = new Set([...bases.values()].filter((n): n is string => n !== null))
+    const showings = new Showings(name => taken.has(name))
+    const names = new Map<number, string>()
+    for (const trial of trials) {
+      const base = bases.get(trial.id)
+      if (base) names.set(trial.id, showings.name(trial.participant, base, String(trial.id)))
+    }
+    const nameOf = (trial: BeGazeTrial): string | null => names.get(trial.id) ?? null
 
     const notes = { noStimulus: 0, noEvents: 0, otherEye: 0, otherButton: 0, cut: 0, noVideo: 0, noFrameTable: 0, noAoiList: 0, notMedia: 0 }
     const fixations = { left: 0, right: 0 }
@@ -133,6 +146,8 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
       }
       const stimulusBytes = encoder.encode(stimulus)
       const participantBytes = encoder.encode(trial.participant)
+      // The trial ends where BeGaze recorded it, after its last eye movement when a click ended it. A custom trial's length is its cut's.
+      if (!trial.custom && trial.durationUs !== null) sink.addTrialEnd(stimulus, trial.participant, trial.durationUs / 1000)
       for (const e of events) {
         const startMs = (e.startUs - trial.startUs) / 1000
         if (e.kind === 'message') {
@@ -242,6 +257,7 @@ export const beGazeFolderFormat: ArchiveFormatDefinition = {
       if (own?.kind === 'picture') await picture(own, stimulus)
     }
 
+    for (const line of showings.report()) note(1, `${line}.`)
     note(notes.noStimulus, `${countText(notes.noStimulus, 'trial')} without a stimulus not read.`)
     note(notes.noEvents, `${countText(notes.noEvents, 'trial')} without an events file in the folder not read.`)
     note(notes.otherEye, `${countText(notes.otherEye, 'event')} of the other eye left out: the first trial holds one eye only.`)

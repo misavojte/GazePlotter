@@ -135,3 +135,46 @@ describe('BeGaze Deserializer - fixation positions', () => {
     expect(outputs[0]).not.toHaveProperty('spatial')
   })
 })
+
+describe('BeGaze export: a stimulus shown again', () => {
+  const header = ['Trial', 'Stimulus', 'Participant', 'Category', 'Event Start Trial Time [ms]', 'Event End Trial Time [ms]', 'AOI Name']
+  const run = (rows: string[]) => {
+    const sut = new BeGazeRowParser(header, '\t')
+    const warnings: string[] = []
+    const events: string[] = []
+    sut.onWarning = w => warnings.push(w)
+    sut.onEvent = e => events.push(`${e.stimulus} ${e.participant} ${e.start}`)
+    const { outputs, processRows } = createAdapterHarness(sut)
+    processRows(rows, { finalize: true })
+    return { outputs, warnings, events }
+  }
+
+  it('makes each later trial of a stimulus to a participant a stimulus of its own, named alike for everyone', () => {
+    const { outputs, warnings, events } = run([
+      'Trial001\tweb.png\tP1\tFixation\t0\t100\tA',
+      'Trial001\tweb.png\tP1\tFixation\t100\t300\t-',
+      'Trial002\tother.png\tP1\tFixation\t0\t100\t-',
+      'Trial003\tweb.png\tP1\tFixation\t0\t200\tA',
+      'Trial003\tweb.png\tP1\tLeft Click\t50\t-\t-',
+      'Trial001\tweb.png\tP2\tFixation\t0\t100\t-',
+      'Trial002\tweb.png\tP2\tFixation\t0\t100\t-',
+    ])
+    expect(outputs.map(o => `${o.participant} ${o.stimulus} ${o.start}-${o.end}`)).toEqual([
+      'P1 web.png 0-100',
+      'P1 web.png 100-300',
+      'P1 other.png 0-100',
+      'P1 web.png (2) 0-200',
+      'P2 web.png 0-100',
+      'P2 web.png (2) 0-100',
+    ])
+    expect(events).toEqual(['web.png (2) P1 50'])
+    expect(warnings).toEqual(['web.png was shown again to P1 and P2, kept apart as web.png (2).'])
+  })
+
+  it('reads one showing per stimulus without a Trial column, as before', () => {
+    const sut = new BeGazeRowParser(header.slice(1), '\t')
+    const { outputs, processRows } = createAdapterHarness(sut)
+    processRows(['web.png\tP1\tFixation\t0\t100\t-', 'web.png\tP1\tFixation\t0\t200\t-'], { finalize: true })
+    expect(outputs.map(o => o.stimulus)).toEqual(['web.png', 'web.png'])
+  })
+})

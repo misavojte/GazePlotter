@@ -30,6 +30,7 @@ On the [command line](/docs/advanced/headless/), give the folder's path in place
 - Screen recordings become *Screen recording 1*, *Screen recording 2* and so on, in the order in which the first participant saw them. Rename them in the [stimuli library](/docs/workspace/stimuli-library/). Each screen recording is one stimulus, with each participant's own video. Xvid videos need no conversion.
 - Custom trials, which you cut yourself in BeGaze, become one stimulus per name. A trial is one showing of a stimulus to one participant. Each participant's video is the recording the trial was cut from, starting at the cut.
 - A custom trial that joins different recordings, or skips a part of one, comes without video and without AOIs.
+- A stimulus that a participant saw again, in a later trial, becomes a stimulus of its own: *web.png (2)*, with the same picture and AOIs. Each showing counts from its own time 0. A note names the participants.
 
 Each video starts at the time that BeGaze stored for its first frame. In the test study, this was about 42 ms after the start of the trial. If gaze and video do not line up, change **Starts at** in the stimuli library.
 
@@ -65,11 +66,13 @@ GazePlotter counts fixations on these outlines by [its own rule](/docs/methods/c
 | `Event Start Trial Time [ms]`, `Event End Trial Time [ms]` | always |
 | `AOI Name` | always, also in a study without AOIs |
 | `Eye L/R` | when both eyes were recorded |
+| `Trial` | when a participant saw a stimulus more than once |
 | `Fixation Position X [px]`, `Fixation Position Y [px]` | for plots that need positions, and to count fixations on outlines |
 
 - Rows with the `Category` `Fixation` become fixations.
 - A row of any other category with a start and an end becomes an eye-movement type of that name, such as Saccade or Blink.
 - In `AOI Name`, `-` and `White Space` mean no AOI.
+- A stimulus that a participant saw again, in another `Trial`, becomes a stimulus of its own: *web.png (2)*. Without the `Trial` column, both showings lie over each other from time 0, and the numbers for that stimulus are wrong.
 - Other columns are not read.
 
 ### Overlapping AOIs
@@ -129,7 +132,6 @@ GazePlotter does not ask in these cases:
 
 ## Not read
 
-- Repeated showings. When a participant saw one stimulus twice, both trials lie over each other from time 0, without a warning, and the numbers for that stimulus are wrong. In an export, give the second showing its own name in `Stimulus` with a text editor.
 - Participant properties, such as age or eyesight. Add groups and values from a [table](/docs/workspace/participant-library/#add-a-table).
 - The size of the screen in mm and the distance of the eyes. To get degrees of visual angle, the size of a thing as the eye sees it, type them in the [stimuli library](/docs/workspace/stimuli-library/).
 - In the folder: keyboard input, webcam video, audio, and clicks of mouse buttons other than left and right.

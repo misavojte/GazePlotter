@@ -98,6 +98,8 @@ describe('BeGaze experiment folder', () => {
       [300, 330, 1, Number.NaN],
       [400, 500, 2, Number.NaN],
     ])
+    // The recording ends where BeGaze says the trial did, not at its last eye movement.
+    expect(loaded.engine.cells?.endTime(s, p)).toBe(4000)
 
     // Clicks are channels by button; keyboard and other messages bring none.
     expect(data.channels.partName.filter(n => n !== '')).toEqual(['Left Click', 'Right Click'])
@@ -119,6 +121,42 @@ describe('BeGaze experiment folder', () => {
     expect(Array.from({ length: media.fileIds }, (_, f) => f).filter(f => media.isFile(f))).toHaveLength(3)
     expect(meta.aois.parts.itemNamed('Chars')).toBe(NONE)
     expect(loaded.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/right eye used. Fixations: left 5, right 5/), 'Screen recording 1: Chars, switched off in BeGaze']))
+  })
+
+  it('makes a stimulus shown again to a participant a stimulus of its own, with its picture and AOIs', async () => {
+    // P01 sees Base 1 again in a second session, 100 ms into it a fixation.
+    const study = studyFolder(db => {
+      db.exec("INSERT INTO Runs VALUES (4, 'r3', 'P01b.idf', 1, 1, NULL)")
+      db.exec("INSERT INTO Trials (ID, Name, Run, StartTime, Events, Samples, Stimulus, Width, Height) VALUES (6, 'Trial001', 4, 7000000, 'ev3', NULL, 1, 1920, 1200)")
+      db.exec("INSERT INTO TrialsExtra (ID, Type, I1) VALUES (6, 600, 2000000)")
+    })
+    const loaded = await ingest([study], RIGHT)
+    const meta = loaded.engine.metadata
+    const cells = loaded.engine.cells
+    if (!meta || !cells) throw new Error('nothing loaded')
+    const p = meta.participants.itemNamed('P01')
+    const first = meta.stimuli.itemNamed('Base 1')
+    const again = meta.stimuli.itemNamed('Base 1 (2)')
+    expect(again).not.toBe(NONE)
+    // Each showing from its own time 0, never laid over the other.
+    const startsOf = (s: number) => {
+      const cell = cells.recording(s, p)
+      const { rowStart, startUs, category } = loaded.engine.toDataType()?.evidence.segments ?? { rowStart: [], startUs: [], category: [] }
+      return Array.from({ length: rowStart[cell + 1] - rowStart[cell] }, (_, k) => rowStart[cell] + k).filter(r => category[r] === 0).map(r => startUs[r] / 1000)
+    }
+    expect(startsOf(first)).toEqual([100])
+    expect(startsOf(again)).toEqual([100])
+    expect(cells.endTime(again, p)).toBe(2000)
+    expect(cells.recording(again, meta.participants.itemNamed('P02'))).toBe(-1)
+    // The picture and its AOIs are on the later showing too.
+    const media = meta.media
+    const pictures = Array.from({ length: media.mediumIds }, (_, m) => m)
+      .filter(m => media.isMedium(m))
+      .map(m => media.mediumRecord(m))
+      .filter(rec => rec && media.fileName[rec.file] === 'Base 1')
+      .map(rec => rec && meta.stimuli.partName[rec.stimulus])
+    expect(pictures).toHaveLength(2)
+    expect(loaded.warnings).toContain('Study: Base 1 was shown again to P01, kept apart as Base 1 (2).')
   })
 
   it('names screen files by path: screens copied between threads still store a recording once, in one archive entry', async () => {

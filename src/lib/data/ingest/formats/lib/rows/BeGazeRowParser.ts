@@ -1,6 +1,7 @@
 import { RowParser } from './RowParser'
 import { countText } from '$lib/shared/format'
 import { bytesEqual, encodeString } from '$lib/data/ingest/utils/byteUtils'
+import { Showings } from '../showings'
 
 /** Ignores case and spaces: BeGaze versions write `X [px]` or `X[px]`. */
 const compact = (name: string) => name.replace(/\s+/g, '').toLowerCase()
@@ -21,7 +22,9 @@ const count = (n: number) => n.toLocaleString('en-US')
  * SMI BeGaze Event/AOI Statistics (Single): one row per event. Fixations may
  * carry `Fixation Position X/Y [px]` (sample mean, stimulus px, origin top
  * left). A binocular export lists each event per eye; with an eye chosen only
- * that eye is kept, and both eyes' fixation counts are reported.
+ * that eye is kept, and both eyes' fixation counts are reported. With a
+ * `Trial` column, a stimulus shown to a participant again in another trial
+ * is a stimulus of its own, `web.png (2)` (`Showings`).
  */
 export class BeGazeRowParser extends RowParser {
   private readonly pStart = 0
@@ -33,6 +36,16 @@ export class BeGazeRowParser extends RowParser {
   private readonly pX = 6
   private readonly pY = 7
   private readonly pEye = 8
+  private readonly pTrial = 9
+  private readonly hasTrial: boolean
+
+  /** A stimulus shown again (another Trial) is a stimulus of its own; the last row's showing is kept, rows come trial by trial. */
+  private readonly showings = new Showings()
+  private lastTrial: Uint8Array = new Uint8Array(0)
+  private lastStimulus: Uint8Array = new Uint8Array(0)
+  private lastParticipant: Uint8Array = new Uint8Array(0)
+  private lastShowing = ''
+  private lastShowingBytes: Uint8Array = new Uint8Array(0)
 
   private readonly separatorBytes: Uint8Array
   private readonly dashBytes: Uint8Array
@@ -82,7 +95,22 @@ export class BeGazeRowParser extends RowParser {
       'Category',
       'AOI Name',
     ])
-    this.setupColumns([...required, findColumn(header, 'Fixation Position X [px]'), findColumn(header, 'Fixation Position Y [px]'), findColumn(header, 'Eye L/R')])
+    const trial = findColumn(header, 'Trial')
+    this.hasTrial = trial !== -1
+    this.setupColumns([...required, findColumn(header, 'Fixation Position X [px]'), findColumn(header, 'Fixation Position Y [px]'), findColumn(header, 'Eye L/R'), trial])
+  }
+
+  /** The stimulus the row counts for: its own, or its showing's when the stimulus was shown to the participant in an earlier trial. */
+  private showing(): Uint8Array {
+    if (!this.hasTrial) return this.getBytes(this.pStimulus)
+    if (this.cellEquals(this.pTrial, this.lastTrial) && this.cellEquals(this.pStimulus, this.lastStimulus) && this.cellEquals(this.pParticipant, this.lastParticipant)) return this.lastShowingBytes
+    this.lastTrial = this.getBytes(this.pTrial).slice()
+    this.lastStimulus = this.getBytes(this.pStimulus).slice()
+    this.lastParticipant = this.getBytes(this.pParticipant).slice()
+    const name = this.showings.name(this.text(this.pParticipant), this.text(this.pStimulus), this.text(this.pTrial))
+    this.lastShowing = name
+    this.lastShowingBytes = name === this.text(this.pStimulus) ? this.lastStimulus : encodeString(name, this.encoding)
+    return this.lastShowingBytes
   }
 
   protected override deserializeFromBytes(): void {
@@ -100,7 +128,7 @@ export class BeGazeRowParser extends RowParser {
 
     if (!this.keepEye(startNum, endNum)) return
 
-    const stimulusBytes = this.getBytes(this.pStimulus)
+    const stimulusBytes = this.showing()
     const participantBytes = this.getBytes(this.pParticipant)
     const categoryBytes = this.getBytes(this.pCategory)
     const aoiBytes = this.getBytes(this.pAoi)
@@ -145,8 +173,9 @@ export class BeGazeRowParser extends RowParser {
   /** A row with a start and no length (`-` for its end, as BeGaze writes a click): a point event in a channel named by its category. */
   private pointEvent(start: number): void {
     if (this.otherEye()) return
+    this.showing()
     this.onEvent?.({
-      stimulus: this.text(this.pStimulus),
+      stimulus: this.hasTrial ? this.lastShowing : this.text(this.pStimulus),
       participant: this.text(this.pParticipant),
       channel: this.text(this.pCategory) || '(no category)',
       start,
@@ -181,6 +210,7 @@ export class BeGazeRowParser extends RowParser {
 
   override finalize(): void {
     const file = this.fileName ? `${this.fileName}: ` : ''
+    for (const line of this.showings.report()) this.onWarning?.(`${file}${line}.`)
     if (this.notNumber.size > 0) {
       const total = [...this.notNumber.values()].reduce((a, b) => a + b, 0)
       const list = [...this.notNumber].map(([category, n]) => `${count(n)} ${category}`).join(', ')
