@@ -40,8 +40,8 @@
     current?: number | null
     /** The pointer is over a row (null: it left). */
     onhover?: (id: number | null) => void
-    /** A row lit from elsewhere (its tile hovered), as if hovered. */
-    lit?: number | null
+    /** Rows lit from elsewhere (a tile hovered, a check's stimuli), as if hovered. */
+    lit?: ReadonlySet<number> | null
     /** The confirm tint's stamp on a row just changed, or null. */
     stamp?: (id: number) => number | null
     /** Rows just moved by a commit (a join, a sort): they glide to their places. */
@@ -219,7 +219,7 @@
     <li
       class="row-wrap"
       class:on
-      class:lit={item.id === lit}
+      class:lit={lit?.has(item.id)}
       class:lifted
       class:settling={settling === item.id}
       data-id={item.id}

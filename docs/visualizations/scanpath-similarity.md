@@ -1,104 +1,136 @@
-# Scanpath Similarity
+# Scanpath Similarity plot: compare scanpaths in a matrix or ScanGraph
 
-Scanpath Similarity compares the gaze sequences of every pair of participants. Each scanpath is encoded as a string of letters, one per visited Area of Interest (AOI), and a string alignment algorithm scores how alike two strings are. The scores are drawn as a similarity matrix or as a **ScanGraph** network.
+Scanpath Similarity is a plot that compares the gaze of every two participants on one stimulus. Each pair gets a score from 0 to 1. By default, the score says how similar the order was in which the two looked at the Areas of Interest (AOIs). You can draw the scores as a matrix or as a ScanGraph, a network in which similar participants are joined by lines.
 
-The ScanGraph view, including its similarity parameter *p*, the percentage-of-edges threshold, and the clique-based groups of similar participants, implements the scanpath comparison method of Doležalová and Popelka (2016); see the [Reference](#reference) below.
+On this page: [Reading the matrix](#reading-the-matrix), [Reading the ScanGraph](#reading-the-scangraph), [Find groups](#find-groups-of-similar-participants), [Settings](#settings), [Who is compared](#who-is-compared), [How it is computed](#how-it-is-computed), [Report](#report), [Reference](#reference).
 
-![Scanpath Similarity card in the workspace: Levenshtein similarity between the AOI sequences of every participant pair on the Yarbus Remember clothes stimulus.](/docs/images/scanpath-similarity.webp)
+![Scanpath Similarity matrix of 13 participants on the Yarbus Remember clothes stimulus: each cell holds the Levenshtein similarity of two participants, and darker cells are more similar.](/docs/images/scanpath-similarity.webp)
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, a participant selection |
-| **Input** | Each participant's AOI sequence as a letter string, or their fixation heatmap |
-| **Metric Library** | Any metric that produces a participant-by-participant similarity matrix, computed over the whole time range (sliding windows do not apply). See [Scanpath Similarity Metrics](/docs/metrics/scanpath-similarity) for the string encoding, Levenshtein distance, and Needleman-Wunsch alignment. |
+| Answers | Whose scanpaths are alike? Are there groups of people who looked in the same order? |
+| Shows | One stimulus; all participants, a selection or a group, each compared with each |
+| Metric | A [similarity metric](/docs/metrics/scanpath-similarity/); *Levenshtein similarity* by default, based on the string edit distance |
+| Left out | Participants not recorded on the stimulus, and those who [lack the event](/docs/visualizations/#who-is-left-out-by-a-time-range) that the time range needs. A participant who was recorded but has no fixation stays in, see [Who is compared](#who-is-compared) |
+| Not drawn when | No participant is left; no metric is picked; two of the shown AOIs share a fixation (*Heatmap overlap* is drawn anyway); the plot is too small |
 
-## When to Use It
+GazePlotter does not test whether a score is higher than chance.
 
-- **Scanning styles**: find groups of participants who looked at the stimulus in a similar order.
-- **Structural clusters**: the ScanGraph view pulls similar participants together, and **Highlight clique** names the exact groups in which every pair meets the similarity threshold.
-- **Algorithm choices**: compare *collapsed* Levenshtein (the order of visited AOIs) with standard Levenshtein (which keeps repeated fixations) to see how dwell affects who looks alike.
-- **Where, not when**: *Heatmap overlap* groups participants who looked at the same places, without AOIs.
-- **Hidden groups**: order the matrix by similarity to see groups as blocks along the diagonal.
+## Reading the matrix
 
-## Reading the Plot
+| Mark | Meaning |
+| --- | --- |
+| Cell | The score of the participant in the row and the participant in the column, written without the zero: *.55* is 0.55. Each pair appears twice |
+| Color | The darker, the more similar. The scale runs from 0 to 1 unless you change it |
+| Empty diagonal | Nobody is compared with themselves |
+| Other empty cell | There is [nothing to compare](#who-is-compared) |
 
-- **Matrix** view (default): rows and columns are participants, and each cell holds the similarity of that pair, from 0 to 1. The diagonal compares each participant with themselves and reads 1.00, or stays empty for a participant with nothing to compare. The color bar below names the metric.
-- **ScanGraph** view: nodes are participants, and an edge joins every pair whose similarity reaches the threshold *p*. Participants who are all pairwise connected form a clique.
+Compare the scores with each other, not with 0 or 1. Each metric has its own usual range, so do not compare scores of two metrics.
 
-## Add a Scanpath Similarity Plot
+> In the demo study, on *Yarbus Remember clothes*, *Levenshtein similarity* of the 78 pairs runs from 0.194 (Margot and Aoife) to 0.545 (Luca and Jonas). *Heatmap overlap* of the same pairs runs from 0.263 to 0.621.
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/).
-2. In the rail on the left, click **Add Visualization**, then **Scanpath Similarity** in the **Sequences** section. When another plot is selected, the new one opens on its stimulus and participants.
-3. The pane on the right opens with the plot's settings. Pick the **Stimulus** first.
+## Reading the ScanGraph
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+| Mark | Meaning |
+| --- | --- |
+| Circle | One participant. A blue circle is joined to at least one other, a grey one to nobody |
+| Line | The two participants score at least p, the threshold. A thicker line is a higher score |
+| Yellow circle with a red edge | A participant you highlighted, or a member of the highlighted clique |
+| Blue circle with a red edge | A participant joined to a highlighted one |
+| Distance between circles | No scale. Joined participants are drawn near each other; read the lines, not the distance |
+
+A clique is a group in which every two members are joined. If A is joined to B and B to C, but A is not joined to C, the three are not a clique.
+
+The figure does not show the metric, p or the number of participants. Write them in the caption. A name that does not fit is left out; make the plot larger.
+
+### Clicking and hovering
+
+- Click a name in the matrix or a circle in the ScanGraph to [highlight](/docs/visualizations/#highlight-by-name) the participant, and click again to undo. The highlight is exported with the figure.
+- Hover a cell or a line to read the pair and its score to three decimals. Other plots mark the two participants too, see [linked hovering](/docs/visualizations/#linked-hovering).
+- Hover a circle to see whom the participant is joined to, the most similar first.
+
+## Find groups of similar participants
+
+1. Pick the **Metric**. To compare the order of AOIs, keep *Levenshtein similarity*. If it should not matter how many fixations in a row fall on one AOI, pick the version with *collapsed* under its name.
+2. Set **Order by** to *Similarity*. Similar people now stand side by side, and groups show as dark blocks along the diagonal.
+3. Set **View** to *ScanGraph*. It joins the most similar pairs, by default at most 5% of all pairs.
+4. Open **Highlight clique** to see the cliques, the largest first.
+5. Change **Edge share** and see which groups stay. The groups depend on this setting, so report it.
+
+> In the demo study, 5% of 78 pairs is 3.9, so three pairs are joined: Luca and Jonas (0.545), Margot and Jonas (0.500), Joost and Inês (0.457). The threshold p is therefore 0.457, and 3.8% of the pairs are joined. Luca, Jonas and Margot are not a clique, because Luca and Margot score only 0.41.
+
+The plot cannot color participants by a group you already know, such as experts and novices. For such groups, [add a table](/docs/workspace/participant-library/#add-a-table) and draw one plot for each group, as in [Compare two groups](/docs/guide/compare-groups/).
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: what makes two people alike. Formulas and parameters are in [Scanpath similarity metrics](/docs/metrics/scanpath-similarity/).
+  - *Levenshtein similarity* (default): few changes turn one sequence of AOIs into the other.
+  - *Needleman-Wunsch similarity*: the same AOIs come in the same order, even with others between them. The ScanGraph tool uses this score.
+  - Both come also with *collapsed* under the name: several fixations in a row on one AOI count as one.
+  - *Transition similarity*: the two moved between the same AOIs, no matter when.
+  - *Heatmap overlap*: the two looked at the same places for a similar share of the time. It needs gaze positions but no AOIs.
+- **View**:
+  - *Matrix* (default):
+    - **Order by**: *Participant order* (default), or *Similarity*, which puts similar people side by side.
+    - **Scale min** (0) and **Scale max** (*Auto*, which is 1). If your scores lie close together, set both near them to see the differences.
+      - With **Scale min** above 0: **Below min color** (grey) for lower scores, and **Below min text** (off) to print them.
+      - With **Scale max** set: **Above max color** (grey) and **Above max text** (off) do the same for higher scores.
+    - **Color scale** (*Yellow to red*).
+  - *ScanGraph*:
+    - **Edge share** (5%): the largest share of pairs that is joined. A pair without a score is never joined and is not counted among the pairs. The field shows the share really joined. It can be lower than the one you typed, because only whole pairs are joined, and pairs with equal scores are joined all or none.
+    - **Threshold** (0 to 1): p, the lowest score that joins two people. Empty (*Auto*) by default: **Edge share** then sets p, and the field shows it. A **Threshold** you type holds until you change **Edge share**.
+    - **Min clique size** (2): smaller cliques are not listed in **Highlight clique**.
+    - **Highlight clique** (*None*): marks one clique and the lines inside it. If the list offers only *None* although many people are joined, there are too many lines to find the cliques. Raise the threshold.
+- **Areas of Interest**: *All* (default) or a saved [selection](/docs/workspace/aoi-library/#aoi-selections). Fixations on AOIs left out count as *No AOI*. This changes every metric except *Heatmap overlap*.
 
-### Stimulus
-Choose the stimulus to analyze. GazePlotter will compile the letter-coded scanpath sequences for participants based on this stimulus.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+**Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot. If the range uses an event that happens several times, pick one occurrence, such as *1st*. Only *Heatmap overlap* can use *Every* occurrence.
 
-### Participants
-Filter the analysis to a participant selection.
-- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out; the legend title gives the number compared (*N = 14*, or *N = 13 of 14* when the time range left one out).
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+## Who is compared
 
-### Metric
-Select the sequence alignment algorithm from the Metric Library.
-- **Select metric**: A dropdown of the library's similarity metrics:
-  - *Levenshtein similarity*: Measures sequence similarity based on the minimum edit operations (insertions, deletions, substitutions) required to transform one sequence into another (see [Scanpath Similarity Metrics](/docs/metrics/scanpath-similarity)).
-  - *Levenshtein similarity* with *collapsed* on its detail line: Collapses consecutive fixations within the same AOI into a single letter before comparing, focusing on the order of visited AOIs rather than dwell duration.
-  - *Needleman-Wunsch similarity*: A global sequence alignment method scored exactly as in the ScanGraph article, so thresholds carry over to the original tool when it reads the same strings.
-  - *Needleman-Wunsch similarity* with *collapsed* on its detail line: Collapses consecutive same-AOI fixations before global alignment.
-  - *Heatmap overlap*: How much two participants' heatmaps overlap. Needs fixation coordinates (see [Heatmap Overlap](/docs/metrics/scanpath-similarity#heatmap-overlap)).
-  - *Transition similarity*: How alike two participants' AOI-to-AOI moves are (see [Transition Similarity](/docs/metrics/scanpath-similarity#transition-similarity)).
-- **Edit metric library**: Opens the Metric Library, where you can adjust algorithm parameters or save your own variants.
+| The participant | What you see |
+| --- | --- |
+| has no recording on the stimulus | Not in the plot |
+| lacks the event of the time range | Not in the plot. The title says, for example, *N = 12 of 13* |
+| has a recording, but no fixation to compare | *Levenshtein* and *Needleman-Wunsch similarity*: a row of zeros, with an empty cell where the other participant has no fixation either. The other metrics: an empty row |
+| has fixations, but none with a gaze position | *Heatmap overlap*: an empty row |
+| has fixations, but no transition | *Transition similarity*: an empty row |
 
-### Visualization
-Configure the rendering layout and thresholding. The view decides which further controls appear; they are listed under the view that reveals them.
-- **Select view**:
-  - *Matrix*: Renders a square heatmap matrix where rows and columns represent participants, and cell color intensity corresponds to their similarity score.
-    - **Order by**: *Participant order* (default) or *Similarity*, which seats similar participants side by side so groups show as blocks along the diagonal. It uses average-linkage hierarchical clustering, flipping groups so the closest participants meet. Pairs without a value count as least similar.
-    - **Color scale**: Value range of the similarity gradient.
-      - *Min*: Value mapped to the first gradient color (default 0).
-      - *Max (0 = Auto)*: Value mapped to the last gradient color, or 0 to track the data maximum.
-    - **Color scale picker**: Start, middle, and end colors of the gradient.
-    - **Out of bounds**: Fills for cells outside the range above; each also appears as an end cap on the color bar legend, and hovering the cap names the values it stands for. Each row is offered only while its end of the range is set.
-      - *Below min*: Color (default gray) and a *Show text* toggle for cell values below Min. Shown while Min is above 0.
-      - *Above max*: Color (default gray) and a *Show text* toggle for cell values above Max. Shown while Max is set (not 0/Auto).
-  - *ScanGraph*: Renders a network graph (node-link diagram) where nodes represent participants, and lines (edges) connect participant pairs whose similarity score is above the threshold.
-    - **Similarity threshold (0 = Auto)**: The minimum similarity *p* for an edge. At 0 (default), *p* is set so the most similar pairs fill the **Edges** share, and the label shows that *p*. This suits any metric, including *Heatmap overlap*, whose values sit high. Auto always connects at least the closest pair.
-    - **Edges (% of possible pairs)**: Shows the share of pairs connected at the current *p*. Under Auto it sets *p*. With a manual threshold, entering a share finds the *p* that draws at most that many edges (ties round down, as in the ScanGraph article). Default 5%, the article's advice.
-    - **Min clique members**: The smallest clique the picker offers (default 2 = all cliques). Raising it hides the many small pairs a near-threshold graph produces, keeping the list focused on substantial groups.
-    - **Highlight clique (N available)**: A clique is a group of participants that are **all pairwise similar** at the chosen threshold (the ScanGraph article's "groups of similar participants"). This dropdown lists every such group with at least the chosen number of members, largest first. Each option's secondary line reports the clique's internal agreement: the weakest pairwise similarity (`p ≥ …`, every member pair agrees at least this much) and the mean (`x̄`), followed by its members. Selecting one emphasizes its members and the edges **between** them while the rest of the graph recedes; edges leaving the clique stay plain, and members get first claim on label space. Nodes highlighted by clicking stay at full strength on top. On very dense graphs the clique list becomes unavailable and only *None* is offered; raise the threshold to bring it back.
+A row of zeros can mean that a person had no usable fixations, not that they looked differently. Leave such people out with a [participant selection](/docs/workspace/participant-library/#participant-selections).
 
-### Time range
-Limit the analysis to fixations that begin within this time range.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+*Levenshtein* and *Needleman-Wunsch similarity* use only fixations that begin within the time range. *Transition similarity* also uses a fixation that began before the range, and *Heatmap overlap* adds the part of it inside the range. See [fixations at the edge of a time range](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range).
 
-### Areas of Interest
-Filters which Areas of Interest (AOIs) get their own letter in the scanpath strings. A fixation in No AOI is written `-` and one Outside the stimulus `+`, as in the [ScanGraph export](/docs/export/scangraph); the metric's **Fixations in no AOI** decides which stay (see [Scanpath String Encoding](/docs/metrics/scanpath-similarity#scanpath-string-encoding)).
-- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
+When two AOIs share a fixation, the plot names them instead of drawing. Pick an AOI selection without one of them.
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the similarity visualization as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection, time range and AOI selection.
+Varjo files and [time-series CSV files](/docs/upload-data/custom-csv/) give one fixation for each run of samples on one AOI. Their sequences are therefore always collapsed, whichever metric you pick.
+
+## How it is computed
+
+1. Each participant's fixations become a [string of letters](/docs/metrics/scanpath-similarity/#scanpath-string-encoding), one letter per fixation, the same letter for the same AOI. *Transition similarity* counts moves between AOIs instead, and *Heatmap overlap* makes a map for each participant.
+2. Every two participants get a score, rounded to three decimals.
+3. **Order by** *Similarity* uses average linkage. The two groups with the highest mean score are joined, again and again, until all are in one. The groups are then turned so that the most similar people stand next to each other. Pairs without a score count as 0 here.
+4. In the ScanGraph, two people are joined if their score ≥ p. With *Auto*, p follows from **Edge share**:
+
+```txt
+pairs that may be joined = Edge share × number of pairs with a score, rounded down
+p = score of the last of these pairs, counted from the highest down
+```
+
+If the next pair has the same score as the last one, p moves up to the next higher score, and neither of the two is joined. If no pair is then left, *Auto* still joins the closest pair.
+
+Cliques are maximal: nobody else can be added to them. One person can be in several.
+
+## Report
+
+Give the metric with its parameters, the AOIs, the number of participants and the time range. For a ScanGraph, give p and the share of joined pairs. Name participants who had no fixations. To adapt, with numbers from the demo study:
+
+> Scanpaths of 13 participants on Yarbus Remember clothes were compared by Levenshtein similarity of their AOI sequences, one letter per fixation, without fixations outside the picture. The scores of the 78 pairs ranged from 0.19 to 0.55. In the ScanGraph, pairs with a similarity of at least p = 0.457 were joined (3 of 78 pairs, 3.8%).
+
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.
 
 ## Reference
 
-The ScanGraph view implements the scanpath comparison method introduced in:
+The ScanGraph view, its threshold p, the 5% of joined pairs and the cliques come from:
 
 > Doležalová, J., & Popelka, S. (2016). ScanGraph: A novel scanpath comparison method using visualisation of graph cliques. *Journal of Eye Movement Research*, 9(4). [https://doi.org/10.16910/jemr.9.4.5](https://doi.org/10.16910/jemr.9.4.5)
 
-The authors' original web tool is available at [eyetracking.upol.cz/scangraph](http://eyetracking.upol.cz/scangraph); GazePlotter can [export scanpath strings](/docs/export/scangraph/) in the format it accepts.
-
-## Related
-
-- [Scarf Plot](/docs/visualizations/scarf-plot/): the AOI sequences being compared, drawn over time.
-- [Scanpath](/docs/visualizations/scanpath/): one participant's fixations on the stimulus.
-- [ScanGraph export](/docs/export/scangraph/): the scanpath strings in the format of the original ScanGraph tool.
+The authors' own tool is at [eyetracking.upol.cz/scangraph](http://eyetracking.upol.cz/scangraph). To use it, export the strings with the [ScanGraph export](/docs/export/scangraph/). With *Needleman-Wunsch similarity* and the same strings, a threshold means the same in both tools.

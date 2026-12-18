@@ -30,7 +30,7 @@ export function tableStudyOf(engine: DataEngine): TableStudy | null {
     })),
     table,
     columns: engine.participantsVariables,
-    selectionNames: getParticipantsSelections(engine).map(selection => selection.name),
+    selectionNames: (engine.metadata?.participantsSelections ?? []).map(selection => selection.name),
   }
 }
 
@@ -47,7 +47,7 @@ export class ParticipantLibraryData extends AxisLibraryData<VariableCommand> {
   protected readonly axis = 'participant'
 
   protected saved(): StoredSelection<number>[] {
-    return getParticipantsSelections(this.engine)
+    return this.engine.metadata?.participantsSelections ?? []
   }
 
   variables(): Columns {

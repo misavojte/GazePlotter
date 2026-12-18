@@ -28,7 +28,8 @@
    * off it (Outside the stimulus). An orange ring marks one whose placement
    * nobody has said. Under the name, a ring fills with the people recorded
    * on it, out of everyone, beside how long each of them saw it. Pointing at a row lights
-   * its tile and the other way round (`lit`, `onhover`). A tile opens its
+   * its tile and the other way round, and pointing at a check lights the
+   * stimuli it is still open on (`lit`, `onpoint`). A tile opens its
    * stimulus. Pictures, videos and AOI files dropped here are added
    * (`ondropfiles`): on a tile, all for its stimulus; elsewhere, each where
    * its name says.
@@ -39,14 +40,14 @@
     /** The stimuli whose placement nobody has said. */
     unplaced: ReadonlySet<number>
     oncheck?: (group: SurfaceGroup, check: Check) => void
-    lit: number | null
-    onhover: (id: number | null) => void
+    lit: ReadonlySet<number> | null
+    onpoint: (ids: readonly number[] | null) => void
     onopen: (id: number) => void
     /** Files dropped, and the stimulus whose tile took them (null: between the tiles). */
     ondropfiles: (files: File[], stimulus: number | null) => void
   }
 
-  let { stimuli, groups, unplaced, oncheck = () => undefined, lit, onhover, onopen, ondropfiles }: Props = $props()
+  let { stimuli, groups, unplaced, oncheck = () => undefined, lit, onpoint, onopen, ondropfiles }: Props = $props()
   const { engine } = getGazePlotterSession()
 
   /** The people ring: its radius and stroke, in px. */
@@ -92,14 +93,14 @@
     if (files.length > 0) ondropfiles(files, tile ? Number(tile.dataset.stimulus) : null)
   }}
 >
-  <Figure title="What people saw" lead="Each tile is one stimulus with its fixations over it.{tiles.some(t => unplaced.has(t.id)) ? ' Dashed: its place on the screen is not known yet.' : ''} Pick one to see it up close.">
+  <Figure title="What people saw" lead="Each tile is one stimulus with its fixations over it.{tiles.some(t => unplaced.has(t.id)) ? ' Dashed: its place on the screen is not known.' : ''} Pick one to open it.">
     {#snippet control()}{#if tiles.some(t => t.screen?.dots?.length)}<MarkKey keys={[{ shape: 'dot', label: 'Fixation' }, { shape: 'dot', colour: 'var(--c-stimuli)', label: 'Off the picture' }]} />{/if}{/snippet}
     {#each sections as { key, group, tiles }, i (key)}
       {@const folded = group !== null && tiles.length > FOLD_OVER && !unfolded.has(key)}
       <section class:next={i > 0 && (group !== null || key === 'rest')}>
         {#if group}
           {#if groups.length > 1}<h3>{groupTitle(group, groups)}</h3>{/if}
-          <CheckBand {group} onopen={check => oncheck(group, check)} />
+          <CheckBand {group} onopen={check => oncheck(group, check)} onpoint={check => onpoint(check?.stimuli ?? null)} />
         {/if}
         {#if tiles.length > 0}
           <div class="tiles">{@render grid(folded ? tiles.slice(0, FOLDED) : tiles)}</div>
@@ -123,9 +124,9 @@
           note={tile.note}
           dark={screen === null}
           marks={tile.marks}
-          lit={lit === tile.id}
+          lit={lit?.has(tile.id)}
           onclick={() => onopen(tile.id)}
-          onhover={on => onhover(on ? tile.id : null)}
+          onhover={on => onpoint(on ? [tile.id] : null)}
           thumb={screen ? tileScreen : undefined}
           line={tilePeople}
           mark={unplaced.has(tile.id) ? openMark : undefined}
@@ -173,7 +174,7 @@
     border-top: 1px solid var(--c-border);
   }
   h3 {
-    margin: 0 0 8px;
+    margin: 0 0 12px;
     font-size: var(--text-md);
     font-weight: 600;
     line-height: 20px;

@@ -1,6 +1,6 @@
 import { matcher, nearOrAll } from '$lib/data/analysis'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getAllParticipants, getAois, getStimuli } from '$lib/data/engine/selectors'
+import { getAllParticipants, getAois, getParticipantsSelections, getStimuli } from '$lib/data/engine/selectors'
 import { ALL_SELECTION_LABEL } from '$lib/data/types'
 
 /**
@@ -56,7 +56,7 @@ export function entityGroups(
   if (!text) return [{ name: ALL_SELECTION_LABEL, keys: list.map(e => e.id) }]
   const meta = engine.metadata!
   const one = axis === 'stimuli' ? 'stimulus' : 'participant'
-  const saved = axis === 'participants' ? meta.participantsSelections : (meta.stimuliSelections ?? [])
+  const saved = axis === 'participants' ? getParticipantsSelections(engine) : (meta.stimuliSelections ?? [])
   // A selection holds rows; each stands for the item it counts for.
   const table = axis === 'participants' ? meta.participants : meta.stimuli
   const selections = saved.map(s => ({

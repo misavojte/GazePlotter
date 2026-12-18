@@ -1,412 +1,266 @@
-# Headless GazePlotter
+# GazePlotter on the command line
 
-The `gazeplotter` command computes the metrics table from eye-tracker exports
-without the app, in Node.js 20.12 or later. It runs the same code as the app, so
-its values equal those of the app's [Metric Data export](/docs/export/metric-data/)
-for the same settings. The one difference: the `Metric` column holds the name
-a metric was asked by, or its id, where the app writes its label.
+The `gazeplotter` command makes a study from eye-tracker exports, writes its metrics as a table and draws plots as figures, without opening the app. It runs the same code as the app, so the same settings give the same values.
 
-Two ways to work, and they mix:
-
-- Set up a study in the app (renames, joins, selections, metric library),
-  export its **Edit log**, and replay it on new recordings from a script.
-- Without the app: `inspect` shows what a study contains, `help metrics` what
-  can be computed, and a few operations add what the defaults lack.
-
-## Quick start
+You need [Node.js](https://nodejs.org). Install the current LTS version. If you already have Node.js, `node --version` shows which one: 20.12 and newer work, except 21.0 and 21.1. Type the commands in a terminal. `npx` comes with Node.js and downloads GazePlotter the first time.
 
 ```bash
-npx gazeplotter set study.gazeplotter rec.tsv       # make the study; the only step that reads recordings
-npx gazeplotter inspect study.gazeplotter           # participants, stimuli, AOIs, events, metrics, history
-npx gazeplotter help metrics dwell                  # metrics with "dwell" in the name, in full
-npx gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}"   # change it
-npx gazeplotter run study.gazeplotter --metrics absoluteTime,fixationCount --stimuli "Map *" --out metrics.csv
-npx gazeplotter plot study.gazeplotter --do "plot scarf stimuli='Map A'" --out scarf.svg   # a figure, SVG or PNG
-npx gazeplotter run --help                          # what one command takes
+npx gazeplotter set first.gazeplotter recordings.csv
+npx gazeplotter inspect first.gazeplotter
+npx gazeplotter run first.gazeplotter --metrics absoluteTime,fixationCount --out first.csv
 ```
 
-## With AI agents
+`set` reads the recordings into a study file. `inspect` prints what the study holds. `run` writes the table.
 
-An AI agent that can run commands (an LLM coding agent with a shell) can use
-GazePlotter to compute eye-tracking metrics instead of writing its own code
-over raw rows, so its numbers are the ones GazePlotter's plots show. Point it
-at [gazeplotter.com/llms.txt](/llms.txt), which lists the commands, operations
-and rules on one page, generated from the same tables the command line reads.
+On this page: [From recordings to a finished study](#from-recordings-to-a-finished-study), [Hand the study to a person](#hand-the-study-to-a-person), [AI agents](#work-with-an-ai-agent), [Commands](#commands), [Recordings and folders](#recordings-and-folders), [Operations](#operations), [What inspect prints](#what-inspect-prints), [Choose metrics](#choose-metrics), [Read the table](#read-the-table), [Time range](#time-range), [Options of run](#options-of-run), [Plots](#plots), [Messages and exit codes](#messages-and-exit-codes), [R and Python](#from-r-or-python), [What it cannot do](#what-the-command-line-cannot-do).
 
-For example: *"With npx gazeplotter, compute each participant's dwell time on
-the AOI Logo in recordings/\*.tsv, and compare P03 and P07 with the rest."*
+## From recordings to a finished study
 
-What makes an agent's result checkable:
+The examples use a small study: participants P01, P02, P03 and P05, stimuli Map_easy, Map_hard, Text_easy and Text_hard, AOIs Logo left, Logo right, Price and Text 1.
 
-- The analysis is text. The operations it applied are stored in the study's
-  `history`, and the run record holds the version, the SHA-256 of the inputs
-  and each metric's full definition. Review those rather than the agent's
-  summary of them.
-- A wrong name, metric or option is refused with exit code 2 and the nearest
-  valid names; nothing is guessed. `--lenient` skips what failed, it does not
-  correct it.
-- GazePlotter reads the files locally and sends nothing. The model sees
-  what the agent reads: the table, `inspect`, the messages.
+1. Make the study from the recordings and their event files. Any [format that the app reads](/docs/upload-data/) works.
+
+```bash
+npx gazeplotter set study.gazeplotter recordings.csv events.csv
+```
+
+It prints, with a list of metrics after it:
+
+```text
+Wrote study.gazeplotter: 4 participants, 4 stimuli
+note: 4 participants: P01, P02, P03, P05; 4 stimuli: Map_easy, Map_hard, Text_easy, Text_hard
+note: AOIs: Logo left, Logo right, Price, Text 1 (every stimulus)
+```
+
+2. Look at the study. [`inspect`](#what-inspect-prints) prints the names, who is missing on which stimulus, what is known about the screen, and the metrics. If a person or a stimulus is missing, check the files before you compute anything.
+
+```bash
+npx gazeplotter inspect study.gazeplotter
+```
+
+3. Write the changes into a file, one [operation](/docs/advanced/operations/) per line. This is `analysis.txt`:
+
+```txt
+# One AOI for both logos, two groups, conditions from the stimulus names, one metric
+rename aois 'Logo *' Logo
+variable Group control = P01 P02
+variable Group dyslexia = P03 P05
+design stimuli = {task}_{difficulty}
+metric logoDwell = absoluteTime of aoi Logo
+```
+
+4. See what the lines would do, then apply them.
+
+```bash
+npx gazeplotter plan study.gazeplotter --do analysis.txt
+npx gazeplotter set study.gazeplotter --do analysis.txt
+```
+
+5. Write the table. With `--codebook`, a second file explains every metric.
+
+```bash
+npx gazeplotter run study.gazeplotter --metrics logoDwell,fixationCount --out metrics.csv --codebook
+```
+
+6. Draw figures, if you need them.
+
+```bash
+npx gazeplotter plot study.gazeplotter --do "plot scarf stimuli=Map_easy participants='Group: dyslexia'" --out scarf.svg
+```
+
+7. Keep the recordings and `analysis.txt`. With them, one line makes the study again, and the same line runs the analysis on other recordings:
+
+```bash
+npx gazeplotter set again.gazeplotter recordings.csv events.csv --do analysis.txt
+```
+
+`set` changes the study file in place. To keep the earlier state, copy the file first. For a paper, name the version in every command, such as `npx gazeplotter@2.0.0 run`.
+
+### Studies with gaze samples
+
+In 2.0.0, do not run `set` on an existing study that holds [gaze samples](/docs/upload-data/tobii-pro-lab/#gaze-samples). The command reports success, but the file it writes is damaged and cannot be opened again.
+
+Your study holds gaze samples if you made it from a Tobii Pro Lab project folder. A study from a Pro Lab TSV export holds them if the export has the gaze point columns of one or both eyes, such as `Gaze point left X`. For such a study:
+
+- Give all recordings, event files and operations in the one `set` that makes the study.
+- To change it later, make it again from the recordings, under a new name.
+- `plan`, `inspect`, `run` and `plot` only read the study and are safe.
+
+## Hand the study to a person
+
+The `.gazeplotter` file opens in the app at [gazeplotter.com](https://gazeplotter.com). A study made on the command line has no plots: the board is empty and says **No plots**. Do one of these:
+
+- Tell the person which plots to [add](/docs/workspace/#add-a-plot), with the stimulus, the group and the metric of each. This is usually enough.
+- Send the figures that `plot` drew with the study.
+- Let the person open the recordings in the app first, add the plots and save the study. `set` on that file keeps its plots, pictures, videos and AOI outlines. Studies [with gaze samples](#studies-with-gaze-samples) are the exception.
+
+Everything else is in the study: names, joins, groups, selections, metrics, screens and classification. Ask the person to check these:
+
+| What to check | Where in the app |
+| --- | --- |
+| Screen size, viewing distance, and where pictures were shown. An orange circle marks a question to answer | [Stimuli](/docs/workspace/stimuli-library/#checks) |
+| Who classified the eye movements, and recordings that could not be classified | [Eye movements](/docs/workspace/classification/) |
+| The groups, and people without one | [Participants](/docs/workspace/participant-library/#variables) |
+| AOIs that were joined, and AOIs still to be drawn | [Areas of Interest](/docs/workspace/aoi-library/) |
+| Every change, as lines of text | **Export**, then [**Edit log**](/docs/export/#edit-log) |
+
+Pictures can be attached and AOIs drawn only in the app. If a study needs them, make it with `set`, let the person attach the pictures, draw the AOIs and save. Then go on with `set` and `run` on the saved file. A study [with gaze samples](#studies-with-gaze-samples) cannot take this route: do everything except `run` in the app.
+
+## Work with an AI agent
+
+An AI agent that can run commands can do these steps. Its numbers are then computed by GazePlotter, not by a script that the agent wrote. Give the agent [gazeplotter.com/llms.txt](https://gazeplotter.com/llms.txt), which lists the commands, the operations and the rules on one page, and a task such as:
+
+> With npx gazeplotter, compute each participant's dwell time on the AOI Logo in recordings/\*.tsv, and compare the groups control and dyslexia.
+
+Check the files, not only the agent's summary:
+
+- `inspect` prints the study's `history`: every `set`, with its date, files and operations.
+- The [run record](#run-record) beside the table holds the version, the SHA-256 of the files, and every metric with all its parameters.
+- GazePlotter guesses no name. A name, metric or option that does not exist is refused, and the message lists the nearest ones that do.
+
+GazePlotter reads the files on your computer and sends nothing. The agent's AI model, however, receives what the agent reads, such as names and tables: see [personal data and AI agents](/docs/about/privacy/#command-line-and-ai-agents).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `set <study> [files...]` | Makes the study from recordings, or changes it. The only command that reads recordings and writes the study |
+| `plan <study>` | Says what `set --do` would do, and writes nothing |
+| `inspect <study>` | Prints what the study holds, as JSON |
+| `run <study>` | Writes the table of metrics, as CSV |
+| `plot <study>` | Draws one plot, as SVG or PNG |
+| `help` | All commands and options in short |
+| `help metrics` | All base metrics, one line each. `help metrics dwell` prints in full every metric with "dwell" in its id or name |
+| `help operations` | The grammar of operations. `help operations metric` prints one |
+| `help plots` | The types of plots. `help plots scarf` prints the settings of one |
+| `help capabilities` | What the data must have for a metric or plot, and how to get it |
+| `<command> --help` | The options of one command |
+
+The study is the first argument, and its name ends in `.gazeplotter`. One call works on one study. To apply the analysis of another study, pass that study with `--do other.gazeplotter`.
+
+Options of `set`:
+
+| Option | Meaning |
+| --- | --- |
+| `--do <operation, file, study or ->` | [Operations](#operations) to apply. `-` reads them from the pipe. Can be repeated; applied in order |
+| `--prompt <id=answer>` | Answers the [question of a format](#questions-of-a-format) |
+| `--lenient` | Goes on without what could not be applied, lists it as a warning and exits with 0 |
+
+`plan` takes `--do`. `inspect` takes [`--classification`](#classification).
+
+## Recordings and folders
+
+`set` takes files, folders and `*` patterns. It expands `*` itself, so patterns work in PowerShell and cmd too.
+
+- A [Tobii Pro Lab project folder](/docs/upload-data/tobii-pro-lab/#load-the-project-folder) (with `tobii.project` in it) and an [SMI BeGaze experiment folder](/docs/upload-data/smi-begaze/#load-the-experiment-folder) (with `experiment.sql` in it) are read whole, with their pictures, videos and AOIs.
+- A Pro Lab project is classified with I-VT and the filter values of the project. If GazePlotter [cannot follow the project's filter](/docs/upload-data/tobii-pro-lab/#fixations-in-a-project), it uses the *Fixation* preset instead and says so in a note.
+- Any other folder is read as the files in it, at any depth. If one file has an unknown type, the command stops with "Unknown file type". A hidden `.DS_Store` file from macOS is enough to stop it. Give a pattern such as `recordings/*.csv` instead.
+- Pictures, videos and AOI files are not read, whether given on their own or found in such a folder. A warning names them, and the rest of the call goes on.
+- [Event files](/docs/upload-data/events/#event-files) are CSV. They can come with the recordings or later.
+- All recordings of a study must have one format. A file of another format is refused, also with `--lenient`, because [time 0 differs between formats](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
+- If two files in one call hold the same participant on the same stimulus, their rows are joined. A warning names the files. If their rows overlap in time without being equal, the warning says so too: the files are probably two sessions.
+- A file that could be read only in part is refused, and nothing is written. With `--lenient` the study is written, and `inspect` shows `"complete": false`.
+
+For files of 256 MB or more, the command lets Node.js use up to 85% of the computer's memory. To set another limit, give it in MB in the environment variable `GAZEPLOTTER_MAX_MEMORY`.
+
+### Add recordings to a study
+
+```bash
+npx gazeplotter set study.gazeplotter wave2.csv
+```
+
+```text
+added wave2.csv: participants P06, P07
+Wrote study.gazeplotter: 6 participants (+2), 4 stimuli
+```
+
+The study's renames, joins, selections, conditions and metrics apply to the new recordings, by the names in the file.
+
+- New participants are in no selection and no group. Add them with a `selection` or `variable` line.
+- A participant who already has a recording of the stimulus is refused: a recording "is joined to a study once, never twice".
+- From a project folder, the screens, pictures and AOIs are not added to an existing study. A warning says how many screens were left out. Make a new study from such a folder.
+
+### Questions of a format
+
+Some formats need an answer before they are read. The app asks in a dialog; on the command line, `--prompt` gives the answer. Without it, the command stops and names the question.
+
+| Question | Asked for | Answers |
+| --- | --- | --- |
+| `tobii-stimuli` | a Tobii Pro Lab TSV with an `Event` column | `media`, the usual answer, takes the stimuli from the media column. `web` takes [each visited web page](/docs/upload-data/tobii-pro-lab/#media-column-or-web-pages) as a stimulus |
+| `begaze-eye` | an SMI BeGaze export with events of [both eyes](/docs/upload-data/smi-begaze/#both-eyes) | `left` or `right` |
+
+```text
+npx gazeplotter set study.gazeplotter export.tsv --prompt tobii-stimuli=media
+```
+
+The study keeps the answer.
 
 ## Operations
 
-An operation is one change to a study, a line in the app's own words: the
-renames, selections and metric definitions you make in the workspace. Lines
-are keyed by name, so they carry over to other recordings of the same study.
-A file of them is the analysis specification to cite in a Methods section.
+An operation is one line of text that changes a study, such as a rename, a group or a metric definition. The page [Operations](/docs/advanced/operations/) has all of them, with grammar and examples.
 
-A line has one of three shapes: `<noun> <key> = <definition>` defines a thing
-or replaces the one of that key, `remove <noun> <key>` removes it, and
-`rename` gives a name.
+```bash
+npx gazeplotter set study.gazeplotter --do "rename aois 'Logo *' Logo" --do "selection participants Experts = P03 P05"
+```
 
-| Operation | What it does |
+Each line says what it did. Without `--lenient`, the lines of one call are applied all together or not at all.
+
+The app writes the operations of a study with **Export**, then [**Edit log**](/docs/export/#edit-log). So you can set up one study by hand in the app, and apply its log to new recordings from a script.
+
+## What inspect prints
+
+`inspect` prints one JSON object:
+
+| Key | Content |
 | --- | --- |
-| `rename <axis> <from> <to> [in <stimulus>]` | Renames. Axis: `stimuli`, `participants`, `categories`, `aois`, `events`. Names renamed alike become one: this is the app's *Join*, and the line says so. Event channels are named across every stimulus, so `in` is refused for them. See [Renaming and joining](#renaming-and-joining) |
-| `selection <axis> <name> = [members...]` | Makes or replaces a named selection; no members makes an empty one. Members are names or `*` patterns, and a name not in the study is kept when the selection already holds it. Only that selection changes. It says how many members plots use and, when there are any, how many are not in this study. A selection filters; it does not pool |
-| `variable <name> <value> = <participants...>` | Gives these participants a value of a variable, such as a group or an age; the others keep theirs. See [Variables](#variables) |
-| `rename variable <from> <to>`, `rename value <variable> <from> <to>` | Renames a variable, or one of its values; a value renamed to another joins it |
-| `design stimuli = <pattern>` | Reads conditions out of stimulus names. See [Conditions from names](#conditions-from-names) |
-| `metric <id> = <base> [of <scope>] ...` | Adds a metric instance to the library, or replaces the one of that id. See [Metrics](#metrics) |
-| `noaoi = <name> [color]` | Name and colour of the No AOI treatment |
-| `classification = <file, ivt or i2mc> [<name>=<value>...]` | Who classifies the eye movements: the files' software, or GazePlotter's I-VT or I2MC on the gaze samples. See [Classification](#classification) |
-| `screen [of <stimuli...>] [for <participants...>] = <size and distance>` | What gaze was measured on: the screen, or the real width of a picture gaze was mapped onto. See [Screens and placement](#screens-and-placement) |
-| `placement of <stimuli...> = <how it was shown>` | Where the picture lay on the screen |
-| `coordinates [of <stimuli...>] [for <participants...>] = <origin and unit>` | Where gaze coordinates count from, when the file does not say |
-| `remove variable <name> [for <participants...>]` | Removes a variable, or clears it for these participants |
-| `remove selection <axis> <name>`, `remove metric <id>`, `remove design stimuli`, `remove screen`, `remove placement`, `remove coordinates` | Removes what such a line made. Recordings stay; leave them out of a table with `run --participants`, `--stimuli`, `--aois` |
+| `source` | What was read: each file with its size and SHA-256, the format, the date and the warnings. Then the number of trials without a fixation (a trial is one participant's recording of one stimulus), and under `overlaps` the AOIs that share fixations. For a project folder, only the files that were read are listed, not the videos in it |
+| `capabilities` | [What the data have](#capabilities) |
+| `surfaces` | [Screens and placement](#screens-and-placement) |
+| `participants`, `categories` | The names of participants and of eye-movement types |
+| `aois`, `events` | The names. If they differ between stimuli, they stand with each stimulus |
+| `stimuli` | One entry per stimulus, listed below |
+| `variables` | Groups and other variables, with how many participants have each value |
+| `selections` | The named sets |
+| `renamed` | For each shown name, the names in the file behind it |
+| `metrics` | The study's metrics, with the ids that `run --metrics` takes. `"table": false` marks those a table cannot hold |
+| `design` | The conditions read from stimulus names |
+| `history` | Every `set`: date, version, files, and the operations in full under `do`. If you typed them differently, `typed` has them as typed |
+| `classification` | [Who classified the eye movements](#classification) |
 
-Pass operations with `set --do`: one line per `--do` (repeatable), a file of
-lines (`--do analysis.txt`, with `#` comments, UTF-8 or UTF-16), or `--do -`
-for lines piped in. They apply in order, so a later line sees the names an
-earlier one gave. A line is done whole or not at all.
+An entry of `stimuli` has:
 
-```
-# groups AOIs, saves a group of participants, and defines a metric
-rename aois 'Logo *' Logo
-rename aois 'AOI 2' Text in Scene
-selection participants Experts = P03 P07
-selection aois Branding = Logo Slogan
-metric switches = transitionCount mode=visit no_aoi=keep of total sum excluding self-transitions across sum
-```
+- `name`
+- `missing`: the participants without a fixation on this stimulus
+- `lastingEvents`: the events that have a duration, how many participants have each, and start or end events that found no partner
+- `endMs`: the end of the longest recording
+- `outside`: present if gaze off the stimulus can be told apart from gaze on it
 
-Each line reports what it did on stderr:
+### Capabilities
 
-```text
-rename aois 'Logo *' Logo: 5 AOIs in 24 stimuli, joined into Logo
-selection participants Experts = P03 P07: made, 2 participants
-metric switches = transitionCount mode=visit of total sum excluding s...: added
-```
+A capability is something the data must have before a metric or plot can use them:
 
-`gazeplotter help operations` prints the grammar with examples, and
-`help operations metric` the clauses of a metric. A line in the form before
-1.11.0 (`select`, `unselect`, `design stimulus`, `noaoi` without `=`) is
-refused with the line it is now.
+| Key | The data have |
+| --- | --- |
+| `eyeMovements` | eye movements, from the file or classified in GazePlotter |
+| `gazePositions` | positions of the eye movements on the stimulus |
+| `events` | events |
+| `gazeSamples` | gaze samples: every single measured gaze position |
+| `visualAngle` | the size of the screen and the distance of the eyes, which give degrees |
+| `stimulusSize` | a picture or video of known size |
 
-### Quoting
+Under each key:
 
-Double quotes around the operation, single quotes around the names in it.
-This works in bash, zsh, cmd, PowerShell 7 and Windows PowerShell 5.1:
+- `trials` and `recordings` count how many have the capability.
+- `lacking` names the participants whose recordings lack it. For `visualAngle` and `stimulusSize`, it names the stimuli.
+- `remedy` says how to get the capability. It is null if this study cannot get it.
 
-```
-gazeplotter set study.gazeplotter --do "selection aois Faces = 'Women faces' 'Children faces'"
-```
-
-The reverse (`--do 'selection aois Faces = "Women faces"'`) arrives split in
-Windows PowerShell 5.1, which drops double quotes inside an argument. For more
-than one line, use a file: it needs no quoting and is the analysis to keep.
-From bash, a heredoc also works:
-
-```bash
-gazeplotter set study.gazeplotter --do - <<'EOF'
-rename aois 'Logo *' Logo
-selection participants Experts = P03 P07
-EOF
-```
-
-Not from Windows PowerShell 5.1: its pipe to a program is ASCII, so `Sofía`
-arrives as `Sof?a`. Use a file there.
-
-### Renaming and joining
-
-- **Names as shown.** `from` is a name as `inspect` lists it now, so renames
-  chain: `rename aois Logo Brand` after `rename aois 'Logo *' Logo`. A name no
-  row shows is read as a name in the file, and `file:<name>` asks for that
-  explicitly. A name that is shown for one row and is the file name of
-  another (after a swap) is refused, with both ways out. `inspect` lists
-  under `renamed` the file names behind each shown name.
-- **Patterns.** In `from` and after `in`, `*` matches any run of characters:
-  `'Logo *'` covers `Logo left` and `Logo right`. A `from` that equals a name
-  exactly means that name, even with a `*` in it.
-- **Scope.** AOI renames apply to every stimulus unless `in` names stimuli,
-  by the names the analysis uses now. An event channel is one channel on
-  every stimulus, so `rename events ... in` is refused.
-- **One name is one thing.** AOIs renamed to one name are one AOI in every
-  metric (the app's *Join* in the [AOI Library](/docs/workspace/aoi-library/)).
-  An AOI renamed as a whole is renamed everywhere, as in the app: AOI
-  selections, metrics that name it and its outlines follow it. A rename
-  limited by `in` or by a name in the file moves only those rows, to an AOI
-  of that name, made when there is none.
-  A participant split across files is joined with
-  `rename participants P01_b P01`; the first in display order keeps its
-  `Participant_ID`. Stimuli join the same way; after that, `in` the shared
-  name covers all of them, and `in` a name in the file one of them, applied
-  after.
-- **Not joined.** A rename that would join two recordings of one trial (two
-  participants on one stimulus, or one participant on two of the stimuli) is
-  refused: a name joins what was split across files, never repeated sessions.
-  Renaming one name in the file of a joined participant or stimulus takes
-  it out of the join, as Make it its own does in the app.
-- **Reserved.** An AOI cannot be renamed to `No_AOI`, `Outside_Stimulus` or `Any_Fixation`.
-
-### Selections
-
-A selection is a named set of participants, stimuli, AOIs, event channels or
-eye-movement types, as saved in the app's libraries. `selection` of an
-existing name replaces it and keeps its id, so a plot showing it keeps
-showing it. Use one by name:
-
-- `--participants` and `--stimuli` take selections, names and patterns, mixed.
-- `--aois` takes AOI selections, names and patterns. It narrows the table as
-  an AOI selection narrows a plot: fixations on the other AOIs count as
-  `No_AOI` (or `Outside_Stimulus` off the picture or video), so
-  `Any_Fixation` is unchanged.
-
-A selection filters rows; it does not pool. `--aois Faces` with
-`selection aois Faces = 'Women faces' 'Children faces'` gives a row for each.
-To count AOIs as one, rename them to one name.
-
-```bash
-npx gazeplotter set study.gazeplotter --do "selection aois Branding = Logo Slogan" --do "selection participants Experts = P03 P07"
-npx gazeplotter run study.gazeplotter --metrics fixationCount --participants Experts --aois Branding
-```
-
-Not applied: a selection naming an AOI no stimulus has, and, in `--participants`
-or `--stimuli`, a name two selections share (possible in the app).
-
-### Variables
-
-A variable is what is known about the participants beside their recordings, as
-in the app's [Participant Library](/docs/workspace/participant-library/#variables):
-a name and at most one value per participant. One line gives one value to as
-many participants as it names:
-
-```
-variable Group control = P01 P02 P05
-variable Group dyslexia = P03 'P1*'
-variable Age 24 = P01 P03
-rename value Group control typical
-remove variable Age for P03
-```
-
-- The variable is made when it is new. It is numbers when every value is
-  one. Words are listed in the order of their lines, numbers by size.
-- `NA`, `N/A` and an empty text mean no value and are refused as one:
-  `remove variable Age for P03` clears it.
-- A variable cannot have the name of a participant selection, nor a selection
-  the name of a variable.
-- Participants with different values of a variable are not joined by
-  `rename participants`: give both the same value first, then rename.
-- `inspect` lists `variables`: each with its `type` (`number` or `words`),
-  its `values` with how many participants have each, and how many are
-  `without` one. Above 20 values it prints the `range` of numbers, or how
-  many `different` words, in their place.
-- No command reads a table of participants: write a line per value from it,
-  or use **Add a table…** in the app. `run` does not use variables; join its
-  table to yours by the `Participant` column.
-
-### Metrics
-
-A metric is a sentence: the base metric, what to take, and how its values
-are collapsed. Only the id and the base are required. The study stores the
-line with every default written out, so a reader can follow it without the
-tool.
-
-```
-metric <id> = <base> [name=value ...] [of <scope>] [stat <s>] [excluding self-transitions]
-                     [window <n>ms|<n>fix [step <n>ms|<n>fix]] [across mean|sum] [label <text>]
-
-metric medianFixation = fixationDuration of any fixation stat median across mean
-metric logoDwell = absoluteTime of aoi Logo across sum
-metric switches = transitionCount mode=visit no_aoi=keep of total sum excluding self-transitions across sum
-metric early = fixationCount of any fixation window 1000ms step 500ms across mean
-```
-
-- **`of <scope>`**: what to take, in the words of the app's plots:
-  `any fixation` (AOIs ignored), `aoi <name>`, `type <name>`,
-  `channel <name>`, `highest aoi` and `lowest aoi` (chosen per participant),
-  `from <aoi>`, `to <aoi>`, `from <aoi> to <aoi>`, `self-transitions`, and
-  `total sum|mean|max|min` (with `excluding self-transitions`). Without `of`,
-  the metric's own shape: a value per AOI, per AOI pair, and so on.
-- **`stat mean|median|max|min`**: collapses each participant's values to one
-  number, *within* a participant, where the scope gives one (`any fixation`,
-  `aoi`, `type`, `channel`).
-- **`across mean|sum`**: reduces participants' values to one, *between*
-  participants, where the app's plots summarise them (such as
-  [Stimulus Comparison](/docs/visualizations/stimulus-comparison/)). The table
-  has a row per participant, so `run` never applies it. `across sum` is only
-  for what adds up (counts, total durations) and is refused on a duration,
-  share, probability or latency. A median fixation duration is thus the mean
-  across participants of each participant's median; say so in a Methods
-  section.
-- **`window <n>ms [step <n>ms]`**: time windows, non-overlapping without
-  `step`. The unit is always written: `ms`, or `fix` (fixations) for the
-  recurrence metrics.
-- **`name=value`**: a parameter of the base metric (`mode=visit`);
-  `help metrics <base>` lists them with defaults.
-- **`no_aoi=keep|skip_outside|skip`**: [Fixations in no AOI](/docs/metrics#fixations-in-no-aoi)
-  of a sequence metric (transitions, returns, scanpath and transition
-  similarity, RQA). The default is `keep` for transitions, returns and
-  transition similarity, `skip_outside` for Levenshtein and
-  Needleman-Wunsch similarity, and `skip` for RQA. `skip_outside` is
-  accepted on every study and works as `keep` on a stimulus where
-  `Outside_Stimulus` cannot occur. The 1.11 parameters `skip_no_aoi` and
-  `include_no_aoi` are refused with the form that replaces them, such as
-  `include_no_aoi=true is now written no_aoi=keep`. A study's history is
-  rewritten to the new form when the study is read, with the old line kept
-  in `typed`; an operation file is not, and stops at the old form.
-- **`label <text>`**: the name shown in the app. Default: the id.
-
-Clauses come in any order, each once. A name that is also a keyword goes in
-quotes (`of aoi 'stat'`). An AOI is named, never taken by position (`#3` is
-refused), since a join or other files can reorder AOIs. A metric of an
-existing id is replaced. What the base cannot take is refused with what it
-can:
-
-```text
-no scope "all" for fixationDuration. Did you mean aoi, any? After of it takes: aoi <aoi>; any fixation. Without of: one value per AOI. help metrics fixationDuration lists them
-```
-
-`help metrics <metric>` prints a metric's parameters, scopes (`table: false`
-marks a shape the table cannot hold), `stat` values, window unit, allowed
-`across`, when it is empty (`emptyWhen`), and a line to copy. `needs` says
-what the metric asks of the AOIs on a stimulus: `partition` (no two share a
-fixation) or `known-visibility` (when each AOI is visible is known); a
-parameter's `whenTrue` says what switching it on adds to that and which
-scopes it rules out. The instances `inspect` lists carry the same `needs`.
-A parameter with choices lists each as `value`, `label` and `help`. Where a
-choice depends on the study, the fact is named in words: `onlyWith` (offered
-only there, such as `"a stimulus with a picture or video of known size"`),
-`worksAs` (the choice it acts as elsewhere), and `helpWith` or `helpWithout`
-(a sentence added where the fact holds or does not).
-`help metrics <word>` finds metrics by part of their id or label.
-
-A `metric` line adds to the study's library (the starter library for
-recordings, the saved one for a workspace); it does not replace it.
-
-### Classification
-
-A study whose recordings hold gaze samples with visual angle (a
-[Tobii Pro Lab project folder](/docs/upload-data/tobii-pro-lab#load-the-project-folder),
-or a [Pro Lab TSV](/docs/upload-data/tobii-pro-lab#gaze-samples) with the
-per-eye columns) can have its eye movements classified by
-[GazePlotter's I-VT or I2MC](/docs/workspace/classification/) instead of the
-files' software:
-
-```text
-classification = file
-classification = ivt [preset=<fixation|attention>] [eye=<left|right|average|strictAverage>] [gap=<ms|off>] [noise=<median|mean>:<samples>|off] [window=<ms>] [threshold=<deg/s>] [merge=<ms>:<deg>|off] [min=<ms|off>]
-classification = i2mc [preset=authors] [interpolate=<ms>:<samples>|off] [window=<ms>] [step=<ms>] [downsample=<f,f,...>] [filter=<order>|off] [cutoff=<sd>] [edges=<mad>|off] [merge=<ms>:<deg>|off] [min=<ms>|off]
-```
-
-- `ivt` alone is the `fixation` preset, Tobii Pro Lab's default:
-  `eye=average gap=off noise=median:3 window=20ms threshold=30 merge=75ms:0.5 min=60ms`.
-  `preset=attention` is the same at 100 degrees per second.
-- `i2mc` alone is the authors' values (Hessels et al., 2017), which follow
-  each recording's rate as the authors' README suggests: above 120 Hz
-  `interpolate=100ms:2 window=200ms step=20ms downsample=2,5,10 filter=8 cutoff=2 edges=3 merge=40ms:0.7 min=40ms`;
-  at 120 Hz `downsample=2,3,5 filter=7`; below 120 Hz
-  `downsample=2,3 filter=off step=0ms`. The history writes it
-  `classification = i2mc preset=authors`. I2MC writes fixations only; the
-  time between them is Unclassified.
-- `preset=` comes first; each value after it replaces its own, and the
-  values are then the same at every rate. Times are in
-  ms, the threshold in degrees per second, angles in degrees, and `off`
-  turns an optional stage off.
-- A new setting classifies every recording with gaze samples again before
-  anything reads the study; GazePlotter's rows are saved with the study.
-  The history keeps the line with every value written out, so it states
-  the parameters even when a preset was typed (the I2MC authors' values,
-  a rule over rates, stay `preset=authors`).
-- `classification = file` reads the eye movements the files' software
-  classified.
-- Refused, with the reason: values out of range, or a study where the
-  method can classify no recording (no gaze samples with visual angle, or
-  values the method cannot run at the recordings' rates). Recordings the method cannot classify
-  keep their files' eye movements, and `inspect` says so.
-
-```bash
-npx gazeplotter set study.gazeplotter --do "classification = ivt preset=attention"
-npx gazeplotter set study.gazeplotter --do "classification = i2mc window=250ms min=60ms"
-```
-
-`inspect` always prints a `classification` block:
-
-```
-"classification": {
-  "setting": "classification = ivt eye=average gap=off noise=median:3 window=20ms threshold=30 merge=75ms:0.5 min=60ms",
-  "preset": "fixation",
-  "recordings": [
-    {"participant": "P01", "from": "ivt", "software": "Tobii Pro Lab", "hz": 300, "eyes": "both", "leftFound": 0.9612, "rightFound": 0.9548}
-  ],
-  "methods": "Eye movements were classified with GazePlotter 2.0.0's implementation of the Tobii I-VT filter (Olsen, 2012) ..."
-}
-```
-
-- `preset`: the preset the values are (`fixation`, `attention`,
-  `authors`), or `custom`; absent for the files.
-- `recordings`: per recording, its participant and who classified its eye
-  movements (`ivt`, `i2mc`, `file` with its `software`, or `null` for none);
-  with gaze samples, its nominal rate, eyes, and the share of samples in
-  which each eye was found (`null` for an eye the recording does not hold);
-  `lacking`, the capability the method needs that the recording lacks (see
-  `capabilities`); `refusal`, why the method could not classify it. Report
-  the shares with the methods text.
-- `methods`: the paragraph for a Methods section; see
-  [Methods text](/docs/workspace/classification#methods-text). The metric
-  export's codebook carries the same paragraph, and the table names each
-  recording's source in `Classified_By`.
-- `note`, when the rows were made by another GazePlotter version: write
-  the `classification` line again to classify with this one.
-
-`inspect --classification "<classification>"` compares another
-classification with the study's, recording by recording, and changes
-nothing: `"i2mc"`, `"ivt preset=attention"`, `"file"`, or the whole line.
-It adds `compared` to the block:
-
-```
-"compared": {
-  "setting": "classification = i2mc preset=authors",
-  "recordings": [
-    {"participant": "P01", "fixations": [412, 386], "meanDurationMs": [248.1, 266.9], "timeInFixations": [0.8312, 0.8455], "lostAsFixation": [0, 0.4114], "kappa": 0.873}
-  ],
-  "median": {"fixations": [405, 380], ...},
-  "all": {"fixations": [5212, 4930], ...}
-}
-```
-
-- Each pair is [the study's, the compared one]; `null` where that side did
-  not classify the recording, with `lacking` or `refusal` saying why.
-- `fixations`, `meanDurationMs`, `timeInFixations` (share of recorded time,
-  each recording cut at its stimulus sections): the measures plots and
-  metrics move with.
-- `kappa`: Cohen's kappa of fixation or not over every recorded sample;
-  `null` where it is not defined (every sample in one class). With most
-  samples fixation on both sides it swings with small changes: read it
-  beside the counts. Given only where both sides lie on the samples' clock
-  (GazePlotter's classifications, or a Pro Lab TSV's own fixations).
-- `lostAsFixation`: the share of samples with no eye found that each side
-  calls fixation, which shows gap interpolation.
-- `median` over the recordings both classify; `all` pools them: fixations
-  summed, mean duration over every fixation, time over all recorded time,
-  kappa from the summed sample tables.
+`of` holds the totals. `notRecorded` counts the pairs of participant and stimulus with no recording, and `withoutFixation` the trials without a fixation.
 
 ### Screens and placement
 
-`inspect` prints `surfaces`: what gaze was measured on, with the same checks
-the app shows in **Prepare**, **Stimuli**. One entry per screen, or for the
-real pictures gaze was mapped onto:
+`surfaces` lists each screen, or each real picture that gaze was mapped onto, with the [checks of the app](/docs/workspace/stimuli-library/#checks). Without gaze positions, `surfaces` is empty.
 
-```
+```text
 "surfaces": [
   {
     "stimuli": ["Map A", "Map B"],
@@ -421,459 +275,278 @@ real pictures gaze was mapped onto:
 ]
 ```
 
-- `state`: `known`; `needed`, AOI hits or positions may be wrong without it;
-  `optional`, it adds visual angle; `unknown`, it cannot be known.
-- `from`: where a known value comes from (the tracker, the file, typed or
-  assumed). `pxPerDegree` is there once the surface has visual angle.
-- `operations`: the lines that answer the open checks, with … where a value
-  goes. Each reaches exactly the people and stimuli it is about, and holds
-  what was typed for them already. Take the values from the paper, the lab's notes or the person, never
-  from how the gaze looks: a placement fitted to the gaze decides its own
-  AOI hits.
+- `stimuli` and `participants` are left out when the screen is the same for all.
+- `state` is one of four words:
+  - *known*: nothing to do
+  - *needed*: positions or AOI hits may be wrong until you answer
+  - *optional*: nothing is wrong, and an answer adds visual angle
+  - *unknown*: it cannot be known
+- `from` says where a known value comes from: the tracker, typed or assumed. `pxPerDegree` appears once the visual angle is known.
+- `operations` are the lines to fill in, with … in place of each value. Values that are known are already filled in, and the lines name the stimuli and people they are about. See [`screen`](/docs/advanced/operations/#screen-size-and-viewing-distance), [`placement`](/docs/advanced/operations/#where-a-picture-was-shown) and [`coordinates`](/docs/advanced/operations/#where-gaze-coordinates-count-from).
+- Take the values from the lab's notes or the paper, never from how the gaze looks. A placement fitted to the gaze decides its own AOI hits.
 
-```
-screen = 1920 x 1080 px, 53.1 x 29.9 cm, 64 cm
-screen of 'Tablet *' = 1280 x 800 px, 21.7 x 13.6 cm, 45 cm
-screen for P21 P22 = 1280 x 1024 px, 37.6 x 30.1 cm, 60 cm
-screen of 'Wall map' = 118 cm wide, 180 cm
-screen of Scene.mp4 = unknown
-placement of * = fitted
-placement of 'Web map' = unknown
-coordinates for P31 = norm
-```
+### Classification
 
-- `screen` without `of` is the screen of the recordings: what the tracker
-  recorded stays, the line fills in the rest. With `of` it is another screen
-  those stimuli were shown on, and replaces what the tracker recorded there.
-  Pixels, size and distance come in any order, and each can be left out.
-- A picture gaze was mapped onto takes its real width, `... cm wide`, and
-  the distance. Its pixels and proportions are known.
-- `screen of ... = unknown`: no screen of a known size, as for gaze over the
-  video of worn glasses; no visual angle there, and no hits of AOIs drawn on
-  a picture placed by the screen's size (`fitted`, `centred`, `stretched`).
-- `placement`: `fitted`, `centred`, `top-left`, `stretched`,
-  `at <x> <y> <width> <height>` in screen pixels, or `unknown` for a picture
-  that moved or that nobody can place; hits of AOIs drawn on it are then
-  missing, not zero. `fitted`, `centred` and `stretched` need the screen's
-  size in px: until `screen` gives it, the picture has no place and those
-  hits are missing too.
-- `coordinates` is a fact of a recording: `for` names people, and `of`
-  stimuli tells one person's recordings apart. A choice the values rule out
-  is refused, with whom it does fit. `help operations` lists the words.
+The key `classification` says who turned gaze into fixations: the eye tracker's software, or GazePlotter's I-VT or I2MC. A [`classification` line](/docs/advanced/operations/#classification) changes it.
 
-### Capabilities
+| Key | Content |
+| --- | --- |
+| `setting` | The line, with every value |
+| `preset` | `fixation`, `attention`, `authors` or `custom`. Missing if the eye movements come from the files |
+| `recordings` | One entry per recording |
+| `methods` | The [paragraph for a Methods section](/docs/workspace/classification/#methods-text) |
+| `note` | Only if an earlier GazePlotter version made the fixations: "Write the classification line again to classify with this one." |
 
-What the data must have before a plot, metric or export can use it, per
-recording or per trial: `eyeMovements`, `gazePositions`, `events`,
-`gazeSamples`, `visualAngle`, `stimulusSize`. `help capabilities` prints
-each with its meaning and the way to get it, from the same registry the app
-reads; the ways to get `gazeSamples` and `visualAngle` name the export
-formats that bring them. `inspect` prints the study's document:
+An entry of `recordings` has:
 
-```
-"capabilities": {
-  "of": {"participants": 24, "stimuli": 4, "recordings": 24, "trials": 96, "notRecorded": 0, "withoutFixation": 2},
-  "keys": [
-    {"key": "visualAngle", "scope": "trial", "meaning": "...", "remedy": "Import the recordings again from ...", "trials": 88, "recordings": 22, "lacking": ["P15", "P16"]}
-  ]
-}
-```
+- `participant`
+- `from`: `ivt`, `i2mc` or `file`, or null if the recording has no eye movements. With `file`, `software` names the eye tracker's software.
+- `hz`, `eyes`, `leftFound`, `rightFound`: the sampling rate, the recorded eyes, and for each eye the share of samples in which it was found. Only recordings with gaze samples have these. Report the shares in the Methods section.
+- `lacking` or `refusal`: the missing capability, or why the method could not classify the recording. Such a recording keeps the eye movements of its file.
 
-- `of`: the totals; `notRecorded`, participant and stimulus pairs no
-  recording holds; `withoutFixation`, trials held with no fixation.
-- `keys`: per capability, how many trials and recordings have it, and
-  `lacking`, who lacks it (recordings by name; for a trial key, the
-  stimuli where some trial lacks it). `remedy` is given only when it can
-  work for this study.
-- The classification block's `lacking` names one of these keys.
-
-### Where operations come from
-
-- **The app**: **Export** > **Edit log** writes the lines for the
-  workspace as it stands. The first line names the version, so a line from a
-  newer version is reported as needing an update. A name in the file that is
-  shown under two names, as after combining workspaces where `map.png` was
-  *Pre* and *Post*, gets no rename line, since a line could not tell the two
-  apart; a `#` line says so.
-- **Another study**: `--do other.gazeplotter` replays its analysis onto this
-  study's recordings. The history names it, with its SHA-256.
-- **A Metric Data export**: the ZIP with the
-  [codebook](/docs/export/metric-data/#sidecar-codebook) enabled holds them
-  beside the codebook.
-- **A study's history**: `inspect` shows every call's operations, `do` in
-  full form and `typed` as typed where that differs.
-
-### When a line cannot be applied
-
-Nothing is skipped silently and nothing is guessed. If any line cannot be
-applied (a name that matches nothing, a line that is not an operation, an
-unknown metric, parameter, value or scope), nothing is written: each is
-listed on stderr with the reason, and the command exits with code 2. Later
-lines still run, so every failure is listed at once. `--lenient` goes on
-without the failed lines and lists them as warnings.
-
-### Checking a change first
-
-`plan` takes the same `--do` lines as `set` and writes nothing. For each
-line it says what it would do, or why it cannot, and for an AOI change the
-fixations each AOI would gain and lose, and on which stimuli:
+To compare another classification with the study's without changing the study:
 
 ```bash
-npx gazeplotter plan study.gazeplotter --do "rename aois Logo Brand"
+npx gazeplotter inspect study.gazeplotter --classification "ivt preset=attention"
 ```
 
-A rename alone moves no fixation. A join lists the gains of the AOI that
-stays and the losses of the one joined into it. Lines apply in order, so each
-is checked on the study the lines before it make. A line that cannot be
-applied exits with code 2, as in `set`.
+`--classification` takes `file`, or `ivt` or `i2mc` with values, as a classification line does. The output then has the key `compared`, with three parts: one entry per recording; `median`, over the recordings that both sides classify; and `all`, those recordings taken together. Each value is a pair: the study's first, the compared one second. A side that could not classify the recording has null.
 
-### What operations do not contain
+```text
+{"participant": "P01", "fixations": [412, 386], "meanDurationMs": [248.1, 266.9], "timeInFixations": [0.8312, 0.8455], "lostAsFixation": [0, 0.4114], "kappa": 0.873}
+```
 
-Everything upstream of GazePlotter: the vendor's fixation classification,
-AOI geometry, sampling rate, coordinate space, and the vendor's export
-settings. State those separately in a Methods section. GazePlotter's own
-classification is the exception: its `classification` line holds every
-value, and `inspect` prints the methods paragraph. A plot's own AOI, event and
-eye-movement selections are plot settings; a table covers every AOI, with
-`No_AOI` and `Any_Fixation`, unless `--aois` narrows it.
+- In `all`, the fixations are summed, and the mean duration is taken over every fixation.
+- `timeInFixations` is the share of the recorded time on a stimulus.
+- `lostAsFixation` is the share of samples with no eye found that the side calls a fixation. It shows how much was filled in.
+- `kappa` is Cohen's kappa: the agreement, sample by sample, on fixation or not. It is given only for GazePlotter's own classifications and for the fixations of a Pro Lab TSV. It is null if all samples are in one class.
+- When nearly all samples are fixations, kappa can be low although both sides agree. Read it beside the counts.
 
-## Command line
+## Choose metrics
 
-Pin the version you cite:
+`--metrics` is needed. It takes one of these:
+
+- Names, separated by commas. GazePlotter looks for each name in this order: the ids of the study's metrics, their labels, the ready-made metrics of a new study. If none fits, the name is read as a [base metric](/docs/metrics/#all-metrics) in its default form.
+- `scalar`: every metric of the study that gives one number per recording. With `--format wide`, the table then has one row per recording. In a new study, these are the metrics whose id ends in `-any` (all fixations, whatever the AOI) or `-total`, the recurrence metrics, and `trialDuration`. Divide a count by `trialDuration` to get a rate.
+- `all`: every metric of the study, with two exceptions. Metrics in time bins are left out, and a note names them; ask for them by name. Metrics with a value per eye-movement type or per event are left out with a warning.
+
+`all` and `scalar` cannot be combined with names.
+
+For another form of a metric, such as the dwell time on one AOI or a median, [define a metric](/docs/advanced/operations/#metrics) first.
+
+## Read the table
 
 ```bash
-npx gazeplotter@2.0.0 set study.gazeplotter recordings/*.tsv
-npx gazeplotter@2.0.0 inspect study.gazeplotter
-npx gazeplotter@2.0.0 run study.gazeplotter --metrics scalar --out metrics.csv
+npx gazeplotter run study.gazeplotter --metrics logoDwell,fixationCount --stimuli Map_easy --participants P03
 ```
 
-| Command | Output |
-| --- | --- |
-| `set <study> [files...]` | Makes the study from recordings and their CSV event files, or changes it in place. The only command that reads recordings or writes. `--do` applies operations. A study made in the app keeps its plots and media. Every call is logged in the study. Prints a short overview when it makes the study |
-| `plan <study>` | What `set --do` would do, as JSON, writing nothing: per line what it does or why not, and for an AOI change the fixations each AOI gains and loses |
-| `inspect <study>` | The study as JSON: participants, stimuli, AOIs, event channels, who is `missing` on each stimulus (no fixation there), `outside` on each stimulus where `Outside_Stimulus` can occur, selections, the participants' [`variables`](#variables), the metric instances to name in `--metrics`, the design, the `history`, the [`classification` block](#classification) with each recording's valid samples, the [`surfaces`](#screens-and-placement) gaze was measured on with their checks, and the source record |
-| `run <study>` | The metrics table as CSV, to stdout or `--out` |
-| `plot <study>` | One plot as a figure, from a [plot line](#plots): drawn by the same engine as the app, on a white page with a margin. An SVG, whose marks stay shapes and whose text is outlines, or a PNG |
-| `help` | Commands and options, in short |
-| `help metrics` | Every base metric, one line each: id, unit, shape, description |
-| `help metrics <word...>` | Those metrics in full |
-| `help operations [verb]` | The grammar of `--do`, with examples |
-| `help capabilities` | What the data must have for a plot, metric or export, and the way to get each: see [Capabilities](#capabilities) |
-| `<command> --help` | What that command takes, with a line to copy |
-
-An unknown command or option is an error that names the nearest one.
-`--out` never overwrites a file the run reads.
-
-**Files** are eye-tracker exports in any [supported format](/docs/upload-data/)
-with their CSV event files, or `.gazeplotter` workspaces (several
-[combine into one](/docs/export/workspace#combining-workspaces)), not both
-kinds in one call. A folder is read whole when it is a Tobii Pro Lab project
-folder (its `tobii.project` at the top) or an SMI BeGaze experiment folder
-(its `experiment.sql` at the top), with its pictures, videos and AOIs; any
-other folder is read as the files in it, at any depth. A Pro Lab project is
-classified with I-VT, with the project's gaze filter, before `set` writes
-the study.
-A `*` in a file name is expanded where the shell does not
-(PowerShell, cmd). Files of one call that hold the same participant on the
-same stimulus are joined into one trial, as in the app; a warning names the
-cells and files, and flags rows that overlap in time without being identical
-(two sessions?).
-
-### Adding recordings
-
-`set study.gazeplotter wave2/*.tsv` adds recordings to an existing study.
-They are matched by their names in the file, so the study's renames,
-selections, design, metrics, plots and media apply to them; the output lists
-new participants and stimuli and AOI names no rename covers yet. A study whose
-participants or stimuli are joined takes them too (earlier versions refused
-it). The
-added recordings are kept as a read of their own, after the study's earlier
-reads (see [What was read](#what-was-read)). Refused: a participant already
-in the study on a stimulus, or another file format than the study's. The history records `before`, the study's SHA-256 before the
-change. Copy the file first to keep the earlier study.
-
-### Choosing metrics
-
-A table metric is a configured instance: a base metric, its parameters and a
-scope. Two instances of one base can differ entirely, so `run` needs
-`--metrics`:
-
-- **Names**: instance ids, then instance labels (`inspect` lists them), then
-  starter instance ids, then base metric ids (`help metrics`), computed in
-  their default form.
-- **`all`**: every instance in the library, except windowed ones, which
-  would outnumber the rest of the table; they are named on stderr and in the
-  run record's `leftOut`, and can be asked for by name.
-- **`scalar`**: the instances that give one number per recording. With
-  `--format wide`, a recording table with a column per metric. The starter
-  library has such a form of most metrics: the `-any` instances, the
-  `-total` transition and return counts, RQA, and `trialDuration`, the
-  denominator for rates per second.
-
-For any other form (one AOI, a median, a count of switches), add an instance
-with a `metric` operation.
-
-### Reading the table
-
-- Whole numbers are written whole, others to 7 significant digits, never in
-  exponent form (see [Number Format](/docs/export/metric-data/#number-format)).
-- Per-AOI metrics have a row per AOI, plus `No_AOI` and `Outside_Stimulus`
-  ([fixations in no AOI](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)
-  on and off the picture or video; `Outside_Stimulus` only on a stimulus
-  where it can occur, which `inspect` marks `outside`) and `Any_Fixation`
-  (all fixations, for metrics with a whole-stimulus value). Leave these out
-  before summing over AOIs. Before 2.0, `Outside_Stimulus` fixations counted
-  in `No_AOI`. Transition matrices have the `No_AOI` and `Outside_Stimulus`
-  rows and columns that `no_aoi` keeps, counted in matrix summaries.
-- A participant with no fixation on a stimulus has no rows for it, so a zero
-  is a measured zero.
-- A metric has no rows on a stimulus where the AOIs refuse it: a transition,
-  scanpath or AOI recurrence metric where two AOIs share fixations, and
-  Visible time or Time to first fixation from when the AOI is visible where
-  an AOI's visibility is not known (an AOI counted by the marks in your
-  file, on a video). `run` warns for each (`warning: <metric> on <stimulus>: not
-  computed, <reason>`). See
-  [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed).
-- An empty value is undefined, such as the duration of a first fixation on an
-  AOI never fixated; `help metrics <metric>` (`emptyWhen`) and the codebook
-  (`Empty_When`) say when. A windowed metric has no rows for a recording
-  shorter than one window.
-- `Participant_ID` depends on file order; join tables on `Participant`.
-- Columns: `Participant_ID`, `Participant`, `Stimulus`, the design factors,
-  `Time_Range` with `--during`, the `Occurrence` columns with
-  `--rows occurrence`, `Classified_By` (who classified the recording's eye
-  movements: `Tobii Pro Lab`, `GazePlotter I-VT`, `GazePlotter I2MC`), then only those the metrics need (`Window_Start`, `Window_End`, `AOI`,
-  `From_AOI`, `To_AOI`, `Participant_B`), then `Metric`, `Unit`, `Value`. The
-  wide layout has a row per recording and a column per metric and cell
-  (`<metric>_<AOI>`, `<metric>_<AOI>_to_<AOI>`, `<metric>_<participant>`),
-  spaces as `_`.
-- A transition matrix has a row for every AOI pair; with many AOIs, join
-  them first or use `of total ...`.
-
-### Time range
-
-`--start` and `--end` are milliseconds from the start of each stimulus
-recording (an `--end` under 100 warns, as it reads like seconds). Either can
-name an event with an optional shift: `--start "Task start+200" --end "Response"`
-runs from each recording's first *Task start* plus 200 ms to the first *Response*
-after it. `#2` or `#last` picks another occurrence and `:end` the end of one
-with a duration: `--start "GIS visible" --end "GIS visible:end"`. An AOI
-hidden for part of some participant's video is named as the codebook names
-it: `--start "Menu shown" --end "Menu shown:end"` runs while the menu was first on
-each participant's screen (an event of that exact name wins). A recording
-without the event has no rows; the run says how many, and the run record
-lists them as `noTimeRange`.
-
-`--during "Task 3"` is the time range during a lasting event (an event with
-a duration, such as a pair of start and end markers made into one), over
-every occurrence of it in each recording: the occurrences are joined where they
-overlap, and the time between them is left out. `"Task 3#2"` and
-`"Task 3#last"` take one occurrence; `#every` on `--start` takes every one of
-any start event (`--start "Task start#every" --end "Response"`). Over every
-occurrence, durations and counts are summed, shares and rates divide by the
-time the occurrences cover, visits, transitions and recurrences do not
-continue from one occurrence into the next, and latencies and first
-fixations come from the first occurrence only. A scanpath similarity metric
-compares one stretch of gaze per participant, so it has no value over every
-occurrence (`warning: ... not computed`); take one with `#1`. `--during` is
-repeatable: each event gets its own rows, named in a `Time_Range` column,
-and the note counts each recording once per range. A recording without the
-event has no range there, and the note says it, with the range in the pane's
-words: `note: 29 of 30 recordings (During every Task 5; 1 left out: no Task
-5)`. A range that starts before a recording (a negative shift) is kept from
-time 0. `inspect` lists each stimulus's
-lasting events, with how many participants have each when not all, and the
-markers pairing skipped. `--during` with `--start` or `--end` is an error
-naming the other.
-
-`--rows occurrence` writes a row per occurrence of the range's start event,
-numbered by onset before any join, with its `Occurrence`, `Occurrence_Start`
-and `Occurrence_End` (ms): row 2 is exactly `--during "Task 3#2"`. Where
-occurrences overlap, the overlap counts in each row, so the rows can sum to
-more than the recording.
-
-### Options
-
-`set`:
-
-| Option | Meaning |
-| --- | --- |
-| `--do <operation, file, study or ->` | Operations: one line, a file of lines, a study whose analysis is replayed, or `-` for lines piped in. Repeatable, applied in order |
-| `--prompt <id=answer>` | Answers a format's question. See [Format questions](#format-questions) |
-| `--lenient` | Go on without what could not be applied (each listed), exit 0 |
-
-`run`:
-
-| Option | Meaning |
-| --- | --- |
-| `--metrics <ids>`, `all` or `scalar` | Required. Comma-separated ids, labels or base metric ids. A label shared by several instances is refused; use the id |
-| `--participants <names>` | Names, selections, or `*` patterns, comma-separated. A selection wins over a participant of the same name. Default: all |
-| `--stimuli <names>` | The same for stimuli |
-| `--aois <names>` | AOI selections, names or patterns; other AOIs count as `No_AOI`. Default: all |
-| `--hide-no-aoi` | Leave out `No_AOI` and `Outside_Stimulus` rows and columns; no other value changes, as a plot's **AOIs only** |
-| `--format long` or `wide` | Table layout. Default: long |
-| `--start`, `--end` | [Time range](#time-range) in ms, or an event with a shift; `#every` on `--start` takes every occurrence |
-| `--during <event>` | [Time range](#time-range) during a lasting event, every occurrence or `#n`, `#last`; repeatable. Not with `--start` or `--end` |
-| `--rows recording` or `occurrence` | One row per recording (default), or per occurrence of the range's start event |
-| `--codebook` | Also write the codebook. Needs `--out` |
-| `--decimal ,` | Decimal comma, `;` between columns, and a byte-order mark, as Excel expects in comma-decimal locales |
-| `--out <file.csv>` | Write to that file (its folder is made) and `<stem>.run.json` beside it |
-| `--lenient` | Go on without what could not be applied, exit 0; an empty table still exits 2 |
-
-### Plots
-
-A plot is defined by a line, in the shape of a metric line:
-`plot [<name> =] <type> [key=value ...]`. `help plots` lists the types and
-`help plots <type>` prints what one takes, with its values and a line to copy.
-
-```bash
-npx gazeplotter plot study.gazeplotter \
-  --do "plot Readers = scarf stimuli='Map A' participants='Caption readers' timeline=relative" \
-  --out readers.svg
+```text
+Participant_ID,Participant,Stimulus,task,difficulty,Classified_By,AOI,Metric,Unit,Value
+2,P03,Map_easy,Map,easy,The file,,logoDwell,ms,1580
+2,P03,Map_easy,Map,easy,The file,Logo,fixationCount,count,5
+2,P03,Map_easy,Map,easy,The file,Price,fixationCount,count,0
+2,P03,Map_easy,Map,easy,The file,Text 1,fixationCount,count,2
+2,P03,Map_easy,Map,easy,The file,No_AOI,fixationCount,count,1
+2,P03,Map_easy,Map,easy,The file,Any_Fixation,fixationCount,count,8
 ```
 
-The keys are words `run` already knows, and the values are names the study
-has, never ids: `stimuli` (one, for a plot of one stimulus), `participants`
-and `aois` (the name of a [selection](#selections)), `start`, `end` and
-`during` (the [time range](#time-range)), `metrics`, and the type's own
-settings, such as `timeline` or `hideNoAoi`. A key is matched without case,
-hyphens or underscores: `hide-no-aoi`, `hideNoAoi` and `Hide_No_AOI` are one.
-A value that is not a choice, a name the study lacks or a key the type does not
-take is refused, with what is near and what is taken, and nothing is drawn.
+The table is the same as the app's [metric export](/docs/export/metric-data/), whose page describes [every column](/docs/export/metric-data/#columns), the [wide format](/docs/export/metric-data/#wide-format) and the [format of numbers](/docs/export/metric-data/#number-format). Two things differ:
 
-`--do` takes one line, a file of lines or `-`, as for `set`. Other lines in it
-(`selection`, `rename`, a `metric`) change the study in memory first, so one
-file is a whole recipe, and the study stays as it is: a plot is drawn, not
-stored in it, and `set` refuses a plot line. A line without a name is named by
-its type (`scarf`, then `scarf 2`). A figure is one plot: where the lines define
-several, `--plot <name>` picks one.
+- `Metric` holds the name you asked for. With `all` and `scalar`, it holds the id. The app writes the label.
+- The conditions of a [`design` line](/docs/advanced/operations/#conditions-from-stimulus-names) are columns after `Stimulus`.
 
-| Option | Meaning |
-| --- | --- |
-| `--do <line, file or ->` | The plot lines, and any lines that change the study first |
-| `--plot <name>` | Which plot, when the lines define several |
-| `--out <file.svg, file.png or ->` | Required. Write to that file (its folder is made). The extension says which: `.svg`, `.png`, and a name without one gets `.svg`. `-` prints the SVG, which is large: an agent should write a file instead |
-| `--dpi <n>` | A PNG's resolution, 72 or more. Default: 96. An SVG has no resolution and ignores it |
+Mistakes to avoid:
 
-The page is the plot at its default size with a 20 px white margin, the same as
-**Export figures** gives. The picture or video of a stimulus is not drawn, only
-the data over it, and a note says so.
-
-### Format questions
-
-Some formats need a decision before reading; the app asks in a dialog,
-headlessly `--prompt` answers it with a word, then any parameters after a
-space, separated by `;`. A Tobii export with an Event column asks
-`tobii-stimuli` (`media`, `web`), and an SMI BeGaze export with events of
-both eyes asks `begaze-eye` (`left`, `right`): `--prompt tobii-stimuli=media`,
-`--prompt begaze-eye=right`. The answer is kept in the study. See
-[Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/#stimulus-parsing) and
-[SMI BeGaze](/docs/upload-data/smi-begaze/#both-eyes).
-
-### Conditions from names
-
-If stimuli are named after their conditions (`Map_easy`, `Map_hard`,
-`Text_easy`), `design` turns the name into columns. Write one name as a
-pattern, with each varying part in `{braces}`:
-
-```sh
-gazeplotter set study.gazeplotter --do "design stimuli = {task}_{difficulty}"
-gazeplotter run study.gazeplotter --metrics scalar --out recordings.csv
-```
-
-`Map_easy` gives `task = Map`, `difficulty = easy`, in columns after
-`Stimulus` in both layouts. The design is stored in the study.
-
-- Text outside the braces must match exactly, case included, over the whole
-  name. A part takes one or more characters, and two parts need text between
-  them.
-- A factor name is letters, digits and `_`, starts with a letter, is used
-  once, and is not a table column (`Stimulus`, `AOI`, `Value`, ...).
-- A name that does not fit, or fits more than one way, is refused
-  (`--lenient`: empty cells). `Map_easy_2` fits `{task}_{difficulty}` two
-  ways; write `{task}_{difficulty}_{trial}`.
-- Names are read after renames.
-- A note lists each factor's levels and how many combinations the stimuli
-  fill, so an incomplete design shows before analysis.
-
-### What was read
-
-`set` stores the record Import shows, one per read the study was made from,
-oldest first: the original export, recordings added later, and each
-workspace combined into it. Each holds the files read with their sizes, parse
-date and duration, version and parse settings, so a study made on the command
-line shows it in the app, plus `bytesRead` and the read's warnings. A Pro Lab
-or BeGaze folder lists the files it read, by their paths in the folder
-(`BEGAZE_URBANPLANNER/...`); videos, pictures and webcam recordings beside
-them are not read and not listed. `inspect` prints the block first, always
-with the same keys:
-
-```
-"source": {
-  "reads": [
-    {
-      "files": ["DP-2024 export.tsv: 8401636338 bytes"],
-      "sha256": ["79f7f7fe..."],
-      "read": {"bytes": 8401636338, "of": 8401636338, "complete": true, "format": "tobii-with-event", "encoding": "utf-8"},
-      "parsed": {"at": "2026-11-30T22:38:33.334Z", "ms": 10571, "by": "gazeplotter-cli/2.0.0 node/22.19.0 win32"},
-      "warnings": ["109 event(s) occurred outside any stimulus and were dropped"]
-    }
-  ],
-  "excluded": {"trialsWithoutFixation": 305, "malformedTrials": 0},
-  "overlaps": ["On Shelf 3, Logo and Price share 6 fixations."]
-}
-```
-
-`overlaps` names each stimulus where AOIs share fixations, worked out from
-the current AOIs; it is not stored.
-
-A read that stopped short of the files' size (`"complete": false`) is refused
-and nothing is written; `--lenient` writes the study and keeps the
-difference in the record. An intact folder reads complete.
+- `Any_Fixation` is all fixations together. Before you add up AOIs, remove its rows and those of `No_AOI` and `Outside_Stimulus`.
+- A participant without a fixation on a stimulus has no rows for it. A 0 is a measured 0.
+- An empty value means that there was [nothing to measure](/docs/methods/counting/#empty-and-0), such as the time to first fixation on an AOI that nobody looked at.
+- A metric can be [impossible on a stimulus](/docs/metrics/#metrics-that-are-not-computed), such as transitions where two AOIs share a fixation. It then has no rows there, and a warning gives the reason.
+- A transition metric has a row for every pair of AOIs, `No_AOI` and `Outside_Stimulus` included. [`no_aoi`](/docs/metrics/#fixations-in-no-aoi) can skip these two. With many AOIs, join some first, or define the metric with `of total sum`.
+- `Participant_ID` depends on the order of the files. Join tables by `Participant`.
+- There is no column for a group or another variable. Run one group at a time with `--participants 'Group: control'`, or join your own table by `Participant`.
 
 ### Run record
 
-`<stem>.run.json` lists the study and the files read from the recordings,
-each with its SHA-256 (a folder's files one by one, never the videos beside
-them), the
-participants and stimuli, each metric as its full line with every default
-written out, the instances left out (`leftOut`), the time ranges (`ranges`,
-and in words `timeRange`), the rows (`rowsPer`), the layout,
-the row count, the trials with no fixation (`noFixation`), each metric and
-stimulus the AOIs refuse, with the reason (`notComputed`), what `--lenient`
-skipped (`notApplied`), and the arguments that repeat the run (`rerun`).
-Attach it to the table.
+With `--out metrics.csv`, a file `metrics.run.json` is written beside the table. Keep it with the table. It holds:
 
-### Messages and exit codes
+- the version, and the study and the recordings it was made from, each with its SHA-256
+- the participants, stimuli, AOIs and conditions
+- each metric as a full line, and the metrics left out (`leftOut`)
+- the time range, and whether a row is a recording or an occurrence (`rowsPer`)
+- the recordings without a fixation (`noFixation`) or without the event of the time range (`noTimeRange`)
+- the metrics not computed on a stimulus, with the reason (`notComputed`), and what `--lenient` left out (`notApplied`)
+- the layout and the number of rows
+- the arguments that repeat the run (`rerun`), without `--out` and `--codebook`
 
-Messages go to stderr. A `warning:` does not change the exit code (an import
-warning, a metric naming an AOI only some stimuli have). A `note:` points to
-a next step. Everything wrong with a request is listed at once.
+Event files are not listed in the run record. The study's `history` names them.
+
+## Time range
+
+`--start` and `--end` limit each recording. They take ms from [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording), or an event:
+
+| Written | Time range |
+| --- | --- |
+| `--start 500 --end 2000` | from 500 to 2000 ms |
+| `--start "Task"` | from the first Task to the end of the recording |
+| `--start "Task+200" --end "Click"` | from 200 ms after the first Task to the first Click after it |
+| `--start "Task#2"`, `--start "Task#last"` | from the second or the last Task |
+| `--start "Task" --end "Task:end"` | from the start to the end of the first Task |
+| `--start "Task#every" --end "Click"` | from each Task to the next Click |
+
+`--during` limits each recording to the time of an event that has a duration:
+
+```bash
+npx gazeplotter run study.gazeplotter --metrics fixationCount-any --during Task
+```
+
+```text
+note: 2 of 16 recordings (During every Task; 14 left out: no Task (P03 on Map_easy))
+Participant_ID,Participant,Stimulus,task,difficulty,Time_Range,Classified_By,Metric,Unit,Value
+0,P01,Map_easy,Map,easy,During Task,The file,fixationCount-any,count,3
+1,P02,Map_easy,Map,easy,During Task,The file,fixationCount-any,count,2
+```
+
+- `--during Task` takes every occurrence of Task, that is, every time it happened. `--during "Task#2"` and `--during "Task#last"` take one.
+- Metrics differ in [how they count over several occurrences](/docs/methods/counting/#several-occurrences-of-an-event). Most scanpath similarities need one occurrence.
+- `--during` can be repeated. Each event then has its own rows, named in `Time_Range`.
+- `--during` cannot be combined with `--start` or `--end`.
+- An event without a duration is refused: "no lasting event Click. There is Task."
+
+`--rows occurrence` writes one row per occurrence instead of one per recording. Some of its columns:
+
+```text
+Participant,Stimulus,Time_Range,Occurrence,Occurrence_Start,Occurrence_End,Metric,Value
+P01,Map_easy,During Task,1,500,1200,fixationCount-any,1
+P01,Map_easy,During Task,2,1500,2100,fixationCount-any,2
+P02,Map_easy,During Task,1,600,1300,fixationCount-any,2
+```
+
+The second row is what `--during "Task#2"` gives for P01. If occurrences overlap, each row contains the overlap, so the rows can add up to more than the recording.
+
+- A recording without the event has no rows. The note counts these recordings, and the run record lists them.
+- With `#every`, each start needs an end. If P01 has no Click after the second Task, P01 has no rows at all.
+- A range that would start before time 0 starts at 0.
+
+On a video, an AOI that is not visible the whole time gives an event. For an AOI named Menu, `--start "Menu shown" --end "Menu shown:end"` is the time while Menu was first visible. If your data has an event with exactly that name, your event is used instead.
+
+## Options of run
+
+| Option | Meaning |
+| --- | --- |
+| `--metrics <names>`, `all` or `scalar` | [Which metrics](#choose-metrics). Needed |
+| `--participants <names>` | Names, `*` patterns, selections and groups, such as `'Group: control'`, separated by commas. Default: all |
+| `--stimuli <names>` | Names, `*` patterns and selections. Default: all |
+| `--aois <names>` | Names, `*` patterns and selections. Default: all. Fixations on the AOIs left out count as `No_AOI`, or as `Outside_Stimulus` if they are off the picture. `Any_Fixation` does not change |
+| `--hide-no-aoi` | Leaves out the rows of `No_AOI` and `Outside_Stimulus`. No other value changes |
+| `--format long` or `wide` | Default: `long`, one row per value. Metrics in time bins need `long` |
+| `--start`, `--end`, `--during` | The [time range](#time-range). Default: the whole recording |
+| `--rows recording` or `occurrence` | Default: `recording` |
+| `--out <file.csv>` | Writes the table to a file, with the [run record](#run-record) beside it. A missing folder is made, and `.csv` is added to a name without it. Without `--out`, the table is printed |
+| `--codebook` | Writes the [codebook](/docs/export/metric-data/#codebook) beside the table. Needs `--out` |
+| `--decimal ,` | For Excel in countries that write a decimal comma: a decimal comma, `;` between columns and a byte-order mark |
+| `--lenient` | Goes on without what could not be applied |
+
+Names must be unambiguous. A name that fits both a selection and a participant is refused: "which is meant cannot be told; rename one". A label that two metrics share is refused too; use the id.
+
+## Plots
+
+`plot` draws one plot from a line of text. The line names the type and its settings:
+
+```text
+plot [<name> =] <type> [key=value ...]
+```
+
+```bash
+npx gazeplotter plot study.gazeplotter --do "plot scarf stimuli=Map_easy timeline=relative" --out scarf.svg
+npx gazeplotter plot study.gazeplotter --do "plot aoiComparison stimuli=Map_easy metrics=fixationCount during=Task" --out counts.png --dpi 300
+```
+
+To choose, see [which plot answers which question](/docs/visualizations/#which-plot-answers-which-question). The types are:
+
+| Type | Plot |
+| --- | --- |
+| `scarf` | Scarf Plot |
+| `fixationHeatmap` | Fixation Heatmap |
+| `scanpath` | Scanpath |
+| `aoiComparison` | AOI Comparison |
+| `aoiStreamPlot` | AOI Timeline |
+| `transitionMatrix` | Transition Matrix |
+| `recurrencePlot` | Recurrence Plot |
+| `scanpathSimilarity` | Scanpath Similarity |
+| `stimulusComparison` | Stimulus Comparison |
+| `eyeMovementComparison` | Eye-movement Comparison |
+| `eventComparison` | Event Comparison |
+| `evolvingMetrics` | Metric Timeline |
+| `metricMatrix` | Metric Matrix |
+| `metricCorrelation` | Metric Correlation |
+
+Settings that many types share:
+
+- `stimuli`: the stimulus, by name
+- `participants`: a selection or a group, such as `'Group: control'`. The name of one person is refused; make a selection with one member.
+- `aois`: an AOI selection
+- `start`, `end`, `during`: the [time range](#time-range)
+- `metrics`: the metric, by id or label. Use the id: if several metrics share a label, the first one is drawn.
+
+`help plots scarf` prints all settings of a type, with their values and defaults. In a setting's name, upper and lower case, hyphens and underscores do not matter: `hide-no-aoi` is `hideNoAoi`.
+
+| Option | Meaning |
+| --- | --- |
+| `--do <line, file or ->` | The plot line. Other lines in it, such as `selection`, change the study only for this figure |
+| `--plot <name>` | Which plot to draw, if the lines define several. A plot without a name is called by its type: `scarf`, then `scarf 2` |
+| `--out <file.svg or file.png>` | Needed. Without an ending, the file is an SVG. `-` prints the SVG, which is long |
+| `--dpi <n>` | The resolution of a PNG, 72 or more. Default: 96. For print, 300 is usual. An SVG ignores it |
+
+The figure is the plot at its default size, on a white page with a margin of 20 px. In an SVG, the marks are shapes. The text is drawn as outlines, so it cannot be edited as text.
+
+Limits of a figure from the command line:
+
+- It has no picture or video behind the data. A note says so. If you need the picture, [export the figure in the app](/docs/export/figures/).
+- `scanpath` and `recurrencePlot` show the first participant of the study. Another participant can be picked only in the app.
+- Where the app would show a message in place of the plot, the figure holds that message, and the exit code is still 0. A heatmap of recordings without gaze positions says "Missing spatial coordinate data". A metric that the plot cannot show gives "Select a metric in Plot Settings > Metric". Look at each figure before you use it.
+- Each figure has its own scale. Read the axes before you compare two figures.
+
+## Messages and exit codes
+
+Messages go to stderr, so they never end up in the table. A `warning:` or `note:` does not change the exit code. Everything that is wrong with a call is listed at once, and nothing is written.
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Done |
-| 1 | An error: a file cannot be read or parsed; a command or option is unknown, repeated or invalid; no metrics chosen |
-| 2 | Nothing written, because something could not be applied (each listed), or the table has no rows |
+| 1 | An error in the call or the files. A file cannot be read; a command or option is unknown, wrong or missing; a format's question has no answer; formats are mixed; or a recording is already in the study |
+| 2 | Something could not be applied, such as a name that does not exist. Also when the table has no rows |
 
-### From R or Python
+```text
+gazeplotter: could not apply, so nothing was computed:
+  no metric logoDwel. Did you mean logoDwell?
+--lenient goes on without these; it does not correct them.
+```
 
-On Windows the executable is `npx.cmd`.
+With `--lenient`, `set` and `run` go on without what could not be applied. `plot` has no such option. A table without rows gives code 2 also with `--lenient`.
+
+## From R or Python
+
+On Windows, write `npx.cmd` in place of `npx`.
 
 ```r
-status <- system2("npx", c("gazeplotter@2.0.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"))
+status <- system2("npx", c("gazeplotter@2.0.0", "run", "study.gazeplotter", "--metrics", "scalar", "--format", "wide", "--out", "metrics.csv"))
 stopifnot(status == 0)
 metrics <- read.csv("metrics.csv")
 ```
 
 ```python
 import subprocess, pandas as pd
-subprocess.run(["npx", "gazeplotter@2.0.0", "run", "study.gazeplotter", "--metrics", "scalar", "--out", "metrics.csv"], check=True)
+subprocess.run(["npx", "gazeplotter@2.0.0", "run", "study.gazeplotter", "--metrics", "scalar", "--format", "wide", "--out", "metrics.csv"], check=True)
 metrics = pd.read_csv("metrics.csv")
 ```
 
-## Not headless
+## What the command line cannot do
 
-Pictures and videos are attached to stimuli in the app; those a study already
-holds stay in it, and count for AOIs drawn on them. Legacy XML and JSON event
-files are mapped in the app's dialog; CSV event files work headlessly.
+- It cannot draw AOIs or attach pictures, videos or AOI files. Do this in the app and save the study. A Pro Lab project folder and a BeGaze experiment folder bring their own.
+- It cannot store plots in a study: `set` refuses a plot line. Add plots in the app.
+- It cannot pair start and end events, or delete an event. [Pair them in the app](/docs/workspace/event-library/#pair-start-and-end-events).
+- It cannot combine two studies. [Open both files in the app](/docs/export/workspace/#combining-workspaces).
+- It cannot remove a participant from a study. Make the study again without their files.
+- It cannot read a table of participants. Write [`variable` lines](/docs/advanced/operations/#groups-and-other-variables), or [add the table in the app](/docs/workspace/participant-library/#add-a-table).
+- It cannot write the exports [for ScanGraph](/docs/export/scangraph/), of [single eye movements](/docs/export/segmented-data/) or of [events](/docs/export/event-data/). Use **Export** in the app.
+- It runs no significance test. Use the table in R, JASP or another program.

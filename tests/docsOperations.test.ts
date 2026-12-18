@@ -48,7 +48,8 @@ async function refusedByGrammar(lines: string[]): Promise<string[]> {
 
 describe('the operations a reader is shown', () => {
   it('in the command-line docs are all read by the parser', async () => {
-    const lines = operationsIn(readFileSync(join(__dirname, '../docs/advanced/headless.md'), 'utf8'))
+    const pages = ['headless', 'operations'].map(page => readFileSync(join(__dirname, `../docs/advanced/${page}.md`), 'utf8'))
+    const lines = pages.flatMap(operationsIn)
     expect(lines.length).toBeGreaterThan(15)
     // The form before 1.11.0 is named in the docs as refused, not shown as a line to use.
     expect(await refusedByGrammar(lines)).toEqual([])

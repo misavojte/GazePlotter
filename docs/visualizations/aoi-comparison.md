@@ -1,103 +1,127 @@
-# AOI Comparison
+# AOI Comparison: one eye-tracking metric per AOI
 
-AOI Comparison puts one metric side by side for every Area of Interest (AOI) on a stimulus, such as dwell time, visit count, or time to first fixation. Each AOI gets its own row of dots, with the mean and its spread drawn over them, so you see both the typical value and how much participants differ.
+AOI Comparison is a plot of one metric for every Area of Interest (AOI) on a stimulus. Each AOI has a row, each participant is a dot in it, and a black tick marks the mean. Use it to see which AOI people looked at longer, or which they found sooner.
 
-![AOI Comparison card in the workspace: absolute dwell time per AOI for all participants on the Yarbus Remember clothes stimulus, mean with 95% CI.](/docs/images/aoi-comparison.webp)
+Someone who never looked at an AOI counts as 0 in its mean dwell time. The same person is missing from its mean time to first fixation.
+
+On this page: [Reading the plot](#reading-the-plot), [Who is in the mean](#who-is-in-the-mean), [Two groups](#two-groups), [Settings](#settings), [Time range](#time-range), [How it is computed](#how-it-is-computed), [Report](#report).
+
+![AOI Comparison of absolute dwell time on the Yarbus Remember clothes stimulus: one row per AOI, one dot per participant, the mean as a black tick with its 95% confidence interval.](/docs/images/aoi-comparison.webp)
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, any participant selection |
-| **Input** | One per-AOI metric, computed over the selected time range |
-| **Metric Library** | Used: any per-AOI (`aoi-vector`) metric that is not windowed; *Absolute dwell time* by default |
+| Answers | Which AOI was looked at longest, soonest, most often, or by most people? |
+| Shows | One stimulus; all participants, a selection or a group |
+| Metric | Any metric with a value per AOI; *Absolute dwell time* by default |
+| Left out | From the whole plot: participants with no fixation on the stimulus, participants without the event that the [time range](#time-range) needs, and, when a group or selection is picked, everyone outside it. From the row of one AOI: participants [without a value for it](#who-is-in-the-mean), including those whose value [cannot be known](/docs/methods/counting/#empty-and-0) |
+| Not drawn when | No participant is left; no metric is picked; the stimulus has no AOI and **AOIs only** is on; the AOIs [cannot give the metric](/docs/metrics/#metrics-that-are-not-computed); the plot is too small for its rows |
 
-## When to Use It
+## Reading the plot
 
-- **Which AOIs draw attention**: compare dwell time, fixation count, or visit count across AOIs.
-- **What is noticed first**: *Time to first fixation* per AOI.
-- **How much participants differ**: the spread of the dots shows whether an average hides a split group.
-- **Group comparisons**: put two plots side by side with different participant selections.
-- **Statistical analysis**: **Download data** exports the computed value of every participant for further processing.
+| Mark | Meaning |
+| --- | --- |
+| Row | One AOI. *No AOI* also has a row, and so does *Outside the stimulus* [where it can occur](/docs/methods/counting/#no-aoi-and-outside-the-stimulus) |
+| Dot | One participant. With *Fixation duration*, one fixation instead. With *Visit duration*, one visit: one or more fixations in a row on the AOI. Dots are spread across the row only to keep them apart |
+| Black tick | The mean of the dots |
+| Whiskers | The 95% confidence interval of the mean. If the study were repeated 100 times, about 95 of these intervals would hold the true mean. A row with only one participant has no whiskers. A whisker longer than the axis is cut off at its end |
+| Bar | Only with *Was fixated*, in place of dots and whiskers: the percentage of participants who fixated the AOI |
+| Empty row | Nobody has a value. A measured 0 is a dot at 0. With bars, an empty row can also mean 0% |
 
-## Reading the Plot
+### Who is in the mean
 
-- **Rows**: one per AOI (columns in *Vertical* orientation), in the AOI order of the [AOI Library](/docs/workspace/aoi-library/) by default, plus *No AOI* and, where it can occur, *Outside the stimulus* ([definition](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)), unless **AOIs only** is on.
-- **Dots**: one per participant, in the AOI's color. Metrics measured per event, such as *Fixation duration* and *Visit duration*, plot every fixation or visit as its own dot.
-- **Overlay**: the black tick is the mean, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
-- **Value axis**: the metric and its unit, followed by the statistic of the overlay, for example *Absolute dwell time / ms (mean ± 95% CI)*. A time range set in the pane is noted there too.
-- **Bars**: a yes/no metric such as *Was fixated* draws one plain bar per AOI instead of dots: the share of participants who fixated it.
+| Metric | Someone who never looked at the AOI |
+| --- | --- |
+| *Absolute dwell time*, *Relative dwell time*, *Fixation count*, *Visit count* | In the mean, as 0 |
+| *Was fixated* | In the percentage, as not fixated |
+| *Time to first fixation*, *First fixation duration*, *Fixation duration*, *Visit duration* | Not in the mean |
 
-## Add an AOI Comparison
+In the demo study, 3 of 13 participants fixated the AOI *Eye-tracking* on *Promo video*. Its mean time to first fixation, 9349 ms, is over those 3. Its mean dwell time, 116 ms, is over all 13.
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **AOI Comparison** in the **Metrics** section. When another plot is selected, the new one opens on its stimulus and participants.
-3. The pane on the right opens with the plot's settings. Pick the **Stimulus**, then the metric under **Metric**.
+Read a mean time to first fixation together with *Was fixated*, which says how many people looked.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+Where each participant has their own video, an AOI outlined only on other people's videos has no value for that person in any metric.
+
+The figure does not say how many people are missing from a row. To find out:
+
+1. Point at an empty place in the row. **n =** is the number of dots in its mean.
+2. Compare n with the number beside the picked group or selection in **Participants**. The difference is the number of people missing. With *Fixation duration* and *Visit duration*, n counts fixations or visits: compare the number of participants shown after it instead.
+3. To see who was recorded on which stimulus, open **Recorded on** in the [participant library](/docs/workspace/participant-library/#what-the-library-shows).
+
+### Two groups
+
+1. [Add a table of your participants](/docs/workspace/participant-library/#add-a-table) with a column for the group.
+2. Pick one group in **Participants**.
+3. Click **Duplicate**, and pick the other group in the copy.
+4. Compare **n =** in both plots before you compare means. People without a group are in neither plot.
+
+GazePlotter does not test the difference: see [what you may claim](/docs/guide/compare-groups/#what-you-may-claim).
+
+On the board, both plots [share one scale](/docs/visualizations/#shared-scales). Exported figures do not. Before you export, type the same **Scale max** into both, no smaller than the largest dot of either.
+
+### Hovering and clicking
+
+- Point at a dot for its participant. Dots with the same value are listed together, up to four names. *P07 × 3* means three dots of one participant.
+- Point at an empty place in the row, or at a bar, for n, mean, median, standard deviation (SD) and 95% CI. Where dots are fixations or visits, the number of participants follows n.
+- **At pointer** is the value on the axis under the pointer, not a measured value.
+- Click an AOI's name to [highlight its row](/docs/visualizations/#highlight-by-name), also in other selected plots of the same stimulus. Click again to undo.
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: the nine in the table [Who is in the mean](#who-is-in-the-mean), and any metric with a value per AOI that you add with **Edit metric library**, such as *Visible time*. For a metric over time, use [AOI Timeline](/docs/visualizations/aoi-timeline/).
+- **Areas of Interest**: *All* (default) or a saved selection. A fixation that is only on AOIs you left out counts as *No AOI*.
+  - **AOIs only** (off): hides the rows *No AOI* and *Outside the stimulus*. No other value changes.
+- **Statistical overlay**: what is drawn over the dots. Not offered for *Was fixated*.
+  - *Mean ± 95% CI* (default).
+  - *Mean ± SD*: whiskers of one standard deviation.
+  - *Boxplot*: a line at the median, and a box from the first to the third quartile, which holds the middle half of the dots. The whiskers reach the furthest values within 1.5 times the length of the box.
+  - *None*: dots only.
+- **Order by**: *AOI order* (default), as in the [AOI library](/docs/workspace/aoi-library/), or *Value*, the mean.
+- **Direction**: *Ascending* (default) puts the first AOI, or the smallest mean, at the top. *Descending* puts it at the bottom.
+- **Orientation**: *Horizontal* (default), or *Vertical* with a column per AOI.
+- **Scale min** (0) and **Scale max** (*Auto*: the largest dot or bar). A dot beyond the scale is drawn at its end. A mean beyond the scale is not drawn.
 
-### Stimulus
-Choose the stimulus to analyze. Each stimulus contains its own set of Areas of Interest (AOIs) which will be displayed as rows in the chart.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+To show one AOI, click **Edit AOIs & selections** and make a [selection](/docs/workspace/aoi-library/#aoi-selections) with only that AOI. Pick it in **Areas of Interest** and tick **AOIs only**. The values of the AOI stay the same.
 
-### Participants
-Filter the eye-tracking data by group or individual participant.
-- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
-
-### Metric
-Configure the quantitative metric displayed on the value axis. For how these metrics are calculated, see [Dwell Time & Fixation Durations](/docs/metrics/durations) and [Fixation Counts & Latency](/docs/metrics/counts-latency).
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the `aoi-vector` shape contract (one value or distribution per AOI) and are not windowed (one aggregate over the selected time range). Standard metrics include:
-  - *Absolute dwell time* (`absoluteTime`): Total duration spent looking within the boundary (see [Durations](/docs/metrics/durations)).
-  - *Relative dwell time* (`relativeTime`): Proportion of total time spent in each AOI (see [Durations](/docs/metrics/durations)).
-  - *Visit count* (`visitCount`): Number of distinct entries into the boundary (see [Counts & Latency](/docs/metrics/counts-latency)).
-  - *Visit duration* (`visitDuration`): Average duration of visits (consecutive fixations) (see [Durations](/docs/metrics/durations)).
-  - *Fixation count* (`fixationCount`): Number of fixations within the boundary (see [Counts & Latency](/docs/metrics/counts-latency)).
-  - *Fixation duration* (`fixationDuration`): Mean length of individual fixations (see [Durations](/docs/metrics/durations)).
-  - *Was fixated* (`fixated`): Whether each AOI was fixated, drawn as one bar per AOI (see [Counts & Latency](/docs/metrics/counts-latency)).
-  - *Time to first fixation* (`timeToFirstFixation`): Average latency until initial entry (see [Counts & Latency](/docs/metrics/counts-latency)).
-  - *First fixation duration* (`firstFixationDuration`): Mean length of the first fixation (see [Durations](/docs/metrics/durations)).
-- **Edit metric library**: Opens the Metric Library modal where you can customize parameters or define entirely new **custom metrics** to calculate across the AOIs.
-
-### Visualization
-Configure the layout and the statistical summary.
-- **Statistical overlay**: The summary drawn over the dots. Hidden for yes/no metrics, which draw as bars.
-  - *None*: Shows only the dots.
-  - *Mean ± 95% CI*: The mean with whiskers for its 95% confidence interval (default): the standard error times Student's t with (participants − 1) degrees of freedom. Where the dots are events (every fixation or visit), the mean is over the events and the standard error counts each participant's events together (cluster-robust): one participant's fixations are not independent of each other. One participant has no interval, and the tooltip gives n as events and participants.
-  - *Mean ± SD*: The mean with whiskers for one standard deviation.
-  - *Boxplot*: The median, a box from the first to the third quartile, and whiskers to the furthest values within 1.5 × IQR.
-- **Orientation**: Select *Horizontal* (default) or *Vertical* layout.
-- **Order by**: Sort AOIs by *Value* or by *AOI order* (default).
-- **Direction**: Sort *Ascending* or *Descending*.
-- **Scale range**: Explicitly set the value axis minimum and maximum (*0 = Auto*). While it is Auto, AOI Comparisons with the same metric and card size share their value axis.
+**Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot.
 
 ### Time range
-Filter the part of each recording fixations and saccades are read from.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
-- Latency metrics (time to first fixation, eye movement, or event) count from Start.
 
-### Areas of Interest
-Filters which Areas of Interest (AOIs) are rendered in the chart.
-- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
-  - **AOIs only**: Drops No AOI and Outside the stimulus from the chart, so only the named AOIs are compared.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
+A participant whose recording the time range leaves out is in no row, and the axis title says so: *N = 28 of 30*. See [who is left out by a time range](/docs/visualizations/#who-is-left-out-by-a-time-range).
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the plot as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection, time range, AOI selection and **AOIs only** setting.
+- A participant with no fixation within the range stays in the plot. This person counts as 0 in *Absolute dwell time*, *Fixation count*, *Visit count* and *Was fixated*, and has no value in the other metrics.
+- The same holds for someone whose recording ended before the range starts. The figure does not show who this is. To find these people, export [Trial duration](/docs/metrics/durations/#trial-duration): theirs is 0.
+- *Time to first fixation* counts from the start of the range.
 
-## Interactivity
+## How it is computed
 
-- **Tooltip**: Hovering a row shows the AOI and the axis value at the pointer. Over dots it lists the participants there (with a count when one participant has several dots); elsewhere in the row it shows n, mean, median, SD, and the 95% CI.
-- **Highlighting**: Clicking an AOI label toggles a persistent highlight of that AOI: its row keeps its color, and the other rows fade, labels included. With several plots selected, the click sets the same highlight in every selected AOI Comparison, [Scarf Plot](/docs/visualizations/scarf-plot), [AOI Timeline](/docs/visualizations/aoi-timeline) and [Transition Matrix](/docs/visualizations/transition-matrix) on the same stimulus.
+The mean is the plain mean of the dots in the row. Each dot's value is defined by its [metric](/docs/metrics/).
 
-## Related
+With *Fixation duration* and *Visit duration*, the mean is over all fixations or visits, so people with more of them weigh more. **Download data** gives one mean per participant instead. The mean of the exported values therefore [differs from the figure](/docs/metrics/durations/#mean-in-aoi-comparison-and-mean-of-exported-values).
 
-- [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/): the same plot along eye-movement types (fixations, saccades, blinks) instead of AOIs.
-- [Stimulus Comparison](/docs/visualizations/stimulus-comparison/): the same plot between stimuli, for a metric that is one number per participant.
-- [Event Comparison](/docs/visualizations/event-comparison/): the same plot along event channels.
-- [Transition Matrix](/docs/visualizations/transition-matrix/): how gaze moves between AOIs, rather than how much it rests in each.
-- [Scarf Plot](/docs/visualizations/scarf-plot/): the AOI sequence behind these totals, participant by participant.
+The confidence interval is mean ± t × SE, with Student's t at m − 1 degrees of freedom:
+
+```txt
+SE = sqrt( m / (m − 1) × Σ eₚ² ) / n
+```
+
+- n is the number of dots.
+- m is the number of participants the dots come from.
+- eₚ belongs to one participant: the differences of their dots from the mean, added up.
+
+So several fixations of one participant do not count as independent. With one dot per participant, SE is SD / √n.
+
+SD divides by n − 1. Quartiles are interpolated linearly.
+
+## Report
+
+Give the metric and its parameters, the AOIs, the time range, what the whiskers show, and n for every AOI. Say who is not in n. For *Fixation duration* and *Visit duration*, say that the mean is over fixations or visits, not over participants.
+
+For dwell time in two groups, with the made-up groups from [Add a table](/docs/workspace/participant-library/#add-a-table) on *Yarbus Remember clothes*:
+
+> Novices looked at the AOI Visitor face for 665 ms on average (n = 2), experts for 247 ms (n = 2). One expert never looked at it and counts as 0. The other 9 participants have no group and are in neither plot.
+
+For time to first fixation on *Promo video*:
+
+> 3 of 13 participants fixated the AOI Eye-tracking; their mean time to first fixation was 9349 ms.
+
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.

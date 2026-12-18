@@ -5,6 +5,7 @@
  * Nothing here knows what a row is.
  */
 import { nameKey, writtenName, type PartTable } from '$lib/data/parts/table'
+import type { StoredSelection } from '$lib/data/types'
 import { naturalCompare } from '$lib/shared/naturalCompare'
 
 export interface Level {
@@ -125,6 +126,13 @@ export function oddValues(column: ItemColumn): readonly Level[] {
 
 /** A column tells its items apart as groups when it has 2 to this many values. */
 export const MOST_GROUPS = 8
+
+/** Each value as a selection of its rows, "Group: control". Its id is the value's made negative, so it is never a saved selection's. */
+export function groupsOf(column: Column): StoredSelection<number>[] {
+  const rows = new Map(column.levels.map(level => [level.id, [] as number[]]))
+  column.codes.forEach((code, row) => rows.get(code)?.push(row))
+  return column.levels.map(({ id, name }) => ({ id: -id, name: `${column.name}: ${name}`, members: rows.get(id) ?? [] }))
+}
 
 /** The column of a name, or null. */
 export function columnNamed(columns: readonly Column[], name: string): Column | null {

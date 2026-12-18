@@ -730,9 +730,10 @@ async function choose(field: string, value: string) {
   await menuItem(value).click()
 }
 
-/** The menu item titled `title` (its detail line aside). */
+/** The menu item titled `title` (its detail line aside), or `title` with a count at its end. */
 function menuItem(title: string) {
-  return page.getByRole('menuitem').filter({ has: page.getByText(title, { exact: true }) })
+  const items = page.getByRole('menuitem')
+  return items.filter({ has: page.getByText(title, { exact: true }) }).or(items.filter({ hasText: new RegExp(`^\\s*${title}\\s*\\d+\\s*$`) }))
 }
 
 /** A stimulus whose AOIs share no fixation: no outline is drawn or copied on it. */
@@ -765,7 +766,7 @@ async function plotSettings(plot: string, stimulus: string | null, choices: [str
 }
 
 /** {@link plotSettings} and any further `edit`, then the settings closed and the plot zoomed to fit. */
-async function plotOn(plot: string, stimulus: string, choices: [string, string][] = [], edit?: () => Promise<void>) {
+async function plotOn(plot: string, stimulus: string | null, choices: [string, string][] = [], edit?: () => Promise<void>) {
   await plotSettings(plot, stimulus, choices)
   if (edit) await edit()
   await leaveSettings()
@@ -1002,6 +1003,47 @@ const views: { name: string; go: () => Promise<void>; after?: () => Promise<void
       await showVariable('Score')
       await showFigure()
       await expect(libraryPage().getByText(/^Each dot is one participant, placed/)).toBeVisible()
+    },
+  },
+  {
+    // The groups in a plot's Participants field, with how many are in each.
+    name: 'plot participants menu',
+    go: async () => {
+      await openVariables()
+      await plotSettings('AOI Comparison', CLEAN)
+      const field = page.locator('aside.pane, [role="dialog"]').getByRole('button', { name: 'Participants', exact: true }).first()
+      await field.scrollIntoViewIfNeeded()
+      await settled()
+      await field.click()
+      await expect(menuItem('Group: Control')).toBeVisible()
+      await settled()
+    },
+  },
+  {
+    // One group in each of two plots, on one value axis.
+    name: 'plot groups side by side',
+    go: async () => {
+      await openVariables()
+      await plotOn('Stimulus Comparison', null, [['Participants', 'Group: Control']], async () => {
+        await page.keyboard.press('ControlOrMeta+d')
+        await settled()
+        await choose('Participants', 'Group: Dyslexia')
+      })
+      await expect(page.locator('.grid-item')).toHaveCount(2)
+    },
+  },
+  {
+    // The groups as chips of the participants step.
+    name: 'export participants groups',
+    go: async () => {
+      await openVariables()
+      await closeAll()
+      await fromStudyMenu('Export')
+      await page.getByRole('dialog').getByRole('button', { name: /^Metrics…/ }).click()
+      const dialog = page.getByRole('dialog').last()
+      await dialog.getByRole('button', { name: /^(Change|Go to) Participants/ }).click()
+      await expect(dialog.getByRole('button', { name: 'Group: Control', exact: true })).toBeVisible()
+      await settled()
     },
   },
   {

@@ -28,7 +28,7 @@ const config = {
       '$survey/*': './src/survey/*',
     },
     prerender: {
-      entries: ['*', '/sitemap.xml', '/llms.txt']
+      entries: ['*', '/sitemap.xml', '/llms.txt', '/llms-full.txt']
     },
     serviceWorker: {
       // Registered after the page's first load (src/routes/serviceWorker.ts).

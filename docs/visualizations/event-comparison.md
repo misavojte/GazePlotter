@@ -1,106 +1,75 @@
-# Event Comparison
+# Event Comparison: duration, count and timing of events
 
-Event Comparison puts one metric side by side for every event on a stimulus: task markers, responses, clicks, events made by pairing start and end events, or whatever the uploaded [event data](/docs/upload-data/events/) carries. It answers questions about what happened around the gaze ("how long did the task take, per participant?") rather than questions about the gaze itself, which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) and [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) answer.
+Event Comparison is a plot of one metric for every event on a stimulus, such as a task, a click or the time a menu was open. Each event has a row, and a black tick marks the mean. By default, every occurrence is a dot: one time that the event happened. Use it to see how long a task took each person, how often something happened, or when it first happened.
+
+Event Comparison measures the events, not the gaze during them. For a gaze metric during each task, use [Stimulus Comparison](/docs/visualizations/stimulus-comparison/#rows-for-events) with events as rows. To see when the events happened in each recording, use [Scarf Plot](/docs/visualizations/scarf-plot/).
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, any participant selection |
-| **Input** | One per-channel metric over the stimulus's [event data](/docs/upload-data/events/), computed over the selected time range |
-| **Metric Library** | Used: any per-event (`event-vector`) metric that is not windowed; *Event duration* by default |
+| Answers | How long did each task take? How often, and how soon, did each event happen? |
+| Shows | One stimulus; all participants, a selection or a group |
+| Metric | One with a value per event; *Event duration* by default |
+| Left out | From the whole plot: participants with neither a fixation nor an event on the stimulus, everyone outside a picked selection or group, and recordings that the [time range leaves out](/docs/visualizations/#who-is-left-out-by-a-time-range). From one row of durations or latencies: participants without that event |
+| Counted as 0 | Participants without the event, in counts, times and shares. This includes people whose [event file is missing](#who-counts-as-0) |
+| Not drawn when | The stimulus has no events; no participant is left; no metric is picked; the picked selection holds none of its events; the plot is too small for its rows |
 
-The plot is offered only when the loaded dataset contains event data, since without it there is no axis to draw.
+The plot needs [events in the data](/docs/upload-data/events/). It is the only plot that also works without any eye movements.
 
-## When to Use It
+The plot works like [AOI Comparison](/docs/visualizations/aoi-comparison/), with events in place of AOIs. This page says what differs.
 
-- **Profile the stimulus timeline**: Read how long each dynamic AOI was visible, or how often each marker fired, per participant.
-- **Check event coverage**: A channel whose time share sits far below expectation, or whose count varies wildly across participants, usually signals a mapping or recording problem rather than behaviour.
-- **Compare cohorts**: Put two plots side by side with different participant selections to contrast their event exposure.
-- **Watch for overlap**: A time share above 100 means occurrences on that channel overlap (often a channel joined from several) or an occurrence lasts longer than the gaze recording; the reading is honest, not an error.
+## Reading the plot
 
-## Reading the Plot
+- Row: one event, by the name in the [event library](/docs/workspace/event-library/). Events joined there are one row.
+- Dot: with *Event duration*, one occurrence. With the other four metrics, one participant.
+- A dot at 0 with *Event duration* is an instant, such as a click.
+- Black tick and whiskers: the mean and its [95% confidence interval](/docs/visualizations/aoi-comparison/#reading-the-plot).
+- Empty row: nobody has a value.
 
-- **Rows**: one per event channel (columns in *Vertical* orientation), in the stimulus's channel order by default. See [The Channel Axis](#the-channel-axis).
-- **Dots**: what a single dot is depends on the metric. Metrics measured per occurrence, such as *Event duration*, plot every occurrence as its own dot, so a channel's spread is the spread of its occurrence lengths. The rest plot one dot per participant.
-- **Overlay**: the black tick is the mean, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
-- **Value axis**: the metric and its unit, followed by the statistic of the overlay, for example *Event duration / ms (mean ± 95% CI)*. A time range set in the pane is noted there too.
+[Point at an empty place](/docs/visualizations/aoi-comparison/#hovering-and-clicking) in a row for n, mean, median, standard deviation (SD) and confidence interval (CI). Where dots are occurrences, the number of participants follows n. Click an event's name to highlight its row, also in every other selected Event Comparison and Scarf Plot of the same stimulus.
 
-## Add an Event Comparison
+### Who counts as 0
 
-1. Load your data, including its [event data](/docs/upload-data/events/): drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **Event Comparison** in the **Metrics** section. When another plot is selected, the new one opens on its stimulus and participants.
-3. The pane on the right opens with the plot's settings. Pick a **Stimulus** that has event channels, then the metric under **Metric**.
+In *Event count*, *Event time* and *Event time share*, a participant who has gaze on the stimulus but not the event is in the mean as 0. GazePlotter cannot know whether the event did not happen or was not recorded.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+> 13 participants looked at a picture. The event file holds *Task* for 2 of them, once and twice. The mean *Event count* of *Task* is 0.23, over 13 people. The mean *Event duration* is over the 3 occurrences of the 2 people.
+
+If some event files are missing, pick a [selection](/docs/workspace/participant-library/#participant-selections) of the people who have theirs.
+
+### Values that can surprise
+
+- *Event time share* can be above 100%. Occurrences of one event can overlap, often after [joining events](/docs/workspace/event-library/#join-events), and each counts in full. An occurrence can also last longer than the gaze recording.
+- In a study without eye movements, *Event time share* is empty: there is no recording length to divide by. Set an **End** in the time range to get a share.
+- *Time to first event* is negative for an event that began before time 0. Its dot is drawn at 0, but the mean uses the negative value.
+- Without a time range, the plot counts an event in full, including any part before time 0 or after the last eye movement. A [metric export](/docs/export/metric-data/) cuts these parts off, so its values can differ from the figure.
+- A study without eye movements gives no rows in a metric export. Use the [event export](/docs/export/event-data/).
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: the five [event metrics](/docs/metrics/events/), and any you add that gives a value per event.
+  - *Event duration* (default): the length of each occurrence.
+  - *Event time*: all occurrences added up, per participant.
+  - *Event time share*: that time as a percentage of the recording or the time range.
+  - *Event count*: how many occurrences.
+  - *Time to first event*: the time until the first one began.
+- **Events**: *All* (default) or a saved selection. To show one event, click **Edit events & selections**, make a selection with only that event, and pick it. The values do not change. A selection goes by name, so it works on every stimulus.
+- **Order by**: *Event order* (default), as in the library, or *Value*, the mean.
 
-### Stimulus
-Choose the stimulus to analyze. Event channels are defined per stimulus, so this also picks the channel axis.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+**Statistical overlay**, **Direction**, **Orientation**, **Scale min** and **Scale max** are the [settings of AOI Comparison](/docs/visualizations/aoi-comparison/#settings). **Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot.
 
-### Participants
-Filter the eye-tracking data by group or individual participant.
-- **Included**: *All* or a saved participant selection. Participants with neither gaze nor an event on the stimulus are always left out.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+To compare two groups, use [one plot for each](/docs/visualizations/#participants). They [share their axis](/docs/visualizations/#shared-scales) on the board, not in exported figures.
 
-### Metric
-Configure the quantitative metric displayed on the value axis. For how these values are calculated, see [Event Metrics](/docs/metrics/events/).
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the `event-vector` shape contract (one value per event) and are not windowed (one aggregate over the selected time range). Individual values are pooled per event rather than reduced to one number. The library ships five, all documented in [Event Metrics](/docs/metrics/events/):
-  - *Event time* (`eventTime`): Total time each channel is active (ms).
-  - *Event time share* (`eventTimeShare`): Share of the recording or bounded range each channel is active (%).
-  - *Event duration* (`eventDuration`): Length of the individual occurrences on each channel (ms). This is the default.
-  - *Event count* (`eventCount`): Number of occurrences active on each channel within the analyzed range, instant markers included.
-  - *Time to first event* (`eventLatency`): Elapsed time from the start of the stimulus timeline to the first occurrence on each channel (ms).
-- **Edit metric library**: Opens the Metric Library modal where you can customize parameters or define new **custom metrics** on the event axis.
+## How it is computed
 
-The plot draws the instance's whole vector at its identity projection. Reducing an instance to a single channel is a `pick-event` projection, which turns it into a scalar and moves it to the scalar plots ([Metric Correlation](/docs/visualizations/metric-correlation/), [Metric Matrix](/docs/visualizations/metric-matrix/), [Metric Timeline](/docs/visualizations/metric-timeline/)); it is never a setting on this plot.
+The mean is the plain mean of the dots in the row. With *Event duration* it is a mean over occurrences, so people with more of them weigh more. **Download data** gives one mean per participant, so the mean of the exported values can differ from the figure.
 
-### Visualization
-Configure the layout and the statistical summary.
-- **Statistical overlay**: The summary drawn over the dots:
-  - *None*: Shows only the dots.
-  - *Mean ± 95% CI*: The mean with whiskers for its 95% confidence interval (default): the standard error times Student's t with (participants − 1) degrees of freedom. Where the dots are events (every fixation or visit), the mean is over the events and the standard error counts each participant's events together (cluster-robust): one participant's fixations are not independent of each other. One participant has no interval, and the tooltip gives n as events and participants.
-  - *Mean ± SD*: The mean with whiskers for one standard deviation.
-  - *Boxplot*: The median, a box from the first to the third quartile, and whiskers to the furthest values within 1.5 × IQR.
-- **Orientation**: Select *Horizontal* (default) or *Vertical* layout.
-- **Order by**: Sort slots by *Value* or by *Event order* (the library's order, default).
-- **Direction**: Sort *Ascending* or *Descending*.
-- **Scale range**: Explicitly set the value axis minimum and maximum (*0 = Auto*).
+An event that is only partly in the time range counts in *Event duration* with its full length and in *Event time* with the part inside. The [rules for the edge of a time range](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range) cover the event metrics too.
 
-### Time range
-Filter the part of each recording occurrences are read from.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
-- Latency metrics (time to first fixation, eye movement, or event) count from Start.
+The [confidence interval, SD and quartiles](/docs/visualizations/aoi-comparison/#how-it-is-computed) are computed as in AOI Comparison.
 
-### Events
-Filters which event channels are drawn.
-- **Included**: A dropdown containing *All* and the saved event selections, including the shipped *No events*.
-- **Edit events & selections**: Opens the [Event Library](/docs/workspace/event-library/) to rename, recolor, join, pair start and end events into events that last, and build selections.
+## Report
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the plot as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection and time range.
-- For the raw event occurrences behind the plot, use [Event Data Export](/docs/export/event-data/) from the header's **Export** menu.
+Give the metric, the events and where they come from, the time range, the overlay, and n for every event. For *Event duration*, say that the mean is over occurrences. For counts, times and shares, say how many participants had no such event and count as 0. A sentence to adapt:
 
-## Interactivity
+> On Promo video, the event GIS visible lasted 1900 ms, once for each of the 13 participants.
 
-- **Tooltip**: Hovering a row shows the channel and the axis value at the pointer. Over dots it lists the participants there (with a count when one participant has several dots); elsewhere in the row it shows n, mean, median, SD, and the 95% CI.
-- **Highlighting**: Clicking a channel label toggles a persistent highlight of that channel: its row keeps its color, and the other rows fade, labels included. With several plots selected, the click sets the same highlight in every selected Event Comparison and [Scarf Plot](/docs/visualizations/scarf-plot) on the same stimulus.
-
-## The Channel Axis
-
-Slots come from the [Event Library](/docs/workspace/event-library/) in the selected stimulus's channel order, one slot per displayed name. Two consequences follow from that:
-
-- A channel joined from several is measured as one slot, not summed after the fact.
-- Channels are defined per stimulus, so switching the stimulus can change the axis. A channel present on one stimulus and absent on another simply has no slot there.
-
-The plot's **Events** selection narrows which slots are drawn. The library ships a *No events* selection, which holds no channels and empties the plot; event selections are name-keyed, so they are portable across stimuli.
-
-## Related
-
-- [AOI Comparison](/docs/visualizations/aoi-comparison/): the same plot along AOIs.
-- [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/): the same plot along eye-movement types.
-- [Scarf Plot](/docs/visualizations/scarf-plot/#event-channels-and-dynamic-aois): event channels drawn as strips under each participant's gaze sequence.
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.

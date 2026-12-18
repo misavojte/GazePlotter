@@ -38,10 +38,9 @@ describe('comparison plots defined by defineDistributionPlot', () => {
     expect(plotRegistry.eventComparison.getDefaultSettings().orderBy).toBe('channel')
   })
 
-  it('sync the value axis only where opted in', () => {
-    expect(plotRegistry.aoiComparison.sync?.map(s => s.channel)).toEqual(['distribution-value-axis'])
-    expect('sync' in plotRegistry.eyeMovementComparison).toBe(false)
-    expect('sync' in plotRegistry.eventComparison).toBe(false)
+  it('all sync their value axis, so two groups in two plots compare by eye', () => {
+    for (const { sync } of [plotRegistry.aoiComparison, plotRegistry.stimulusComparison, plotRegistry.eyeMovementComparison, plotRegistry.eventComparison])
+      expect(sync?.map(s => s.channel)).toEqual(['distribution-value-axis'])
   })
 
   it('offers the data max per type, metric and size, unless the range is user-set', () => {

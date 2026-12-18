@@ -1,37 +1,23 @@
-# How to download GazePlotter?
+# Install GazePlotter and work offline
 
-While GazePlotter works out-of-the-box directly in your browser at [gazeplotter.com](https://gazeplotter.com) without any download required, you can also install it as a progressive web application (PWA) for offline use and a more app-like experience. The PWA download is available for most major desktop and mobile browsers.
+GazePlotter runs in the browser at [gazeplotter.com](https://gazeplotter.com) and needs no installation. After one visit it also works without an internet connection. You can also install it as an app with its own window and icon.
 
-On MacOS, the download of the PWA is available only in Chrome and Edge.
+## Work offline
 
-You can also fork or clone source code of GazePlotter from [GitHub](https://github.com/misavojte/gazeplotter).
+Open gazeplotter.com once while you are online, and keep it open for about a minute after the demo study appears. In that time the browser stores the program. From then on, gazeplotter.com opens without a connection.
 
-## PWA app on Windows, MacOS & Linux
+To check, disconnect from the internet and open gazeplotter.com in a new tab.
 
-To download GazePlotter on desktop and laptops, click the install button in a search bar of a browser.
+An update of GazePlotter is stored in the background at your next visit online. Until it is stored whole, the previous version opens offline. Clearing the site's data in the browser removes the stored program.
 
-Down, you can see examples how the install button looked like in different browsers in April 2023. The button may look different in the future.
+Offline, you can load files from your computer, use all plots and metrics, save and export. You need a connection to open a study from a link, and to open guide pages you have not opened before.
 
-### Chrome
+## Install the app
 
-PWA apps in a desktop version of Chrome are available in the search bar. The install button is located in the search bar (the right side of the address bar).
+- Chrome and Edge on a computer: click the install icon in the address bar.
+- Android: in the browser's menu, choose to install the app or to add it to the home screen.
+- iPhone and iPad: in Safari, tap Share, then Add to Home Screen.
 
-![Chrome address bar showing the install button for the GazePlotter PWA.](/docs/images/chrome-desktop-download.png)
+The installed app works offline once it has been opened online. If your browser offers no installation, use GazePlotter in a tab.
 
-### Edge
-
-PWA apps in a desktop version of Edge are available in the search bar. The install button is located in the search bar (the right side of the address bar).
-
-![Edge address bar showing the install button for the GazePlotter PWA.](/docs/images/edge-desktop-download.png)
-
-## PWA app on Android
-
-GazePlotter is available for download on mobile and tablets, too. Usually, the install button is located in the browser's menu. Sometimes, the install button is located in the browser's search bar.
-
-## PWA app on iOS
-
-For iOS iPhones and iPads, the download of the PWA is available only in Safari in April 2023. Press the share button and select `Add to Home Screen`.
-
-## Source code
-
-You can also build and run the GazePlotter site from the source code. More on how to build the site from it is available in the [Dev environment](/docs/advanced/app-dev-build) section.
+You can also [build GazePlotter from its source code](/docs/advanced/app-dev-build/).

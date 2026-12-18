@@ -1,73 +1,127 @@
-# Eye-movement Type Metrics
+# Saccade, fixation and blink metrics
 
-Eye-movement type metrics quantify the recording along its second axis: not where gaze landed (AOIs) but what the eyes were doing (fixations, saccades, blinks, or any other type the source recorded). The type axis follows the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library): one slot per displayed name, so types merged under one name are measured as one.
+Eye-movement metrics measure each type of eye movement in a recording, such as fixations, saccades or blinks: how many there were, how long they lasted, and when the first one began. For saccades, the time to the first one is the saccadic latency. The metrics do not read Areas of Interest (AOIs).
 
-A dataset carries only the types its source actually recorded. Fixation-only exports (for example GazePoint or plain CSV fixation lists) have no Saccade type at all; saccade-based readings then report no value rather than an approximation.
+| Metric | One value, for one type, is | Unit | The participant has no eye movement of the type | Command-line id |
+| --- | --- | --- | --- | --- |
+| [Eye-movement count](#eye-movement-count) | the number of eye movements of the type | count | 0 | `movementCount` |
+| [Eye-movement time](#eye-movement-time) | the summed time of the eye movements of the type | ms | 0 | `movementTime` |
+| [Eye-movement time share](#eye-movement-time-share) | eye-movement time as a percentage of the recording | % | 0 | `movementTimeShare` |
+| [Eye-movement duration](#eye-movement-duration) | the mean duration of the eye movements of the type | ms | no value | `movementDuration` |
+| [Time to first eye movement](#time-to-first-eye-movement) | the time until the first eye movement of the type begins | ms | no value | `movementLatency` |
 
-## Output Shape and Projections Translation
+A participant without any fixation on the stimulus is left out of all five metrics, also when the file has their other eye movements.
 
-All eye-movement metrics output a `category-vector` (an array of values mapping to each eye-movement type present in the dataset).
+Fixations [without a gaze position](/docs/methods/counting/#no-aoi-and-outside-the-stimulus) count here. The number of fixations can therefore be higher than in [Fixation count](/docs/metrics/counts-latency/#fixation-count).
 
-### 1. Vector Passthrough (`category-vector`)
-You can pass the vector through directly to analyze all types simultaneously:
-- **Identity (`identity-category-vector`)**: Outputs the array of values for every type slot.
+GazePlotter does not compute the amplitude, velocity or direction of saccades, or pupil size.
 
-> **Visualizer Compatibility**: Passing the raw vector through allows you to select the metric in the [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison) plot (non-windowed, distribution overlays).
+## Which types there are
 
-### 2. Translating Vector to Scalar (`scalar`)
-You can reduce the vector into a single numerical value:
-- **Pick type (`pick-category`)**: Extracts the value of a single type by its displayed name (e.g. time spent in Saccade segments). For metrics built on a per-event sample (Eye-movement Duration), the pick also carries the summary statistic (mean, median, max, min).
+The types come from the eye tracker's software or from GazePlotter's own [classification](/docs/workspace/classification/). Types joined under one name in the [eye-movement type library](/docs/workspace/eye-movement-type-library/) are measured as one.
 
-> **Visualizer Compatibility**: Projecting to a scalar allows you to select the metric in the [Metric Correlation](/docs/visualizations/metric-correlation) and [Metric Matrix](/docs/visualizations/metric-matrix) plots (non-windowed) or the [Metric Timeline](/docs/visualizations/metric-timeline) plot (windowed, timeseries). Note that `movementLatency` forbids windowing and is incompatible with the Metric Timeline.
+- Some files hold fixations only, such as a list of fixations in CSV. If no file of the study has saccades, there is no type *Saccade*.
+- If only some recordings of a study can have saccades, the others count as 0 and lower the mean. Pick a [selection of participants](/docs/workspace/participant-library/#participant-selections) who have them.
+- GazePlotter's I2MC classification finds fixations and no saccades. If you switch to it, a *Saccade* type that was there before stays: 0 in count, time and share, and no value in duration and latency.
+- *EyesNotFound* is time without gaze. It can be a blink or lost tracking, so do not report it as a number of blinks.
 
-## Metric Recipes
+## Where to see the values
 
-GazePlotter supports five recipes on the eye-movement type axis:
+[Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) draws all types side by side. The other plots and the [metric export](/docs/export/metric-data/) need a metric for a single type:
 
-### 1. Eye-movement Count (`movementCount`)
-The number of segments of each type.
+1. Open the [metric library](/docs/metrics/#add-or-change-a-metric) from the plot that should draw the metric, or from the metric export. Do not open it from Eye-movement Comparison: there a new metric covers all types.
+2. Click **Add metric** and pick one, such as Eye-movement count.
+3. Under **Options**, pick *Saccade* in **Eye-movement type**.
 
-- **Raw Shape**: `category-vector`
-- **Unit**: `count`
-- **Windowing**: Supported. Each segment counts once, in the window holding its midpoint, so per-window counts sum to the total.
-- **Measurement class**: Extensive (additive total).
-- **Scientific Meaning**: Basic oculomotor activity. Saccade count tracks scanning effort; blink count relates to workload and fatigue.
+Stimulus Comparison, Metric Matrix and Metric Correlation can draw such a metric. Metric Timeline can draw it with [time bins](/docs/metrics/#time-bins). Time to first eye movement has no time bins.
 
-### 2. Eye-movement Time (`movementTime`)
-The total time (in milliseconds) spent in segments of each type.
+## Eye-movement count
 
-- **Raw Shape**: `category-vector`
-- **Unit**: `ms`
-- **Windowing**: Supported. Contributions clip to the window, so windowed values compose to the unwindowed total.
-- **Measurement class**: Extensive (additive total). A type the recording contains no segments of reads 0.
-- **Scientific Meaning**: The absolute time budget per type; the category-axis twin of absolute dwell time.
+Eye-movement count is the number of eye movements of one type, for example the number of saccades.
 
-### 3. Eye-movement Time Share (`movementTimeShare`)
-The share (%) of the recording (or of the bounded range / window) spent in segments of each type.
+- Unit: count.
+- At the edge of a time range or bin (an equal step of time in a timeline): counted where its midpoint lies.
+- Overlapping AOIs: no effect, AOIs are not read.
+- No value when: the study has no such type. A participant without one is 0.
+- Across participants: the mean of one value per participant, zeros included.
+- Parameters: none.
 
-- **Raw Shape**: `category-vector`
-- **Unit**: `%`
-- **Windowing**: Supported. Each window's share is of that window's own size.
-- **Measurement class**: Intensive (normalized).
-- **Scientific Meaning**: The relative time budget, robust to unequal recording lengths across participants.
+Longer recordings have more eye movements. For a rate, divide by [Trial duration](/docs/metrics/durations/#trial-duration) in the exported table.
 
-### 4. Eye-movement Duration (`movementDuration`)
-The duration (in milliseconds) of individual segments of each type, collapsed per participant (mean unless a summary projection chooses otherwise).
+> In the demo study, on *Yarbus Free viewing*, the 13 participants made 613 saccades, 47.2 each on average.
 
-- **Raw Shape**: `category-vector`
-- **Unit**: `ms`
-- **Windowing**: Supported. Durations are the actual segment lengths; membership is by overlap.
-- **Measurement class**: Intensive (normalized). Distribution plots pool the raw per-segment sample instead of the collapse.
-- **Scientific Meaning**: Typical segment length per type. Mean fixation duration indexes processing depth; saccade duration scales with amplitude.
+Tobii Pro Lab's *Number of saccades* counts only whole saccades: those wholly inside the interval, with a fixation before and after ([manual 1.162](https://s3.amazonaws.com/lynx.tobii/TobiiProLab_1_162_UserManual.pdf), pages 103 and 110). GazePlotter counts every saccade, so its number can be higher.
 
-### 5. Time to First Eye Movement (`movementLatency`)
-The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, to the start of the first segment of each type. Picked at Saccade this is the time to first saccade: the latency from stimulus onset to eye-movement initiation, commonly called saccadic latency.
+## Eye-movement time
 
-- **Raw Shape**: `category-vector`
-- **Unit**: `ms`
-- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept; a rolling window would measure relative onset within the window, which violates the standard definition. With a time range set, the clock starts at the start of the range: the first segment of a type in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within a time range that starts at a different moment in each recording.)
-- **Invariants**: A type that never occurs returns `NaN`, never 0; a value of 0 means a segment genuinely starts at time zero. The pick lists the dataset's actual type names; the seeded instance picks Fixation (the one type every dataset carries, where the value equals Time to First Fixation's any-fixation reading), so switch it to Saccade for saccadic latency. Fixation-only sources have no Saccade type, so the Saccade pick reports no value rather than a proxy. If you need an arrival-based fallback there, use [Time to First Fixation](/docs/metrics/counts-latency), which overestimates onset latency by the saccade flight time (typically 20-40 ms).
-- **Measurement class**: Intensive (normalized). Across participants the reduced value is a mean; latency distributions are right-skewed, so prefer the [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison) plot's median and IQR statistics when comparing groups.
-- **Time-base fidelity**: The measurement runs from time zero of the stimulus timeline. Whether that equals true stimulus onset depends on the source. SMI BeGaze trial times, Tobii Pro Lab project folders (the moment Pro Lab recorded the stimulus reaching the screen) and Tobii Pro Lab TSV exports (the interval marker, or halfway between the samples on either side of a media change, within half a sample of onset) preserve onset; sources GazePlotter rebases to the first recorded sample (duration-coded CSV, Varjo, Pupil Cloud) measure from the first sample instead. In a rebased recording that opens with a fixation at time zero, the value equals that first fixation's end; one that opens mid-saccade reads 0.
-- **Detector dependence**: Saccade onsets are the output of whoever [classified the eye movements](/docs/workspace/classification/): the files' software, or GazePlotter's I-VT (a velocity threshold) or I2MC (which writes no saccades, so a saccade metric has none), so latencies inherit that classification. SMI BeGaze exports additionally fold blank category cells into Saccade, which a first-occurrence metric is sensitive to.
-- **Scientific Meaning**: Saccadic latency (saccadic reaction time) reflects the speed of oculomotor decision-making. Regular visually guided saccades initiate at roughly 150-250 ms, express saccades at 80-130 ms, and anticipatory movements below about 80 ms. GazePlotter reports the measurement without an anticipatory cutoff (exclusion conventions differ across labs); judge outliers against your own distributions.
+Eye-movement time is the summed duration of a participant's eye movements of one type. For *Fixation* it is all fixation time, whether on an AOI or not.
+
+- Unit: ms.
+- At the edge of a time range or bin: only the part inside is added.
+- Overlapping AOIs: no effect, AOIs are not read.
+- No value when: the study has no such type. A participant without one is 0.
+- Across participants: the mean of one value per participant, zeros included.
+- Parameters: none.
+
+## Eye-movement time share
+
+Eye-movement time share is the time of one type as a percentage of the recording, or of the time range or bin.
+
+> Eye-movement time share = 100 × time of the type / length of the recording
+
+The length of the recording runs from [time 0 to the end of the last eye movement](/docs/methods/counting/#time-0-and-the-end-of-a-recording). It includes moments for which the file has no eye movement at all, so the types can add up to less than 100%.
+
+- Unit: %.
+- At the edge of a time range or bin: only the part inside is added. The divisor is the length of the range or bin.
+- Overlapping AOIs: no effect, AOIs are not read.
+- No value when: the study has no such type, or the recording or range has no length. A participant without the type is 0.
+- Across participants: the mean of the participants' percentages. Each participant weighs the same.
+- Parameters: none.
+
+If a recording stops before the **End** you set, a plot divides by the whole range. An export divides by the part up to the end of the recording, so [the two values differ](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range).
+
+> In the demo study, on *Yarbus Free viewing*, fixations take 86.9% of the time, saccades 10.8%, and *EyesNotFound* 2.2%.
+
+## Eye-movement duration
+
+Eye-movement duration is the mean duration of a participant's eye movements of one type, for example the mean saccade duration.
+
+- Unit: ms.
+- At the edge of a time range or bin: any part inside: its full length is used.
+- Overlapping AOIs: no effect, AOIs are not read.
+- No value when: the participant has no eye movement of the type within the time range or bin.
+- Across participants: the mean of one value per participant. Participants without the type are left out. Eye-movement Comparison instead [averages over all eye movements](/docs/methods/counting/#across-participants), so people with more of them weigh more.
+- Parameters: **Summary**, only in a metric for a single type: *Mean* (default), *Median*, *Max* or *Min* of the participant's eye movements.
+
+> In the demo study, on *Yarbus Free viewing*, the mean saccade duration is 33.4 ms over 13 participants, and 33.2 ms over all 613 saccades.
+
+## Time to first eye movement
+
+Time to first eye movement is the time from [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording) to the start of the first eye movement of one type. With a time range, it counts from the start of the range. For *Saccade* it is the time to first saccade, also called saccadic latency.
+
+- Unit: ms.
+- At the edge of a time range: counted from the start of the range, 0 if in progress. When the time range covers *Every* occurrence of an event, only the first occurrence is read.
+- Overlapping AOIs: no effect, AOIs are not read.
+- No value when: the participant has no eye movement of the type within the time range. A participant without one never gets 0.
+- Across participants: the mean over those who have the type. Report how many they are.
+- Parameters: none. The metric is not offered in time bins.
+
+In a new study, the ready-made metric is set to *Fixation*. For saccadic latency outside Eye-movement Comparison, click **Edit** on it and pick *Saccade* in **Eye-movement type**.
+
+> In the demo study, on *Yarbus Free viewing*, the time to first saccade is 174 ms on average and 133 ms in the median, over 13 participants.
+
+### When it is a saccadic latency
+
+- Time 0 must be the stimulus onset. For Tobii Pro Lab and SMI BeGaze data it is, except for gaze mapped onto a Snapshot in Pro Lab and custom trials cut at another moment in BeGaze. In a Tobii TSV export, time 0 is exact to half a sample interval. For other formats, see [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
+- For a target that appears later, set the **Start** of the time range to an event that marks it.
+- If a recording opens during a saccade, the value is 0. That saccade is not a response to the stimulus.
+- If time 0 is the first record and the recording opens with a fixation, the value is the duration of that fixation.
+- GazePlotter does not leave out saccades that came too early to be a response. Choose a limit, apply it in the exported table, and report it.
+- The start of a saccade depends on the classification. Compare only recordings classified the same way.
+- In an SMI BeGaze export, a row with an empty category is read as a saccade. Such a row near the start makes the value too short.
+
+A few long latencies pull the mean up. To see the median, set **Statistical overlay** to *Boxplot* in Eye-movement Comparison.
+
+If your files have no saccades, the nearest measure is [Time to first fixation](/docs/metrics/counts-latency/#time-to-first-fixation) on the AOI people should look at. It ends when the saccade lands, so it is longer by the duration of the saccade.
+
+Tobii Pro Lab calls this measure *Time to first saccade* ([manual 1.162](https://s3.amazonaws.com/lynx.tobii/TobiiProLab_1_162_UserManual.pdf), page 111). Pro Lab leaves out a saccade already in progress at the start (page 103), where GazePlotter gives 0. *Saccade latency* in SMI BeGaze is a different measure: the time between the end of one saccade and the start of the next ([manual 3.4](https://psychologie.unibas.ch/fileadmin/user_upload/psychologie/Forschung/N-Lab/SMI_BeGaze_Manual.pdf), page 249). Only the definitions in the manuals were compared, not exported values.

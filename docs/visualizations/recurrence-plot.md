@@ -1,124 +1,122 @@
-# Recurrence Plot
+# Recurrence Plot: when one person looks at the same place again
 
-In eye tracking, a recurrence plot (RP) shows when one participant's gaze returns to a place it has already visited. Each fixation is a line across the plot, and a dot where the lines of fixations i and j cross means the two fixations landed in the same spatial region. Read it to see whether a participant repeats parts of their scanpath, revisits regions after long intervals, or works through the stimulus in distinct phases.
+A Recurrence Plot shows when one participant's gaze comes back to a place it was at before. Both axes are the same fixations in order, from 1 to the last. A cell is filled where two fixations are at the same place: near each other, or on the same Area of Interest (AOI). Runs of filled cells show repeated paths and long stays.
 
-![Recurrence Plot card in the workspace: AOI recurrences between fixations of participant Astrid on the Yarbus Remember clothes stimulus.](/docs/images/recurrence-plot.webp)
+On this page: [Reading the plot](#reading-the-plot), [Patterns](#patterns), [Settings](#settings), [Numbers for the plot](#numbers-for-the-plot), [How it is computed](#how-it-is-computed), [Report](#report), [Reference](#reference).
+
+![Recurrence Plot of one participant on the Yarbus Remember clothes stimulus: 45 fixations on both axes, with filled cells where two fixations are on the same AOI, in the color of that AOI.](/docs/images/recurrence-plot.webp)
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, one participant |
-| **Input** | That participant's fixations in temporal order, with their positions (for *Fixed distance* and *Fixed grid*) or AOI hits (for *AOI*) |
-| **Metric Library** | Not used: the plot computes recurrence directly from the fixation sequence |
+| Answers | Does this person return to places? Soon or late? Do they repeat a path? |
+| Shows | One participant on one stimulus |
+| Metric | None to pick. [Recurrence metrics](/docs/metrics/rqa/) give numbers, but [only for AOIs](#numbers-for-the-plot) |
+| Left out | Fixations that begin outside the time range. Fixations without a gaze position, unless **Recurrence** is *AOI*. With *AOI*, also [fixations in no AOI](#settings), by default |
+| Not drawn when | Fewer than 2 fixations are left. With *AOI*, two shown AOIs share a fixation. The recording lacks [the event](/docs/visualizations/#who-is-left-out-by-a-time-range) that the time range counts from |
 
-> **Quantitative RQA Analysis**: The quantitative metrics describing these recurrence structures (Recurrence Rate, Determinism, Laminarity) live in the Metric Library. See [Recurrence Quantification Analysis (RQA) Metrics](/docs/metrics/rqa) for their definitions and ordinal windowing parameters.
+## Reading the plot
 
-## When to Use It
+Fixation 1 is at the bottom left. **Fixation j** runs to the right, **Fixation i** upwards.
 
-- **Repetition in one viewing**: whether the participant repeats a scanpath segment, and after what lag.
-- **Revisits**: how soon, and how often, gaze returns to regions it has already covered.
-- **Viewing phases**: block structure shows stretches of viewing confined to one region.
-- **Checking RQA values**: see the structures behind a participant's Recurrence Rate, Determinism, or Laminarity.
+| Mark | Meaning |
+| --- | --- |
+| Filled cell | Fixations i and j are at the same place |
+| Color | The AOI that fixation j, the column, was on longest. Blue if that fixation was on no AOI. With *Fixed distance* or *Fixed grid*, every cell is blue when shown AOIs share fixations |
+| Empty cell | The two fixations are not at the same place |
+| Diagonal from bottom left to top right | Each fixation with itself, always filled |
+| Gray area | Hidden by **Masking** |
+| Thin lines across the plot | Where one occurrence of an event ends and the next starts. Fixations of two different occurrences never recur |
 
-## Reading the Plot
+The two halves beside the diagonal mirror each other: the pair of fixations 4 and 34 is in both. Only the colors can differ, because they follow the column. The farther a cell is from the diagonal, the more fixations lie between the two.
 
-Interpretation of line structures in a recurrence plot depends on the axis convention. GazePlotter uses the following:
+### Patterns
 
-- **Y-axis (vertical), Fixation i**: index increasing upward (fixation 1 at the bottom, fixation N at the top).
-- **X-axis (horizontal), Fixation j**: index increasing rightward (fixation 1 at the left, fixation N at the right).
-- **Main diagonal**: runs from **bottom-left to top-right** (i = j), drawn as a light guide line.
-- **Visual upper triangle** (above diagonal): points where i &gt; j.
-- **Visual lower triangle** (below diagonal): points where i &lt; j.
-- **Dots**: each takes the color of the AOI fixation j stayed in longest, or the default dot color when it is a fixation in no AOI. When shown AOIs share fixations on the stimulus, every dot takes the default color. With **Duration weighting**, size and opacity grow with the two fixations' combined duration.
+| Pattern | What happened |
+| --- | --- |
+| Line parallel to the diagonal | Fixations were repeated later in the same order. The length of the line is the number of fixations repeated. Its distance from the diagonal is how many fixations later |
+| Line at a right angle to the diagonal | Fixations were repeated in the opposite order |
+| Horizontal line below the diagonal, vertical line above it | One fixation at a place, and later several in a row there |
+| Vertical line below the diagonal, horizontal line above it | Several fixations in a row at a place, and later a single one there |
+| Filled square on the diagonal | Several fixations in a row at one place: a stay |
+| Filled cells only near the diagonal | Returns soon after, none after a long time |
 
-Fixation 1 sits on the axes, so the bottom-left corner is the pair (1, 1), labeled once with **1**, and fixation N sits on the top and right edges. Ticks mark round fixation numbers on all four edges. All directional terms on this page refer to this visual layout.
+Each horizontal line has a vertical twin in the other half, and both show the same pairs of fixations.
 
-## Add a Recurrence Plot
+A long stay also makes lines parallel to the diagonal, right beside it. Such a line is not a repeated path.
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **Recurrence Plot** in the **Sequences** section. When another plot is selected, the new one opens on its stimulus.
-3. The pane on the right opens with the plot's settings. Pick the **Stimulus** and the **Participant**.
+The meaning of parallel, horizontal and vertical lines follows [Anderson et al. (2013)](#reference). They read only the half above the diagonal, so compare with their figures there.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+### Hovering
+
+Hover a cell to read both fixations and the AOIs they are on. [Linked hovering](/docs/visualizations/#linked-hovering) marks both fixations in other plots, and the other way round.
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Recurrence**: when two fixations count as at the same place. Without gaze positions, only *AOI* is offered.
+  - *Fixed distance* (default): they are at most **Radius** apart.
+    - **Radius** (1 to 500, default 50), in the units of the gaze data, mostly pixels. The default is not fitted to your screen. Anderson et al. use 1 to 2 degrees of visual angle, the size of a thing as the eye sees it. [Choosing a radius](/docs/visualizations/fixation-heatmap/#choosing-a-radius) shows how to work out the pixels of one degree.
+  - *Fixed grid*: they are in the same cell of a grid laid over the fixations shown.
+    - **Cells per axis** (2 to 100, default 10). The grid spans from the leftmost to the rightmost fixation and from the top to the bottom one. The cells therefore have another size for another person or time range. Two close fixations on either side of a cell border do not recur.
+  - *AOI*: they are on the same AOI. A fixation belongs to the AOI [it was on longest](/docs/methods/counting/#which-aoi-a-fixation-counts-on).
+    - **Fixations in no AOI**:
+      - *Skip* (default): leaves them out. The numbers on the axes count only the other fixations.
+      - *Skip Outside the stimulus*: leaves out only fixations beside the picture or video. On a recording without a picture or video of known size, it works as *Keep*.
+      - *Keep*: leaves all fixations in. No AOI and Outside the stimulus are then two places like AOIs, so two fixations in No AOI recur even if they are far apart.
+- **Duration weighting** (off): the longer the two fixations, the more opaque the cell.
+- **Highlight**: keeps the color of cells on lines and turns the other cells light gray.
+  - *None* (default), *Diagonal lines*, *Horizontal lines* or *Vertical lines*, as they look in the plot. The diagonal itself is not a line.
+  - **Min line length** (2 to 20, default 2): how many cells in a row make a line. It changes only the highlight.
+- **Masking**: *None* (default), *Diagonal*, or *Diagonal + lower*, which leaves only the half above the diagonal.
+- **Areas of Interest**: *All* (default) or a saved [selection](/docs/workspace/aoi-library/#aoi-selections). Fixations on other AOIs count as No AOI.
 
-### Stimulus
-Choose the stimulus to analyze. Only fixations recorded for that stimulus are included.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+**Stimulus** and the [time range](/docs/visualizations/#time-range) work as in every plot. **Participant** is the one person shown. For another person, click **Duplicate** and pick them in the copy.
 
-### Participant
-Select which participant's fixation sequence to analyze. The recurrence plot operates on a single participant at a time. The fixation index order follows the temporal order of recorded fixations for the selected stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename or reorder participants.
+If two shown AOIs share a fixation, *AOI* cannot be used, and the plot names the two AOIs. Pick an AOI selection without one of them.
 
-### Method
-Configure the criteria used to decide whether two fixations are recurrent. The method decides which further control appears; it is listed under the method that reveals it. Without spatial data, only *AOI* is offered.
-- **Recurrence**: Rule that determines when two fixations count as recurrent.
-  - *Fixed distance* (default): Two fixations i and j are recurrent if their Euclidean distance on the stimulus plane is ≤ the radius.
-    - **Radius [gaze units]**: Maximum distance between two fixation centroids, in the data's gaze coordinates (pixels for most trackers), for them to count as recurrent. Default 50.
-  - *Fixed grid*: The stimulus plane is partitioned into a uniform grid; two fixations are recurrent if they fall within the same cell.
-    - **Cells per axis**: Number of grid divisions along each axis (10 creates a 10×10 grid).
-  - *AOI*: Two fixations are recurrent if they stayed longest in the same Area of Interest. The axes hold the sequence the [RQA metrics](/docs/metrics/rqa) read: fixations without a gaze position where an AOI outline needs one are left out. When shown AOIs share even one fixation on the stimulus, the plot names them and the number of fixations instead of a matrix, and suggests an AOI selection without the overlap.
-    - **Fixations in no AOI**: what the axes do with [No AOI and Outside the stimulus](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position), as in RQA; its help text sits underneath.
-      - *Keep*: they stay on the axes, each a state like an AOI, so two No AOI fixations recur.
-      - *Skip Outside the stimulus*: fixations off the picture or video leave the axes; No AOI stays. Offered only where the recording can have Outside the stimulus. A plot that holds it on a recording without a picture or video of known size says that it works as Keep there.
-      - *Skip* (default): every fixation in no AOI leaves the axes, and the fixations are numbered without them.
-- **Duration weighting**: When checked, each recurrent dot's radius and opacity scale with the combined duration of the two fixations (t_i + t_j). Larger, more opaque dots indicate pairs of longer-duration fixations.
-- **Min line length**: Minimum run length (in consecutive recurrent points) required for a line structure to be recognized in highlight mode (from 2 to 20).
+Varjo files and [time-series CSV files](/docs/upload-data/custom-csv/) have no fixations: a run of samples on one AOI counts as one fixation. Returns within such a run are not visible.
 
-Before 2.0, the *AOI* method kept fixations in no AOI on the axes, each recurring only with itself. A Recurrence Plot saved then opens with *Skip*: its axes hold fewer fixations and the fixation numbers shift. Choose *Keep* to have them back as states that recur with each other.
+## Numbers for the plot
 
-### Visualization
-Configure highlights and masking options.
-- **Highlight**: Emphasizes recurrent points that form qualifying line structures. Non-highlighted points are dimmed:
-  - *None*: No highlighting. All recurrent points rendered at full opacity.
-  - *Diagonal lines*: Highlights points belonging to diagonal line runs (parallel to the main diagonal) of length ≥ **Min line length**. Indicates periodic recurrence: the gaze returned to the same region after a consistent time lag.
-  - *Horizontal lines*: Highlights horizontal line runs of length ≥ **Min line length**. In the visual lower triangle (i &lt; j, fixed row i): fixation i recurs with many consecutive later fixations, indicating a laminar state anchored at time i.
-  - *Vertical lines*: Highlights vertical line runs of length ≥ **Min line length**. In the visual lower triangle (i &lt; j, fixed column j): many early fixations recur with fixation j, indicating a region revisited heavily before time j.
-- **Masking**: Controls which recurrent points are drawn:
-  - *None*: All recurrent points drawn, including the main diagonal, where every fixation recurs with itself (Default).
-  - *Diagonal*: The main diagonal's points (i = j) are hidden; its guide line stays.
-  - *Diagonal + lower*: The main diagonal and the entire visual lower triangle (i &lt; j) are covered by a solid gray region. Only the visual upper triangle (i &gt; j) is plotted as recurrent dots.
+GazePlotter computes [Recurrence rate, Determinism and Laminarity](/docs/metrics/rqa/) from AOIs only. They describe this plot only when all of these hold:
 
-> **Symmetry note**: Because the recurrence matrix is symmetric (R[i,j] = R[j,i]), horizontal structures in the visual lower triangle are reflected as vertical structures in the visual upper triangle, and vice versa. The highlight is mirrored accordingly.
+1. **Recurrence** is *AOI*.
+2. **Fixations in no AOI** and the AOI selection are the same in the plot and in the metric.
+3. **Min line length** is the same as **Min line** in the metric.
+4. The plot and the metrics have the same time range, and no fixation crosses its start. The plot takes only fixations that begin in the range. The metrics also take a fixation that began before and reaches into it.
+5. If one fixation can be on two AOIs in turn, as under a moving outline on a video, no fixation crosses the end of the range either. The plot assigns the whole fixation to an AOI, the metrics only its part inside the range.
 
-### Time range
-Filter the fixations the plot is built from.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+For *Fixed distance* and *Fixed grid* there are no numbers. Do not report the metrics beside such a plot.
 
-### Areas of Interest
-Filters which Areas of Interest (AOIs) are active when using the *AOI* recurrence method.
-- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
+> In the demo study, Astrid made 45 fixations on *Yarbus Remember clothes*, all on AOIs. With *AOI*, her Recurrence rate is 21.3%, Determinism 67.3% and Laminarity 82.0%. With **Start** at 1 ms, the plot shows 44 fixations, because her first one began at 0 ms. The metrics still use 45.
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the recurrence plot as a PNG or JPG.
-- **Download segments**: Opens the [Segmented Data](/docs/export/segmented-data/) export preset to this plot's stimulus, participant and AOI selection, over whole recordings.
+Compare recurrence only between plots that use the same AOIs, or the same radius. Larger AOIs and a larger radius make more fixations recur.
 
-## Interactivity
+## How it is computed
 
-- **Pair details**: Hovering a point shows the pair in a tooltip (the two fixations, their AOIs or No AOI or Outside the stimulus, whether they recur, and their combined duration) and marks fixation i's row and fixation j's column with dashed lines.
-- **Linked hovering**: When another plot points at a moment of this participant's recording, the fixation held at that moment is marked the same way, along both its row and its column. See [Linked Hovering Across Plots](/docs/visualizations/#linked-hovering-across-plots).
+For N fixations, the cell (i, j) is filled when:
 
-## Interpreting Patterns
+```txt
+Fixed distance:  √( (xᵢ − xⱼ)² + (yᵢ − yⱼ)² ) ≤ Radius
+Fixed grid:      fixations i and j are in the same grid cell
+AOI:             fixations i and j have the same AOI
+```
 
-All directional descriptions below assume the convention in [Reading the Plot](#reading-the-plot): Fixation i on the y-axis increasing upward, Fixation j on the x-axis increasing rightward, and the main diagonal running bottom-left to top-right.
+With **Duration weighting**, the opacity grows with (tᵢ + tⱼ), the two durations added, relative to the largest sum in the plot. The palest cell has an opacity of about 0.4.
 
-| Pattern | What it suggests |
-| --- | --- |
-| **Diagonal lines** (parallel to main diagonal) | Periodic revisitation: the participant repeated a similar scanpath segment after a consistent time lag. Longer diagonal lines indicate more sustained repetition. |
-| **Anti-diagonal lines** (perpendicular to main diagonal) | The fixation sequence was traversed in reverse order: the gaze retraced its earlier path backwards. |
-| **Horizontal lines** | Fixation i recurred with many consecutive later fixations: the gaze was "trapped" in a region that was revisited repeatedly over an extended period. |
-| **Vertical lines** | Many consecutive earlier fixations recurred with fixation j: a region that had been visited persistently was returned to at time j. |
-| **Recurrences clustered near the diagonal** | Short-range temporal repetition: gaze returned quickly to the same regions. |
-| **Recurrences spread far from the diagonal** | Long-range recurrence: the participant returned to the same regions after long intervals. |
-| **Visible block structure** | Distinct fixation phases, each confined to a different spatial region. Block boundaries mark transitions between phases. |
+## Report
 
-## Related
+Give the participant and stimulus, the number of fixations, **Recurrence** with its radius, grid or AOIs, **Fixations in no AOI**, and the time range. To adapt:
 
-- [Scanpath](/docs/visualizations/scanpath/): the same participant's fixations drawn over the stimulus.
-- [Scarf Plot](/docs/visualizations/scarf-plot/): the AOI sequence of every participant over time.
-- [Scanpath Similarity](/docs/visualizations/scanpath-similarity/): similarity between the sequences of different participants, rather than within one.
-- [RQA Metrics](/docs/metrics/rqa): Recurrence Rate, Determinism, and Laminarity as numbers.
+> Recurrence of Astrid's 45 fixations on Yarbus Remember clothes. Two fixations recur if they are at most 50 px apart.
+
+With AOIs, add the numbers:
+
+> Two fixations recur if they were longest on the same AOI. Fixations in no AOI were left out. Recurrence rate was 21.3%, determinism 67.3% and laminarity 82.0% (minimum line length 2).
+
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.
+
+A plot with *AOI* saved before version 2.0 opens with *Skip* and shows fewer fixations. Before 2.0, fixations in no AOI stayed in, each recurring only with itself. *Keep* brings them back, but they now recur with each other.
+
+## Reference
+
+Anderson, N. C., Bischof, W. F., Laidlaw, K. E. W., Risko, E. F., & Kingstone, A. (2013). Recurrence quantification analysis of eye movements. *Behavior Research Methods*, 45(3), 842-856. [https://doi.org/10.3758/s13428-012-0299-5](https://doi.org/10.3758/s13428-012-0299-5)

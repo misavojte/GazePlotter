@@ -31,7 +31,6 @@ export const aoiComparisonDefinition = defineDistributionPlot<
   selectionSection: 'aoi',
   defaults: { metricInstanceIds: ['absoluteTime'], hideNoAoi: false },
   requires: ['eyeMovements'],
-  syncValueAxis: true,
   highlights: ['aoi'],
   onCommand: reconcileHighlights<AoiComparisonSettings>((engine, s) => aoiLayerHighlights(engine, s.stimulusId)),
   disclosures: () => ({

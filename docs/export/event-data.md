@@ -1,35 +1,53 @@
-# Event Data Export
+# Export eye-tracking events to CSV
 
-The **Events…** export writes every event occurrence with its timing, per participant and stimulus, as CSV. The entry appears in the export menu only when the loaded dataset contains [event data](/docs/upload-data/events/).
+The event export is a CSV table with one row per occurrence of an event, such as a click, a response or a task: who, on which stimulus, when it started and how long it lasted. Open it with **Export**, **Events…**. The entry is listed only if the study has [events](/docs/upload-data/events/).
 
-## CSV format
+For counts and times of events per participant, use the event metrics in the [metric export](/docs/export/metric-data/) instead.
 
-| Column | Description |
-| :--- | :--- |
-| `stimulus` | Stimulus name |
-| `participant` | Participant name |
-| `eventName` | Event channel name |
-| `start` | Occurrence start time in milliseconds |
-| `duration` | Occurrence duration in milliseconds; `0` marks an instant event |
+## The file
 
-> **Round Trip**: A single-file export matches the [Custom CSV event format](/docs/upload-data/events/) and can be re-imported alongside its eye-tracking data.
+A made-up example:
 
-## Steps
+```csv
+stimulus,participant,eventName,start,duration
+Poster,P01,Task,120.5,4300
+Poster,P01,Click,2610,0
+```
 
-The dialog works as described in [Steps](/docs/export/#steps) and [Pick Lists](/docs/export/#pick-lists).
+| Column | Content | Unit |
+| --- | --- | --- |
+| `stimulus` | Name of the stimulus | |
+| `participant` | Name of the participant | |
+| `eventName` | Name of the event | |
+| `start` | Start of the occurrence, from [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording) | ms |
+| `duration` | Length of the occurrence. 0 is an instant, such as a click. | ms |
 
-- **Stimuli**: the stimuli to include (all by default).
-- **Participants**: the participants to include; your [participant selections](/docs/workspace/participant-library/#participant-selections) appear as chips.
-- **Event channels**: the channels to include, by displayed name (all by default); your [event selections](/docs/workspace/event-library/) appear as chips. A plot's event selection never filters the export; this step does.
+- The rows are sorted by stimulus, participant and start. Stimuli and participants follow their order in the libraries.
+- No cell is empty.
+- Events are written as they are in the study. A start can be negative, or later than the last eye movement. The [metric export](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range), by contrast, cuts events at the edges of the recording.
+
+## The dialog
+
+The dialog opens at **Check and export**. [Steps and lists](/docs/export/#steps) work as in every export.
+
+- **Stimuli**, **Participants**: all by default.
+- **Events**: all by default, by the names shown in GazePlotter. The events chosen in a plot have no effect here.
 - **File**:
-  - **Files**: **One CSV file**, or **One CSV file each, zipped**, one per participant and stimulus, named `<stimulus>_<participant>`, without the `stimulus` and `participant` columns.
-  - **Delimiter** (comma or semicolon) and **Decimal separator** (dot or comma): start from those of your last CSV export, remembered in this browser; the step's answer names them when they are not comma and dot.
-  - **Names**: **Displayed** uses your event names, with events joined into one counted as one, and includes events made by pairing start and end events (the on-screen result); **Imported** uses the original event names with no grouping and leaves out paired events. With **Imported**, every event whose displayed name is ticked is kept, so events joined under one name stay together. Events are managed in the [event library](/docs/workspace/event-library/).
-- **Check and export**: where the dialog opens. It says what will be written, for example `The occurrences of 4 event channels on 3 stimuli and 12 participants go into one CSV file.`, then lists the file's columns.
+  - **Files**:
+    - *One CSV file* (default): `<study>-EventData.csv`.
+    - *One CSV file each, zipped*: one file per participant and stimulus, named `<stimulus>_<participant>_<study>-EventData.csv`. These files have no `stimulus` and `participant` columns.
+  - **Delimiter**, **Decimal separator**: see [CSV settings](/docs/export/#csv-settings).
+  - **Names**:
+    - *Displayed (joined, renamed)* (default): the names shown in GazePlotter. Joined events have one name. Events you made by [pairing a start and an end](/docs/workspace/event-library/#pair-start-and-end-events) are included.
+    - *Imported (as in the file)*: the names in your file. Joined events are separate again, and all events behind a ticked name are kept. Paired events are left out.
 
-## Exporting
+Click **Export events**.
 
-1. Click **Export** in the header.
-2. Under **Figures and data**, click **Events…**.
-3. Read **Check and export**, and change any step whose answer you want to adjust.
-4. Click **Export events**.
+## Load the file again
+
+GazePlotter can read the export in one file as an [event file](/docs/upload-data/events/#event-files). Load it together with the eye-tracking data, or add it to a study that is already open.
+
+- Export it with a decimal dot. In an event file with a decimal comma, the rows with a decimal number are skipped.
+- The stimulus and participant names must be those of the study you add it to.
+- No name may contain the delimiter. The export puts such a name in quotation marks, which the import does not read.
+- The files of *One CSV file each, zipped* cannot be loaded, because they do not say whose events they hold.

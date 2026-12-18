@@ -65,8 +65,6 @@ export interface DistributionPlotSpec<TType extends string, S extends Distributi
   /** Settings beyond the shared defaults; at least the default metric. */
   defaults: Partial<S> & { metricInstanceIds: string[] }
   requires: Requirement
-  /** Share the value axis with same-type, same-metric, same-size plots on screen. */
-  syncValueAxis?: boolean
   /** The kind of entity the slots are (`PlotDefinition.highlights`). */
   highlights: readonly HighlightKind[]
   /** Drops highlights of stimulus-scoped slots that no longer exist. */
@@ -129,7 +127,7 @@ export function defineDistributionPlot<TType extends string, S extends Distribut
     },
     highlights: spec.highlights,
     ...(spec.onCommand ? { onCommand: spec.onCommand } : {}),
-    ...(spec.syncValueAxis ? { sync: [valueAxisSync<S>()] } : {}),
+    sync: [valueAxisSync<S>()],
     getSubtitle: spanning
       ? ({ item, engine }) =>
           subtitleParts(

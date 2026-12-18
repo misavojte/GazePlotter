@@ -20,7 +20,7 @@ const ALL_PARTICIPANTS_LABEL = `${ALL_SELECTION_LABEL} participants`
 /** The participants a plot ranges over: its selection's name plus the empty-participant filter. */
 export function participantScopeLabel(engine: DataEngine, scope: ParticipantScope): string {
   const id = scope.participantSelectionId
-  const name = (id && getParticipantsSelections(engine).find(s => s.id === id)?.name) || ALL_PARTICIPANTS_LABEL
+  const name = (id && getParticipantsSelections(engine, id).find(s => s.id === id)?.name) || ALL_PARTICIPANTS_LABEL
   return scope.hideEmptyParticipants ? `${name}, non-empty` : name
 }
 
@@ -45,11 +45,14 @@ export function stimulusParticipantsSubtitle(params: PooledSubtitleParams): Plot
 export const stimulusParticipantsGazeSubtitle = (params: PooledSubtitleParams): PlotSubtitleParts | undefined =>
   subtitleParts(...pooledFacts(params))
 
+/** The stimulus, then the participants; a selection or a group goes first, since it tells two plots of one stimulus apart and a long line is cut at its end. */
 function pooledFacts({ item: { settings }, engine }: PooledSubtitleParams): [string, string | undefined][] {
-  return [
+  const whom = participantScopeLabel(engine, settings)
+  const facts: [string, string | undefined][] = [
     ['Active stimulus', optionLabel(getStimuliOptions(engine), stimulusItemOf(engine, settings.stimulusId))],
-    ['Active participant selection', participantScopeLabel(engine, settings)],
+    ['Active participant selection', whom],
   ]
+  return whom.startsWith(ALL_PARTICIPANTS_LABEL) ? facts : facts.reverse()
 }
 
 /** "Not checked on 3 participants": the plot counts outlines copied onto their videos that nobody looked at. */

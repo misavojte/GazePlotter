@@ -10,13 +10,15 @@ const mockSections: readonly SidebarItem[] = [
   {
     name: 'Getting Started',
     href: '/docs',
+    seoTitle: '',
+    description: '',
   },
   {
     title: 'Workspace & Setup',
     links: [
-      { name: 'Overview', breadcrumbName: 'Workspace & Setup', href: '/docs/workspace' },
-      { name: 'Analysis', href: '/docs/workspace/analysis' },
-      { name: 'Workspace', href: '/docs/workspace/workspace' }
+      { name: 'Overview', href: '/docs/workspace', seoTitle: '', description: '' },
+      { name: 'Analysis', href: '/docs/workspace/analysis', seoTitle: '', description: '' },
+      { name: 'Workspace', href: '/docs/workspace/workspace', seoTitle: '', description: '' }
     ]
   }
 

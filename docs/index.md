@@ -1,61 +1,59 @@
-# GazePlotter Guide
+# GazePlotter: free eye-tracking visualization and analysis
 
-GazePlotter is a free, open-source tool for eye-tracking visualization and analysis, developed at Palacký University Olomouc and described in a [peer-reviewed article](#how-to-cite). It runs entirely in your browser: no installation, no registration, and your data never leaves your device.
+GazePlotter is a free, open-source application that draws plots and computes metrics from eye-tracking data in the browser. It is developed at Palacký University Olomouc and described in a [peer-reviewed article](#how-to-cite).
 
-![The GazePlotter workspace with the demo data: a scarf plot, transition matrix, AOI comparison and AOI timeline.](/images/gazeplotter_workspace.jpg)
+- It opens data from [Tobii Pro Lab, SMI BeGaze, Gazepoint, Pupil Cloud, Varjo and OGAMA](/docs/upload-data/). Data from any other eye tracker can come in as a CSV file. [Event files](/docs/upload-data/events/) can add key presses or tasks.
+- It draws [14 plots](/docs/visualizations/), such as the scarf plot, scanpath, fixation heatmap and transition matrix.
+- It computes [35 metrics](/docs/metrics/), such as dwell time, time to first fixation, transitions and scanpath similarity.
+- You can [draw Areas of Interest (AOIs)](/docs/workspace/aoi-library/#draw-aois): the named parts of a picture or video that you want to measure. An AOI can move with the video.
+- It [exports](/docs/export/) figures as PNG, JPG or SVG, and metrics as CSV tables for R, SPSS, jamovi, JASP or Python.
+- It runs in the browser, with no installation and no account.
+- The [command line](/docs/advanced/headless/) computes the same metrics and draws the same plots.
 
-## Start here
+GazePlotter reads your files in the browser, on your own computer. It does not upload them. [Privacy](/docs/about/privacy/) lists what the browser requests from the internet and what GazePlotter stores and saves.
 
-1. **[Load your data](/docs/upload-data/)** exported from your eye tracker, or try the built-in demo first.
-2. **[Set up the workspace](/docs/workspace/)**: arrange plots, [draw AOIs](/docs/workspace/aoi-library/#new-aoi) on pictures and videos (boxes, ovals and polygons that can move with a video), rename and join AOIs, and build participant selections to compare.
-3. **[Choose visualizations](/docs/visualizations/)** that answer your research question.
-4. **[Calculate metrics](/docs/metrics/)** per AOI, participant, or stimulus.
-5. **[Export](/docs/export/)** figures, metric tables for R, SPSS, or Python, and the workspace to continue later.
+## Where to start
 
-## What you can analyze
+| You want to | Read |
+| --- | --- |
+| Try it without data of your own | [Eye-tracking tutorial with the demo study](/docs/guide/first-study/) |
+| Open your own recordings | [Load eye-tracking data](/docs/upload-data/) |
+| Teach with it | [Questions and answers for a class](/docs/guide/first-study/#use-it-in-class) |
+| Compare two groups, such as novices and experts | [Compare two groups](/docs/guide/compare-groups/) |
+| Find out what a button or a setting does | [Workspace](/docs/workspace/), or the page of the [plot](/docs/visualizations/) |
+| Find out how a number is computed, and what was checked | [Metrics](/docs/metrics/), [how GazePlotter counts](/docs/methods/counting/) and [Validation](/docs/advanced/validation/) |
+| Find a metric you know from Tobii Pro Lab or SMI BeGaze | [Names in both programs](/docs/guide/coming-from-tobii-smi/) |
+| Test a difference, or write a paper | [Statistics](/docs/guide/statistics/) and [what to report](/docs/guide/paper/) |
+| Look up a word, such as fixation or AOI | [Words](/docs/guide/words/) |
+| Use scripts or an AI agent | [Command line](/docs/advanced/headless/), with [a section on AI agents](/docs/advanced/headless/#work-with-an-ai-agent) |
 
-### Supported data
+## Questions it answers
 
-- [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/)
-- [SMI BeGaze](/docs/upload-data/smi-begaze/)
-- [Gazepoint](/docs/upload-data/gazepoint/)
-- [Pupil Labs Pupil Cloud](/docs/upload-data/pupil-cloud/)
-- [Varjo](/docs/upload-data/varjo/)
-- [OGAMA](/docs/upload-data/ogama/)
-- [Custom CSV](/docs/upload-data/custom-csv/) from any other eye tracker
-- [Event files](/docs/upload-data/events/) to add key presses or stimulus changes
+| Question | Plot |
+| --- | --- |
+| Where on the picture did people look most? | [Fixation Heatmap](/docs/visualizations/fixation-heatmap/) |
+| Which AOI was looked at longest, or first? | [AOI Comparison](/docs/visualizations/aoi-comparison/) |
+| Who looked at what, and when? | [Scarf Plot](/docs/visualizations/scarf-plot/) |
+| From which AOI did people go to which? | [Transition Matrix](/docs/visualizations/transition-matrix/) |
+| Whose scanpaths are alike? | [Scanpath Similarity](/docs/visualizations/scanpath-similarity/) |
 
-### Visualizations
+The other questions are in [all plots by question](/docs/visualizations/#which-plot-answers-which-question).
 
-- [Scarf plot](/docs/visualizations/scarf-plot/): AOI sequences over time, one row per participant
-- [Scanpath](/docs/visualizations/scanpath/): fixations and saccades over the stimulus image or video
-- [Transition matrix](/docs/visualizations/transition-matrix/): how often gaze moves between AOIs
-- [AOI timeline](/docs/visualizations/aoi-timeline/): how attention shifts between AOIs over time
-- [Recurrence plot](/docs/visualizations/recurrence-plot/): where a scanpath returns to itself
-- [Scanpath similarity](/docs/visualizations/scanpath-similarity/): which participants looked in a similar order
-- [AOI comparison](/docs/visualizations/aoi-comparison/): any metric across AOIs, one dot per participant with the mean and its spread
-- [Metric correlation](/docs/visualizations/metric-correlation/): correlation heatmaps and scatter plot matrices
-- [All visualizations](/docs/visualizations/), including metric timelines and eye-movement and event comparisons
+## What GazePlotter does not do
 
-### Metrics
-
-- [Dwell time, fixation durations and visible time](/docs/metrics/durations/)
-- [Fixation counts and time to first fixation (TTFF)](/docs/metrics/counts-latency/)
-- [AOI transitions and Markov probabilities](/docs/metrics/transitions/)
-- [Recurrence quantification analysis (RQA)](/docs/metrics/rqa/)
-- [Scanpath similarity](/docs/metrics/scanpath-similarity/): Levenshtein distance, Needleman-Wunsch alignment, transition similarity, and heatmap overlap
-- [Fixations, saccades, and blinks](/docs/metrics/eye-movement/)
-- [Event metrics](/docs/metrics/events/): key presses, stimulus changes, and other logged events
-
-## Fully private
-
-Your files open in your browser and are never sent to a server. Everything, from parsing to every plot and metric, is computed on your own device, so GazePlotter is safe to use with participant data. Because the [source code](https://github.com/misavojte/GazePlotter) is open, anyone can verify this.
-
-You can also [install GazePlotter as an app](/docs/advanced/download-gazeplotter/) and work offline.
+- It does not record gaze or show stimuli. Record with the software of your eye tracker.
+- It does not read EyeLink `.edf` and `.asc` files or SMI `.idf` files. Convert the fixations to [CSV](/docs/upload-data/custom-csv/).
+- It runs no significance tests. [Export the metrics](/docs/guide/statistics/) to a statistics program.
+- It finds fixations in raw gaze samples only for Tobii Pro Lab data. For other data, it uses [the fixations in the file](/docs/upload-data/#what-each-format-brings).
+- It does not correct drift and cannot move single fixations. If your eye tracker's software can correct an offset, do it there before you export.
+- It has no metric of pupil size, saccade amplitude or saccade velocity.
+- It does not save your work by itself. [Save the study](/docs/export/workspace/) as a file before you close the tab.
+- It does not share a study online. Send the study file, or [put it on a website](/docs/upload-data/#open-a-study-from-a-link) yourself.
+- It cannot delete a participant from a study. To remove one, [import the other participants again](/docs/about/privacy/#remove-a-participant).
 
 ## How to cite
 
-GazePlotter is described in a peer-reviewed article in *Behavior Research Methods*. If it helps your research, please cite it. Citations help the project continue and help other researchers find it.
+If you use GazePlotter in research, cite the article in *Behavior Research Methods* and [name the version](/docs/guide/paper/#cite-gazeplotter-with-its-version), for example "GazePlotter 2.0.0 (Vojtechovska & Popelka, 2026)".
 
 > Vojtechovska, M., Popelka, S. GazePlotter: An open-source solution for the automatic generation of scarf plots from eye-tracking data. *Behav Res* **58**, 85 (2026). [https://doi.org/10.3758/s13428-026-02959-5](https://doi.org/10.3758/s13428-026-02959-5)
 
@@ -73,29 +71,29 @@ GazePlotter is described in a peer-reviewed article in *Behavior Research Method
 
 ## Report a problem
 
-Found a bug, or missing a feature? Let us know.
+- With a GitHub account: open an issue on [GitHub Issues](https://github.com/misavojte/GazePlotter/issues). Issues are public.
+- Without one: write to [mail@vojtechovska.com](mailto:mail@vojtechovska.com).
 
-- **With a GitHub account:** open an issue on [GitHub Issues](https://github.com/misavojte/GazePlotter/issues). Reports there are public, so others with the same problem can find them.
-- **Without one:** email [mail@vojtechovska.com](mailto:mail@vojtechovska.com). Describe what you did, what you expected, and which eye tracker the data came from. Please do not attach participant data unless asked.
+Say what you did, what you expected and which eye tracker the data came from. Do not attach participant data unless you are asked to.
 
-When GazePlotter shows an error, its **Copy details** puts the error, the GazePlotter version and your browser on the clipboard. Paste it into the report.
+When GazePlotter shows an error, click **Copy details**. It copies the error, the version of GazePlotter and the name of your browser. Paste this into the report. Read it first, because it can hold [names from your files](/docs/about/privacy/#problem-reports).
 
 ## Who makes GazePlotter
 
-GazePlotter is developed by [Michaela Vojtechovska](https://vojtechovska.com) and [Stanislav Popelka](https://www.geoinformatics.upol.cz/lide/stanislav-popelka/?lang=en) at the [Eye-tracking Laboratory](https://eyetracking.upol.cz) of the Department of Geoinformatics, Palacký University Olomouc.
+[Michaela Vojtechovska](https://vojtechovska.com) and [Stanislav Popelka](https://www.geoinformatics.upol.cz/lide/stanislav-popelka/?lang=en) develop GazePlotter at the [Eye-tracking Laboratory](https://eyetracking.upol.cz) of the Department of Geoinformatics, Palacký University Olomouc. It started in 2022 as Michaela's master's project and continued in her PhD, supervised by Stanislav.
 
-It started in 2022 as Michaela's master's project and was vastly expanded during the PhD that followed, under Stanislav's supervision. Today it supports the department's own eye-tracking research as well as commercial eye-tracking applications, so it will keep being maintained and expanded. The tool is and will remain free.
+The article and conference presentations were supported by the Czech Science Foundation (GAČR) project *Identification of barriers in the process of communication of spatial socio-demographic information* (23-06187S).
 
-Its publication and conference presentations were supported by the Czech Science Foundation (GAČR) project *Identification of barriers in the process of communication of spatial socio-demographic information* (23-06187S).
-
-Want to collaborate, need a feature for your study, or teach with GazePlotter? Write to [mail@vojtechovska.com](mailto:mail@vojtechovska.com). We don't track who uses GazePlotter, so we are always glad to hear where it helped.
+To collaborate, to ask for a feature or to teach with GazePlotter, write to [mail@vojtechovska.com](mailto:mail@vojtechovska.com). GazePlotter does not track who uses it, so we are glad to hear where it helped.
 
 ![Michaela presenting GazePlotter at the Cognition and Artificial Life conference.](/images/gazeplotter_presentation.png)
 
 ## Open source
 
-GazePlotter is licensed under [GNU GPL v3](https://github.com/misavojte/GazePlotter/blob/main/LICENSE). Its decoder for Xvid, DivX and TechSmith screen recordings is FFmpeg's libavcodec, under the [LGPL 2.1 or later](https://github.com/misavojte/GazePlotter/blob/main/scripts/soft-decoder/README.md), with zlib under the zlib license.
+GazePlotter is licensed under the [GNU GPL v3](https://github.com/misavojte/GazePlotter/blob/main/LICENSE). Anyone may use, host and change it, also for commercial work. The license sets conditions only for [passing GazePlotter on to others](/docs/advanced/embedding/#license), not for using it.
+
+To play Xvid, DivX and TechSmith screen recordings, GazePlotter uses FFmpeg's libavcodec, licensed under the [LGPL 2.1 or later](https://github.com/misavojte/GazePlotter/blob/main/scripts/soft-decoder/README.md), and zlib, licensed under the zlib license.
 
 - [Source code on GitHub](https://github.com/misavojte/GazePlotter)
-- [npm package](https://www.npmjs.com/package/gazeplotter) for [embedding GazePlotter](/docs/advanced/embedding/) in your own application
+- [npm package](https://www.npmjs.com/package/gazeplotter), for the command line and for [embedding GazePlotter](/docs/advanced/embedding/) in your own application
 - [Changelog](/docs/changelog/)

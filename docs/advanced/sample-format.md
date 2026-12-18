@@ -1,16 +1,22 @@
-# Gaze sample format
+# Gaze sample format of .gazeplotter files
 
-When an import brings raw gaze samples (for example a Tobii Pro Lab project folder), GazePlotter keeps them in the saved `.gazeplotter` workspace, so fixations can be classified again later without the original files. This page describes how the samples are stored, so that any program can read them without GazePlotter. The format is fixed from GazePlotter 2.0.0: later versions read every file written this way.
+A `.gazeplotter` file can keep the raw gaze samples of each recording: every single gaze position that the eye tracker measured. This page specifies how they are stored, so that any program can read them without GazePlotter.
+
+The format is fixed from GazePlotter 2.0.0, and later versions read every file written this way. [A reader in Python](#read-the-samples-in-python) is at the end of the page.
+
+A study holds samples only if the imported data had them: a [Tobii Pro Lab project folder](/docs/upload-data/tobii-pro-lab/#load-the-project-folder), or a [Pro Lab TSV export](/docs/upload-data/tobii-pro-lab/#gaze-samples) with the gaze point columns of one or both eyes. GazePlotter uses the samples to [classify the eye movements](/docs/workspace/classification/) again without the original files.
+
+On this page: [Where the samples are](#where-the-samples-are), [The descriptor](#the-descriptor), [Columns](#columns), [How a column is stored](#how-a-column-is-stored), [Read the samples in Python](#read-the-samples-in-python), [Compare two files](#compare-two-files).
 
 ## Where the samples are
 
 A `.gazeplotter` file is a zip archive.
 
 - `workspace.json` describes the study. Its `data.evidence.entries` lists every binary entry of the archive.
-- Each recording with samples has one entry whose `layout` is `samples`, at the path its `path` names, such as `evidence/samples/0`. The entry is stored in the zip without zip compression; its columns are compressed one by one inside it. Raw deflate carries no checksum, so GazePlotter checks the whole entry against its zip CRC-32 the first time it reads the recording's samples, and refuses that recording's samples if they differ.
-- `owner.recording` is the recording's `id` in `data.evidence.recordings`. That record holds the recording's `name`, its `participant`, its `clock` and its `sections` (where each stimulus was shown, in µs on the same clock as the samples).
-
-Do not build entry paths yourself: always take them from the descriptor.
+- Each recording with samples has one entry whose `layout` is `samples`. Its `path` says where it is in the archive, such as `evidence/samples/0`. Do not build paths yourself.
+- The entry is stored in the zip without zip compression. Inside it, each column is compressed on its own.
+- Raw deflate has no checksum of its own. Check the whole entry against its zip CRC-32, as GazePlotter does before it uses the samples. Python's `zipfile` checks it when it reads the entry.
+- `owner.recording` is the recording's `id` in `data.evidence.recordings`. That record holds the recording's `name`, `participant`, `clock` and `sections`. The sections say when each stimulus was shown, in µs on the same clock as the samples.
 
 ## The descriptor
 
@@ -29,26 +35,29 @@ One entry of `data.evidence.entries` for samples:
     { "name": "ly", "type": "f32", "unit": "px", "offset": 12715, "size": 12459 },
     { "name": "lp", "type": "f32", "unit": "mm", "offset": 25174, "size": 12488 }
   ],
-  "header": { "importRecord": 0, "nominalHz": 1000, "eyes": "left", "corners": null, "widthPx": null, "heightPx": null }
+  "header": { "importRecord": 0, "nominalHz": 1000, "eyes": "left", "corners": null, "widthPx": null, "heightPx": null, "eyeDistanceMm": null }
 }
 ```
 
-- **version**: the version of the `samples` layout, 1.
-- **rows**: the number of samples. Every column decodes to this many values.
-- **columns**: for each column its name, type, unit, and the byte range of its compressed stream in the entry: from `offset`, `size` bytes. Streams follow one another without gaps.
-- **header**:
-  - **nominalHz**: the tracker's nominal sampling rate.
-  - **eyes**: `both`, `left` or `right`: which eyes the recording holds.
-  - **corners**, **widthPx**, **heightPx**: the display plane, or null when the source gives no geometry. `corners` holds the top-left, top-right and bottom-left corners of the screen (x, y, z each, 9 numbers) in the mm frame of the eye origins; the screen is `widthPx` by `heightPx` pixels. A gaze point (x, y) in px lies at `tl + (x / widthPx)(tr - tl) + (y / heightPx)(bl - tl)`.
-  - **importRecord**: the import that brought the samples, an `id` in `data.evidence.importRecords`.
+- `version`: the version of the `samples` layout, 1.
+- `rows`: the number of samples. Every column decodes to this many values.
+- `columns`: for each column its name, type and unit, and where its compressed stream lies in the entry: `size` bytes from `offset`. The streams follow one another without gaps.
+- `header`:
+  - `nominalHz`: the tracker's nominal sampling rate.
+  - `eyes`: the eyes that the recording holds: `both`, `left` or `right`.
+  - `corners`, `widthPx`, `heightPx`: the plane of the screen, or null if the source does not give it. `corners` holds 9 numbers: x, y and z of the top-left, top-right and bottom-left corners of the screen, in mm, in the frame of the eye positions. The screen is `widthPx` by `heightPx` pixels. A gaze point (x, y) in px lies at `tl + (x / widthPx)(tr - tl) + (y / heightPx)(bl - tl)`.
+  - `eyeDistanceMm`: the median distance of the eyes from the screen in mm, computed from the eye position columns. Null if there are no eye positions.
+  - `importRecord`: the import that brought the samples, an `id` in `data.evidence.importRecords`.
 
-A reader should ignore a column whose name it does not know: a later version may add columns. Adding a column or a header field keeps version 1; only a change to how an existing column is stored makes version 2. The screen size and viewing distance typed in GazePlotter are not part of the samples: they are kept with the stimuli in `workspace.json`.
+A reader must ignore columns and header fields that it does not know. A later version of GazePlotter can add them and keep version 1. Only a change to how an existing column is stored would make version 2.
+
+A screen size or viewing distance that a person types in GazePlotter is not part of the samples. It is kept with the stimuli in `workspace.json`.
 
 ## Columns
 
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
-| `timeUs` | f64 | µs | Time of the sample on the recording's clock, in order, never NaN |
+| `timeUs` | f64 | µs | Time of the sample on the recording's clock, in order. Never NaN |
 | `lx`, `ly` | f32 | px | Left eye gaze point on the screen, from its top-left corner |
 | `rx`, `ry` | f32 | px | Right eye gaze point |
 | `lox`, `loy`, `loz` | f32 | mm | Left eye position, in the frame of the display corners |
@@ -56,19 +65,21 @@ A reader should ignore a column whose name it does not know: a later version may
 | `lp`, `rp` | f32 | mm | Pupil diameter of the left and right eye |
 
 - f64 and f32 are IEEE 754 floating point numbers, 8 and 4 bytes, little-endian.
-- NaN means the tracker gave no valid value for that eye in that sample, for example during a blink.
-- `timeUs` and the gaze point of each eye that `eyes` names are always present. The three eye position columns of an eye are present together or not at all; the pupil column of an eye may be absent.
+- NaN means that the tracker gave no valid value for that eye in that sample, for example during a blink.
+- `timeUs` is always present, and so is the gaze point of each eye that `eyes` names.
+- The three eye position columns of an eye are present together or not at all.
+- The pupil column of an eye may be absent.
 
 ## How a column is stored
 
-Each column is transformed and compressed on its own. The transform works on the bit pattern of each value, so decoding gives back exactly the bits that were stored, NaN payloads, negative zero and subnormal numbers included. To write a column of `n` values, each `w` bits wide (64 for f64, 32 for f32):
+Each column is transformed and compressed on its own. The transform works on the bit pattern of each value, so decoding gives back exactly the stored bits, including NaN payloads, negative zero and subnormal numbers. To write a column of `n` values, each `w` bits wide (64 for f64, 32 for f32):
 
-1. **Bit patterns**: read each value's bits as an unsigned `w`-bit integer `b`.
-2. **Value order**: if the sign bit of `b` is set, flip every bit; otherwise flip only the sign bit. The result `o` sorts in the same order as the values.
-3. **Difference**: `d[i] = o[i] - o[i-1]`, with `o[-1] = 0`, modulo 2^w.
-4. **Zigzag**: read `d` as a signed `w`-bit integer and map it to `z = (d << 1) XOR (d >> (w - 1))` (arithmetic shift), so that small steps up or down become small numbers.
-5. **Byte planes**: write byte 0 (the lowest) of every `z`, then byte 1 of every `z`, up to byte `w/8 - 1`. The planes are `n * w/8` bytes.
-6. **Deflate**: compress the planes with raw deflate (RFC 1951, no zlib or gzip header). This is the column's stream.
+1. Bit patterns: read each value's bits as an unsigned `w`-bit integer `b`.
+2. Value order: if the sign bit of `b` is set, flip every bit; otherwise flip only the sign bit. The result `o` sorts in the same order as the values.
+3. Difference: `d[i] = o[i] - o[i-1]`, with `o[-1] = 0`, modulo 2^w.
+4. Zigzag: read `d` as a signed `w`-bit integer and map it to `z = (d << 1) XOR (d >> (w - 1))` (arithmetic shift), so that small steps up or down become small numbers.
+5. Byte planes: write byte 0 (the lowest) of every `z`, then byte 1 of every `z`, up to byte `w/8 - 1`. The planes are `n * w/8` bytes.
+6. Deflate: compress the planes with raw deflate (RFC 1951, no zlib or gzip header). This is the column's stream.
 
 To read a column, undo the steps in reverse order:
 
@@ -79,9 +90,9 @@ To read a column, undo the steps in reverse order:
 5. If the sign bit of `o` is set, flip only the sign bit; otherwise flip every bit. This is the bit pattern `b`.
 6. Read `b` as an f64 or f32 value.
 
-## Reading samples in Python
+## Read the samples in Python
 
-This example needs only Python 3 and numpy. It prints the time span and the share of valid values of every column of every recording.
+This example needs only Python 3 and numpy. For every recording, it prints the time span, and for every column the share of valid values.
 
 ```python
 import json
@@ -142,8 +153,8 @@ if __name__ == "__main__":
             print("  ", name, values.dtype, "valid", round(float(np.mean(~np.isnan(values))), 3))
 ```
 
-`read_samples` returns numpy arrays you can pass to pandas, for example `pandas.DataFrame(read_samples("study.gazeplotter")[0])`.
+`read_samples` returns numpy arrays. Pass them to pandas, for example `pandas.DataFrame(read_samples("study.gazeplotter")[0])`.
 
-## The same values, not always the same bytes
+## Compare two files
 
-Browsers and Node.js may compress the same planes into different deflate bytes, so two saves of the same data can differ in size and bytes. They always decode to the same values: compare decoded columns, not files.
+To compare the samples of two files, compare the decoded columns, not the bytes. Browsers and Node.js can compress the same data into different bytes, so two saves of one study can differ in size. They still decode to the same values.

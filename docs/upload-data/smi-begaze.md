@@ -1,132 +1,151 @@
-# SMI BeGaze upload
+# Open SMI BeGaze experiments and exports
 
-GazePlotter reads studies from SMI BeGaze, which SMI no longer supports. There are two ways in: the BeGaze experiment folder itself, with its stimuli, screen recordings and AOIs, or a metrics export.
+Open SMI BeGaze data in the browser from a BeGaze experiment folder or from a BeGaze metrics export. To read the folder you need neither BeGaze nor an export.
+
+On this page: [experiment folder](#load-the-experiment-folder), [export](#load-a-begaze-export), [AOI files](#aoi-files), [what comes in](#what-comes-in), [both eyes](#both-eyes), [not read](#not-read), [messages](#messages).
+
+- Use the experiment folder when you have it. It also brings the stimuli, screen recordings and AOIs.
+- Use the [export](#load-a-begaze-export) when you have no folder, or when GazePlotter refuses the folder. Pictures, videos and AOI outlines then come as separate files.
+- GazePlotter refuses a whole folder if any part of it is unknown, and the [message](#messages) names that part.
+- A folder does not say which BeGaze version made it. GazePlotter was tested on one folder, an experiment with settings of version 5.
+- An export is read by the names of its columns. Its BeGaze version is not checked.
+- GazePlotter does not read `.idf` files, nor text files converted from them. Detect the fixations in another program and load them as [Custom CSV](/docs/upload-data/custom-csv/).
 
 ## Load the experiment folder
 
-BeGaze keeps each experiment as a folder in its database, on the computer where BeGaze runs: `%APPDATA%\SMI\BeGaze 2\BeGaze 2 Database\`, named after the experiment, for example `UrbanPlanner_FINAL-[17928692-...]`. It holds a file `experiment.sql` and hundreds of files without an extension. Nothing has to be exported from BeGaze.
+BeGaze keeps each experiment in a folder named after it, under `%APPDATA%\SMI\BeGaze 2\BeGaze 2 Database\`. The folder holds `experiment.sql` and many files without an extension.
 
-1. Copy the whole folder, for example to a USB drive.
-2. In GazePlotter, drop the folder on the window, or click **Import** and **Choose folder**. In the command line, give the folder's path.
-3. When the eyes were recorded separately, choose the eye, as for the export (see [Both eyes](#both-eyes)).
+1. On the computer with BeGaze, open File Explorer, paste `%APPDATA%\SMI\BeGaze 2\BeGaze 2 Database\` into the address bar and press `Enter`.
+2. Copy the whole folder of your experiment to a place you will find again, such as Documents.
+3. In GazePlotter, click **Import**, then **Choose folder**, or drop the folder on the window. Pick the folder that holds `experiment.sql`, not the one above it.
+4. If GazePlotter asks for an eye, choose it. See [Both eyes](#both-eyes).
+5. Check under **Data** in the panel: **Participants** lists the names from BeGaze, and **Stimuli** shows the pictures and videos.
+6. Go on: [draw more AOIs](/docs/workspace/aoi-library/#draw-aois), [add groups](/docs/workspace/participant-library/#add-a-table) or [add a plot](/docs/workspace/#add-a-plot).
 
-What comes in:
+On the [command line](/docs/advanced/headless/), give the folder's path in place of a file.
 
-- **Participants** by their BeGaze names. Participant properties are not read: they hold personal data such as names, age and eyesight, and GazePlotter has no participant attributes.
-- **Fixations, saccades and blinks** of the chosen eye, with fixation positions, on each trial's own clock. In the test study, all 288,110 events equal BeGaze's export (start, end and position).
-- **Picture and text stimuli** by name, with their images.
-- **Screen recordings**: one stimulus per Experiment Center screen recording ("Screen recording 1", "Screen recording 2" and so on, in experiment order; rename them in the Stimuli Library). Each participant's recording is their own video on it, played as it is (Xvid needs no conversion).
-- **Custom trials** made in BeGaze: one stimulus per custom trial, each participant's own video being the recording it was cut from, starting where the cut starts. A custom trial cut across two recordings loads without video, and the import says which.
-- **AOIs** drawn in BeGaze, with their keyframes and when each one is shown. Disabled AOIs are left out.
-- **Mouse clicks** as event channels. Keyboard input is not read.
+### Stimuli and videos in the folder
 
-Webcam video and audio are never read.
+- Picture and text stimuli keep their BeGaze names and come with their pictures.
+- Screen recordings become *Screen recording 1*, *Screen recording 2* and so on, in the order in which the first participant saw them. Rename them in the [stimuli library](/docs/workspace/stimuli-library/). Each screen recording is one stimulus, with each participant's own video. Xvid videos need no conversion.
+- Custom trials, which you cut yourself in BeGaze, become one stimulus per name. A trial is one showing of a stimulus to one participant. Each participant's video is the recording the trial was cut from, starting at the cut.
+- A custom trial that joins different recordings, or skips a part of one, comes without video and without AOIs.
 
-How the folder import compares with BeGaze's own export, and how to check it on your experiment: [Validation against vendor software](/docs/advanced/validation/).
+Each video starts at the time that BeGaze stored for its first frame. In the test study, this was about 42 ms after the start of the trial. If gaze and video do not line up, change **Starts at** in the stimuli library.
 
-GazePlotter reads these folders from formats learned by studying experiment folders we legitimately hold, written by the vendor's software. No vendor program code was decompiled, copied or included. The formats are not published and may change; a folder in a layout not yet seen is refused.
+The videos are saved inside the [`.gazeplotter` file](/docs/export/workspace/). For 25 participants with 11 recordings each, the file took 9.7 GB.
 
-### Timing and counting
+### AOIs in the folder
 
-A screen recording's video **starts at** the time of its first frame, as BeGaze's frame table gives it (about 42 ms into the trial). The folder holds no other link between eye and video time; you can move the start in the [AOI Library](/docs/workspace/aoi-library#video-stimuli).
+Rectangles and polygons come in as outlines, the shapes that GazePlotter tests the fixations against. AOIs switched off in BeGaze are left out.
 
-Fixations are counted on AOIs by GazePlotter's own rule: a fixation counts when its point is inside the outline in any frame it lasts, on the video's real frame times. BeGaze tests a single moment of each fixation instead. In the test study the two agree on 99.7% of 72,423 fixations on moving AOIs; every difference is a fixation on the edge of an AOI that moved during it, which GazePlotter counts on each AOI the point was in.
+On a picture, an AOI is shown the whole time. On a screen recording, its keyframes decide. A keyframe is a moment for which the shape and place of the AOI are stored.
 
-### Saving
+- Between two keyframes, the outline moves evenly.
+- Before its first keyframe, an AOI is hidden.
+- Exception: if no AOI on the recording has an earlier keyframe, the AOI is shown from the start of the video, with the shape and place of its first keyframe.
+- A keyframe can be set to not visible in BeGaze. The AOI is then hidden until its next keyframe, or to the end.
+- After its last keyframe, an AOI keeps the shape and place of that keyframe.
+- An AOI without a keyframe is hidden throughout.
 
-The videos are saved inside the `.gazeplotter` file, so it can be large (9.7 GB for a study of 25 participants with 11 screen recordings each). Saving and opening read the videos from disk in pieces; the browser never holds them in memory whole.
+GazePlotter counts fixations on these outlines by [its own rule](/docs/methods/counting/#which-aoi-a-fixation-counts-on), not by BeGaze's. Some fixations on moving AOIs therefore differ from a BeGaze report: see [Validation](/docs/advanced/validation/).
 
-## Export & upload basic data
+## Load a BeGaze export
 
-Without the experiment folder, export the data from BeGaze. Stimuli, videos and AOIs then come as separate files ([AOI files](#aoi-files)).
+1. In BeGaze, select **Export**, **Metrics Export**, **Event Statistics**, **Single**.
+2. Tick the columns in the table below, and choose tabs as the separator. For decimals, a point or a comma works. Choose no separator for thousands: `1,234` is read as 1.234.
+3. Click **Export**.
+4. In GazePlotter, click **Import**, then **Choose files**, and pick the file. Do not open and save it in a spreadsheet first: that can turn `3.9` into a date.
+5. Check under **Data** in the panel that **Participants** and **Stimuli** list the names from BeGaze.
+6. Go on: [attach the pictures and videos](/docs/workspace/stimuli-library/#pictures-and-videos), [draw AOIs](/docs/workspace/aoi-library/#draw-aois), [add groups](/docs/workspace/participant-library/#add-a-table) or [add a plot](/docs/workspace/#add-a-plot).
 
-### No overlaying AOIs
+| Column | Needed |
+| --- | --- |
+| `Stimulus`, `Participant`, `Category` | always |
+| `Event Start Trial Time [ms]`, `Event End Trial Time [ms]` | always |
+| `AOI Name` | always, also in a study without AOIs |
+| `Eye L/R` | when both eyes were recorded |
+| `Fixation Position X [px]`, `Fixation Position Y [px]` | for plots that need positions, and to count fixations on outlines |
 
-If you don't have multiple AOI hits in the same fixation (caused by AOI overlay), the `.csv` file can be exported from the SMI BeGaze software by selecting
+- Rows with the `Category` `Fixation` become fixations.
+- A row of any other category with a start and an end becomes an eye-movement type of that name, such as Saccade or Blink.
+- In `AOI Name`, `-` and `White Space` mean no AOI.
+- Other columns are not read.
 
-1. `Export`
-2. `Metrics Export`
-3. `Event Statistics`
-4. `Single`
+### Overlapping AOIs
 
-In this tab, check the following metrics for export:
+If a fixation can be on several AOIs at once, export a second file from **AOI Statistics**, **Single**, with the same columns. Import both files in one selection. Rows with the same category, start and end then become one eye movement, such as one fixation, on every AOI that these rows name.
 
-| Column Group             | Column Name                                                               |
-| ------------------------ | ------------------------------------------------------------------------- |
-| Presentation Information | Stimulus                                                                  |
-| Participant Information  | Participant                                                               |
-|                          | Participant Properties<br>\*if participant attributes needed for analysis |
-| General Information      | Category                                                                  |
-| AOI Information          | AOI Name                                                                  |
-| Event Details            | Event Start Trial Time [ms]                                               |
-|                          | Event End Trial Time [ms]                                                 |
+### AOI files
 
-Make sure that columns are separated by a tabulator (`tab`) and decimal separator is a point (`.`).
+The `.xml` files of BeGaze's AOI Editor add outlines to an export.
 
-Then click `Export` to export the data.
+1. In BeGaze's **AOI Editor**, click **Save**. Each stimulus, or each participant's recording, gives one file.
+2. Name each file after its stimulus. If the AOIs belong to one participant's recording, add the participant: `Checkout P05.xml`.
+3. Import the `.xml` files with the export or later. If **Attach pictures and videos** opens, check where each file goes.
+4. Look at the outlines over the video in the [AOI library](/docs/workspace/aoi-library/). GazePlotter does not check that they fit.
 
-The exported `.csv` file can be then simply uploaded to the workspace by clicking the `Import` button (see [Workspace Overview](/docs/workspace/)) and selecting this file for upload.
+How the files are read:
 
-### Fixation positions
+- Rectangles, ellipses and polygons are read. AOIs switched off in BeGaze are left out.
+- An AOI that is only in the `.xml` file counts by its outline. If the export has no fixation positions, no fixation counts on such an AOI.
+- An AOI that the export also names keeps counting by `AOI Name`. Its outline only says when the AOI was shown, for [Visible time](/docs/metrics/durations/#visible-time) and for the **Shown** rows of the [Scarf Plot](/docs/visualizations/scarf-plot/). To count by the outline, change **Counted by** in the AOI library.
+- Keyframes decide when an AOI is shown, [as on a screen recording in the folder](#aois-in-the-folder). This holds on a picture too: an AOI without a keyframe is hidden on it.
+- AOI Editor saves the point in the video that it showed last. GazePlotter takes this point as the start of the video and shows no AOI before it. The point is ignored when it lies after the first keyframe, or when **Starts at** is already set.
+- The command line does not read `.xml` files.
 
-To use the plots that need positions, also check `Fixation Position X [px]` and `Fixation Position Y [px]`. Each fixation then stores its position: the mean of its samples, in stimulus pixels with the origin at the top left. Rows other than fixations get no position. The export works without these columns; position-based plots are then unavailable.
+## What comes in
 
-### Both eyes
+| Data | Experiment folder | Export |
+| --- | --- | --- |
+| Pictures and videos | yes, with the stimuli | no; attach them in the [stimuli library](/docs/workspace/stimuli-library/#pictures-and-videos) |
+| Fixations | yes, as BeGaze detected them | yes, as BeGaze detected them |
+| Saccades | yes | yes |
+| Blinks | yes | yes |
+| Positions | of fixations (the mean of their gaze samples), in stimulus pixels from the top left | of fixations, in stimulus pixels from the top left, if the export has the position columns |
+| AOIs | outlines | names per fixation; outlines from AOI files |
+| Events | `Left Click`, `Right Click` | each row with a start and `-` as its end, such as `Left Click` |
+| Gaze samples | no | no |
+| Time 0 | start of the trial, or of the custom trial | start of the trial |
+| Checked against | BeGaze's export of [one experiment](/docs/advanced/validation/), settings of version 5 | the export itself: not checked on its own; AOI files: BeGaze's *Visible Time* in one sample study |
 
-With `Eye L/R` in the export, BeGaze writes every event once per eye. GazePlotter reads one eye, so no fixation is counted twice: when the file holds events of both eyes, the upload asks which eye to use (in the command line, `--prompt begaze-eye=left` or `right`). Closing the question loads nothing. Rows of neither eye, such as separators, are read as before, and an export with one eye, or with binocular events, is not asked.
+Without gaze samples, GazePlotter cannot [classify](/docs/workspace/classification/) the eye movements again.
 
-After loading, a note in Metadata gives the eye used and the fixations of each eye, with how many are identical in both (same start and end), for example `right eye used. Fixations: left 91,556, right 91,484; 90,627 identical in both`. Report the eye and these numbers in your methods.
+## Both eyes
 
-### Rows that are not read
+GazePlotter reads one eye, so that no fixation is counted twice. When the data hold both eyes, it asks **SMI BeGaze eye**: **Left eye** or **Right eye**. Clicks and other events that belong to no eye are read with either answer.
 
-A row is read only when its start and end times are numbers. Two kinds of rows are left out, and the import's notes list how many of each event type:
+There is no usual answer. If your lab has a rule, follow it, and take the same eye for every participant. To compare, import once with each eye. On the command line, answer with `--prompt begaze-eye=left` or `--prompt begaze-eye=right`.
 
-- Rows without an end time (`-`), such as `Left Click`.
-- Rows whose time is not a number. A file opened and saved in a spreadsheet can have small decimals turned into dates, for example `3.9` into `3.IX`, often in the first fixation of each participant. GazePlotter does not guess the original value: export the file from BeGaze again and upload it without opening it in a spreadsheet.
+After the import, a note gives the eye used and the number of fixations of each eye. For an export, it also gives how many fixations are identical in both eyes (same start and end). Report the eye and these numbers. The note stays in **Import**, under **Current data**.
 
-### Data with overlaying AOIs
+GazePlotter does not ask in these cases:
 
-If you have multiple AOI hits in the same fixation (caused by AOI overlay), firstly export data as in the previous section.
+| Data | What is read |
+| --- | --- |
+| An export with both eyes but no column `Eye L/R` | All rows. A fixation that differs between the eyes counts twice |
+| An export whose first rows hold one eye only | All rows, of both eyes. A note says so |
+| A folder whose first trial holds one eye only | That eye, in every trial. A note says so |
 
-Then, in the SMI BeGaze software, select:
+## Not read
 
-1. `Export`
-2. `Metrics Export`
-3. `AOI Statistics`
-4. `Single`
+- Repeated showings. When a participant saw one stimulus twice, both trials lie over each other from time 0, without a warning, and the numbers for that stimulus are wrong. In an export, give the second showing its own name in `Stimulus` with a text editor.
+- Participant properties, such as age or eyesight. Add groups and values from a [table](/docs/workspace/participant-library/#add-a-table).
+- The size of the screen in mm and the distance of the eyes. To get degrees of visual angle, the size of a thing as the eye sees it, type them in the [stimuli library](/docs/workspace/stimuli-library/).
+- In the folder: keyboard input, webcam video, audio, and clicks of mouse buttons other than left and right.
 
-| Column Group             | Column Name                                                               |
-| ------------------------ | ------------------------------------------------------------------------- |
-| Presentation Information | Stimulus                                                                  |
-| Participant Information  | Participant                                                               |
-|                          | Participant Properties<br>\*if participant attributes needed for analysis |
-| General Information      | Category                                                                  |
-| AOI Information          | AOI Name                                                                  |
-| Event Details            | Event Start Trial Time [ms]                                               |
-|                          | Event End Trial Time [ms]                                                 |
+## Messages
 
-Make sure that columns are separated by a tabulator (`tab`) and decimal separator is a point (`.`).
+| Message | What to do |
+| --- | --- |
+| *Unknown file type* | Folder: pick the one that holds `experiment.sql`. File: export **Event Statistics** with the columns above. `.idf` files are not read. |
+| *one BeGaze experiment folder is read at a time* | Load the folders one by one. |
+| *AOI ... has shape type ..., which no real file has shown* | The AOI is neither a rectangle nor a polygon. Redraw it as a polygon in BeGaze, or use the export. |
+| *AOI ... has ... tracked key frames, which are not read*, or *stimulus ... is of type ..., which no real folder has shown* | Use the export. |
+| *custom trial ... has no segments* | Delete the empty custom trial in BeGaze, or use the export. |
+| *Column ... not found in header* | Export again with that column, separated by tabs. |
+| *... not read (...): a start or end time is not a number* | The other rows are loaded. Export again and import the file unopened. |
 
-Then click `Export` to export the data.
+GazePlotter reads the experiment folder from a format learned by studying folders we legitimately hold. No vendor program code was decompiled, copied or included. The format is not published and may change.
 
-After that, click the `Import` button (see [Workspace Overview](/docs/workspace/)) and select both the first exported `.csv` file and the second one for starting the upload and visualization.
-
-## AOI files
-
-The AOIs drawn in BeGaze's **AOI Editor** come in as outlines, with their keyframes and when each AOI is shown:
-
-1. In SMI BeGaze, open **AOI Editor** and click **Save** to write the AOIs as an `.xml` file, one per stimulus or per participant's screen recording.
-2. Name each file after its stimulus, and after the participant when the AOIs belong to one participant's recording (`Checkout P05.xml`).
-3. Select the `.xml` files with the eye-tracking `.csv` files, or add them later with **Import**. **Attach pictures and videos** in the Stimuli Library shows how each file was matched.
-
-The outlines are not checked against the video: open them in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) to see them over it. When a screen already has outlines of an AOI a file brings, **Attach pictures and videos** asks whether to keep them (the default) or replace them with the file's. A new AOI takes the study's colors, not the file's.
-
-With the AOI files, [Visible Time](/docs/metrics/durations#7-visible-time) and the Scarf Plot's [Shown rows](/docs/visualizations/scarf-plot#when-aois-are-shown) know when each AOI was on screen. Before its first keyframe, an AOI keyed at the file's earliest time holds that key's state; any other AOI is hidden. A participant's screen begins where the file says its screen recording began (BeGaze saves it as the editor's position at the first frame, about 83 ms into the trial), and nothing is shown before it; a screen whose **starts at** you already set keeps it. On the BeGaze dynamic sample, shown time equals BeGaze's own Visible Time for all 120 AOIs and participants.
-
-Click events in the export (*Left Click*, *Right Click*) become event channels and mark the [AOI Library's video bar](/docs/workspace/aoi-library#video-stimuli).
-
-Workspaces from earlier versions keep the AOI visibility events they were saved with.
-
-## Sample data
-
-You can download the sample data, including other formats, from [OSF Sample Data Storage](https://osf.io/j58v3).
+Sample files of this and other formats are on [OSF](https://osf.io/j58v3).

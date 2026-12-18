@@ -1,80 +1,137 @@
-# Fixation Counts & Latency
+# Time to first fixation, fixation count and visit count
 
-Count-based metrics quantify how often a participant returns to or interacts with specific regions, while latency metrics measure the speed of initial attraction via Time to First Fixation (TTFF, also called entry time or first fixation latency). For latency on the eye-movement type axis (time to first saccade, i.e. saccadic latency), see [Eye-movement Type Metrics](/docs/metrics/eye-movement).
+Time to first fixation (TTFF) says how soon a participant looked at an Area of Interest (AOI). Fixation count and visit count say how often, and Was fixated says whether they looked at all.
 
-## Output Shape and Projections Translation
+| Metric | One value is | Unit | Never looked at the AOI | Command-line id |
+| --- | --- | --- | --- | --- |
+| [Time to first fixation](#time-to-first-fixation) | the time until the participant's first fixation on the AOI begins | ms | no value | `timeToFirstFixation` |
+| [Fixation count](#fixation-count) | the number of the participant's fixations on the AOI | count | 0 | `fixationCount` |
+| [Visit count](#visit-count) | the number of times the participant came to the AOI | count | 0 | `visitCount` |
+| [Was fixated](#was-fixated) | 100 if the participant fixated the AOI, else 0 | % | 0 | `fixated` |
+| [AOIs fixated](#aois-fixated) | the number of different AOIs the participant fixated | count | not per AOI; 0 if no AOI was fixated | `fixatedAoiCount` |
 
-All count and latency metrics on this page output an `aoi-vector` (an array of values mapping to each active AOI, plus No AOI, Outside the stimulus and any-fixation slots; see [No AOI, Outside the stimulus and No gaze position](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)). Using GazePlotter's projection algebra, you can translate this raw vector into a scalar, making count and latency metrics compatible with different visualizers.
+A mean time to first fixation leaves out everyone who never looked at the AOI. The other four metrics count them as 0.
 
-### 1. Vector Passthrough (`aoi-vector`)
-You can pass the vector through directly to analyze the values for all Areas of Interest (AOIs) simultaneously:
-- **Identity (`identity-aoi-vector`)**: Outputs the array of counts or latencies for all active AOI slots.
+A participant without any fixation on the stimulus is left out of all five metrics. Metric Timeline is [the one exception](/docs/methods/counting/#empty-and-0).
 
-> **Visualizer Compatibility**: Passing the raw vector through allows you to select the metric in the [AOI Comparison](/docs/visualizations/aoi-comparison) plot (non-windowed, aggregate) or the [AOI Timeline](/docs/visualizations/aoi-timeline) (windowed, timeseries). Note that `timeToFirstFixation` forbids windowing and is incompatible with the AOI Timeline.
+The comparisons with Tobii Pro Lab and SMI BeGaze below are of the definitions in their manuals, not of exported values. What was checked is in [Validation](/docs/advanced/validation/).
 
-### 2. Translating Vector to Scalar (`scalar`)
-You can reduce the vector into a single numerical value:
-- **Pick AOI (`pick-aoi`)**: Extracts the value of a single target AOI (e.g. Fixation Count on AOI A).
-- **Pick Any Fixation (`pick-any-fixation`)**: Extracts the total stimulus-wide value from the `anyFixation` sentinel slot.
-- **Aggregate AOIs (`aggregate-aoi`)**: Reduces all active AOI cells into a single scalar using a reducer (`max` or `min`).
+## Time to first fixation
 
-> **Visualizer Compatibility**: Projecting a count/latency vector into a scalar allows you to select it in the [Metric Correlation](/docs/visualizations/metric-correlation) plot (non-windowed, aggregate) or the [Metric Timeline](/docs/visualizations/metric-timeline) plot (windowed, timeseries).
+Time to first fixation is the time from [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording) to the start of the participant's first fixation on an AOI. With a time range, it counts from the start of the range. Other names are first fixation latency, and entry time in SMI BeGaze.
 
-## Metric Recipes
+For Tobii Pro Lab and SMI BeGaze data, time 0 is the stimulus onset. The exceptions are gaze mapped onto a Snapshot in Pro Lab, and custom trials cut at another moment in BeGaze. For other formats, see [the table by format](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
 
-GazePlotter supports five core recipes for counts, detection and latencies:
+- Unit: ms.
+- At the edge of a time range: counted from the start of the range, 0 if in progress. A fixation on the AOI that began before the range and still lasts at its start gives 0. When the time range covers *Every* occurrence of an event (each time it happened), only the first occurrence is read.
+- Overlapping AOIs: one fixation can be the first on two AOIs.
+- No value when: the participant never fixated the AOI within the time range, or [the value cannot be known for the participant](/docs/methods/counting/#empty-and-0). A participant who did not look never gets 0 or -1.
+- Across participants: the mean over those who fixated the AOI.
+- Parameters: [**From when the AOI is visible**](#aois-that-appear-during-a-video), off by default. The metric is not offered in time bins.
 
-### 1. Fixation Count (`fixationCount`)
-The total number of separate fixations landing within each Area of Interest (AOI).
+The value is always the start of a fixation. If a fixation is on the AOI only for its later part, for example because a moving outline arrives during it, the AOI still gets the start of that fixation.
 
-- **Raw Shape**: `aoi-vector`
-- **Unit**: `count`
-- **Windowing**: Supported. Each fixation is counted once, in the window holding its midpoint, so the counts still add up to the total when windows do not overlap. With sliding windows a fixation appears in several of them.
-- **Measurement class**: Extensive (additive total). Across participants, show a per-participant mean or a cohort total (the group's combined fixation count).
-- **Scientific Meaning**: Indicates the importance or relevance of an AOI. A higher fixation count suggests that the region was repeatedly inspected or required substantial visual attention.
+**Whole stimulus** gives the time to the first fixation anywhere, also on no AOI. It is 0 when the recording starts during a fixation. For the time to the first fixation on any AOI, use *First-reached AOI (min)* under **Highest / lowest AOI**.
 
-### 2. Visit Count (`visitCount`)
-The number of times a participant entered and exited an AOI. A visit consists of a sequence of one or more consecutive fixations within the same AOI.
+### Who is in the mean
 
-- **Raw Shape**: `aoi-vector`
-- **Unit**: `count`
-- **Windowing**: Supported. A window counts the visits among the fixations whose midpoint falls inside it. A visit whose fixations fall on both sides of a window boundary counts in each of those windows, so per-window visit counts can add up to more than the whole-recording count.
-- **Invariants**: Consecutive fixations in the same AOI are collapsed into a single visit. Gaze must leave the AOI (to another AOI or to no AOI) and return for a new visit to be counted. No AOI and Outside the stimulus are two regions, so a step from one to the other starts a new visit.
-- **Measurement class**: Extensive (additive total). Across participants, show a per-participant mean or a cohort total (the group's combined visits).
-- **Scientific Meaning**: Reflects search-and-compare behaviors. A high visit count with short visit durations suggests the participant was toggling back and forth to compare information across regions.
+An AOI that few people found can look as if it was found fast. Read the mean together with [Was fixated](#was-fixated), and report how many participants the mean rests on.
 
-### 3. Time to First Fixation (`timeToFirstFixation` / TTFF)
-The elapsed time (in milliseconds) from time 0 of the stimulus timeline, or from the start of the time range, until the onset of the very first fixation landing within a target AOI. What time 0 is depends on the source; see the time-base note under [Time to First Eye Movement](/docs/metrics/eye-movement/). With **From when the AOI is visible** on, each AOI has its own clock instead (see Parameters below).
+In the demo study, on *Yarbus Estimate ages* (13 participants):
 
-- **Raw Shape**: `aoi-vector`
-- **Unit**: `ms`
-- **Windowing**: Forbidden (`supportsWindowing: false`). Latency is a stimulus-lifetime concept. A rolling window would calculate "time to first fixation within this window" (which is just relative entry latency), which violates the standard eye-tracking definition.
-- **Invariants**: AOIs never fixated return `NaN`, which CSV export writes as an empty cell. With a time range set, the clock starts at the start of the range: the first fixation on the AOI in the range reports its onset minus the range start, and one already in progress when the range starts reports 0. (Before 1.11 the onset since time 0 was reported, which cannot express a latency within a time range that starts at a different moment in each recording.)
-- **Parameters**:
-  - **From when the AOI is visible** (checkbox, off by default): counts each AOI from the moment it first became visible within the time range, while the participant was recorded. A fixation already on the AOI when it appears counts as 0, and an AOI never visible has no value. On a still picture every AOI is visible from the start, so the AOI values do not change. Use it on a video where AOIs appear at different moments; without it, an AOI that appears late looks slow to be found.
-    - Figure qualifiers read *from AOI visible*.
-    - No AOI and Outside the stimulus have no value, since they never become visible.
-    - The projections across AOIs (first-reached AOI, last-reached AOI) are not offered, since they would compare clocks that start at different moments.
-    - Not computed on a video stimulus where a shown AOI is counted by the marks in your file, since its visibility is not known; see [Metrics that are not computed](/docs/metrics#metrics-that-are-not-computed). [Visible Time](/docs/metrics/durations#7-visible-time) gives how long each AOI was visible.
-- **Measurement class**: Intensive (normalized). A per-participant latency, averaged across participants; latencies do not add into a cohort total.
-- **Scientific Meaning**: A measure of visual salience. AOIs with low TTFF values are highly salient and captured the participant's attention first, either due to bottom-up visual features (e.g., high contrast, bright colors) or top-down task goals.
+| AOI | Mean time to first fixation | Was fixated |
+| --- | --- | --- |
+| *Visitor body* | 3790 ms, over 7 participants | 54% |
+| *Children faces* | 4593 ms, over 13 participants | 100% |
 
-### 4. Was Fixated (`fixated`)
-Whether the participant fixated each AOI: 100 if they did, 0 if they did not.
+*Visitor body* has the shorter time, but 6 of 13 participants never looked at it.
 
-- **Raw Shape**: `aoi-vector`
-- **Unit**: `%`
-- **Windowing**: Supported. Every fixation overlapping the window counts, and both thresholds apply within the window.
-- **Parameters**: **Min fixations** (default 1) and **Min dwell** (ms, default 0). An AOI counts as fixated only when it meets both.
-- **Measurement class**: Proportion. Across participants the mean is the share of participants who fixated the AOI, drawn as a proportional bar.
-- **Scientific Meaning**: Also called hit ratio or noticed rate. Shows whether an AOI was noticed at all, regardless of how long it was looked at.
+Compare the same AOI between groups rather than AOIs of different size or place.
 
-### 5. AOIs Fixated (`fixatedAoiCount`)
-How many different AOIs the participant fixated at least once: one number for the stimulus.
+### AOIs that appear during a video
 
-- **Raw Shape**: `scalar`
-- **Unit**: `count`
-- **Windowing**: Supported. An AOI counts in every window a fixation on it overlaps.
-- **Measurement class**: Intensive. Across participants it is averaged; a sum over participants would count the same AOIs again.
-- **Grouping**: AOIs of one displayed name are one AOI, so with AOIs grouped by renames it counts the groups. Fixations in no AOI add nothing.
-- **Scientific Meaning**: How much of what there was to look at was looked at. Beside the fixation count it tells searching widely (many AOIs, few fixations each) from looking back (few AOIs, many fixations each).
+On a video, an AOI that appears late looks slow to be found. Turn on **From when the AOI is visible** to count each AOI from the moment it first became visible within the time range. The plot then adds *from AOI visible* to the name of the metric.
+
+- A fixation that is already on the AOI when it appears gives 0.
+- An AOI that was never visible has no value, and so has an AOI that was visible and never fixated.
+- If the AOI disappears and comes back, the clock still starts at its first appearance.
+- No AOI and Outside the stimulus have no value. **Whole stimulus** still counts from time 0 or the start of the range.
+- **Highest / lowest AOI** is not offered, because the clocks of the AOIs start at different moments.
+
+The setting needs outlines on the video, drawn or read from an AOI file. With marks from a gaze file alone, the metric is [not computed](/docs/metrics/#metrics-that-are-not-computed). If your file has an event for each appearance, you can use the event instead: set the **Start** of the time range to it, one AOI at a time.
+
+> In the demo study, the AOI *GIS* on *Promo video* appears at 6500 ms. Its mean time to first fixation is 7038 ms, over 6 of 13 participants. With **Start** at the event *GIS visible* it is 538 ms.
+
+### Time to first fixation in Tobii Pro Lab and SMI BeGaze
+
+Tobii Pro Lab's *Time to first fixation* is "the time to the first fixation inside an AOI during an interval" ([manual 1.162](https://s3.amazonaws.com/lynx.tobii/TobiiProLab_1_162_UserManual.pdf), page 107). The manual does not say what it gives for a fixation already in progress. Its *Time to first Glance* counts to the saccade into the AOI and is shorter (page 108).
+
+SMI BeGaze's *Entry Time [ms]* is the start time of the first fixation to enter the AOI, counted from the start of the trial. An AOI that was not hit has "-" ([manual 3.4](https://psychologie.unibas.ch/fileadmin/user_upload/psychologie/Forschung/N-Lab/SMI_BeGaze_Manual.pdf), pages 249, 261 and 263).
+
+## Fixation count
+
+Fixation count is the number of a participant's fixations on an AOI. A fixation that a moving outline covers only in part counts as 1. On a stimulus where an AOI counts by its outline, a fixation [without a gaze position](/docs/methods/counting/#no-aoi-and-outside-the-stimulus) is not counted.
+
+- Unit: count.
+- At the edge of a time range or bin (an equal step of time in a timeline): counted where its midpoint lies.
+- Overlapping AOIs: a fixation on two AOIs counts on both, so the AOIs can add up to more than **Whole stimulus**.
+- No value when: [the value cannot be known for the participant](/docs/methods/counting/#empty-and-0). An AOI the participant did not look at is 0.
+- Across participants: the mean of one value per participant, zeros included. [AOI Timeline](/docs/visualizations/aoi-timeline/) also offers the total, **Sum (total)**, which its ready-made metric *Fixation count per AOI* uses.
+- Parameters: none.
+
+Longer recordings have more fixations. When trials differ in length, divide the count by [Trial duration](/docs/metrics/durations/#trial-duration) in the exported table.
+
+Fixation count depends on how the fixations were classified. Compare only recordings with the same [classification](/docs/workspace/classification/).
+
+The same measure is *Number of fixations* in Tobii Pro Lab ([manual 1.162](https://s3.amazonaws.com/lynx.tobii/TobiiProLab_1_162_UserManual.pdf), page 107) and *Fixation count* in SMI BeGaze ([manual 3.4](https://psychologie.unibas.ch/fileadmin/user_upload/psychologie/Forschung/N-Lab/SMI_BeGaze_Manual.pdf), page 262).
+
+## Visit count
+
+Visit count is the number of a participant's visits to an AOI. A visit is one or more fixations in a row on the AOI. It ends when the next fixation is not on the AOI. A saccade, a blink or lost gaze does not end a visit, however long it lasts.
+
+> Fixations on A, A, B, A, no AOI, A are 3 visits to A, 1 visit to B and 1 visit to No AOI.
+
+- Unit: count.
+- At the edge of a time range or bin: counted where its midpoint lies. A visit counts in every range or bin that holds the midpoint of at least one of its fixations. A visit across two bins therefore counts in both, and the bins can add up to more than the total. With *Every* occurrence of an event, a visit ends where its occurrence ends.
+- Overlapping AOIs: a fixation on two AOIs belongs to a visit of each.
+- No value when: [the value cannot be known for the participant](/docs/methods/counting/#empty-and-0). An AOI the participant did not look at is 0. **Whole stimulus** also has no value where AOIs count by outlines and it is not known where on the screen the picture was shown.
+- Across participants: the mean of one value per participant, zeros included. [AOI Timeline](/docs/visualizations/aoi-timeline/) also offers the total, **Sum (total)**, which its ready-made metric *Visit count per AOI* uses.
+- Parameters: none.
+
+With **Whole stimulus**, a visit is a run of fixations on the same AOI or AOIs. Runs on no AOI and outside the stimulus count as visits too.
+
+The number of revisits is the visit count minus 1, for participants who looked at the AOI.
+
+The same measure is *Number of Visits* in Tobii Pro Lab ([manual 1.162](https://s3.amazonaws.com/lynx.tobii/TobiiProLab_1_162_UserManual.pdf), page 108). SMI BeGaze calls it *Glances count*, and its *Revisits* is the glances count minus 1 ([manual 3.4](https://psychologie.unibas.ch/fileadmin/user_upload/psychologie/Forschung/N-Lab/SMI_BeGaze_Manual.pdf), page 262).
+
+## Was fixated
+
+Was fixated is 100 for a participant who fixated the AOI and 0 for one who did not. Its mean is the percentage of participants who looked at the AOI, also called hit ratio or noticed rate.
+
+- Unit: %.
+- At the edge of a time range or bin: counted as present if any part is inside. **Min dwell (ms)** is compared with the part inside. Was fixated can therefore be 100% in a range where Fixation count is 0.
+- Overlapping AOIs: a fixation on two AOIs counts on both.
+- No value when: [the value cannot be known for the participant](/docs/methods/counting/#empty-and-0). An AOI the participant did not look at is 0.
+- Across participants: the percentage of participants who fixated the AOI.
+- Parameters: **Min fixations** (default 1) and **Min dwell (ms)** (default 0). The AOI counts as fixated only when the participant reaches both. In time bins, both are compared with each bin alone.
+
+Use **Min dwell (ms)** when a brief pass over the AOI should not count as looking. Report both settings.
+
+Under **Highest / lowest AOI**, *At least one AOI (max)* is 100 if the participant fixated any AOI. *Every AOI (min)* is 100 if they fixated all of them.
+
+SMI BeGaze's *Hit Ratio* is the number and percentage of subjects who looked at the AOI at least once ([manual 3.4](https://psychologie.unibas.ch/fileadmin/user_upload/psychologie/Forschung/N-Lab/SMI_BeGaze_Manual.pdf), page 219).
+
+## AOIs fixated
+
+AOIs fixated is the number of different AOIs a participant fixated at least once. It is one number per participant and stimulus.
+
+- Unit: count.
+- At the edge of a time range or bin: counted as present if any part is inside.
+- Overlapping AOIs: a fixation on two AOIs adds both.
+- No value when: AOIs count by outlines and it is not known where on the screen the picture was shown. A participant who fixated no AOI gets 0.
+- Across participants: the mean of one value per participant. There is no total.
+- Parameters: none.
+
+AOIs joined under one name count as one AOI. No AOI, Outside the stimulus and AOIs left out by an AOI selection are not counted.
+
+> In the demo study, *Promo video* has 6 AOIs. The participants fixated 3.69 of them on average.

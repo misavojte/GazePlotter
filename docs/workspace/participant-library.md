@@ -1,106 +1,180 @@
-# Participant Library
+# Participants: groups, ages and other variables
 
-The Participant Library shows who took part and what is known about them ([variables](#variables) such as a group or an age), renames, reorders and joins participants, and keeps [participant selections](#participant-selections). It works like [every library](/docs/workspace/#how-every-library-works). Renaming changes only the displayed name; the name in your file is kept.
+The participant library holds who took part in your study and what you know about them, such as a group, an age or a test score. Open it with **Participants** in the panel, or with **Edit participants & selections** in a plot's settings.
 
-## Opening the library
+Add a table of your participants, and each value of a column such as Group becomes a group that any plot can show. To pick people by hand, make a selection.
 
-1. Select a plot to open its [Pane](/docs/visualizations/#visualization-configuration-pane).
-2. In the **Participant** or **Participants** section, click **Edit participants & selections**. It opens in a large dialog; the plots behind it follow every edit.
+| | Group | Selection |
+| --- | --- | --- |
+| Use it when | The people share a fact: control, left-handed | You choose them: those with good tracking |
+| How it is made | By itself, from the values of a [variable](#variables) | You tick [its members](#participant-selections) |
+| When a value changes | Follows it | Stays as it is |
 
-Or click **Prepare** in the header and pick **Participants**. **Close** (`×`) or `Esc` closes it; see [Closing a library](/docs/workspace/#closing-a-library).
+On this page: [Add a table](#add-a-table), [Variables](#variables), [Groups in plots and exports](#groups-in-plots-and-exports), [Correct a value](#correct-a-value), [Join participants](#join-participants), [Rename several](#rename-several-participants), [Participant selections](#participant-selections), [What the library shows](#what-the-library-shows), [What it cannot do](#what-the-library-cannot-do).
 
-## The list and a participant's page
+## Add a table
 
-Each row is a participant, in plot order. Once the study has variables, a second line holds their values ("Group: control, Age: 24", or *no values*).
+The table needs a first row with the column names, and no title above it. Below it comes one row per participant. One column holds the participants' names, as the library shows them. Every other column becomes a [variable](#variables). An example for the demo study, with made-up values:
 
-Beside the list, **Who took part** draws a dot for each participant the list shows:
+```txt
+Name,Group,Age
+Astrid,novice,24
+Stanislav,expert,31
+Margot,novice,27
+Luca,expert,45
+```
 
-- One section per variable, with a line for each value: its name, how many have it, and their dots, set apart in tens. Numbers stand on a scale instead, unless a few of them are shared by many. Those without a value are grey rings on a line of their own. Click a variable's name to open [its page](#a-variables-page).
-- **Recorded on**: who was recorded on which stimulus, a grey ring for who was not, or one line *all 6 stimuli* when nobody is missing.
+1. Click **Actions**, **Add a table…**.
+2. Copy the cells in your spreadsheet and paste them, or click **Choose a .csv file**. You can also type the table and click **Read the table**.
+3. Check **Names are in**: it shows which column holds the names. You can pick another.
+4. Check **Which row goes to which participant**: it shows the participant found for each row. If a name or a number is unclear, GazePlotter asks [a question](#names-that-do-not-match-exactly).
+5. Click the button that adds the table, such as "Add to 4 participants". One Undo takes all of it back.
 
-Point at a value, a dot or a name in the list: the same people stay dark in every line and the others fade. Click a value (tap it on a phone, or `Enter`) to keep its people marked and see their names, each a link to their page; `Esc` or a second click lets go. Click a dot to open that participant.
+The file may be `.csv`, `.txt` or `.tsv`, in UTF-8 or UTF-16. The cells may be separated by a tab, `;` or `,`. GazePlotter does not read `.xlsx` files: paste the cells, or save the sheet as CSV UTF-8.
 
-**Find**, and the [groups in the list's menu](#groups-in-the-list), narrow the list and the dots together.
+Other ways to add a table:
 
-Click a row: the participant's page opens on the left. The right shows their recordings, one row per stimulus, on one time axis, with every fixation drawn at its true length; the gaps between fixations are saccades, blinks and lost tracking. **Fixations** counts them; a recording without any is in bold.
+- Drop the file on the open study, with no other file, or choose it in **Import**.
+- Copy the cells and press `Ctrl+V` outside a text field. On the board, this works only when the names fit the participants of the study.
 
-- **Recorded on**: on how many of the stimuli they were recorded. **Recorded for**: all their recordings together.
-- **Name**: type to rename; a name another participant has offers **Join**.
-- A field for each [variable](#variables), *no value* when empty.
-- **Name in your file**, when renamed, and **In selections**, the selections that hold them.
-- **Made from N names in your file**, for a joined participant: **Show** lists them, each with **Make it its own**.
-- **Join into another participant…**: tap the one it joins into; the right shows what the join makes, each stimulus with the one recording it would hold, in amber where both were recorded.
+### Names that do not match exactly
 
-## Joining participants
+A row goes to the participant of the same name, either the name shown in the library or the name in your file. Capitals and spaces at the ends do not matter.
 
-Join participants recorded as two or more files, such as `P07` and `P07 retake`: **Actions**, **Join several…**, or a participant's page. Their recordings are read as one participant, and **Make it its own** splits one off again; the recordings themselves never move. A join is refused when the recordings overlap on a stimulus, or when the participants have different values of a variable (*Group differs: P01_pre has A, P01_post has B. Clear one first.*); the reason shows beside the join button. Where only one of them has a value, the joined participant has it. On import, two participants whose names differ only in case or in the spaces around them are joined when their recordings do not overlap; otherwise the later one gets a number, such as `p01 (2)`. Each such join or number is listed as a note in the import's details (**Import**, **Current data**), for example `Joined p01 into P01` or `p01 and P01 both recorded Shelf, kept apart as p01 (2)`. A selection that holds any of the joined participants holds the joined one.
+- A close name, such as `1` or `P1` for `P01`, is matched only when you tick the box, such as "Read the close name as that participant". One box stands for all close names.
+- A name that fits several participants, such as `P01` for `P01_pre` and `P01_post`: pick one of the answers below.
+- A name that fits nobody: pick the participant, or leave the row out. You get the same choice when two names in the table seem to be one participant.
+- A row without a name is left out. Merged cells cause this; fill the name in on every row.
+
+| Answer | What happens |
+| --- | --- |
+| *One person, recorded twice* | The participants are joined. Not available when they share a stimulus or differ in a variable. |
+| *Different people* | Each participant gets the values of the row. |
+| *Pick for each name* | For each such name in the table, you pick where it goes. |
+
+The column of names is added as a variable too when at least half of its names say more than the participants' own names, such as `Anna` matched by hand to `P01`. A name such as `1` for `P01` says nothing more.
+
+### Numbers in a table
+
+- "Read -99 as no value" starts ticked when a column holds -9, -99, -999 or -9999 and no other number below 0. Untick it if these values were measured.
+- "Read 12,500 as 12500, not as 12.5" starts unticked. Tick it if the comma separates thousands.
+
+When you add a table again, both boxes start as you left them.
+
+### Columns that are not added
+
+**Not added** lists the columns left out, for one of these reasons:
+
+- two columns have the same name, or a column has no name;
+- a selection already has the name;
+- the values differ between the rows of one participant. Make one column for each value, such as `correct_1` and `correct_2`.
+
+### Add the table again after a change
+
+A column with the name of a variable updates that variable. An empty cell clears the value. Participants and variables that are not in the table stay as they are.
 
 ## Variables
 
-A variable is something known about the participants beside their recordings: a group, an age, a questionnaire score. It has a name and at most one value per participant, for the whole study. What was measured per stimulus goes in as one variable per stimulus, such as `correct_1` and `correct_2`.
+A variable has a name and at most one value per participant, for the whole study. A score measured for each stimulus needs one variable per stimulus.
 
-- **Numbers or words** is read from the values, never set. A variable is numbers when every value is one, with a decimal point or comma and no unit; thousands may be set apart by spaces (`12 500`), or by points where a decimal comma follows (`1.234,5`). A single *5 let* makes it words; the variable's page says who has it, and that participant's page says *not a number* beside it, so it can be corrected. `50 %` is a word.
-- **No value**: an empty cell, `NA` or `N/A`.
-- **The same value**: texts that differ only in case or in the spaces around them, and numbers of one size (`24`, `24.0` and `24,0`). The first spelling stays.
-- **Order**: numbers by size, texts that start with a digit (`18-25`, `3rd year`) by that number, other words in the order they were first met.
+- Numbers or words: GazePlotter decides from the values. A variable is numbers only when every value is a number without a unit. The decimal mark may be a point or a comma. `12 500` and `1.234,5` are numbers; `50 %` and `50%` are words. A single value such as `5 years` makes the whole variable words.
+- No value: an empty cell, `NA` or `N/A`.
+- The same value: capitals and spaces at the ends do not matter, and `24`, `24.0` and `24,0` are one number. The first spelling is kept.
+- Order: numbers by size. Values that all start with a digit, such as `18-25`, go by that number. Other words keep the order they came in.
 
-Variables are saved in the [workspace file](/docs/export/workspace/). Plots and exports do not use them.
+Click the name of a variable to open its page, where you can rename or delete it. If the variable makes groups, its page compares the groups in every other variable, for example whether your groups differ in age. For numbers, a black line marks each group's median.
 
-### Add a table
+## Groups in plots and exports
 
-**Actions**, **Add a table…** takes a table from Excel, Numbers, SPSS or anywhere else: a row of column names first, with no title above it, then one row per participant. One column says who; every other column becomes a variable.
+A variable with 2 to 8 values makes groups: one group for each value. In a plot's **Participants** setting the groups stand after your selections, with the number of people in each: *Group: novice*, *Group: expert*. The exports and the [command line](/docs/advanced/headless/) offer the same groups.
 
-1. Bring it in: **Choose a .csv file** (`.csv`, `.txt` or `.tsv` in UTF-8, cells separated by a tab, `;` or `,`), or copy the cells in your spreadsheet and paste them. You can also type it, with commas between the cells, and click **Read the table**. Without a row of column names it is not read, and what you typed stays in the field to be completed. An `.xlsx` file is not read: copy its cells, or save it as CSV UTF-8. With a study loaded, a table about its participants dropped on the workspace, picked in **Import** or pasted outside a field opens here too.
-2. See who gets what. The left side asks only what the table leaves open, and the right shows **Which row goes to which participant**: an arrow leads from each row to its participant; an orange one, with words such as *close to* beside the name, waits for your answer. Nothing changes yet.
-3. **Add to 40 participants** adds it all as one **Undo** step, and a message says what it did, with the rows it left out.
+A variable with more than 8 values, such as an age in years, makes no groups. Add a column with ranges, such as `18-25`.
 
-What it may ask:
+A participant without a value is in no group, so no plot of a group includes them.
 
-- **Names are in**: the column that says who, found by its names.
-- **Close names**: a row goes to the participant with the same name, shown or in your file, whatever its case. A name that is only close (`1` or `P1` for `P01`) is matched with one tick, off at first.
-- **A name that fits several participants**, such as `P01` with `P01_pre` and `P01_post`:
-  - *One person, recorded twice* joins them, as [joining](#joining-participants) does. It is off, with the reason, when they were recorded on the same stimulus or differ in a variable.
-  - *Different people* gives each the values of the row.
-  - *Pick for each name* asks one by one.
-- **Names that go to nobody**: pick the participant, or leave the row out.
-- **Read -99 as no value**, ticked: -9, -99, -999 and -9999 in a column whose other numbers are 0 or more. Untick it when they are measured.
-- **Read 12,500 as 12500**, not ticked: commas that may separate thousands.
+If a plot shows a group that is gone, because its variable was deleted or nobody has the value any more, the plot shows all participants again.
 
-For a table you add again, both ticks start as its stored values were read, so the same table changes nothing.
+### Compare two groups
 
-**Not added** names the columns that stay out and why: two columns of one name, a column without a name, a name a saved selection has, or a column that differs between the rows of one participant.
+1. Select a plot and pick the first group in **Participants**.
+2. Click **Duplicate**.
+3. Pick the second group in the copy.
 
-**The same table again** updates: a column with a variable's name changes that variable. Old values show struck through beside the new ones, and the left side counts how many it replaces, fills in and clears. An empty cell clears the value; a variable or participant the table does not hold stays as it is.
+The copy stands next to the first plot. On the board, [comparable plots share one scale](/docs/visualizations/#shared-scales). Exported figures do not: type the same range into both plots.
 
-### Correct a value
+GazePlotter runs no significance test. See [what you may claim from two groups](/docs/guide/compare-groups/#what-you-may-claim).
 
-- **One participant**: on their page, type into the variable's field. Known values are offered. Emptying the field takes the value away.
-- **Everyone with a value**: rename it on the variable's page. Given the name of another value, the two become one (*12 joined control.*).
+## Correct a value
 
-### A variable's page
+- For one participant: click their row and type into the field of the variable. An empty field means no value. If the variable has up to 12 different values, the field offers them.
+- For everyone with the value: rename it under **Values** on the variable's page. If you give it the name of another value, the two become one value. With more than 12 values, **Values** has no fields: correct the values on the participants' pages.
 
-Click the variable's name beside the list.
+## Join participants
 
-- **Name** renames it. A name another variable or a participant selection has is refused.
-- **Values**: each with how many have it, renamed in place. With more than 12, correct them on the participants' pages.
-- **Delete Group** removes the variable at once; **Undo** brings it back.
+Join the recordings of one person that came in under two names, such as `P07` and `P07 retake`. They then count as one participant in every number.
 
-The right side depends on the values:
+1. Click **Actions**, **Join several…**.
+2. Pick the participants, then the one they join into. Typing part of a name in **Pick by name** ticks every match.
+3. Check the result and click the button, such as "Join 1 into P07".
 
-- **2 to 8 values**: the groups, each in its colour, and then how they stand in every other variable: the number of people for each value, or each person on the scale with the group's median as a black line. A variable of more than 8 different words says how many it has instead.
-- **More numbers**: everyone on one scale with the median, and under it everyone in the order of their numbers.
-- **More words, or a single value**: a line for each value, with the names where only one or two participants have it.
+For two participants, you can also open one and click **Join into another participant…**. A selection that held one of the joined participants then holds the joined one.
 
-### Groups in the list
+To take a join apart, open the participant, click **Show** beside **Made from**, then **Make it its own**.
 
-The button at the top of the list also holds the values of every variable with 2 to 8 of them, each with its number of participants. Picking one narrows the list and the dots to them (**Group: control, 12**); the first entry, or `Esc`, goes back to all. It is a way to look: nothing is saved, and plots do not change. Rows cannot be moved while it is on.
+A join is refused when:
+
+- both have recordings on the same stimulus ("Both have recordings on 3 stimuli.");
+- they have different values of a variable ("Group differs: P01_pre has A, P01_post has B. Clear one first."). If only one of them has a value, the joined participant gets it.
+
+On import, GazePlotter joins names that differ only in capitals or in spaces at the ends, without asking. If both were recorded on the same stimulus, it keeps the later one apart as `p01 (2)`. **Import**, under **Current data**, lists each of these.
+
+## Rename several participants
+
+Click **Actions**, **Rename several…**. **Names like** says which names to change, and **Change to** what they become.
+
+A `*` or `#` in **Names like** is a gap: it stands for the part of the name that varies.
+
+| You type | Meaning |
+| --- | --- |
+| `*` in **Names like** | Any text or none, the shortest that fits |
+| `#` in **Names like** | A whole number |
+| `*` or `#` in **Change to** | What the gaps matched, in order |
+| `$1`, `$2` in **Change to** | What the first, the second gap matched, in any place |
+| `\*`, `\#` | The character itself |
+
+| Names like | Change to | Result |
+| --- | --- | --- |
+| `Recording* P#` | `P$2` | `Recording34 P20` becomes `P20` |
+| `P# *` | `$2 $1` | `P7 retake` becomes `retake 7` |
+
+- The pattern must fit the whole name. Capitals do not matter.
+- A gap that **Change to** does not use is left out of the new name.
+- Several spaces in a row become one.
+- A participant who gets the name of another participant joins them, unless [the join is refused](#join-participants). The button counts these joins, as in **Rename 12 and join 2**.
 
 ## Participant selections
 
-Named participant subsets let each plot show *All participants* or one selection. The button at the top of the list (**All 15 participants**) lists them, with how many plots use each:
+A selection is a saved set of participants. Plots and exports offer it by name.
 
-- **New selection…**: name it, tick the participants, check, **Create**.
-- Open a selection to see its members; **Change members…** ticks them in or out. Its name is renamed in place.
-  - A selection may hold no participants: untick them all, or create one with none ticked. Plots that use it show no participants.
-  - A participant the selection holds who is no longer in the study stays in it, greyed at the bottom as *Not in this study*. No plot counts them. Untick one in **Change members…** to take it out.
-- **Delete** at the end of its page removes the selection at once (the participants stay); plots that used it show all participants again. **Undo** brings it back.
+1. Click the button above the list, such as **All 13 participants**, then **New selection…**.
+2. Tick the participants. A name is filled in; change it if you like.
+3. Check the result and click **Create**.
+
+The same button lists the selections, with the number of plots that use each. Open a selection to rename it, delete it, or change its members with **Change members…**. Plots that used a deleted selection show all participants again.
+
+- A selection may be empty. Plots that use it show nobody, and exports do not offer it.
+- A member who is not in the study stays in the selection as *Not in this study*. No plot counts them. To take them out, untick them in **Change members…**.
+
+## What the library shows
+
+**Who took part** draws one dot per participant, with a line for each value of each variable. A grey ring is someone with no value. **Recorded on** shows who was recorded on which stimulus. Point at a line or a dot, and the same people stay dark in every other line. Click a line to see the names.
+
+Click a participant to see their recordings, one row per stimulus, with every fixation at its true length. The page also gives the name in your file, if you changed it, and the selections that hold the participant.
+
+To narrow the list to one group, pick the group with the button above the list. The plots do not change.
+
+## What the library cannot do
+
+- It cannot remove a participant for good. To leave someone out of plots and exports, use a selection without them. To remove their data, for example after withdrawn consent, take their recordings out of the files and import again. This starts a new study.
+- It cannot anonymize a study. Renaming changes the name you see, but the saved `.gazeplotter` file still holds the name from your file. To share a study without names, replace the names in the files before you import. See [what a saved file holds](/docs/about/privacy/#what-a-saved-file-holds).
+- It does not read variables from the eye tracker's files. Add them from a table.

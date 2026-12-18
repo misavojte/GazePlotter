@@ -9,7 +9,7 @@
 import { didYouMean } from '$lib/data/analysis'
 import { tokens } from '$lib/data/analysis/words'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
-import { getStimuli } from '$lib/data/engine/selectors'
+import { getParticipantsSelections, getStimuli } from '$lib/data/engine/selectors'
 import { paneSectionKey } from '$lib/plots/definePlot'
 import { getPlotDisplayName, getVizConfig, plotRegistry } from '$lib/plots/registry'
 import { rangeSettingsOf } from '$lib/plots/shared/timeRange'
@@ -148,8 +148,9 @@ export function compilePlot(engine: DataEngine, def: PlotDefinition): { item: Al
       problems.push(`${def.type} draws one stimulus: stimuli=<name>. The stimuli: ${stimuli.map(s => s.name).join(', ')}.`)
   }
   const selection = (word: string, label: string, list: readonly { id: number; name: string }[], key: string, make: string) => {
-    const hit = list.find(s => s.name === words[word])
-    if (hit) settings[key] = hit.id
+    const [hit, twin] = list.filter(s => s.name === words[word])
+    if (twin) problems.push(`${word}=${words[word]}: ${label} selections of one name: which is meant cannot be told; rename one.`)
+    else if (hit) settings[key] = hit.id
     else
       problems.push(
         `${word}=${words[word]}: no ${label} selection of that name.${didYouMean(words[word], list.map(s => s.name))} ` +
@@ -157,7 +158,7 @@ export function compilePlot(engine: DataEngine, def: PlotDefinition): { item: Al
       )
   }
   if (words.participants !== undefined)
-    selection('participants', 'participant', meta.participantsSelections, 'participantSelectionId', "selection participants Experts = P03 P07")
+    selection('participants', 'participant', getParticipantsSelections(engine), 'participantSelectionId', "selection participants Experts = P03 P07")
   if (words.aois !== undefined) selection('aois', 'AOI', meta.aois.selections ?? [], 'aoiSelectionId', "selection aois Branding = Logo Slogan")
   if (words.metrics !== undefined) {
     const ids = words.metrics.split(',').map(s => s.trim()).filter(Boolean).flatMap(name => {
@@ -200,7 +201,7 @@ export function plotsHelp(words: string[]): string {
   const { viz, own, choices, scope } = declared(type)
   const SCOPE_TEXT: Record<string, string> = {
     stimuli: 'the stimulus, by name',
-    participants: 'a participant selection, by name (selection participants ...)',
+    participants: 'a participant selection, by name (selection participants ...), or a group, "Group: control" (variable ...)',
     aois: 'an AOI selection, by name (selection aois ...)',
     start: 'ms, or an event with a shift ("Task start+200")',
     end: 'ms, or an event with a shift',

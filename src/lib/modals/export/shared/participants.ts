@@ -10,11 +10,11 @@ export function participantItems(engine: DataEngine): PickItem<string>[] {
   return getAllParticipants(engine).map(p => ({ key: p.id.toString(), name: p.name }))
 }
 
-/** Every non-empty saved participant selection, as a chip. */
+/** Every non-empty participant selection and group, as a chip. */
 export function participantSelections(engine: DataEngine): PickSelection<string>[] {
   return getParticipantsSelections(engine)
     .filter(s => s.members.length > 0)
-    .map(s => ({ id: s.id, name: s.name, members: s.members.map(id => id.toString()) }))
+    .map(s => ({ id: s.id, name: s.name, members: defaultParticipantSelection(engine, s.id) }))
 }
 
 /** Initial picks: a given selection's members, else every participant. */

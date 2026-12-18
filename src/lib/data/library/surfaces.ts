@@ -4,8 +4,8 @@ import { getStimuli, getStimulus, stimulusMedium } from '$lib/data/engine/select
 import type { ScreenValues, Trial } from '$lib/data/media/screenChange'
 import { recordingReaches, trialReaches, type Reach } from '$lib/data/media/reach'
 import { maskOf } from '$lib/data/capabilities'
-import type { ScreenPx } from '$lib/data/media/placement'
-import { COORDINATES_LABEL, COORDINATES_OF, typedRows, type Surface, type SurfaceSource, type Units } from '$lib/data/media/screens'
+import type { Fit, Placement, ScreenPx } from '$lib/data/media/placement'
+import { COORDINATES_LABEL, COORDINATES_OF, typedRows, type Coordinates, type Surface, type SurfaceSource, type Units } from '$lib/data/media/screens'
 import { medianSorted } from '$lib/metrics/core/numeric'
 import { placementState } from './placementOpen'
 import { showsOwnScreens } from './ownScreens'
@@ -46,6 +46,12 @@ export interface Check {
   stimuli: readonly number[]
 }
 
+/** One way pictures were shown on a surface, with the size of one shown so. */
+export interface PlacedAs extends Placement {
+  width: number
+  height: number
+}
+
 export interface SurfaceGroup {
   key: string
   kind: Surface['kind']
@@ -67,6 +73,10 @@ export interface SurfaceGroup {
   another: boolean
   /** Whether it was said that nobody knows its size and distance. */
   unknown: boolean
+  /** The ways its pictures were shown, each rule said once, the most common first; a picture as large as its screen counts as stretched over it. */
+  placements: readonly PlacedAs[]
+  /** The ways its gaze positions count, each once; empty where one is still to be said. */
+  coordinates: readonly Coordinates[]
   checks: Check[]
   /**
    * The operations that answer what is open, each once, with … where a
@@ -183,6 +193,8 @@ function describe(lines: Lines, group: Built): SurfaceGroup {
   const needsPx = stimuli.filter(s => states.get(s) === 'screen')
   const unframed = stimuli.filter(s => participants.some(p => cells.unframedOn(s, p) === 'start'))
   const checks: Check[] = []
+  let placements: readonly PlacedAs[] = []
+  let coordinates: readonly Coordinates[] = []
   const operations: string[] = unknown ? [] : screenLines(lines, group)
 
   if (picture) {
@@ -231,7 +243,10 @@ function describe(lines: Lines, group: Built): SurfaceGroup {
 
   if (!picture) {
     const placement = placementCheck(engine, stimuli, states, names)
-    if (placement) checks.push(placement.check)
+    if (placement) {
+      checks.push(placement.check)
+      placements = placement.ways
+    }
     if (placement?.operation) operations.push(placement.operation)
   }
 
@@ -239,11 +254,12 @@ function describe(lines: Lines, group: Built): SurfaceGroup {
   const readings = new Set(trials.map(([s, p]) => cells.readings[cells.recording(s, p)]).filter(r => r.from === 'typed' || (r.from === null && cells.hasSpatialData)))
   if (readings.size > 0 && !picture) {
     const open = participants.filter(p => stimuli.some(s => cells.unframedOn(s, p) === 'start'))
+    if (open.length === 0) coordinates = [...new Set([...readings].map(r => r.coordinates))]
     checks.push({
       key: 'coordinates',
       label: 'Gaze starts',
       state: open.length > 0 ? 'needed' : 'known',
-      value: open.length > 0 ? 'Not known' : [...new Set([...readings].map(r => COORDINATES_LABEL[r.coordinates]))].join(', '),
+      value: open.length > 0 ? 'Not known' : coordinates.map(c => COORDINATES_LABEL[c]).join(', '),
       from: open.length > 0 ? null : [...readings].every(r => r.from === 'typed') ? 'typed' : 'assumed',
       spread: null,
       stimuli: unframed,
@@ -267,6 +283,8 @@ function describe(lines: Lines, group: Built): SurfaceGroup {
     pxPerDegree: angles.length > 0 && angles.length === degrees.length ? [Math.min(...angles), Math.max(...angles)] : null,
     another: group.stated.length === trials.length,
     unknown,
+    placements,
+    coordinates,
     checks,
     operations,
   }
@@ -333,10 +351,10 @@ function coordinateLines(lines: Lines, trials: readonly Trial[]): string[] {
 }
 
 /** Where the pictures of a group's stimuli lay: the rules chosen, those still to choose, those nobody can know; null without a picture to place. A rule chosen waits for nothing here: the screen it needs is the screen's own check. */
-function placementCheck(engine: DataEngine, stimuli: readonly number[], states: ReadonlyMap<number, ReturnType<typeof placementState>>, names: NameWords): { check: Check; operation: string | null } | null {
+function placementCheck(engine: DataEngine, stimuli: readonly number[], states: ReadonlyMap<number, ReturnType<typeof placementState>>, names: NameWords): { check: Check; operation: string | null; ways: readonly PlacedAs[] } | null {
   const placed = stimuli.flatMap(s => {
     const shown = stimulusMedium(engine, s)
-    return shown && shown.kind !== null && !showsOwnScreens(engine, s) ? [{ s, fit: shown.fit }] : []
+    return shown && shown.kind !== null && !showsOwnScreens(engine, s) ? [{ s, fit: shown.fit, region: shown.region, width: shown.width, height: shown.height }] : []
   })
   if (placed.length === 0) return null
   const base = { key: 'placement', label: 'Placement', from: null, spread: null } as const
@@ -347,15 +365,19 @@ function placementCheck(engine: DataEngine, stimuli: readonly number[], states: 
     return {
       check: { ...base, state: 'needed', stimuli: open, value: every ? 'Not said' : `Not said for ${open.length}` },
       operation: `placement of ${every && all ? '*' : names(open.map(s => getStimulus(engine, s).name))} = fitted | centred | top-left | stretched | at x y width height | unknown`,
+      ways: [],
     }
   }
   const moved = placed.filter(({ s }) => states.get(s) === 'moved').map(({ s }) => s)
-  if (moved.length > 0) return { check: { ...base, state: 'unknown', value: moved.length === placed.length ? 'Not known' : `Not known for ${moved.length}`, stimuli: moved }, operation: null }
-  const rules = new Map<string, number>()
-  for (const { fit } of placed) {
-    const word = fit === null ? 'Fills the screen' : PLACEMENT_WORDS[fit].label
-    rules.set(word, (rules.get(word) ?? 0) + 1)
-  }
-  const value = rules.size === 1 ? [...rules.keys()][0] : [...rules].map(([word, n]) => `${word} ${n}`).join(', ')
-  return { check: { ...base, state: 'known', stimuli: [], value }, operation: null }
+  if (moved.length > 0) return { check: { ...base, state: 'unknown', value: moved.length === placed.length ? 'Not known' : `Not known for ${moved.length}`, stimuli: moved }, operation: null, ways: [] }
+  const rules = new Map<Fit | null, typeof placed>()
+  for (const p of placed) rules.set(p.fit, [...(rules.get(p.fit) ?? []), p])
+  const shown = [...rules.values()].sort((a, b) => b.length - a.length)
+  const ways = shown.map(([{ fit, region, width, height }]) => ({ fit: fit ?? 'stretch', rect: fit === 'custom' ? region : null, width, height }))
+  const label = (fit: Fit | null) => (fit === null ? 'Fills the screen' : PLACEMENT_WORDS[fit].label)
+  // Several: how many each, "9 own size, centred; 1 fitted".
+  const value = shown.length === 1
+    ? label(shown[0][0].fit)
+    : shown.map(of => `${of.length} ${of[0].fit === null ? 'filling the screen' : label(of[0].fit).toLowerCase()}`).join('; ')
+  return { check: { ...base, state: 'known', stimuli: [], value }, operation: null, ways }
 }

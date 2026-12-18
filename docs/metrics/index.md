@@ -1,130 +1,158 @@
-# Metrics Library Overview
+# Eye-tracking metrics and their units
 
-The **Metrics Library** is GazePlotter's central engine for configuring, calculating, and managing eye-tracking metrics. Rather than hardcoding metric logic into specific visualizers, GazePlotter uses a unified Domain-Specific Language (DSL) that decouples mathematical calculations from the UI's display formats. 
+GazePlotter computes 35 eye-tracking metrics: dwell time, counts, time to first fixation, transitions, recurrence, scanpath similarity, and measures of eye movements and events.
 
-This architecture allows you to instantiate, parameterize, and project quantitative eye-tracking metrics globally, making the same underlying data available to any compatible visualization or data export pipeline.
+On this page: [All metrics](#all-metrics), [One value per AOI or one number](#one-value-per-aoi-or-one-number), [Time bins](#time-bins), [Add or change a metric](#add-or-change-a-metric), [Fixations in no AOI](#fixations-in-no-aoi), [Metrics that are not computed](#metrics-that-are-not-computed).
 
-## Core Architecture
+## All metrics
 
-Every metric instance in GazePlotter is constructed from three distinct configuration layers:
+Each value below is for one participant on one stimulus. AOI means Area of Interest. The fourth column gives the value for an AOI the participant never looked at, or for something that never happened. A participant with no value is left out of every mean: a mean time to first fixation covers only those who looked. Other cases are under [Empty and 0](/docs/methods/counting/#empty-and-0).
 
-1. **Base Recipe**: The core mathematical calculation performed on raw fixation data (e.g., summing fixation durations, counting transitions, or aligning scanpaths).
-2. **Parameters**: Recipe-specific inputs that tune the calculation (e.g., transition mode, Markov step counts, or collapse consecutive AOIs).
-3. **Data Projection**: Rules that reshape the raw outputs of a recipe into structures compatible with specific visualizations, including time-based windowing and binning.
+| Metric | One value is | Unit | Never looked, or never happened | In time bins | Command-line id |
+| --- | --- | --- | --- | --- | --- |
+| [Absolute dwell time](/docs/metrics/durations/#absolute-dwell-time) | summed time of the fixations on the AOI | ms | 0 | yes | `absoluteTime` |
+| [Relative dwell time](/docs/metrics/durations/#relative-dwell-time) | dwell time as a percentage of all fixation time | % | 0 | yes | `relativeTime` |
+| [Fixation duration](/docs/metrics/durations/#fixation-duration) | mean duration of the fixations on the AOI | ms | no value | yes | `fixationDuration` |
+| [First fixation duration](/docs/metrics/durations/#first-fixation-duration) | duration of the first fixation on the AOI | ms | no value | no | `firstFixationDuration` |
+| [Visit duration](/docs/metrics/durations/#visit-duration) | mean duration of the visits to the AOI | ms | no value | yes | `visitDuration` |
+| [Trial duration](/docs/metrics/durations/#trial-duration) | time from time 0 to the last record on the stimulus | ms | not per AOI | no | `trialDuration` |
+| [Visible time](/docs/metrics/durations/#visible-time) | time the AOI was visible during the recording | ms | the time the AOI was visible; looking does not matter | no | `visibleTime` |
+| [Time to first fixation](/docs/metrics/counts-latency/#time-to-first-fixation) | time until the first fixation on the AOI begins | ms | no value | no | `timeToFirstFixation` |
+| [Fixation count](/docs/metrics/counts-latency/#fixation-count) | number of fixations on the AOI | count | 0 | yes | `fixationCount` |
+| [Visit count](/docs/metrics/counts-latency/#visit-count) | number of visits to the AOI | count | 0 | yes | `visitCount` |
+| [Was fixated](/docs/metrics/counts-latency/#was-fixated) | 100 if the AOI was fixated, else 0 | % | 0 | yes | `fixated` |
+| [AOIs fixated](/docs/metrics/counts-latency/#aois-fixated) | number of different AOIs fixated | count | 0 | yes | `fixatedAoiCount` |
+| [Transitions](/docs/metrics/transitions/#transitions) | number of steps from one fixation to the next, for each pair of AOIs | count | 0 | yes | `transitionCount` |
+| [Transition probability](/docs/metrics/transitions/#transition-probability) | of the steps leaving an AOI, the percentage that go to the other | % | from the AOI: no value; to the AOI: 0 | yes | `transitionProbability` |
+| [Transition relative frequency](/docs/metrics/transitions/#transition-relative-frequency) | the percentage of all steps that are from one AOI to the other | % | 0; no value if there is no step at all | yes | `transitionRelativeFrequency` |
+| [Mean transition dwell time](/docs/metrics/transitions/#mean-transition-dwell-time) | mean time on the first AOI before a step to the other | ms | no value | yes | `transitionDwellMean` |
+| [Transition dwell sum](/docs/metrics/transitions/#transition-dwell-sum) | summed time on the first AOI before steps to the other | ms | 0 | yes | `transitionDwellSum` |
+| [Returns](/docs/metrics/transitions/#returns) | number of times gaze went from one AOI to another and straight back | count | 0 | yes | `returnCount` |
+| [Recurrence rate](/docs/metrics/rqa/#recurrence-rate) | percentage of fixation pairs that are on the same AOI | % | 0; no value with fewer than 2 fixations in the sequence | yes | `rqaRec` |
+| [Determinism](/docs/metrics/rqa/#determinism) | percentage of recurrent pairs that lie on diagonal lines | % | no value if no AOI recurs | yes | `rqaDet` |
+| [Laminarity](/docs/metrics/rqa/#laminarity) | percentage of recurrent pairs that lie on vertical or horizontal lines | % | no value if no AOI recurs | yes | `rqaLam` |
+| [Levenshtein similarity](/docs/metrics/scanpath-similarity/#levenshtein-similarity) | likeness of two participants' AOI sequences, by edit distance | 0 to 1 | per pair of participants, not per AOI | no | `scanpathLevenshteinSimilarity` |
+| [Needleman-Wunsch similarity](/docs/metrics/scanpath-similarity/#needleman-wunsch-similarity) | likeness of two participants' AOI sequences, by alignment | 0 to 1 | per pair of participants, not per AOI | no | `scanpathNeedlemanWunschSimilarity` |
+| [Transition similarity](/docs/metrics/scanpath-similarity/#transition-similarity) | likeness of two participants' mix of transitions | 0 to 1 | no value if one of them has no transition | no | `transitionSimilarity` |
+| [Heatmap overlap](/docs/metrics/scanpath-similarity/#heatmap-overlap) | overlap of two participants' heatmaps | 0 to 1 | per pair of participants, not per AOI | no | `heatmapOverlap` |
+| [Eye-movement count](/docs/metrics/eye-movement/#eye-movement-count) | number of eye movements of one type, such as saccades | count | 0 | yes | `movementCount` |
+| [Eye-movement time](/docs/metrics/eye-movement/#eye-movement-time) | summed time of the eye movements of one type | ms | 0 | yes | `movementTime` |
+| [Eye-movement time share](/docs/metrics/eye-movement/#eye-movement-time-share) | eye-movement time as a percentage of the recording | % | 0 | yes | `movementTimeShare` |
+| [Eye-movement duration](/docs/metrics/eye-movement/#eye-movement-duration) | mean duration of the eye movements of one type | ms | no value | yes | `movementDuration` |
+| [Time to first eye movement](/docs/metrics/eye-movement/#time-to-first-eye-movement) | time until the first eye movement of the type begins, such as saccadic latency | ms | no value | no | `movementLatency` |
+| [Event count](/docs/metrics/events/#event-count) | number of times the event occurs | count | 0 | yes | `eventCount` |
+| [Event time](/docs/metrics/events/#event-time) | summed time the event lasts | ms | 0 | yes | `eventTime` |
+| [Event time share](/docs/metrics/events/#event-time-share) | event time as a percentage of the recording | % | 0 | yes | `eventTimeShare` |
+| [Event duration](/docs/metrics/events/#event-duration) | mean duration of the event | ms | no value | yes | `eventDuration` |
+| [Time to first event](/docs/metrics/events/#time-to-first-event) | time until the event first occurs | ms | no value | no | `eventLatency` |
 
-## Output Shapes and Projections
+GazePlotter has no metric of saccade amplitude, velocity or pupil size. How the values of several participants are combined is under [Across participants](/docs/methods/counting/#across-participants).
 
-Different plots require different dimensional formats. For example, a bar chart needs a list of values per Area of Interest (AOI), while a correlation plot needs single scalar values per participant. 
+## One value per AOI or one number
 
-The projection layer defines how raw values computed by a recipe translate to these target shapes.
+A metric gives one value per item, such as per AOI, per event or per pair of AOIs, or it gives one number per participant. This form decides which plots can draw the metric.
 
-### Raw vs. Projected Shapes
+| The metric gives | Plot of the whole range | Plot in time bins |
+| --- | --- | --- |
+| one value per AOI | [AOI Comparison](/docs/visualizations/aoi-comparison/) | [AOI Timeline](/docs/visualizations/aoi-timeline/) |
+| one number per participant | [Stimulus Comparison](/docs/visualizations/stimulus-comparison/), [Metric Matrix](/docs/visualizations/metric-matrix/), [Metric Correlation](/docs/visualizations/metric-correlation/) | [Metric Timeline](/docs/visualizations/metric-timeline/) |
+| one value per eye-movement type | [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) | none; pick one type |
+| one value per event | [Event Comparison](/docs/visualizations/event-comparison/) | none; pick one event |
+| one value per pair of AOIs | [Transition Matrix](/docs/visualizations/transition-matrix/) | none; pick one AOI or one transition |
+| one value per pair of participants | [Scanpath Similarity](/docs/visualizations/scanpath-similarity/) | none |
 
-Recipes calculate values into six canonical **Raw Shapes**:
-- `scalar`: A single numerical value per participant (e.g., Recurrence Rate).
-- `aoi-vector`: An array of values mapping to each active AOI slot (e.g., Dwell Time per AOI).
-- `category-vector`: An array of values mapping to each eye-movement type (e.g., Eye-movement Count per type).
-- `event-vector`: An array of values mapping to each event channel of the stimulus (e.g., Event Time per channel).
-- `aoi-pair-matrix`: A 2D grid of values mapping transitions between AOI pairs (e.g., Transition Probability).
-- `participant-pair-matrix`: A 2D grid representing pairwise comparisons between participants (e.g., Scanpath Similarity).
+The [metric export](/docs/export/metric-data/) takes every form except one value per eye-movement type and one value per event. To export those, add the metric once for each type or event you need.
 
-Projections act as a transformation tree, using **Leaf Projections** to reshape raw outputs into other shapes. The system supports the following leaf kinds:
+For a metric of AOIs, you choose the form in **What this produces** when you [add the metric](#add-or-change-a-metric). It offers only the forms that the plot you came from can draw. From AOI Comparison that is **Per AOI**. From Stimulus Comparison it is the forms that give one number. From the metric export it is all forms. Where only one form is possible, the choice is not shown.
 
-| Leaf Projection Kind | Source Raw Shape | Output Shape | Description |
-| --- | --- | --- | --- |
-| `identity-scalar` | `scalar` | `scalar` | Passes the scalar value through directly. |
-| `identity-aoi-vector` | `aoi-vector` | `aoi-vector` | Passes the AOI vector through directly. |
-| `identity-category-vector` | `category-vector` | `category-vector` | Passes the eye-movement type vector through directly. |
-| `identity-event-vector` | `event-vector` | `event-vector` | Passes the event channel vector through directly. |
-| `identity-aoi-pair-matrix` | `aoi-pair-matrix` | `aoi-pair-matrix` | Passes the N×N transition matrix through directly. |
-| `identity-participant-pair-matrix` | `participant-pair-matrix` | `participant-pair-matrix` | Passes the M×M similarity matrix through directly. |
-| `pick-aoi` | `aoi-vector` | `scalar` | Extracts a single target AOI value from the vector. |
-| `pick-any-fixation` | `aoi-vector` | `scalar` | Extracts the total stimulus-level value (any fixation). |
-| `pick-category` | `category-vector` | `scalar` | Extracts a single eye-movement type value by displayed name. |
-| `pick-event` | `event-vector` | `scalar` | Extracts a single event channel value by name. |
-| `aggregate-aoi` | `aoi-vector` | `scalar` | Reduces the vector using `max` or `min` across AOIs. |
-| `matrix-diagonal` | `aoi-pair-matrix` | `aoi-vector` | Extracts the diagonal cells (self-transitions) as a vector. |
-| `matrix-row` | `aoi-pair-matrix` | `aoi-vector` | Extracts a row (outgoing transitions from a source AOI) as a vector. |
-| `matrix-col` | `aoi-pair-matrix` | `aoi-vector` | Extracts a column (incoming transitions to a target AOI) as a vector. |
-| `matrix-cell` | `aoi-pair-matrix` | `scalar` | Extracts a single transition cell (`fromAoi` &gt; `toAoi`) as a scalar. |
-| `matrix-aggregate` | `aoi-pair-matrix` | `scalar` | Reduces all cells to a scalar using a reducer (`sum`, `mean`, `max`, `min`). |
+| What this produces | Gives | Offered for |
+| --- | --- | --- |
+| **Per AOI** | one value for each AOI | every metric of an AOI |
+| **One AOI** | the value at one AOI; no value on a stimulus without it | every metric of an AOI |
+| **Whole stimulus** | one number from all fixations, also those on no AOI | Absolute dwell time, Fixation duration, First fixation duration, Visit duration, Fixation count, Visit count, Time to first fixation |
+| **Highest / lowest AOI** | each participant's highest or lowest value among the AOIs, such as *First-reached AOI (min)*. An AOI at 0 counts, an AOI without a value is skipped, and No AOI is never taken | Absolute and Relative dwell time, Fixation count, Visit count, Was fixated, Time to first fixation |
+| **AOI matrix** | every pair of AOIs | transition metrics |
+| **From an AOI**, **To an AOI**, **Self-transitions** | one value per AOI: steps leaving one AOI, steps arriving at it, or steps within each AOI | transition metrics |
+| **One transition** | one pair of AOIs | transition metrics |
+| **Matrix summary** | one number for all pairs: *Max* or *Min*; for Transitions, Returns and Transition dwell sum also *Sum* and *Mean*. **Exclude self-transitions** leaves out steps within an AOI | transition metrics |
 
-> **Where the summary statistic lives**: For metrics built on a per-event sample (fixation duration, visit duration, eye-movement duration, event duration), the mean/median/max/min choice belongs to the projection that produces a **summary**. `pick-aoi`, `pick-any-fixation`, `pick-category` and `pick-event` each carry it, and it appears as a **Summary** control next to that projection's own settings. A vector projection carries no such choice: one value per AOI (or per eye-movement type) is always the mean of that slot's sample. If you need a median per AOI, project to **One AOI**; if you need the whole distribution, use AOI Comparison, whose beeswarm and overlay show it directly.
+Eye-movement and event metrics have no such choice. A metric added in Eye-movement Comparison or Event Comparison gives a value for each type or event. A metric added anywhere else is for one type or event, which you pick in **Eye-movement type** or **Event**.
 
-## Windowing and Binning Rules
+Trial duration, AOIs fixated and the recurrence metrics are always one number. The similarities are always per pair of participants.
 
-A projection can also wrap a leaf projection in a temporal or ordinal window to compute time-series data. The window is defined by:
-- **Bin**: The length of each time bin (e.g., 500 ms or 50 fixations).
-- **Step**: The distance between the starts of consecutive bins. If the step equals the bin, the timeline is divided into adjacent, non-overlapping bins. If the step is smaller, the bins overlap and smooth the time series.
+Fixation, Visit, Eye-movement and Event duration have a **Summary** when they give one number: *Mean* (default), *Median*, *Max* or *Min* of the participant's fixations, visits, eye movements or events. With one value per AOI, type or event, the value is always the mean.
 
-### Svelte-Side Frame Mathematics
+## Time bins
 
-GazePlotter projects fixations onto moving time windows with two independent signals: how much a fixation contributes, and which windows it belongs to.
+A metric in time bins has one value for each bin, an equal stretch of time such as 500 ms. AOI Timeline and Metric Timeline draw only metrics in bins. No other plot draws such a metric. A metric added from either timeline always has bins. The [metric export](/docs/export/metric-data/) writes bins only in its long format: there, tick **Over time** when you add the metric.
 
-1. **Sub-bin Overlap Duration (`frame.duration`)**:
-   Computed as `min(fixation.end, window.end) - max(fixation.start, window.start)`. 
-   This matches the legacy overlap math exactly. It is used for duration metrics (like `absoluteTime` and `relativeTime`) so a fixation crossing a window boundary contributes only its in-window portion, ensuring the sum of windowed values equals the total unwindowed dwell time.
-   
-2. **Membership (`windowMembership`)**:
-   Which windows a fixation belongs to. Each metric declares its rule once, and a plain time range counts as a single window.
-   - `'all'` (default): every window the fixation overlaps. Use it when a fixation can be split across windows, as clipped durations are, and for yes/no questions like "was this AOI looked at here".
-   - `'own'`: only the window holding the fixation's midpoint. Use it when counting things that cannot be split (`fixationCount`, `movementCount`), so the per-window numbers still add up to the total when the windows do not overlap. A window that owns nothing reports 0, not missing data. Event Count deliberately uses `'all'` instead: it counts the occurrences ACTIVE in each window, a concurrency reading whose per-window values do not tile to a total.
-   Metrics reporting additive totals must state their rule explicitly, and a contradictory choice is rejected when the metric is registered. An average must never use `'own'`: it would report no data for a window a fixation plainly covers.
+- **Bin (ms)** is the length of one bin, at least 100 ms.
+- **Step (ms)** is the distance from the start of one bin to the start of the next. With Step equal to Bin, bins stand side by side. With a smaller Step they overlap, and the curve is smoother.
+- Both start at 500 ms for a metric per AOI, and at 2000 ms for a metric that gives one number.
+- Recurrence metrics have bins of fixations instead: **Bin (fixations)** and **Step (fixations)**, both 20 at first.
 
-3. **Zero-length segments**:
-   A segment whose start equals its end (for example a one-sample AOI run in a time-series CSV) belongs to the window it lies in. On a cut between two windows it belongs to the window that starts there, so it is counted exactly once. At the recording's end it belongs to the range that reaches the end, so a range with **End** set to the recording's end counts what the same range with End on Auto counts. Event instants follow the same rule.
+Only full bins are computed. A shorter rest at the end is left out. In overlapping bins one fixation counts several times, so the bins do not add up to the total. What happens to a fixation across the edge of a bin is under [Fixations at the edge of a time range](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range).
 
-## Aggregating Across Participants
+## Add or change a metric
 
-When a plot summarizes a whole group, it must combine each participant's value into a single result. Whether a given combination is meaningful is decided by the metric's **measurement class**. This is a scientific property of the quantity itself, not a setting you have to reason about:
+The metric library is the list of your study's metrics. Every plot and export uses this one list, and the study file saves it. A new study lists every metric of the table above, some in several versions. Only Visible time and Transition dwell sum have to be added. A study saved by an earlier version keeps its old list, so you may have to add newer metrics.
 
-- **Extensive (additive total)**: counts and durations (fixation count, dwell time, transition counts). These are physical totals, so across participants they can be shown as a **per-participant mean** or as a **cohort total** (a sum that grows with the group and tapers honestly as participants drop out of late time windows).
-- **Intensive (normalized)**: rates, shares, probabilities, and averages (relative dwell time, mean fixation duration, transition probability, RQA measures). Each value is already normalized per participant, so across participants it is shown as a **mean**; a cohort total is not meaningful, because adding percentages or averages together has no physical interpretation.
-- **Proportion**: a per-participant yes/no outcome (e.g. whether an AOI was fixated). Across participants this becomes the fraction of the group that met the condition (a rate), drawn as a proportional bar.
-- **Group-level**: a quantity defined by a *pair* of participants (scanpath similarity). There is no per-participant value to combine; the comparison matrix is itself the across-participant result.
+To add a metric:
 
-The measurement class determines which options a plot exposes. In a plot that reduces the group to one value per cell (AOI Timeline, Transition Matrix), an additive metric lets you pick a per-participant mean or a cohort total, while a normalized metric simply averages. You never have to choose an unsound combination, because only the meaningful options are offered.
+1. Click a plot that can draw it, then **Edit metric library** under **Metric**. The [metric export](/docs/export/metric-data/) opens the library too.
+2. Click **Add metric** and pick one. Metrics your data cannot give are folded at the end of the list, with [what is missing](#metrics-that-are-not-computed).
+3. Set the parameters and **What this produces**. Under **Options**, set the AOI, type or event, the bins and [**Across participants**](/docs/methods/counting/#across-participants).
+4. Give it a **Label** and click **Add metric**. The plot now draws it.
+
+The library lists only the metrics this plot can draw. If a metric is missing, open the library from a plot of the form you need.
+
+| To | Do this |
+| --- | --- |
+| Change a metric | Click **Edit**, then **Save changes**. Every plot that uses the metric changes |
+| Change it in this plot only | Click **Edit**, then **Save as new**. The old metric stays, and this plot takes the new one |
+| Start from an existing metric | Click **Duplicate** |
+| Remove a metric | Click **Delete**. It is gone from the whole study, and other plots that use it ask for another metric. Undo brings it back |
+| Change the order | Drag a metric by its handle. Lists and exports follow the order |
+
+**Edit** cannot change whether a metric gives one value per AOI or one number, or whether it has bins. For that, add a new metric.
+
+A plot of one metric lists the metric's settings under its name, on a line that begins *Parameters*. Report these settings with the number. The line also lists settings left at their default, with three exceptions: **Fixations in no AOI**, **From when the AOI is visible** and the mean across participants.
 
 ## Fixations in no AOI
 
-Every metric that reads fixations as a sequence has one setting, **Fixations in no AOI**, for the fixations in no AOI ([No AOI and Outside the stimulus](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position)):
+**Fixations in no AOI** is a setting of every metric that reads fixations as a sequence, such as transitions. It decides whether fixations [on no AOI and outside the stimulus](/docs/methods/counting/#no-aoi-and-outside-the-stimulus) stay in the sequence.
 
-- *Keep*: each stays in the sequence as a step of its own. No AOI and Outside the stimulus are separate steps.
-- *Skip Outside the stimulus*: fixations off the picture or video are taken out; No AOI stays a step.
+- *Keep*: each stays in the sequence. No AOI and Outside the stimulus are separate steps.
+- *Skip Outside the stimulus*: fixations off the picture or video are taken out. Those on no AOI stay.
 - *Skip*: both are taken out.
 
-Taking out comes before anything else the metric does with the sequence (visits, collapsing, recurrence, letters), so A, a fixation in no AOI, B reads as A, B. The default follows what the metric is for:
+They are taken out before anything else is counted. With *Skip*, the sequence A, no AOI, B is read as A, B, which is one transition from A to B.
 
 | Metrics | Default | Reason |
 | --- | --- | --- |
-| [Transitions](/docs/metrics/transitions), Returns, [Transition similarity](/docs/metrics/scanpath-similarity#transition-similarity) | Keep | They show where the gaze went, and looking away from the material is part of that. |
-| [Levenshtein and Needleman-Wunsch similarity](/docs/metrics/scanpath-similarity), the [ScanGraph export](/docs/export/scangraph) | Skip Outside the stimulus | They compare the order of attention on the material. A glance off it is noise; the background of a picture is attention. |
-| [RQA](/docs/metrics/rqa), also windowed in the Metric Timeline, and the [Recurrence Plot](/docs/visualizations/recurrence-plot) by AOI | Skip | One no-AOI state that recurs with itself inflates Recurrence Rate and Determinism. |
+| Transition metrics, Returns, Transition similarity | *Keep* | They show where gaze went, and looking away is part of that |
+| Levenshtein and Needleman-Wunsch similarity, the [ScanGraph export](/docs/export/scangraph/) | *Skip Outside the stimulus* | They compare the order of attention on the picture |
+| Recurrence rate, Determinism, Laminarity, the [Recurrence Plot](/docs/visualizations/recurrence-plot/) by AOI | *Skip* | No AOI would count as one more AOI that recurs, and raise the values |
 
-Skip Outside the stimulus is offered only where Outside the stimulus can occur: for a metric, on some stimulus of the study; for a Recurrence Plot, on its recording; for the ScanGraph export, on its stimulus. Elsewhere the choice is Keep or Skip, and Skip Outside the stimulus works as Keep. On a stimulus where Outside the stimulus cannot occur, every metric therefore gives the values of 1.11 at its default. A metric or plot saved with Skip Outside the stimulus still lists it where it works as Keep, and a sentence under the control says so.
+- Keep the default unless your question needs another one, and report the setting. A value other than the default stands on the *Parameters* line: *Fixations in no AOI kept*, *Fixations in no AOI skipped* or *Outside the stimulus skipped*.
+- *Skip Outside the stimulus* needs a picture or video of known size. On a stimulus without one, it works as *Keep*.
+- The option is offered for a metric only if some stimulus of the study has such a picture or video. The Recurrence Plot offers it only if the stimulus of its recording has one, and the ScanGraph export only if the exported stimulus has one.
+- Where the option is not offered, a Levenshtein or Needleman-Wunsch metric left at its default shows *Keep*, and works as *Keep*.
+- Attaching a picture can change the values of similarity metrics left at their default: they start to skip the fixations outside the picture. No message says so.
+- **AOIs only** in a plot is different: it hides No AOI and Outside the stimulus, but the other values still count those fixations.
 
-A metric at its default stores no value for the setting. An unchanged scanpath similarity metric therefore shows Keep on a study without a picture or video of known size and acts as Skip Outside the stimulus once one is attached. A value other than the default shows on the metric's **Parameters** line: *Fixations in no AOI kept*, *Fixations in no AOI skipped* or *Outside the stimulus skipped*.
+## Metrics that are not computed
 
-## Metrics That Are Not Computed
+Some metrics cannot be computed on some stimuli. A plot then shows a message instead of the figure. Plots and exports over several stimuli leave out only those stimuli and name them. Other metrics on the same stimulus, such as dwell time and counts, are computed as usual.
 
-Two kinds of metric are not computed on a stimulus whose AOIs cannot give them what they need:
+| Message | Metrics | What to do |
+| --- | --- | --- |
+| "Logo and Text share 12 fixations. This plot needs one AOI per fixation." | Transition metrics, Returns, all similarities except Heatmap overlap, recurrence metrics. Also the ScanGraph export and the Recurrence Plot by AOI | Make an [AOI selection](/docs/workspace/aoi-library/#aoi-selections) with only one of the two AOIs and pick it in **Areas of Interest**. Fixations on the other one then count as No AOI |
+| "When Logo is visible on this stimulus is not known: it counts marks from a file and has no outline here." | [Visible time](/docs/metrics/durations/#visible-time), and [Time to first fixation](/docs/metrics/counts-latency/#time-to-first-fixation) with **From when the AOI is visible**, on a video | [Draw the AOI's outline](/docs/workspace/aoi-library/#video-stimuli) on the video, or [import it from an AOI file](/docs/workspace/aoi-library/#import-aoi-files). The AOI can go on counting its fixations by the marks. Or pick an AOI selection without the AOI |
+| "Scanpath similarity compares one stretch of gaze per participant. Choose one occurrence." | Levenshtein, Needleman-Wunsch and Transition similarity, over *Every* occurrence of an event | Pick one occurrence |
 
-- **One AOI per fixation**: transition metrics, scanpath metrics (strings and similarity) and AOI recurrence metrics. Where two shown AOIs share fixations on a stimulus, a fixation would count for both, so these metrics stop there.
-- **Known visibility of each AOI**: [Visible Time](/docs/metrics/durations#7-visible-time) and [Time to First Fixation](/docs/metrics/counts-latency#3-time-to-first-fixation-timetofirstfixation--ttff) with **From when the AOI is visible**. On a video stimulus where an AOI is counted by the marks in your file, the file does not say when that AOI was on screen; only outlines do, drawn in the [AOI Library](/docs/workspace/aoi-library) or read from an AOI file ([SMI BeGaze](/docs/upload-data/smi-begaze#aoi-files), [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab#aoi-files)).
+Stimulus Comparison and Metric Matrix have no AOI selection. There, [join the two AOIs](/docs/workspace/aoi-library/#join-aois) if one AOI answers your question. Otherwise take the values from a [metric export](/docs/export/metric-data/) with only one of the two ticked under **AOIs**.
 
-In place of the figure, the plot shows a message that names the AOIs concerned and suggests a fix. Plots and exports over several stimuli leave out only the stimuli concerned and say which. Other metrics, such as dwell time and fixation count, are computed as usual on the same stimulus.
+To see which AOIs share fixations, click **Import** and open **Current data**: the list **AOIs that share fixations** covers all stimuli. In the [AOI library](/docs/workspace/aoi-library/#aois-that-overlap), the page of an AOI names up to three of them under **Shares**.
 
-What to do when you see the message:
-
-- **AOIs share fixations**: to see where, open **Import** and unfold **Current data**, which lists them under **AOIs that share fixations**, or read **Shares** on an AOI's page in the [AOI Library](/docs/workspace/aoi-library#an-aois-page). Then make an [AOI selection](/docs/workspace/aoi-library#aoi-selections) that keeps only one AOI of each pair and pick it in the plot's **Areas of Interest** section. Fixations on the AOIs left out count as No AOI in that plot.
-- **AOI visibility is not known**: either pick an AOI selection without that AOI, or draw the AOI's outlines on the video in the [AOI Library](/docs/workspace/aoi-library#video-stimuli) and, under **Counted by** on [its page](/docs/workspace/aoi-library#an-aois-page), choose **Inside the outlines drawn here**. Outlines say when the AOI is on screen, whether drawn or read from an AOI file; marks from your gaze file do not. An AOI counted by the marks in your file takes when it is shown from its own outlines on the video where it has them.
-
-## Customizing the Metric Library
-
-To manage the Metric Library, click **Edit metric library** in any collapsible Pane or the data export panel. Each metric card has **Edit**, **Duplicate** and **Delete** buttons; right-click a card for the same three at the pointer.
-
-### Editing Metric Instances
-1. **Select or Duplicate**: Select an existing metric in the left sidebar, or click **Duplicate** to use it as a template for a new custom metric.
-2. **Set Parameters**: Configure recipe-specific fields (e.g., pick a transition mode, edit Markov step limits, or change the RQA minimum line length). Yes/no parameters, such as **Exclude self-transitions** and **Over time**, are checkboxes, and every parameter has its help text underneath. Once chosen, the metric picker in a pane lists the settings on a **Parameters** line, separated by semicolons.
-3. **Choose Projection**: Select the target projection and determine whether it is non-windowed (Aggregate) or windowed (Binned). If windowed, configure the window and step sizes.
-4. **Label and Save**: Provide a unique, descriptive label for the instance (e.g., "Absolute Dwell (1000ms bins / 200ms step)") and click **Save changes**. The new metric will instantly appear in all compatible dropdown selections in the workspace.
+A metric that no data of the study can give is not in a plot's list. **Add metric** shows it folded at the end of its list. Event metrics need [events](/docs/upload-data/events/). All other metrics need eye movements, and Heatmap overlap also needs gaze positions.

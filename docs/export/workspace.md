@@ -1,79 +1,107 @@
-# Workspace Export
+# The .gazeplotter file: save and share an eye-tracking study
 
-Saving the workspace keeps your whole session in one `.gazeplotter` file: data, layout, plot settings, and library customizations. Open the file later to continue exactly where you left off, or send it to a colleague.
+A `.gazeplotter` file holds a whole study: the eye-tracking data, the plots, and everything you changed. Open it later to go on, or send it to someone, who then sees the same study.
 
-GazePlotter does not save automatically and keeps nothing of your study in the browser. Your work lives only in the file you save.
+GazePlotter does not save by itself and keeps nothing of your study in the browser. To save, press `Ctrl+S` (`Cmd+S` on a Mac).
+
+On this page: [What it includes](#what-it-includes), [Names in the file](#names-in-the-file), [Saving](#saving), [Opening](#opening), [Versions](#files-from-other-versions), [Combining workspaces](#combining-workspaces), [Messages](#messages).
 
 ## What it includes
 
-- The full dataset (parsed gaze segments, AOIs, events).
-- The gaze samples of sources that have them, and the [classification setting](/docs/workspace/classification/) with the eye movements GazePlotter made, so opening does not classify again. Samples take 56 bytes each with both eyes, and are compressed without loss to about 40 % of that (23.5 MB instead of 60 MB for 13 recordings of about 4.5 minutes at 300 Hz). Opening a workspace does not read them into memory: I-VT and I2MC read one recording at a time when they run. Other programs can read them too: see [Gaze sample format](/docs/advanced/sample-format/).
-- Grid layout: each plot's position and size.
-- Every plot's settings (group, stimulus, metric, axis bounds, colors, view modes).
-- Library customizations: names, colors, order and selections of [participants](/docs/workspace/participant-library/), [stimuli](/docs/workspace/stimuli-library/), [AOIs](/docs/workspace/aoi-library/), [event channels](/docs/workspace/event-library/) and [eye-movement types](/docs/workspace/eye-movement-type-library/).
-- [Variables](/docs/workspace/participant-library/#variables) of the participants, such as a group or an age, with their values.
-- AOIs drawn in Prepare: their outlines, with keyframes and hidden spans on videos, and how each AOI is counted (by outlines or by the marks in your file).
-- [Paired events](/docs/workspace/event-library/#pair-start-and-end-events), as the start and end events they are made from, so they are made again when those change.
-- The record of every read the data was made from, shown under **Current data** in [Import](/docs/advanced/source-metadata/#current-data).
-- [Reference media](/docs/workspace/stimuli-library/#pictures-and-videos) attached to stimuli, as the original image and video files, with where each picture or video sits and when a video starts.
-- Joined participants, stimuli, eye-movement types and event channels: each name in the files is kept with the one it counts for, so every join can be taken apart again after opening.
+- The eye movements: fixations, saccades and other types, with times and positions.
+- The gaze samples, the single measured gaze positions, if the import had them. [Other programs can read them](/docs/advanced/sample-format/).
+- The [classification setting](/docs/workspace/classification/), and the eye movements GazePlotter made with it.
+- The events, and the pairs you made of start and end events.
+- The Areas of Interest (AOIs): names and marks from your files, and outlines. On a video, also the keyframes of each outline (the moments for which you set it) and the times at which the AOI is hidden. For each AOI, also whether it counts by its outline or by the marks.
+- The pictures and videos of the stimuli as the original files, with the place and time at which they were shown.
+- The screen sizes and viewing distances you typed.
+- The [variables of the participants](/docs/workspace/participant-library/#variables), such as group or age.
+- The libraries: shown names, colors, order, joins and selections.
+- The [metric library](/docs/metrics/) and your color palettes.
+- The plots, each with its position, size and settings.
+- The [import record](/docs/advanced/source-metadata/#current-data): which files the study was read from, and what was left out.
 
-Because the data is embedded, file size scales with your dataset and its media. The segment data is stored in binary form rather than as text, which keeps the file compact.
+Your original recordings are not in the file. Keep them.
+
+The file is a ZIP archive. Its size depends mostly on videos and gaze samples. A gaze sample with both eyes takes 56 bytes, and lossless compression brings it to about 40% of that:
+
+> 13 recordings of about 4.5 minutes at 300 Hz, with both eyes, take 23.5 MB in the file. An SMI BeGaze folder of 25 participants with 11 screen recordings each makes a file of 9.7 GB, because the videos are in it.
+
+## Names in the file
+
+Renaming does not remove a name from the file. The file keeps the names from your recordings beside the new ones, so that every rename and join can be undone later. The names of the files and folders you imported are in it too.
+
+If the recordings name participants by their real names, anyone with the file can read those names. To share a study without them:
+
+1. Replace the names in the original files, or in the project in the eye tracker's software.
+2. Import these files again and save a new `.gazeplotter` file.
+
+[What a saved file holds](/docs/about/privacy/#what-a-saved-file-holds) lists everything about people in the file, including videos.
 
 ## Saving
 
-| Action | Windows / Linux | macOS |
+| Action | Windows, Linux | Mac |
 | --- | --- | --- |
-| Save | Ctrl+S | ⌘S |
-| Save as | Ctrl+Shift+S | ⇧⌘S |
+| Save | `Ctrl+S` | `Cmd+S` |
+| Save as a new file | `Ctrl+Shift+S` | `Cmd+Shift+S` |
 
-The first **Save** asks where to put the file. After that, every **Save** writes into the same file without asking, and a short confirmation names it. **Save as** always asks for a new file, and later saves go into that new file.
-
-You can also save from the **Workspace file** section of the **Export** dialog. It shows the file you are saving into, whether everything is saved, and the time of the last save.
-
-Opening a `.gazeplotter` file does not make it the save target. The first **Save** after opening asks where to save, suggesting the same name, so a shared or archived file is never overwritten by accident.
+- The first save asks where to put the file. Later saves write into the same file without asking. After **Save as…**, they write into the new file.
+- After you open a file, the first save asks again, with the same name suggested.
+- A dot beside the name of the study means unsaved changes.
+- If you close or reload the page with unsaved changes, the browser asks first.
 
 ### Firefox and Safari
 
-These browsers cannot write to a file you chose, so saving downloads a new copy instead. **Ctrl+S** (or **⌘S**) opens the **Export** dialog, where you name the file and click **Download**. Each download is a separate copy in your Downloads folder.
-
-## Save status
-
-A small dot on the **Export** button in the header shows the state of the workspace:
-
-- **Grey**: the workspace is not saved to a file yet.
-- **Amber**: there are unsaved changes.
-- **Green**: all changes are saved.
-
-Undoing back to the last save counts as saved again.
-
-## Protection against lost work
-
-- Closing or reloading the tab with unsaved changes asks for confirmation first.
-- Opening new data while there are unsaved changes asks before replacing them.
-- If the saved file was changed elsewhere since your last save (for example in another tab), GazePlotter asks before overwriting it.
-- If a save fails or you cancel its dialog, the changes stay marked as unsaved.
-- If an attached picture or video cannot be read, for example because its file was moved, the workspace is still saved without it, and a notice (*Saved without 2 pictures or videos*) offers **Copy details** with the stimuli concerned. The workspace keeps where each sits; reattach the file in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos), then save again.
-- If new files cannot be read, the study you have open stays as it was, and the error names the problem.
-- A workspace saved by a newer GazePlotter does not open ("Made with a newer GazePlotter. Update to open it.").
+Firefox and Safari cannot write into a file you chose. There, `Ctrl+S` opens **Export**: type a name and click **Download**. Each download is a new copy in your Downloads folder. Keep the newest one.
 
 ## Opening
 
-1. Click **Import** in the header, or drop the file onto the page.
-2. Select a `.gazeplotter` file.
+Click **Import** and choose the file, or drop it on the page. It replaces the study that is open. If the open study has unsaved changes, GazePlotter asks first. If the new file cannot be read, the open study stays as it was.
 
-Opening replaces the current workspace with the saved data, plots, settings, and layout.
+To add new recordings to a saved study, choose the `.gazeplotter` file and the recordings [together](/docs/upload-data/).
 
-Workspaces saved by earlier versions open as before: a single `.json` file, or a `.gazeplotter.zip` archive with media. GazePlotter 2.0 saves in a new layout, which earlier versions cannot open; keep a copy saved by the earlier version if colleagues still use it.
+## Files from other versions
 
-A workspace saved by 1.11 or earlier is read with the counting rules of 2.0 and says, each time it opens until it is saved in 2.0, what that changes in it; see [Notes after a load](/docs/advanced/source-metadata/#notes-after-a-load). Recordings the workspace left out show as *N recordings not imported*, with **Show why**.
+| File | Opened in GazePlotter 2.0 |
+| --- | --- |
+| Saved by any earlier version: `.gazeplotter`, `.gazeplotter.zip` or `.json` | Yes |
+| Saved by a newer version in a newer format | No: "Made with a newer GazePlotter. Update to open it." |
 
-### Combining workspaces
+- Files saved by 2.0 do not open in GazePlotter 1.x. If someone still uses 1.x, keep a copy saved there.
+- A file saved by 1.11 or earlier is counted by the rules of 2.0, so some numbers can change. [What changes, and where GazePlotter says so](/docs/advanced/source-metadata/#studies-saved-by-111-or-earlier), is on its own page.
+- Gaze samples are stored in a [fixed format](/docs/advanced/sample-format/) that later versions will read.
 
-Select or drop several workspace files at once to open them as one, for example two data collections of one study. The earliest collection keeps its plots, names and colors. Participants, stimuli, eye-movement types, event channels and AOIs of the same name become one; each name in the files is kept, so a join can be taken apart in its library (*Make it its own*). Opening is refused when one participant would then have two recordings of one stimulus, when only one of the files has timing, or when a later file has outlines drawn on a picture or video that the earliest shows at another size or start, since they would land in the wrong place.
+For an archive that does not depend on GazePlotter, keep the original recordings. Beside the `.gazeplotter` file, export the [eye movements](/docs/export/segmented-data/), [events](/docs/export/event-data/) and [metrics](/docs/export/metric-data/) as CSV.
 
-Participants and stimuli are matched by their name in the files, and the name the earliest workspace shows stays. A name that was given different names, such as `map.png` shown as *Pre* in one workspace and *Post* in the other, stands for two things and stays two, whatever the order of the files; a note says so. Two with different names in the files that are shown under the same name, such as `a.png` and `b.png` both renamed to *Map*, become one, and a note says what each is in its file. To keep them apart, give them different names before combining. The same recording is never joined twice: opening is refused when two files hold it, also under other names.
+## Combining workspaces
 
-[Variables](/docs/workspace/participant-library/#variables) of the same name become one. A value only one workspace has is filled in; where two differ, the earliest stays and a note names the participant and both values.
+Choose or drop several `.gazeplotter` files at once to open them as one study, for example two rounds of data collection. Nothing is saved until you save the new study.
 
-Each workspace's record of what it was read from is kept as its own read under **Current data** in [Import](/docs/advanced/source-metadata/#current-data). The [classification setting](/docs/workspace/classification#changing-the-setting) of the earliest workspace that holds gaze samples applies to all of them; when that setting is the files and another workspace has samples but no fixations, the earliest method setting applies instead. Recordings classified with other values are classified again, and a note says so.
+The base is the file whose data was imported first. Its plots, names, colors and layout stay. The order in which you choose the files does not matter.
+
+- Participants, stimuli, AOIs, events and eye-movement types with the same name in the recordings become one. The base's shown name stays.
+- One name from the recordings shown under two different names stays two items, and a note says so. For example, `map.png` shown as *Pre* in one file and as *Post* in the other stays two stimuli.
+- Two names from the recordings shown under one name become one item, and a note says so. For example, `a.png` and `b.png`, both shown as *Map*, become one stimulus. To keep them apart, give them different names before you combine.
+- Selections, metrics and color palettes of the other files are added. Exact copies are added only once. A selection whose name is taken gets a number, such as *Experts (2)*. Metrics and palettes keep their names, so two can have the same one.
+- [Variables](/docs/workspace/participant-library/#variables) with the same name become one, and missing values are filled in. If two values differ, the base's value stays, and a note names the participant and both values.
+- One [classification setting](/docs/workspace/classification/#changing-the-setting) applies to all files: that of the earliest file with gaze samples. Recordings that were classified differently are classified again, and a note says so.
+- Exception: if that setting is **From files**, and another file has gaze samples without fixations, the earliest I-VT or I2MC setting applies.
+- Each file keeps its own [import record](/docs/advanced/source-metadata/#current-data).
+
+GazePlotter refuses to combine the files when:
+
+- A participant would have two recordings of one stimulus. If they are two people with the same name, give them different names in the participant library of each file, save both files, and combine them again.
+- Two files hold the same recording, also under different names.
+- Some of the files have times and others do not. Files from OGAMA have none.
+- An AOI outline was drawn on a picture or video whose size or start differs from the base. Attach the same picture or video in both files, then combine them.
+
+## Messages
+
+| Message | What to do |
+| --- | --- |
+| "… was changed since your last save (another tab or app). Overwrite it?" | Someone or another tab saved into the file. To keep both, cancel and save under a new name. |
+| "Could not save: …" | The changes are still unsaved. Choose another place with **Save as…**. In Firefox and Safari, download again from **Export**. |
+| "Saved without 2 pictures or videos" | The rest is saved. The picture or video files were moved or deleted, and **Copy details** names them. Attach them again under [Stimuli](/docs/workspace/stimuli-library/#pictures-and-videos) and save once more. |
+| "Invalid workspace file: the archive is truncated or damaged" | The file was not copied or downloaded completely. Get it again from where it came. |
+| "Made with a newer GazePlotter. Update to open it." | Open it at [gazeplotter.com](https://gazeplotter.com/), or update your copy. |
+| "2 recordings not imported" | The file lists recordings that were left out when the data was read. **Show why** gives [the reasons](/docs/advanced/source-metadata/#not-imported). |

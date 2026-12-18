@@ -52,8 +52,8 @@
     overview?: Snippet
     /** The stimulus the right side shows (the header picker), null for all: switching it fades the right through too. */
     scope?: number | null
-    /** A row lit from the right side, as if hovered. */
-    lit?: number | null
+    /** Rows lit from the right side, as if hovered. */
+    lit?: ReadonlySet<number> | null
     /** The right side's name for screen readers; absent, the shown item's. */
     paneLabel?: string
     /** What that data is, in a word ("recordings"): the phone's "Show recordings". */

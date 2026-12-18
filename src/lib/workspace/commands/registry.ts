@@ -247,8 +247,7 @@ export function createWorkspaceCommandRegistry(
     // Plots hold stimulus and participant rows and resolve them to items on read, so a join or own moves no setting.
     'library.put': command => {
       engine.applyLibrary(command.library, command.patch, command.recipes ?? [], command.columns ?? null)
-      // No plot reads a participant's values.
-      if (Object.keys(command.patch).length > 0 || (command.recipes ?? []).length > 0) gridStore.triggerRedraw()
+      gridStore.triggerRedraw()
     },
 
     'events.put': redrawing(command => engine.applyEvents(command.patch, command.add, command.drop)),

@@ -146,6 +146,10 @@ describe('plot lines', () => {
     expect(names(a.out)).toContain('P1')
     expect(names(a.out)).not.toContain('P2')
     expect(names(b.out)).toContain('P2')
+    // A variable's group is taken the same way, with nothing saved for it.
+    const group = await plot(study, '--do', 'variable Group control = P1', '--do', 'variable Group dyslexia = P2', '--do', "plot scarf stimuli=Map_A participants='Group: control'")
+    expect(group.code).toBe(0)
+    expect(names(group.out)).toEqual(names(a.out))
     const wrong = await plot(study, '--do', recipe, '--plot', 'C')
     expect(wrong.err).toContain('no plot C in the lines')
     expect(wrong.err).toContain('A, B')

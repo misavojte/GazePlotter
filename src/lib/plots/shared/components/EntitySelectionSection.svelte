@@ -15,10 +15,11 @@
     definition: string
     /** The plot-settings key holding the picked selection id. */
     settingsKey: string
-    /** The engine's global (stimulus-independent) selection list. */
+    /** The engine's global (stimulus-independent) selection list; `picked`: the id the plot has. `aside`: a short count at the menu row's end. */
     getSelections: (
-      engine: DataEngine
-    ) => readonly { id: number; name: string }[]
+      engine: DataEngine,
+      picked: number
+    ) => readonly { id: number; name: string; aside?: string }[]
     /** The Prepare tab the edit link opens. */
     library: Library
     /** What "Edit…" beside the select opens, e.g. "Edit AOIs & selections"
@@ -79,18 +80,16 @@
         bulk.distinct(s => s.stimulusId).filter(id => typeof id === 'number')
       )
   )
-  const selections = $derived(config.getSelections(engine))
   const fact = $derived(config.fact?.(engine, item) ?? null)
-  const options = $derived([
-    { value: '0', label: ALL_SELECTION_LABEL },
-    ...selections.map(s => ({ value: String(s.id), label: s.name })),
-  ])
-
   // Bulk-aware: the id common to every edit target, or "Mixed" when they
   // differ. `?? 0` folds unset into the "All" option value.
   const state = $derived(
     bulk.common(s => (s[config.settingsKey] as number | undefined) ?? 0)
   )
+  const options = $derived([
+    { value: '0', label: ALL_SELECTION_LABEL },
+    ...config.getSelections(engine, state.value ?? 0).map(s => ({ value: String(s.id), label: s.name, aside: s.aside })),
+  ])
 
   // Non-null when the axis carries a toggle and some edit target (the set
   // `bulk` writes to) has its setting.

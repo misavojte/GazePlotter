@@ -46,11 +46,8 @@
     box-sizing: border-box;
     padding: 28px 32px 32px;
     background-color: var(--c-white);
-    border-radius: 14px;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--c-black) 5%, transparent),
-      0 1px 2px color-mix(in srgb, var(--c-black) 5%, transparent),
-      0 8px 24px -8px color-mix(in srgb, var(--c-black) 10%, transparent);
+    border-radius: var(--rounded-sheet);
+    box-shadow: var(--shadow-sheet);
   }
 
   .indicator-title {

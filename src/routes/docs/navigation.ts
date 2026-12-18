@@ -14,6 +14,10 @@ export function isMatchingDocPath(href: string, pathname: string): boolean {
   return normalizeDocPath(href) === normalizeDocPath(pathname)
 }
 
+/**
+ * Docs, then the menu section the page is in (linked to its first page), then
+ * the page: the trail follows the menu, not the folders of the address.
+ */
 export function buildDocBreadcrumbs(
   pathname: string,
   sections: readonly SidebarItem[]
@@ -22,35 +26,18 @@ export function buildDocBreadcrumbs(
     { name: 'GazePlotter', href: '/' },
     { name: 'Docs', href: '/docs' },
   ]
-
-  const docsPath = normalizeDocPath(pathname).replace(/^\/docs\/?/, '')
-  if (!docsPath) {
+  for (const item of sections) {
+    if (!('links' in item)) continue
+    const link = item.links.find(l => isMatchingDocPath(l.href, pathname))
+    if (!link) continue
+    const first = item.links[0]
+    breadcrumbs.push({ name: item.title, href: first.href })
+    if (link !== first) breadcrumbs.push({ name: link.name, href: link.href })
     return breadcrumbs
   }
-
-  const allLinks = sections.flatMap(item => 'links' in item ? item.links : [item])
-  const segments = docsPath.split('/')
-  let currentPath = '/docs'
-
-  for (const segment of segments) {
-    currentPath += `/${segment}`
-
-    const matchedLink = allLinks.find(link =>
-      isMatchingDocPath(link.href, currentPath)
-    )
-    
-    // In our simplified structure we rely on matchedLink, but if not found we format it
-    breadcrumbs.push({
-      name: matchedLink?.breadcrumbName ?? matchedLink?.name ?? formatDocSegmentName(segment),
-      href: currentPath,
-    })
-  }
-
+  const top = sections.find(item => !('links' in item) && isMatchingDocPath(item.href, pathname))
+  if (top && 'href' in top && normalizeDocPath(top.href) !== '/docs') breadcrumbs.push({ name: top.name, href: top.href })
   return breadcrumbs
-}
-
-function formatDocSegmentName(segment: string): string {
-  return segment.replace(/-/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
 }
 
 export function getPrevNextLinks(

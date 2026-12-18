@@ -147,6 +147,12 @@
     --rounded-lg: 20px;
     /* Floating panels: 8 px buttons inside 3-4 px padding, concentric. */
     --rounded-panel: 12px;
+    /* A plot's white sheet at rest, and what lies on the desk as one. KEEP IN SYNC with SHEET_RADIUS and LOOKS (render/chrome). */
+    --rounded-sheet: 14px;
+    --shadow-sheet:
+      0 0 0 1px color-mix(in srgb, var(--c-black) 5%, transparent),
+      0 1px 2px color-mix(in srgb, var(--c-black) 5%, transparent),
+      0 8px 24px -8px color-mix(in srgb, var(--c-black) 10%, transparent);
     --menu-border-color: var(--c-border);
     --menu-border-width: 1px;
 

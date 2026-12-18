@@ -22,6 +22,10 @@ const CACHE = `cache-${version}`
 const ASSETS = [
   ...files, // static folder
   ...build,
+  // The app's page itself: stored at the first visit with the files it loads,
+  // so the app opens offline after one visit, and a new version replaces the
+  // old one only once it is stored whole.
+  `${base}/`,
 ]
 
 sw.addEventListener('install', event => {

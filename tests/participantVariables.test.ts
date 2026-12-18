@@ -4,6 +4,9 @@ import { WorkspaceCommandBus } from '$lib/workspace/commands/bus'
 import { ParticipantLibraryData, type VariableCommand } from '$lib/data/library/participantLibraryData'
 import { overlapWords } from '$lib/data/library/axisLibraryData'
 import { takenWords } from '$lib/data/library/words'
+import { getParticipantsIds, getParticipantsSelections } from '$lib/data/engine'
+import { participantSelections } from '$lib/modals/export/shared/participants'
+import { participantScopeLabel, stimulusParticipantsSubtitle } from '$lib/plots/shared/subtitles'
 import { LibraryUi } from '$lib/prepare/kit/libraryUi.svelte'
 import type { DataType } from '$lib/data/types'
 import type { NamedCommand } from '$lib/data/library/namedItems'
@@ -52,10 +55,9 @@ describe('values of the participants', () => {
     expect(values()).toEqual({})
     library.history.redo()
     expect(values()).toEqual({ Group: { P0: 'A', P1: 'B' } })
-    // A value alone redraws no plot; a rename does.
-    expect(grid.triggerRedraw).not.toHaveBeenCalled()
+    // A plot may show a group, so each of the three redraws them.
+    expect(grid.triggerRedraw).toHaveBeenCalledTimes(3)
     library.apply({ kind: 'rename', id: 0, to: 'Anna' })
-    expect(grid.triggerRedraw).toHaveBeenCalledTimes(1)
     expect(values()).toEqual({ Group: { Anna: 'A', P1: 'B' } })
   })
 
@@ -123,6 +125,60 @@ describe('values of the participants', () => {
     expect(create('Experts').ok).toBe(true)
     expect(library.apply({ kind: 'selection', edit: { kind: 'rename', id: 1, name: 'Selection 1' }, undoLabel: 'Rename selection' })).toEqual({ ok: false, reason: takenWords('Selection 1') })
     expect(library.apply({ kind: 'variables', edits: [setEdit(table(), 'experts', { P0: '1' })] })).toEqual({ ok: false, reason: takenWords('experts') })
+  })
+})
+
+describe('groups, where a plot or an export takes a selection', () => {
+  const named = (engine: DataEngine) => getParticipantsSelections(engine).map(s => [s.name, getParticipantsIds(engine, { participantSelectionId: s.id })])
+  const idOf = (engine: DataEngine, name: string) => getParticipantsSelections(engine).find(s => s.name === name)?.id ?? 0
+
+  it('stand after the saved selections, for variables with 2 to 8 values', () => {
+    const data = study()
+    data.participantsSelections = [{ id: 1, name: 'Late', members: [3] }]
+    const { engine, library } = setup({ Group: { P0: 'A', P1: 'B', P3: 'A' }, Site: { P0: 'x', P1: 'x' } }, data)
+    expect(named(engine)).toEqual([['Late', [3]], ['Group: A', [0, 3]], ['Group: B', [1]]])
+    // The library lists and stores only what was ticked.
+    expect(library.takenNames()).toEqual(['Group', 'Site'])
+    expect(engine.metadata?.participantsSelections).toHaveLength(1)
+  })
+
+  it('follow the values and the names, and are named in a figure', () => {
+    const { engine, library, table } = setup({ Group: { P0: 'A', P1: 'B' } })
+    const scope = { participantSelectionId: idOf(engine, 'Group: A') }
+    library.apply({ kind: 'variables', edits: [setEdit(table(), 'Group', { P2: 'A' })] })
+    const [group] = library.variables().columns
+    library.apply({ kind: 'variables', edits: [{ kind: 'value', id: group.id, level: group.levels[0].id, name: 'Control' }] })
+    expect(getParticipantsIds(engine, scope)).toEqual([0, 2])
+    expect(participantScopeLabel(engine, scope)).toBe('Group: Control')
+    const header = (settings: object) => stimulusParticipantsSubtitle({ item: { settings: { stimulusId: 0, ...settings } }, engine })?.map(part => part.value)
+    expect(header(scope)).toEqual(['Group: Control', 'S0'])
+    expect(header({})).toEqual(['S0', 'All participants'])
+    // As a deleted selection: everyone, and the figure says so.
+    library.apply({ kind: 'variables', edits: [{ kind: 'remove', id: group.id }] })
+    expect(getParticipantsIds(engine, scope)).toEqual([0, 1, 2, 3])
+    expect(participantScopeLabel(engine, scope)).toBe('All participants')
+    library.history.undo()
+    expect(getParticipantsIds(engine, scope)).toEqual([0, 2])
+  })
+
+  it('a plot of one group keeps it when the variable no longer offers groups', () => {
+    const people = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`P${i}`, `v${i}`]))
+    const { P8: _, ...eight } = people
+    const { engine, library, table } = setup({ Site: eight }, makeDataType([Array.from({ length: 9 }, () => [[0, 100, 0, 0]])]))
+    const id = idOf(engine, 'Site: v3')
+    expect(id).toBeLessThan(0)
+    library.apply({ kind: 'variables', edits: [setEdit(table(), 'Site', { P8: 'v8' })] })
+    expect(getParticipantsSelections(engine)).toEqual([])
+    expect(getParticipantsIds(engine, { participantSelectionId: id })).toEqual([3])
+    expect(getParticipantsSelections(engine, id).map(s => s.name)).toContain('Site: v3')
+  })
+
+  it('an export chip holds participants, a joined one as the one it counts for', () => {
+    const data = study()
+    data.participantsSelections = [{ id: 1, name: 'Late', members: [1, 3] }]
+    const { engine, library } = setup({ Group: { P1: 'A', P2: 'B' } }, data)
+    library.apply({ kind: 'join', ids: [1], into: 0 })
+    expect(participantSelections(engine).map(s => [s.name, s.members])).toEqual([['Late', ['0', '3']], ['Group: A', ['0']], ['Group: B', ['2']]])
   })
 })
 

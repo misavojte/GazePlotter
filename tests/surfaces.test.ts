@@ -222,6 +222,18 @@ describe('placement', () => {
     expect(gone.media.isMapping(gone.media.mappingAt(0, SHARED))).toBe(false)
   })
 
+  it('gives each way pictures were shown once, the most common first, and none while one is open', () => {
+    const group = (...lines: string[]) => surfaceGroups(engineOf(play(study(), `screen = ${DESK}`, ...lines).data), names => names.join(' '))[0]
+    const shown = (...lines: string[]) => group(...lines).placements
+    const mixed = group('placement of S0 = at 320 60 1280 960', 'placement of S1 S2 = centred')
+    const ways = mixed.placements
+    expect(mixed.checks.find(c => c.key === 'placement')?.value).toBe('2 own size, centred; 1 at a position')
+    expect(ways.map(w => w.fit)).toEqual(['centre', 'custom'])
+    expect(ways.map(w => w.rect)).toEqual([null, { x: 320, y: 60, width: 1280, height: 960 }])
+    expect(shown('placement of S0 = fitted')).toEqual([])
+    expect(shown('placement of * = unknown')).toEqual([])
+  })
+
   it('refuses words it does not know, and stimuli whose gaze is on the picture already', () => {
     expect(play(study(), 'placement of S0 = centered').failed[0]).toContain('Did you mean centred?')
     expect(play(study(), 'placement of S0 = at 1 2 3').failed[0]).toContain('four numbers')

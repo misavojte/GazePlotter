@@ -1,72 +1,94 @@
-# Event data
+# Event files: tasks, clicks and responses
 
-GazePlotter supports the upload of event data files that add time-based information layers to scarf plots. Events are instants or things that last, for example task markers, responses or clicks, and are rendered as colored lines beneath each participant's gaze sequence.
+An event file is a CSV file that adds events to your eye-tracking data. An event is a moment, such as a click, or lasts for a time, such as a task.
 
-AOI files from SMI BeGaze and Tobii Pro Lab are no longer event data: they come in as AOI outlines. See [SMI BeGaze AOI files](/docs/upload-data/smi-begaze#aoi-files) and [Tobii Pro Lab AOI files](/docs/upload-data/tobii-pro-lab#aoi-files).
+You can then draw the events under each participant's row in the [Scarf Plot](/docs/visualizations/scarf-plot/), [measure](/docs/metrics/events/) how often and how long they happened, and limit a plot or an export to [the time of an event](/docs/visualizations/#time-range).
 
-## Supported sources
+Two formats bring events of their own, and you can add an event file to them too:
 
-- **Custom CSV**: GazePlotter's own event format, with stimulus and participant names in each row. See [Custom CSV event format](#custom-csv-event-format) below. GazePlotter's own [Event Data export](/docs/export/event-data/) produces this format, so a single-file event export can be re-imported alongside its eye-tracking data.
-- **Events inside eye-tracking files**: such as Tobii's Event column or SMI BeGaze's click and keyboard rows, read with the data.
+- [Tobii Pro Lab export](/docs/upload-data/tobii-pro-lab/#events): the `Event` column.
+- [SMI BeGaze](/docs/upload-data/smi-begaze/#what-comes-in): mouse clicks, and in an export also key presses.
 
-## Uploading event files
+The `.xml`, `.aois` and `.json` files of SMI and Tobii hold AOIs (areas of interest), not events. See [SMI AOI files](/docs/upload-data/smi-begaze/#aoi-files) and [Tobii AOI files](/docs/upload-data/tobii-pro-lab/#aoi-files).
 
-Event files carry their own stimulus and participant names, so they can be uploaded with the eye-tracking data or on their own; see [Event-only datasets](#event-only-datasets) below.
+## Event files
 
-1. Click **Import** in the workspace header.
-2. Click **Choose files** and select your eye-tracking data files and your event files, or drop them on the dialog.
+Each row is one occurrence of an event, that is, one time it happened.
 
-### Adding events to loaded data
-
-With eye-tracking data already loaded, you can import event files on their own (**Import**, `Ctrl+O`, or a drop) without replacing the data. GazePlotter asks **Add events to the loaded data?** and says how many of the files match the loaded stimuli, naming those that do not:
-
-- **Add to loaded data** adds the events to the current dataset. AOI names, plots, selections, joins and the metric library stay as they are. Rows are matched to stimuli and participants by name; rows that match none are skipped and reported. A channel with the same name as an existing one joins it. For each recording and channel, the newest import that has events for it wins: its events replace the ones loaded before, so adding the same file again changes nothing and a corrected export replaces exactly what it corrects. A file never deletes events: recordings and channels it has no events for keep theirs. To take events away, use **Delete…** on the channel in the [Event Library](/docs/workspace/event-library/#deleting-an-imported-event), or **Undo** the import. A file with nothing new is refused ("Nothing new in these files."). The whole import is one step: **Undo** removes it, and **Save** keeps it in the workspace.
-- **Open as a new dataset** replaces the loaded data with an [event-only dataset](#event-only-datasets).
-- **Cancel** leaves everything as it was.
-
-Rows that match no loaded stimulus or participant, and warnings about the files, are counted in a short message ("3 event rows matched nothing."); its **Copy details** puts the full list on the clipboard.
-
-Started from a Prepare library, this question opens over the library, which is there as you left it when it closes.
-
-## Custom CSV event format
-
-You can define event channels manually using a CSV file with the following required columns:
-
-| Column | Type | Description |
-| :--- | :--- | :--- |
-| `stimulus` | string | Must match a stimulus name in the loaded data |
-| `participant` | string | Must match a participant name, or `*` to apply to all participants |
-| `eventName` | string | Event channel name |
-| `start` | number | Start time in milliseconds |
-| `duration` | number | Duration in milliseconds (use `0` for instant events) |
-
-Example:
-
-```
+```csv
 stimulus,participant,eventName,start,duration
-Image1,P01,AOI_Face,0,500
-Image1,P01,AOI_Face,1200,300
-Image1,*,Marker,2000,0
+Map,P01,Task 1,0,5000
+Map,P01,Click,1200,0
+Map,*,Sound,2000,0
 ```
 
-The delimiter is auto-detected (`,` or `;`). Columns can appear in any order.
+| Column | Content | Unit |
+| --- | --- | --- |
+| `stimulus` | A stimulus of the study | none |
+| `participant` | A participant of the study, or `*` for every participant | none |
+| `eventName` | Name of the event. Rows with the same name are one event | none |
+| `start` | When it began, from [time 0](/docs/methods/counting/#time-0-and-the-end-of-a-recording) of the participant on the stimulus | ms |
+| `duration` | How long it lasted, 0 for a moment | ms |
 
-Events need not come from the eye tracker. Moments found in another signal, such as galvanic skin response crossing a threshold or a change in heart rate variability (HRV), can be saved from your physiology software as rows of this file (an instant event has duration `0`; a period above the threshold has its length). The [Time range](/docs/visualizations/aoi-comparison#time-range) of a plot or an export can then start or end at them.
+- All five columns are needed, with exactly these names. Their order is free, and other columns are ignored.
+- Separate the columns with commas or semicolons. Write decimals with a point: a row with a decimal comma in a number is skipped.
+- Do not use quotation marks, and do not use the separator inside a name. Save the file as UTF-8.
+- Upper and lower case do not matter in stimulus and participant names. A name that you changed in GazePlotter works as well as the one from your files.
+- An empty `start` or `duration` counts as 0. A negative `start` is allowed: the event began before time 0. A row with a negative `duration` is skipped.
+- `*` gives the event to every participant of the study, including those who never saw the stimulus. Event Comparison then counts these participants on that stimulus too.
 
-Custom CSV event files are self-describing: they contain stimulus and participant information directly. Rows referencing unrecognized stimulus or participant names are skipped with a warning.
+Where time 0 lies depends on the [format of your recordings](/docs/methods/counting/#time-0-and-the-end-of-a-recording). In Pupil Cloud data, for example, it is the first fixation, not the start of the stimulus.
 
-Custom CSV event files can be uploaded together with SMI or Tobii event files in the same file selection. All sources are merged before being applied.
+A participant who has gaze on the stimulus but no row for an event counts as 0 for that event in Event count, Event time and Event time share. GazePlotter cannot tell an event that [did not happen](/docs/visualizations/event-comparison/#who-counts-as-0) from rows that are missing, for example because the event file of that participant was not loaded.
+
+Events can also come from other devices, such as a period in which skin conductance (GSR) was above a threshold. Write their times in ms from the same time 0.
+
+## Load event files
+
+1. Click **Import**, then **Choose files**, and pick the event files together with the recordings. You can also drop all the files on the page while no library is open under **Data**.
+2. Check under **Data** in the panel: **Events** lists your events.
+3. Go on: pick an event at **Start** in a plot's [time range](/docs/visualizations/#time-range), or add an [Event Comparison](/docs/visualizations/event-comparison/).
+
+On the [command line](/docs/advanced/headless/): `gazeplotter set study.gazeplotter recording.tsv events.csv`.
+
+Change an event's name, color and order in the [event library](/docs/workspace/event-library/).
+
+If your file has separate start and end events, such as *Task 1 start* and *Task 1 end*, [pair them](/docs/workspace/event-library/#pair-start-and-end-events) in the event library. GazePlotter pairs them by itself only for the intervals in a [Tobii Pro Lab export](/docs/upload-data/tobii-pro-lab/#events).
+
+## Adding events to loaded data
+
+To add events to a study that is open, import the event files on their own, with no recordings, pictures or videos in the same selection. GazePlotter asks **Add events to the loaded data?** and offers:
+
+- **Add to loaded data** adds the events. AOI names, plots, selections, joins and metrics stay as they are. Undo takes the whole import back.
+- **Open as a new dataset** replaces the open data with the [events alone](#event-only-datasets).
+- **Cancel** changes nothing.
+
+When the study already has events, the new rows replace the old ones for each participant, stimulus and event that the new file has rows for. This also holds for events that came with the recordings. So to correct a file, change it and import it again.
+
+> P01 has *Click* at 1200 and 1300 ms. A new file holds one *Click* for P01, at 1200 ms. After the import, P01 has one *Click*. The clicks of P02 stay.
+
+- Everything the new file has no row for stays. A file never deletes an event: to do that, delete the event in the [event library](/docs/workspace/event-library/).
+- Event files picked together are one import. If two of them have rows for the same participant, stimulus and event, all these rows are kept.
 
 ## Event-only datasets
 
-A file selection containing only Custom CSV event files loads as an event-only dataset (with eye-tracking data loaded, choose **Open as a new dataset**): stimuli and participants are taken from the CSV rows themselves. Since such a dataset carries no gaze recording, gaze analysis stays hidden; the workspace opens with an [Event Comparison](/docs/visualizations/event-comparison/) plot and the metric library offers the [event metrics](/docs/metrics/events/). XML and JSON event files cannot stand alone, as they rely on already-loaded stimuli for mapping.
+Event files also open on their own, without eye-tracking data. The stimuli and participants are then those named in the files.
 
-## After uploading
+- The board opens with an [Event Comparison](/docs/visualizations/event-comparison/), the only plot that needs no eye movements. Only the [event metrics](/docs/metrics/events/) have values.
+- *Event time share* is empty until you set an **End** in the time range, because without gaze the recording has no end.
+- A metric export has no rows. Use the [event export](/docs/export/event-data/).
+- A participant without any row on a stimulus is left out there, not counted as 0.
+- If every row has `*`, there is one participant, *Participant*.
+- Recordings or event files that you import later replace this data. Load everything that belongs together at once.
 
-Event channels appear as colored lines in the scarf plot beneath each participant's gaze row. To modify event channel names, colors, ordering, or visibility, use **Edit events & selections** in the scarf plot settings. See [Event Library](/docs/workspace/event-library/) for details.
+## Messages
 
-Files added together are one import: when two of them give a recording the same channel, the events of both count. Between imports, the newest one wins for each recording and channel, as described in [Adding events to loaded data](#adding-events-to-loaded-data).
+| Message | What to do |
+| --- | --- |
+| *... event rows matched nothing.* | Click **Copy details**. Compare the stimulus and participant names listed there with those under **Data**. |
+| *... warnings in the event files.* | Click **Copy details**. It gives each skipped row and why, for example *Row 3: invalid start or duration, skipped*. Row 1 is the one with the column names. |
+| *Nothing new in these files.* | These events are already in the data. |
+| *Unknown file type*, or *No recording format reads ...* | One of the five columns is missing or misspelled, the names are in quotation marks, or the columns are separated by tabs. |
+| *No valid event data found ...* | No row could be read. Check `stimulus`, `eventName`, `start` and `duration`. |
 
-To pair start and end events into events that last, see [Pair start and end events](/docs/workspace/event-library/#pair-start-and-end-events). Pairing follows one rule: each start pairs with the first end after it, and a second start before that end, an end with no start before it, and a start never ended are skipped and counted.
-
-Some formats name their start and end markers, and the import pairs them for you by the same rule: a Tobii Pro Lab export's `<name> IntervalStart` and `<name> IntervalEnd` events become the lasting event `<name>` (see [Stimulus parsing](/docs/upload-data/tobii-pro-lab/#stimulus-parsing)). It is the same as one made in the Event Library, and the markers stay as they are.
+The [event export](/docs/export/event-data/) writes this format. To load its file again, export one CSV file with a point as the decimal separator.

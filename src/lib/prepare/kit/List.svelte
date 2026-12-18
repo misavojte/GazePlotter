@@ -58,7 +58,7 @@
     foot?: Snippet
     /** The pointer is over a row (null: it left). */
     onhover?: (id: number | null) => void
-    lit?: number | null
+    lit?: ReadonlySet<number> | null
     /** The Find text, and whether its field shows; the field going takes its text with it (the library's ui). */
     find: string
     findShown: boolean

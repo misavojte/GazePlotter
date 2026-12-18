@@ -117,6 +117,8 @@
   const surface = $derived(ui.screen?.view === 'surface' ? (groupOf(at) ?? groups[0] ?? null) : null)
   /** Opens where a check is answered. One stimulus alone is placed on its own page. */
   function openCheck(group: SurfaceGroup, check: Check) {
+    // The card goes with the pointer still on it.
+    point(null)
     if (check.key === 'placement') {
       const ids = check.stimuli.length > 0 ? check.stimuli : group.stimuli
       if (ids.length === 1) ui.open(ids[0])
@@ -194,8 +196,9 @@
     ]
   })
 
-  /** The row and the tile under the pointer: each lights the other. */
-  let hovered = $state<number | null>(null)
+  /** The stimuli pointed at, lit as rows and as tiles: a row's or a tile's own, or those a check is still open on. */
+  let pointed = $state.raw<ReadonlySet<number> | null>(null)
+  const point = (ids: readonly number[] | null) => (pointed = ids === null ? null : new Set(ids))
 
   let stage = $state<ReturnType<typeof StimulusScreens> | null>(null)
   const shown = $derived(ui.shown)
@@ -377,7 +380,7 @@
     {#if open !== undefined && size}
       <PlacementCandidates stimulus={open} screen={size} />
     {:else}
-      <StimuliOverview stimuli={ui.items.filter(i => ids.includes(i.id))} groups={[]} {unplaced} lit={null} onhover={() => undefined} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
+      <StimuliOverview stimuli={ui.items.filter(i => ids.includes(i.id))} groups={[]} {unplaced} lit={null} onpoint={() => undefined} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
     {/if}
   {:else if ui.screen?.view === 'coordinates'}
     <CoordinatesFigure participants={ui.screen.participants} />
@@ -387,7 +390,7 @@
 {/snippet}
 
 {#snippet overview()}
-  <StimuliOverview stimuli={ui.items} {groups} {unplaced} oncheck={openCheck} lit={hovered} onhover={id => (hovered = id)} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
+  <StimuliOverview stimuli={ui.items} {groups} {unplaced} oncheck={openCheck} lit={pointed} onpoint={point} onopen={id => ui.open(id)} ondropfiles={(files, to) => void attach(files, to, 'dropped')} />
 {/snippet}
 
 <input
@@ -427,8 +430,8 @@
   {joinView}
   {ownTask}
   {taskView}
-  lit={hovered}
-  onhover={id => (hovered = id)}
+  lit={pointed}
+  onhover={id => point(id === null ? null : [id])}
   {screenView}
   pane={ui.screen !== null && ui.task === null ? screenPane : undefined}
   paneLabel={ui.screen !== null ? SCREEN_LABEL[ui.screen.view] : undefined}

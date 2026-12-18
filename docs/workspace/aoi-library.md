@@ -1,195 +1,259 @@
-# AOI Library
+# AOIs: draw areas of interest on pictures and videos
 
-The AOI Library lists the study's Areas of Interest (AOIs) beside the stimulus picture. It works like [every library](/docs/workspace/#how-every-library-works). An AOI is one name: the same name on several stimuli is the same AOI, with one colour everywhere. Names match whatever their case and the spaces around them, so "logo" and "Logo" are one AOI, as everywhere in GazePlotter. When your file spells one AOI name two ways, the two spellings are one AOI, unless both are on the same stimulus: then the later one is kept apart with a number, such as `logo (2)`. Each such join or number is listed in the import's details.
+The AOI library holds the Areas of Interest (AOIs) of your study: the parts of a picture or video for which you want fixations counted. Open it with **Areas of Interest** in the panel, or with **Edit AOIs & selections** in a plot's settings.
 
-## Opening the library
+| You have | Do this |
+| --- | --- |
+| AOIs marked in the eye tracker's file | Nothing. They are in the list after import |
+| A picture and gaze positions | [Draw the AOIs](#draw-aois) |
+| A video and gaze positions | [Draw the AOIs and move them with keyframes](#video-stimuli) |
+| AOI files from SMI BeGaze or Tobii Pro Lab | [Import them](#import-aoi-files) |
+| A name, color or order to change | [Change it](#name-color-and-order) |
+| Several AOIs that should count as one | [Join them](#join-aois) |
+| A plot that should show only some AOIs | [Make an AOI selection](#aoi-selections) |
+| A plot that is not drawn because two AOIs share fixations | [Leave one out, or join them](#aois-that-overlap) |
 
-1. Select a plot to open its [Pane](/docs/visualizations/#visualization-configuration-pane).
-2. In the **Areas of Interest** section, click **Edit AOIs & selections**. It opens on that plot's stimulus; the plots behind it follow every edit.
+Drawing, joining and deleting AOIs changes your numbers. A new name, color or order does not.
 
-Or click **Prepare** in the header and pick **Areas of Interest**. The dropdown in the header switches the stimulus, or picks **All stimuli** (`Alt` + `Up` / `Down` steps through them); the open page stays. While you draw an outline, the dropdown stays on the stimulus you draw on.
+Also on this page: [change an outline](#change-an-outline), [copy an outline](#copy-an-outline-to-other-stimuli), [marks or outlines](#count-by-marks-or-by-outlines), [split, move, delete](#split-move-and-delete), [No AOI](#no-aoi-outside-the-stimulus-and-no-gaze-position), [what the library shows](#what-the-library-shows), [what it cannot do](#what-the-library-cannot-do).
 
-## The AOI list
+## Draw AOIs
 
-- Every AOI is a row in plot order, with how many people looked at it on the open stimulus, out of every participant in the dataset (**14 of 15 people**; nobody, in grey). Under **All stimuli**, on any stimulus. An AOI not on the open stimulus stays in its place, greyed, with **Not here**.
-- Click a row for the [AOI's page](#an-aois-page). Pointing at a row lights its outline on the picture. Drag a row to change the order.
-- On the picture each dot is a fixation in the colour of the AOI it counts for, the first in plot order when it counts for several; grey in no AOI, an empty ring outside the stimulus. On an AOI's page the fixations it counts keep their full colour and the others fade. The line above the picture says the same.
-- Under the rows, in the same unit: **No AOI**, **Outside the stimulus** where it can occur, and **No gaze position** where some fixations lack one (see [below](#no-aoi-outside-the-stimulus-and-no-gaze-position)). Each opens its page, with its fixation counts. No AOI is renamed and recoloured there, in all plots.
-- Deleting an AOI keeps the names your file marked it with. They wait on the No AOI page under **Made from**; click one to [move it](#move) back into an AOI of its own or into another.
-- **Actions**: **Join several…**, **Rename several…**, **Sort A to Z**, **Sort Z to A**.
-- **New AOI…** starts a [new AOI](#new-aoi). It shows only where an outline can be drawn; otherwise the note in its place says why (pick a stimulus, no picture or video, or no gaze X and Y).
+An outline is the shape you draw around a thing on the picture. Every fixation inside the outline counts for its AOI.
 
-## No AOI, Outside the stimulus and No gaze position
+To draw, the stimulus needs an [attached picture or video](/docs/workspace/stimuli-library/#pictures-and-videos) and fixations with X and Y positions from your data file. If one of them is missing, there is no **New AOI…** button, and a note says what is missing, such as "No picture or video for Shelf A."
 
-Each fixation has one label: the AOI it stayed in longest, or, when its time in no AOI is longer than its time in any one AOI, one of the entries below.
+For a picture, the stimuli library may ask [where on the screen it was shown](/docs/workspace/stimuli-library/#where-a-picture-was-shown). Answer that first, because the answer decides which fixations lie inside an outline.
 
-- **No AOI**: a fixation in no shown AOI. Where Outside the stimulus can occur, only those on the picture or video. You set its name and colour on its page.
-- **Outside the stimulus**: a fixation off the attached picture or video, or, on a video, one that lies wholly before the video starts or after it ends. Its time in no AOI counts here, not under No AOI. If it also touches an AOI, the rule above decides its label. The name is fixed, and plots draw it in dark grey.
-- **No gaze position**: a fixation without a gaze position where an AOI outline needs one. Its page counts them; no measure, sequence or plot includes them.
+### New AOI
 
-Outside the stimulus can occur on a recording when its stimulus has a picture or video of known size and either it is a video or the recording has gaze positions. The size tells on from off; a video's **starts at** and length tell when. On a stimulus where no recording meets this, plots and exports have no Outside the stimulus entry, and every fixation in no AOI is No AOI. Attaching or removing a picture or video in the [Stimuli Library](/docs/workspace/stimuli-library/) says so when it changes this: *Fixations off the picture or video now count as Outside the stimulus, not No AOI.* or *Outside the stimulus counts as No AOI again.*
+1. Pick one stimulus in the dropdown. You cannot draw while it says **All stimuli**.
+2. Click **New AOI…** and type a name that no other AOI has.
+3. Pick a shape and draw it:
+   - **Box** or **Oval**: drag across the picture, or press `Enter` to put one in the middle.
+   - **Polygon**: click each corner, then click the first one again to close it. `Backspace` removes the last corner.
+4. Under **Check**, see how many fixations the AOI counts. Correct the outline if you need to.
+5. Click **Done**.
 
-**Fixations in no AOI** means No AOI and Outside the stimulus together. Wherever a plot or an export has a No AOI entry (a series, an axis row, a legend item, a row or a column), Outside the stimulus follows it with the same treatment, and a plot's **AOIs only** hides both. Sequence measures (transitions, scanpath similarity, recurrence) choose what to do with them in one setting, see [Fixations in no AOI](/docs/metrics#fixations-in-no-aoi).
+### More outlines for one AOI
 
-Before 2.0, Outside the stimulus counted as No AOI. No AOI is now smaller by it: for dwell time, its share and fixation count, No AOI plus Outside the stimulus equals the old No AOI, and values for the whole stimulus do not change. For visits and first fixations the two are separate regions, so a step from one to the other starts a new visit, and No AOI visit counts can be higher. A workspace saved by 1.11 or earlier says, each time it opens until it is saved in 2.0, how many fixations moved to Outside the stimulus and on which stimuli.
+The same name on several stimuli is one AOI, with one color. It can also have several outlines on one stimulus, such as two logos on one page. A fixation inside any of them counts for the AOI.
 
-## An AOI's page
+To add an outline, click the AOI in the list, then **Add outline…**. On a stimulus where the AOI has no outline yet, click **Draw it here…**.
 
-The back link at the top names the stimulus (**AOIs on Shelf 11**); every number on the page is about it.
+## Name, color and order
 
-- **Name**: type and press `Enter`, or leave the field, to rename the AOI on every stimulus. A name another AOI has offers **Join**.
-- **Colour**: the picker offers the AOI colours by name; a dot marks one another AOI uses.
-- **Looked at by** and **Fixations**, on this stimulus and on all stimuli.
-- **Shares**: the AOIs this one shares fixations with, and how many, at most three, for example *2 fixations with L Target*. A fixation then counts in both, which is fine for dwell or fixation counts, but plots that need one AOI per fixation (transitions, scanpaths, AOI recurrence, the stacked AOI Timeline) stop on such a stimulus until a selection leaves one of the two out.
-- **Counted by**: **Outlines**, or your file's marks (**Tobii marks**). When the AOI has both marks in your file and an outline, **Change** opens the two rules; picking one applies at once, and the sentence under them says what switching would change:
-  - **Marked in your Tobii file**: a fixation counts when your file marks the AOI at any moment during it. The marks stay in your file.
-  - **Inside the outlines drawn here**: a fixation counts when its point is inside an outline drawn for the AOI. The AOI is then on a stimulus only where it has an outline.
-- **Also counted in** another AOI, with **Stop**, when that AOI counts this one too.
-- **Made from**, when the AOI gathers more than its own name: a tree with the AOI at the top and, under it, each name it is made from (a name in your file, or a name outlines were drawn under), with its fixations. Click a name to [move it](#move) to an AOI of its own or into another.
-- **Outlines on** the stimulus: a miniature per outline, and **Add outline…**. Outlines that do not count (the AOI counts its file marks) are dashed, here and on the picture, and their miniature says **Not counted**; on a video it says **Moves** or **Still**. On a stimulus without the AOI: **Not on Shelf B yet**, and **Draw it here…**. On a stimulus without a picture or video: **Attach picture or video**.
-  - **Make it its own on** the stimulus**…** splits the AOI on this stimulus into an AOI of its own (when the AOI is on more stimuli).
-- At the end: **Join into another AOI…**, and **Delete** in red, which deletes the AOI at once; **Undo** brings it back.
+- Name: click the AOI, type the new name and press `Enter`. The name changes on every stimulus. If another AOI already has the name, GazePlotter offers **Join**.
+- Color: click the AOI and pick a color under **Colour**. Every plot uses it.
+- Order: drag the AOI up or down in the list. Plots list the AOIs in the same order.
+- Many names at once: see [rename several](/docs/workspace/participant-library/#rename-several-participants).
 
-On the picture, drag the open AOI's outline to move it; it saves when you let go. Other AOIs' outlines are not shown on an AOI's page; in a task they show faded. The selected outline wins a click over outlines above it; a second click on the same spot picks the next outline under it. On a picture, the arrow keys move the selected outline (`Shift` for 10 pixels); the move saves as one change when you let go of the arrows. A click on empty picture goes back from an outline's page and drops the handles; a drag there only pans.
+GazePlotter ignores capital letters, and spaces at the start or end of a name. So `logo` and `Logo` are one AOI. If your file has both names on the same stimulus, they stay two AOIs, and the later one is called `logo (2)`. **Import**, under **Current data**, lists these cases.
 
-The selected outline shows its frame, turned with it:
+## Change an outline
 
-- **Resize**: drag one of the eight squares. The frame keeps its angle and grows along its own sides. Dragged past the opposite side, it stops at its smallest size and never flips. `Shift` keeps the proportions. On a small outline the middle squares hide first, then the corner squares.
-- **Rotate**: drag the round handle above the frame (below it when the top is off screen). The angle snaps to every 15 degrees within about 2 degrees; `Shift` turns freely.
+Click the outline on the picture to open its page. Every change applies at once, and Undo takes it back.
 
-An outline hidden at the frame shown is dotted and takes no edits. A polygon whose edges cross shows them in red, and **Done** is refused until no keyframe crosses.
+| To | Do this |
+| --- | --- |
+| Move it | Drag it. On a picture you can also use the arrow keys: 1 pixel a press, 10 pixels with `Shift` |
+| Resize it | Drag a square on its frame. Hold `Shift` to keep the proportions |
+| Turn it | Drag the round handle. Within about 2 degrees of a multiple of 15 degrees, it snaps to it. Hold `Shift` to turn freely |
+| Change the kind | Under **Shape**, pick **Box**, **Oval** or **Polygon** |
+| Move or add a corner | Set **Drag moves** to **Corners**. Drag a corner, or click the dot in the middle of an edge to add one |
+| Delete a corner | Click the corner, then **Delete corner**. At least three must stay |
+| Set exact numbers | Type the center, the size (both in pixels) or the angle (in degrees) and press `Enter` |
+| Draw it again | Click **Redraw…**. On a video, only an outline that does not move can be redrawn, at a time when it is shown |
+| Remove it | Click **Delete Outline 1**. The button names the outline |
 
-The picture moves as the workspace canvas does: `Ctrl` (or `Cmd`) + scroll or pinch zooms, dragging empty picture pans (while drawing, the middle mouse button or two fingers), double-click fits.
+Where outlines lie over each other, click the same spot again to pick the one below.
 
-## An outline's page
+**Inside the outline** is the number of fixations inside this one outline. On a participant's own video, it counts only that participant.
 
-- **Inside the outline**: how many fixations fall inside it, whatever its AOI counts. On a participant's own video, only that participant's fixations.
-- **Counted**: **Yes**, or **No** when the AOI counts its file marks. When the AOI can count either way, the **Counted by** link opens the AOI's page with its rules open.
-- **Counts when**, on a video: a fixation counts when its point is inside the outline in any frame it lasts; hidden time does not count.
-- **Shape**, at the frame shown: **Box**, **Oval** or **Polygon**. Each change is one step and changes every keyframe.
-  - **Drag moves** (polygon): **Frame** resizes and turns it as a whole; **Corners** shows its corners instead. Choosing **Polygon** opens on **Corners**.
-    - Drag a corner on its own, for example to follow a surface seen at an angle.
-    - Click the dot in the middle of an edge to add a corner there.
-    - Click a corner to select it; `Tab` steps through the corners and the arrows move the selected one. **Delete corner**, or `Delete`, removes it (a polygon keeps three). On a video it reads **Delete from N keyframes** when the corner goes from every keyframe the shape glides through.
-- **Centre x, y**, **Width, height** in pixels and **Angle** in degrees (from -180 to 180). Type a number and press `Enter`, or leave the field: one step. `Esc` puts the number back. On a video between keyframes it adds a keyframe there, like a drag.
-- **Redraw…**, on a still outline only: it replaces the whole outline, in any shape. While the outline is hidden at the playhead it is greyed (**Hidden at 0:07**). A moving outline has no Redraw: you edit it at the playhead (see [Video stimuli](#video-stimuli)).
-- At the end: **Copy to other stimuli…**, **Move…**, and **Delete Outline 1** in red, at once, with **Undo**.
+## Copy an outline to other stimuli
 
-## New AOI
+1. On the outline's page, click **Copy to other stimuli…**.
+2. Tick the stimuli. You can copy only to pictures of the same size in pixels, or to videos of the same size and length.
+3. Check the table and click the button, such as "Copy to 3 stimuli".
 
-1. **Name the AOI**: a name no AOI has yet. To give an existing AOI another outline, use **Add outline…** on its page.
-2. **Draw the outline**: pick **Box**, **Oval** or **Polygon**.
-   - A box or an oval: drag on the picture, or press `Enter` for one in the middle.
-   - A polygon: click each corner, then the first one again, **Close the outline** or `Enter`. `Backspace` removes the last corner.
-
-   When you let go, the AOI exists with its outline.
-3. **Check**: the AOI, its outline, the fixations it counts now and its shape, with the same controls as on an outline's page. **Done** ends the task.
-
-From the moment it is drawn the outline is a real one: move it, resize it, turn it and, on a video, give it keyframes and hide it, right away. Each change is one step.
-
-**Add outline…** and **Redraw…** work the same way: **Draw the outline** (for Redraw, **Draw the new outline**, with the old one faint on the picture), then **Check** and **Done**.
-
-When the AOI counts its file marks, the Check says so: "Not counted: Popup counts its Tobii marks." Its **Counted by** link ends the task and opens the AOI's page with its rules open.
-
-The picture stays beside the task while you draw. Under **All stimuli**, pick a stimulus first. A stimulus without a picture or video offers **Attach picture or video** on the AOI's page: it opens that stimulus in the [Stimuli Library](/docs/workspace/stimuli-library/#pictures-and-videos) over the AOIs, and closing it returns you to the AOI as you left it.
-
-## Copy
-
-**Copy to other stimuli…** on an outline's page copies the outline to stimuli with the same kind of file at the same size (and, for a video, the same length).
-
-1. **Pick the stimuli**: every stimulus that can take it. One that has this outline already is greyed, with **Already there**.
-2. **Check and copy**: the stimuli and how many outlines of the AOI each has after, and where the fixations come from.
-
-A copy only adds: it never replaces an outline already on a stimulus. The button names the count (**Copy to 3 stimuli**). When no other stimulus fits, or every one has the outline already, **Copy to other stimuli…** is greyed and says why.
-
-### Copy to other participants
-
-On a stimulus where [each participant has their own video](/docs/workspace/stimuli-library#each-participants-own-video), the AOI page shows the participant whose video you draw on, with **All participants** and the arrows above it, and the link reads **Copy to other participants…**:
-
-1. **Pick the participants**: every participant with a video here. One that has this outline already is greyed, with **Already there**.
-2. **Check and copy**: the participants and how many outlines of the AOI each has after.
-
-The copy keeps the outline's times on the screen: each video's **starts at** is taken into account, so a key 2 s into one video lands 2 s into the other. Each participant's screen differs, so a copy is marked *Copied, not checked* until someone looks at it. On that participant's page, the bar above the stage names them (*Menu copied, not checked*, or *4 AOIs copied, not checked*). Step through the video and press **Looks right** (**All look right** for several) once the outlines fit: it marks every copy on that participant's video as checked, and the next participant with copies to check opens. Copies that nobody checked still count fixations; plots that read AOIs say on how many participants under **Copied outlines** in their subtitle.
-
-With **All participants** chosen, one lane per participant shows when the open AOI is shown on their video, how many outlines it has there, or *Not drawn* and *Copied, not checked*.
-
-## Move
-
-**Move…** takes something out of its AOI, whole, in steps:
-
-- On an outline's page, it moves that outline, with its keyframes and hidden spans. **Pick where it goes**: **A new AOI** (then **Name the AOI**) or another AOI.
-- On a name under **Made from** (on an AOI's page or on No AOI), it moves that name from your file: to **Its own AOI**, or into another AOI.
-
-**Check and move** shows where it goes, the stimulus and the fixations that move. It also says, only when true:
-
-- that the AOI loses its last outline on the stimulus and so leaves it ("Shelf leaves Shelf 11.");
-- that an outline moved into an AOI that counts its file marks will not count ("Not counted: Popup counts its Tobii marks.");
-- that a name moved into an AOI that counts its outlines brings no fixations.
-
-## Tasks
-
-New AOI, **Add outline…**, **Redraw…**, **Copy to other stimuli…**, **Move…** and **Make it its own on** a stimulus run as numbered steps beside the picture: where things stand, a choice, and **Check**, which says what changes with the same numbers the change will produce; the fixations that would move are ringed on the picture. **Join several** and **Rename several** work as in [every library](/docs/workspace/#how-every-library-works); tapping an AOI lights it on the picture. A join of AOIs asks how they join. **Make them one AOI** keeps one of them and folds the others into it. **Keep them as AOIs too** keeps each of them, and one AOI counts them all; their pages list it under **Also counted in**. Joining into an AOI that counts its outlines warns that the marks of the joined AOIs will not count.
-
-- **Cancel** leaves the task. A drawing task's Cancel takes back everything it drew and changed; one **Redo** brings it all back.
-- **Undo** inside a drawing task steps through the task's own steps, one at a time: each corner placed, the drawing, each later edit. It stops at the task's start; once the drawing is taken back, you are at **Draw the outline** again. The header's Undo names the step (**Undo place corner**).
-- Inside the other tasks, **Undo** and **Redo** are off; untick or pick again instead.
-- `Esc` with nothing chosen yet leaves the task. Once you have drawn, typed or picked something, `Esc` moves to **Cancel** instead, so that nothing is lost by a stray key.
-- Closing the library ends a running task as **Done** does: what it already changed stays, and a polygon not yet closed is dropped.
+The copy is added to the outlines already on each stimulus. It replaces none of them.
 
 ## Video stimuli
 
-Under a video, **Play**, **Previous frame** and **Next frame** step through it; the time field shows the current frame and the length (type a time and press `Enter` to go there). Outlines are always edited at the frame shown: pressing an outline while the video plays pauses it on that frame.
+On a video, an outline can move, and you can hide it for a time. You set both with keyframes. A keyframe stores the outline's place and shape at one moment. Between two keyframes, the outline's place, size and angle change evenly from one to the other.
 
-Below them sits the timeline:
+> An outline is at 100 px in a keyframe at 2 s, and at 300 px in a keyframe at 4 s. At 3 s it is at 200 px.
 
-- **The ruler**: press or drag on it to move the playhead. Near a keyframe or the end of a shown span, the playhead snaps to it (hold `Shift` to place it freely). Zoomed in far enough, each frame gets its own short tick.
-- **One row per outline** of the open AOI:
-  - a bar where the outline counts;
-  - hatching where it is hidden;
-  - a diamond for each keyframe (a square for one that holds);
-  - a line between two keyframes where the outline moves smoothly, and a dashed line where it holds until the next.
+If the outline should jump instead, tick **Hold until next keyframe** on the first keyframe. In the example, the outline then stays at 100 px until 4 s.
 
-  Click a row to move the playhead there and select its outline. With one outline it is selected already. While you redraw an outline, its row only shows it and takes no edits.
+### Follow something that moves
 
-  Where keyframes sit closer together than a diamond is wide (an outline keyed on every frame of a long video), the row shows one diamond for them; zoom in to reach each one. The keyframe at the playhead always shows. **Previous keyframe** and **Next keyframe** step through every keyframe at any zoom.
-- **The overview** under the rows is the whole video. Its grey window is the stretch the rows show: drag it to move along the video, or drag one of its ends to zoom. The **-** and **+** buttons to its left zoom out and in, stepping between 15 minutes, 5, 2 and 1 minute, 15, 5 and 1 second, centered on the playhead. `Ctrl` or `Cmd` with the mouse wheel, or a pinch on a trackpad, zooms where the pointer is; a sideways scroll moves along. While the video plays, the rows page along with the playhead. Zoom never enters Undo.
+1. Go to a frame where you see the thing, and [draw the AOI](#new-aoi) there.
+2. Click **Add keyframe**. If you skip this step, dragging the outline moves it for the whole video.
+3. Go to a later frame and drag the outline to where the thing is now. This adds a keyframe by itself.
+4. Play the video. Where the outline drifts off the thing, stop and drag it again.
 
-- **Clicks**: when the participant's recording has click events (such as BeGaze's *Left Click*), a row marks each one. In an app study the screen usually changes at a click, so these are where an outline most likely needs a key. `C` jumps to the first frame after the next click.
+### Show an AOI only for a time
 
-Keyframes, in the row of buttons above the timeline once an AOI with outlines is open:
+A new outline counts during the whole video. If the thing is not in the picture from the start:
 
-- **Add keyframe** marks the selected outline's shape at this frame; the first one makes a still outline move. On a keyframe the button turns into **Delete keyframe**.
-- A moving outline is edited at the playhead. Dragging it, its handles or its corners on a frame without a keyframe adds one there; on a keyframe it changes that keyframe. The handles tell you which before you drag: filled on a keyframe, hollow between keyframes.
-- **Previous keyframe** and **Next keyframe** jump between them. Click a diamond to select it and jump there; drag it to move the keyframe, up to its neighbours.
-- **Hold until next keyframe** keeps the shape still from this keyframe, then jumps at the next one.
-- Between keyframes the outline glides: its place, size and angle change evenly, so a shape that turns keeps its size all the way. Adding or deleting a corner changes every keyframe the shape moves smoothly through, so they keep the same corners. Only after a keyframe that holds may the next one have a different number of corners.
-- On the picture, a moving outline that is selected shows its path: its center at each keyframe, joined in time order. Click a dot to jump to that keyframe.
-- **Hide from here** hides the outline from this frame on; **Show from here** shows it again. On the selected row, drag the handles at a bar's ends, or press the arrows on them, to trim it.
+1. Go to the first frame, select the outline and click **Hide from here**.
+2. Go to the frame where the thing appears and click **Show from here**.
+3. Go to the frame where it disappears and click **Hide from here** again.
 
-The keys below work on the picture and anywhere in the video bar, except while you type in a field. After you click a button in the bar, its keys still work.
+A hidden outline counts no fixations. To edit it, go to a time when it is shown.
+
+The time for which the outline is shown is the AOI's [visible time](/docs/metrics/durations/#visible-time). [Time to first fixation](/docs/metrics/counts-latency/#time-to-first-fixation) can count from the moment the AOI appears: choose **From when the AOI is visible**.
+
+A moving outline can cover only a part of a fixation. The fixation still counts, but only [the covered part](/docs/methods/counting/#which-aoi-a-fixation-counts-on) is dwell time.
+
+### Change keyframes
+
+On the picture, a line shows the path of a moving outline, with a dot for each keyframe. Click a dot to go to that keyframe.
+
+- To change a keyframe, go to it and drag the outline. Filled handles show that you are on a keyframe.
+- If you drag the outline between two keyframes, where the handles are hollow, you add a new keyframe there.
+- To delete a keyframe, go to it and click **Delete keyframe**.
+- A change of **Shape** applies to all keyframes.
+- Adding or deleting a corner changes every keyframe that the outline moves through evenly. It stops at a keyframe with **Hold until next keyframe**. If the outline needs a different number of corners from some moment on, tick **Hold until next keyframe** on the keyframe before that moment.
+
+### The timeline
+
+Each outline of the open AOI has a row. The bar shows when the outline counts, and hatching shows when it is hidden. A diamond is a keyframe, and a square is a keyframe that holds.
+
+- To move a keyframe in time, drag its diamond.
+- To change when the outline is shown, drag an end of the bar.
+- To go to a time, click the ruler or type the time, such as `0:05.000`. The ruler stops at keyframes. Hold `Shift` to pass them.
+- To zoom, use the plus and minus buttons or `Ctrl` + scroll. The strip below is the whole video: drag its grey window to see another part.
+
+If the recording has click events, such as *Left Click* from BeGaze, **Clicks** shows the clicks of the participant whose video is open. In a study of an app, the screen often changes at a click, so the outline may need a keyframe there.
 
 | Key | Does |
-|---|---|
+| --- | --- |
 | `Space` | Play or pause |
-| `←` `→` | Previous or next frame; with `Shift`, previous or next keyframe |
-| `Home` `End` | First or last frame |
-| `K` | Add a keyframe to the selected outline |
-| `H` | Hide or show the selected outline from here |
-| `C` | The first frame after the next click |
-| `Delete` | Delete the selected corner; with none selected, the keyframe at the playhead |
-| `+` `-` on the overview window | Zoom in or out; `←` `→` move along |
-| Arrows, on a still picture | Move the selected outline, or its selected corner (`Shift` for 10 pixels) |
-| Arrows, on a video | Step frames; with a corner selected, move that corner |
-| `Tab`, on a polygon's corners | Select the next corner |
-| `Enter`, while drawing | Place a box or an oval in the middle, or close a polygon |
-| `Backspace`, while drawing a polygon | Remove the last corner |
-| `Esc` | During a drag: put the outline back where it was, and nothing else. Otherwise it goes back one level: a task (see [Tasks](#tasks)), then an outline's page, then an AOI's page |
-| `Cmd` `Z`, `Shift` `Cmd` `Z` | Undo, redo: it opens the AOI, the stimulus and the time of the change |
+| `Left`, `Right` | Go to the previous or next frame. With `Shift`, to the previous or next keyframe |
+| Arrow keys, with a corner selected | Move the corner |
+| `Home`, `End` | Go to the first or last frame |
+| `K` | Add a keyframe |
+| `H` | Hide or show from here |
+| `C` | Go to the first frame after the next click |
+| `Delete` | Delete the selected corner. If none is selected, delete the keyframe at this frame |
+| `Esc` | During a drag, put the outline back. Otherwise go [one step back](/docs/workspace/#closing-a-library) |
 
-While you drag, trim or scrub, **Undo** and **Redo** wait until you let go.
+### Copy to other participants
+
+If [each participant has their own video](/docs/workspace/stimuli-library/#each-participants-own-video), pick one participant above the video and draw the AOI on that video. Then copy the outline to the others and correct it there:
+
+1. On the outline's page, click **Copy to other participants…**, tick the participants and confirm. If their videos start at different times in the recording, the copies are shifted to match each video.
+2. Open the next participant and play the video. Correct the outline where it does not fit.
+3. Click **Looks right**, or **All look right** if there are several AOIs. The next participant with unchecked copies opens.
+
+A copy counts fixations before you check it. Until you do, it is marked *Copied, not checked*, and plots that use it say so: "Not checked on 3 participants".
+
+To see who has an outline and who has *Not drawn*, open an AOI and click **All participants**. `Alt+Left` and `Alt+Right` go to the previous and next participant.
+
+## Import AOI files
+
+If you drew the AOIs in SMI BeGaze or Tobii Pro Lab, you can import them with their keyframes. GazePlotter reads the `.xml` files of the BeGaze AOI Editor, and the `.aois` and `.json` files of Pro Lab. How to export them: [BeGaze](/docs/upload-data/smi-begaze/#aoi-files), [Tobii Pro Lab](/docs/upload-data/tobii-pro-lab/#aoi-files).
+
+1. Name each file after its stimulus. If the AOIs are on one participant's own video, add the participant's name, such as `Checkout P05.xml`.
+2. Drop the files on the page, together with the recordings or later.
+3. If **Attach pictures and videos** opens, check where each file goes and confirm.
+4. Look at the outlines over the picture or video. GazePlotter does not check that they fit.
+
+- If your recordings also mark the AOI, the AOI still counts by those marks. To count by the imported outlines, [change the rule](#count-by-marks-or-by-outlines).
+- If the stimulus already has outlines of these AOIs, you choose: **Keep the outlines there** (the default) or **Replace them with the files' outlines**.
+- Colors are not imported.
+
+## Count by marks or by outlines
+
+An AOI counts fixations in one of two ways. The AOI's page shows which one under **Counted by**.
+
+| Counted by | A fixation counts when | The AOI is on |
+| --- | --- | --- |
+| *Tobii marks* or *File marks* | the eye tracker's software marked the AOI in your file at any moment during the fixation | every stimulus where the file names it |
+| *Outlines* | its position is inside an outline you drew or imported | only the stimuli where it has an outline |
+
+Keep the marks if the AOIs were right in the other software. Use outlines if you want another shape.
+
+If an AOI has both marks and outlines, click **Change** to switch. After a switch to outlines, the AOI is only on the stimuli where it has an outline. On the other stimuli it has [no value, not 0](/docs/methods/counting/#empty-and-0). GazePlotter names those stimuli before you switch, such as "With no outline on Shelf B, Logo is not there."
+
+While an AOI counts by marks, its outlines are dashed and count no fixations. They are used only for the AOI's [visible time](/docs/metrics/durations/#visible-time).
+
+## AOIs that overlap
+
+A fixation inside two AOIs counts in both, for dwell time, fixation counts and visits. The dwell times of the AOIs can then add up to more than the time on the stimulus, and their fixation counts to more than its fixations.
+
+Transitions, scanpath similarity and other metrics about the order of fixations need one AOI per fixation. They are [not computed](/docs/metrics/#metrics-that-are-not-computed) on a stimulus where two AOIs shown in the plot share a fixation.
+
+To find the overlap, open the AOI. **Shares** names up to three AOIs it shares fixations with, such as "2 fixations with L Target". Then leave one of the two out of the plot with an [AOI selection](#aoi-selections), or [join them](#join-aois).
+
+## Join AOIs
+
+1. Click **Actions**, **Join several…** and pick the AOIs.
+2. Choose how they join:
+   - **Make them one AOI** is the usual choice. One AOI stays and takes in the others.
+   - **Keep them as AOIs too** adds one more AOI that counts them all, such as *Faces* for *Face 1* and *Face 2*. All three stay in the list, and *Faces* shares fixations with the other two.
+3. Pick the AOI that stays, or type a name for the added one.
+4. Check the result and confirm.
+
+To join only two AOIs, open one of them and click **Join into another AOI…**.
+
+- If the AOI that stays counts by outlines, the marks of the others add no fixations to it.
+- An AOI that counts others, such as *Faces*, cannot itself be counted in another AOI.
+- To take *Face 1* out of *Faces* again, open *Face 1* and click **Stop** beside **Also counted in**.
+- To undo **Make them one AOI**, use [**Made from**](#split-move-and-delete).
+
+## Split, move and delete
+
+- To give an AOI its own name and color on one stimulus, open it there and click **Make it its own on Shelf A…**. The button names the stimulus. The AOI on Shelf A becomes a separate AOI.
+- To give one outline to another AOI or to a new one, open the outline and click **Move…**. Its keyframes move with it.
+- To split a joined AOI, open it. **Made from** lists the names it was joined from. Click one to make it an AOI of its own, or to move it into another AOI.
+- To delete an AOI, click **Delete Logo** on its page. The button names the AOI. Its outlines are deleted too, and only Undo brings them back. Its fixations count as No AOI, unless they are also on another AOI.
+
+If your file marked the AOI you deleted, you can get it back later: open **No AOI** in the list and click the name under **Made from**.
+
+## No AOI, Outside the stimulus and No gaze position
+
+Under the list of AOIs stand the fixations that are on none of them. Click an entry for its counts.
+
+| Entry | Holds |
+| --- | --- |
+| **No AOI** | Fixations on the picture or video, but on no AOI. You can change its name and color |
+| **Outside the stimulus** | Fixations off the picture or video, or while the video was not on screen |
+| **No gaze position** | Fixations without X and Y, where an AOI outline needs them. AOI and fixation metrics leave them out |
+
+A fixation counts as Outside the stimulus only if the stimulus has a picture or video. For a picture, GazePlotter also needs gaze positions and [where the picture was shown](/docs/workspace/stimuli-library/#where-a-picture-was-shown). Until then, fixations off the picture count as No AOI. So the numbers for No AOI can change when you attach or remove a picture.
+
+How metrics use the entries is in [No AOI and Outside the stimulus](/docs/methods/counting/#no-aoi-and-outside-the-stimulus).
 
 ## AOI selections
 
-A selection is a named set of AOIs a plot can focus on. In a plot's **Areas of Interest** section, picking a selection keeps only those AOIs; fixations on all others count as **No AOI**. Selections follow renames. They work like [participant selections](/docs/workspace/participant-library/#participant-selections): the button at the top of the list holds them and **New selection…**, and a selection's page has **Change members…** and **Delete**.
+A selection is a saved set of AOIs. A plot that uses it shows only those AOIs. Fixations on the others count as No AOI.
 
-![Workspace plot controls used to open the AOI Library.](/docs/images/1.png)
+1. Click the button above the list, then **New selection…**.
+2. Tick the AOIs, check the result and click **Create**.
+3. In the plot's settings, pick the selection under **Areas of Interest**.
+
+If you rename or join AOIs, the selection follows. The rest works as for [participant selections](/docs/workspace/participant-library/#participant-selections).
+
+## What the library shows
+
+Each row says how many participants looked at the AOI on the open stimulus, such as "14 of 15 people". With **All stimuli**, it says how many looked at the AOI on any stimulus. **Not here** means that the AOI is not on this stimulus.
+
+On the picture, each dot is a fixation. A video shows the fixations of the current moment.
+
+| Dot | Means |
+| --- | --- |
+| Colored | On the AOI of that color. On several AOIs, the color of the one highest in the list |
+| Grey | On no AOI |
+| Empty ring | Outside the stimulus |
+| Pale | On another AOI than the one you have open |
+
+`Ctrl` + scroll zooms the picture. Drag to move it, and double-click to see all of it again.
+
+## What the library cannot do
+
+- It does not find AOIs in a picture, or follow things in a video, by itself.
+- It cannot correct drift, the slow error of an eye tracker. Do not move an outline to fit the fixations: the gaze would then decide its own hits.
+- It has no freehand shape. Use a polygon.

@@ -1,44 +1,34 @@
-# Docs dev & build
+# Edit these docs
 
-The GazePlotter documentation is integrated directly into the main application codebase. The files are written in Markdown (`.md`) and preprocessed using **MDsveX**, allowing them to be compiled as Svelte components and prerendered by **SvelteKit** at build time.
+The documentation of GazePlotter is a folder of Markdown files in the [source code](/docs/advanced/app-dev-build/) of the app. Each file in `docs` is one page of the site.
 
-More about the dev & build process of the main app can be found in the [App dev & build](/docs/advanced/app-dev-build) section.
+| File | What it holds |
+| --- | --- |
+| `docs/` | The pages. `docs/workspace/index.md` has the address `/docs/workspace/` |
+| `src/routes/docs/sidebarConfig.ts` | The menu, and the title and description of each page for search engines and `llms.txt` |
+| `src/routes/docs/[...slug]/+page.ts` | Redirects from old addresses |
 
-## File Locations
+MDsveX turns each page into a Svelte component, so a `{` or `<` in the text is read as code. Put such a character in backticks or in a code block.
 
-- **Content files**: All documentation pages are located in the `docs/` directory at the root of the project (e.g., `docs/workspace/index.md`).
-- **Sidebar Configuration**: The sidebar menu and descriptions are managed in `src/routes/docs/sidebarConfig.ts`.
-- **Routing**: SvelteKit dynamic routing is configured in `src/routes/docs/[...slug]`.
+## See a change
 
-## Quick Start
+1. [Get the source code](/docs/advanced/app-dev-build/#run-the-app-on-your-computer) and run `npm run dev`.
+2. Open `http://localhost:5173/docs/`.
+3. Edit a file in `docs`. The page reloads by itself.
 
-To preview the documentation locally:
+## Add a page
 
-1. In the terminal, make sure you are in the project's root directory.
-2. Run the main development server:
-   ```bash
-   npm run dev
-   ```
-3. Open `http://localhost:5173/docs` (or the port specified by Vite) in your browser. The documentation pages will reload automatically as you edit the `.md` files.
+1. Make a `.md` file in the folder of its section in `docs`. Start it with one `#` heading.
+2. Add the page to `SIDEBAR` in `src/routes/docs/sidebarConfig.ts`, with `name`, `href` (such as `/docs/metrics/durations`), `seoTitle` and `description`.
 
-## Adding or Modifying Pages
+A page that is not in `SIDEBAR` has no title for search engines and is not in the menu.
 
-When adding a new documentation page:
+## Links and moved pages
 
-1. Create a new `.md` file inside the appropriate subfolder under the root `docs/` directory.
-2. Add standard Markdown headers and content.
-3. Open `src/routes/docs/sidebarConfig.ts` and add the page to the `SIDEBAR` array under the correct section, specifying its `name`, `href` (matching `/docs/...`), and a short `description`.
+- Link to other pages with the full path and a slash at the end, such as `/docs/metrics/durations/`.
+- Every heading has an anchor, made from its text in lower case with hyphens. If you change a heading, links to its anchor break.
+- If you move a page, add its old address to `REDIRECTS` in `src/routes/docs/[...slug]/+page.ts`.
 
-## Building the Docs
+## Build the docs
 
-Since the documentation is part of the SvelteKit app, it is built automatically when compiling the main application:
-
-```bash
-npm run build
-```
-
-The production assets, including the prerendered HTML for all documentation routes, will be placed in the `build/` directory. To preview the production build locally, run:
-
-```bash
-npm run preview
-```
+The pages are built with the app. [`npm run build`](/docs/advanced/app-dev-build/#build-the-app) writes them as HTML into `build`, and `npm run preview` shows the result.

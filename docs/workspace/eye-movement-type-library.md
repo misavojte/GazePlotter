@@ -1,29 +1,60 @@
-# Eye-movement Type Library
+# Eye-movement types: rename, join and check fixations and saccades
 
-The Eye-movement Type Library renames, colours, reorders and joins eye-movement types (such as fixations, saccades and unclassified events), and keeps type selections. It works like [every library](/docs/workspace/#how-every-library-works). Types are defined across the whole workspace.
+The eye-movement type library holds the types your gaze is sorted into, such as *Fixation*, *Saccade* and *Unclassified*. Open it with **Eye movements** in the panel, or with **Edit eye-movement types & selections** in a plot's settings.
 
-Who classified the eye movements, the files' software or GazePlotter's I-VT or I2MC from gaze samples, is set in the **Classification** row under the list: see [Classifying eye movements](/docs/workspace/classification/). Switching to I2MC leaves a Saccade type with no segments, since I2MC writes none; the type stays until you delete it.
+The types come from your files or from GazePlotter's own classification. They hold for the whole study. One eye movement of a type in a recording is called a segment.
 
-For how to choose types during data export, see [Segmented Data Export](/docs/export/segmented-data/).
+To change how fixations are found, click **Classification** under the list and see [fixation classification](/docs/workspace/classification/).
 
-## Opening the library
+## Check the data first
 
-1. Select a [Scarf Plot](/docs/visualizations/scarf-plot/) or [Eye-movement Comparison](/docs/visualizations/eye-movement-comparison/) to open its [Pane](/docs/visualizations/#visualization-configuration-pane).
-2. In the **Eye movements** section, click **Edit eye-movement types & selections**. It opens in a large dialog; the plots behind it follow every edit.
+Before you use the numbers, look for lost tracking and for people who differ from the rest.
 
-Or click **Prepare** in the header and pick **Eye movements**. **Close** (`×`) or `Esc` closes it; see [Closing a library](/docs/workspace/#closing-a-library).
+Beside the list, **What a recording is made of** shows the first 10 seconds of one recording, colored by type. A shorter recording is shown whole. Grey is a gap. The strip starts at the recording with the median share of time in fixations. **Previous recording** and **Next recording** step to recordings with a lower and a higher share.
 
-## The list and a type's page
+The table under the strip has a row per type:
 
-The stimulus picker in the header says where the counts are read: one stimulus, or *All stimuli*. Each row is a type with its colour, in the order of plot legends and timeline stacks. Beside the list, row for row with it, each person is a thin mark at the share of their recorded time spent in that type, on one axis from 0 to 100 %, with the median person's share at the row's end. A recording mostly of one type, such as lost tracking, stands apart. A type that is all of everyone's time says *all recorded time*.
+| Column | What it says |
+| --- | --- |
+| **Count** | Number of segments |
+| **Median length** | The median over people of each person's median length. Someone with many segments does not outweigh the rest |
+| **Share of time** | Share of all recorded time |
+| **Range across recordings** | The lowest and the highest share of one person |
 
-Click a type: its page opens on the left. On one stimulus the right shows each person's recording as a grey band with every segment of the type on it, and **Segments** counts them; none, or far from the others (outside Tukey's fences, with four people or more), is in bold. On *All stimuli* it shows the same per person and stimulus, side by side.
+The row **Gaps** is recorded time that no segment covers. A high share of *EyesNotFound* or of gaps in one person points to lost tracking.
 
-- **Name**: rename raw names such as `0` or `Fix`; the name in your file is kept.
-- **Colour**, **Segments**, **Occurs for** (how many people have it) and **Median length** (each person's median segment length, then the median over people, so people with many segments do not outweigh the rest). A type that a workspace saved without a colour gets its default colour.
+Click a type to see how long its segments last:
 
-Joining types shows both on each person's recording, each in its colour, before anything changes (on *All stimuli*, each type's marks and the joined type's).
+- The bars count segments by length. The last bar holds all longer ones.
+- Each dot is one person at their median length. The lowest dot is named.
+- The dashed line is the median of the dots.
+- For *Fixation* in data that GazePlotter classified, a grey band marks the lengths too short to be a fixation.
 
-Fixation's name is reserved: it anchors every AOI metric, so it can be recoloured and selected, never renamed or joined. Its page says why where **Join** would be.
+The button above the list picks one stimulus or **All stimuli**. All counts follow it.
 
-Each plot picks a selection in its pane's **Eye movements** section to narrow which types it draws. The library ships *Just fixations*, holding only the fixation baseline; a selection with no members draws no gaze at all. Both are ordinary selections, so renaming or deleting them sticks.
+## Rename a type
+
+Some programs write types as codes, such as `0` or `Fix`. Click the type and type a better name in **Name**. The name in your file is kept, and no number changes. Metrics and selections that use the type follow the new name.
+
+*Fixation* cannot be renamed or joined, because every Area of Interest (AOI) metric counts it. You can change its color and put it in selections.
+
+## Join types
+
+Join two types when your files write the same thing in two ways, such as `Saccade` and `sacc`. They then count as one type in every plot and metric.
+
+Click a type and then **Join into another type…**, or use **Join several…** under **Actions**. To separate the types again, open the joined type, click **Show** beside **Made from**, then **Make it its own**.
+
+Joining does not merge neighboring segments: two segments in a row still count as two.
+
+## Selections of types
+
+A selection is a saved set of types. Pick it at **Eye movements** in the settings of a Scarf Plot or an Eye-movement Comparison, and the plot draws only those types. Make one [as for participants](/docs/workspace/participant-library/#participant-selections).
+
+A study with more than one type comes with the selection *Just fixations*. You can rename or delete it. A selection without any type draws no gaze at all.
+
+The [eye-movement export](/docs/export/segmented-data/#the-dialog) offers the same selections, to write only some types to the file.
+
+## What the library cannot do
+
+- It cannot turn segments of one type into another, for example short fixations into *Unclassified*. For that, [classify the gaze samples again](/docs/workspace/classification/) with other values.
+- It cannot delete a type. A type without segments stays in the list, such as *Saccade* after you switch to I2MC. [Eye-movement metrics](/docs/metrics/eye-movement/#which-types-there-are) then give 0 for its count, time and share.

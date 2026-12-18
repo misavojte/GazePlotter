@@ -15,6 +15,7 @@ import {
   getAoiSelections,
   getCategoriesSelections,
   getEventsSelections,
+  getParticipantsIds,
   getParticipantsSelections,
   getStimuliSelections,
   participantItemOf,
@@ -22,6 +23,7 @@ import {
 } from '$lib/data/engine'
 import type { DataEngine } from '$lib/data/engine/dataEngine.svelte'
 import { untrack } from 'svelte'
+import { count } from '$lib/data/library/format'
 import { classificationSources, classifiedBy } from '$lib/data/eyeMovements/provenance'
 import { resolvePlotDefinition } from '$lib/plots/registry'
 import { metricHandlers } from '$lib/plots/shared/metricInstanceHandlers'
@@ -194,9 +196,10 @@ export const SHARED_SECTIONS: Record<string, SharedPaneSection> = {
   // that axis's config bound.
   participants: entitySection({
     title: 'Participants',
-    definition: 'The recorded people whose gaze this plot includes, as a saved selection.',
+    definition: 'The recorded people whose gaze this plot includes: all, a saved selection, or a group of a variable.',
     settingsKey: 'participantSelectionId',
-    getSelections: getParticipantsSelections,
+    getSelections: (engine, picked) =>
+      getParticipantsSelections(engine, picked).map(s => ({ ...s, aside: count(getParticipantsIds(engine, { participantSelectionId: s.id }).length) })),
     library: 'participants',
     editLabel: 'Edit participants & selections',
     toggle: { key: 'hideEmptyParticipants', label: 'Hide empty' },

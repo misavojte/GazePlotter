@@ -5,6 +5,7 @@ import {
   type ItemView,
 } from '$lib/data/types'
 import type { PartTable } from '$lib/data/parts/table'
+import { groupsOf, MOST_GROUPS } from '$lib/data/variables/column'
 import type { DataEngine } from '../dataEngine.svelte'
 import { getStimuli, itemOfRow } from './entitySelectors'
 import { getNumberOfFixations, getNumberOfSegments, getParticipantEndTime } from './segmentSelectors'
@@ -15,8 +16,18 @@ import { getNumberOfFixations, getNumberOfSegments, getParticipantEndTime } from
  */
 export const itemsHeld = (table: PartTable, rows: readonly number[]): Set<number> => new Set(rows.map(row => itemOfRow(table, row)))
 
-export const getParticipantsSelections = (engine: DataEngine): StoredSelection<number>[] =>
-  engine.metadata?.participantsSelections ?? []
+/**
+ * Every set of participants a plot, an export or a command can name: the saved
+ * selections, then the groups of each variable with 2 to `MOST_GROUPS` values.
+ * The variable of the group `held` names stays in whatever its number of
+ * values, so a plot of one group never turns to everyone because a value came.
+ */
+export const getParticipantsSelections = (engine: DataEngine, held = 0): StoredSelection<number>[] => [
+  ...(engine.metadata?.participantsSelections ?? []),
+  ...engine.participantsVariables.columns
+    .filter(({ levels }) => (levels.length >= 2 && levels.length <= MOST_GROUPS) || levels.some(level => level.id === -held))
+    .flatMap(groupsOf),
+]
 
 // Unknown id resolves to null and callers fall back to All participants —
 // same self-healing contract as AOI selections (resolveAoiSelectionVisibleIds):
@@ -80,7 +91,7 @@ export const getParticipantsIds = (
   if (!meta) throw new Error('Data engine metadata not available')
   const order = Array.from(meta.participants.order)
   const id = scope.participantSelectionId
-  const selection = id ? getParticipantsSelections(engine).find(s => s.id === id) : undefined
+  const selection = id ? getParticipantsSelections(engine, id).find(s => s.id === id) : undefined
   const memberSet = selection ? itemsHeld(meta.participants, selection.members) : null
   if (!memberSet && !scope.hideEmptyParticipants) return order
   return order.filter(

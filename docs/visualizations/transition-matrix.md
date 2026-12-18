@@ -1,98 +1,90 @@
-# Transition Matrix
+# Transition Matrix: gaze transitions between AOIs
 
-A transition matrix shows how often gaze moves from one Area of Interest (AOI) to another. Each row is the AOI gaze leaves, each column the AOI it arrives at, and each cell is shaded by the selected transition metric, by default the number of fixation-to-fixation transitions. Read it to see which AOIs lead to which, which pairs are never connected, and which AOIs act as hubs.
+A transition matrix shows how often gaze moves from one Area of Interest (AOI) to another. Each row is the AOI that gaze leaves, each column the AOI it arrives at. A transition is a step from one fixation to the next. Each cell gives the metric as a color and a number: by default, the count of transitions of all participants together.
 
-![Transition Matrix card in the workspace: counts of gaze transitions between AOIs on the Yarbus Remember clothes stimulus.](/docs/images/transition-matrix.webp)
+On this page: [Reading the plot](#reading-the-plot), [0 and empty cells](#0-and-empty-cells), [Settings](#settings), [How it is computed](#how-it-is-computed), [Report](#report).
+
+![Transition Matrix of the Yarbus Remember clothes stimulus: counts of gaze transitions between AOIs, with a color bar under the grid.](/docs/images/transition-matrix.webp)
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, any participant selection |
-| **Input** | Fixations with their AOI hits, within the time range |
-| **Metric Library** | One metric with the `aoi-pair-matrix` output shape (a value for each FROM and TO AOI pair), calculated across the selected time range as a single aggregate (windowing `forbidden`). Default: *Transitions*, fixation-based |
+| Answers | Where does gaze go next from this AOI? Which AOIs are never connected? |
+| Shows | One stimulus; all participants, a selection or a group, combined into one matrix |
+| Metric | One with a value per pair of AOIs; *Transitions* by default, counted from fixation to fixation and summed over participants |
+| Left out | Participants with no fixation on the stimulus, or without the event that the time range counts from. In one cell, also the participants [without a value in that cell](#0-and-empty-cells) |
+| Not drawn when | Two shown AOIs [share a fixation](#one-aoi-per-fixation). No metric is picked. There is no AOI to show. With no participant left, the grid stays empty, without a message |
 
-## When to Use It
+## Reading the plot
 
-- **Identify scanpath patterns**: Discover common gaze movement sequences between specific AOIs.
-- **Compare transition frequencies**: See which AOI pairs attract the most visual transitions.
-- **Analyze attention flow**: Understand visual search hierarchies and navigation order.
-- **Detect visual hierarchies**: Identify which AOIs serve as hubs (attracting and distributing attention).
+| Mark | Meaning |
+| --- | --- |
+| Row, **From AOI** | The AOI gaze leaves |
+| Column, **To AOI** | The AOI gaze arrives at |
+| Diagonal | From an AOI to itself: two fixations in a row on the same AOI. A metric counted by visits has no such steps. Its diagonal shows 0, or no value with *Mean transition dwell time* |
+| Palest color, no number | 0: the transition could have happened and did not |
+| White, no color | No value: there was nothing to measure, or no participant is left |
+| Number | The value, where it fits. Values and AOI names that do not fit are left out: hover a cell to read them |
 
-## Reading the Plot
+*No AOI* and *Outside the stimulus* have rows and columns of their own after the AOIs, unless the metric skips them (see [Settings](#settings)).
 
-- **Rows** (**From AOI**): where gaze typically goes FROM each AOI.
-- **Columns** (**To AOI**): where gaze typically comes TO each AOI.
-- **Diagonal values**: transitions within the same AOI (re-fixations, dwell consistency).
-- **No AOI and Outside the stimulus**: after the AOIs, a row and a column for each [entry](/docs/workspace/aoi-library#no-aoi-outside-the-stimulus-and-no-gaze-position) the metric keeps. Its **Fixations in no AOI** decides: *Keep* has both (Outside the stimulus only where it can occur), *Skip Outside the stimulus* only No AOI, *Skip* neither. On a compact axis, where AOIs are numbered, No AOI is marked `Ø` and Outside the stimulus `+`; pointing at the mark names it.
-- **Empty cells**: transitions that rarely or never occur.
-- **Cells**: shaded by the metric value and labeled with it. The color bar under the matrix names the metric and its range; values outside the range take the **Out of bounds** colors.
-- **One AOI per fixation**: each fixation counts as the AOI it stayed in longest (see [Transitions](/docs/metrics/transitions)). Where two shown AOIs share a fixation on the stimulus, for example "Legend and Visualization share 6 fixations. This plot needs one AOI per fixation.", the matrix is not drawn; the message offers a saved AOI selection without the overlap, or separate plots with a selection.
+### 0 and empty cells
 
-## Add a Transition Matrix
+| Metric | 0 means | No value means |
+| --- | --- | --- |
+| *Transitions*, *Returns*, *Transition dwell sum* (added in the metric library) | Nobody made this transition or return | The AOI cannot be known, for example an AOI outlined only on other participants' videos |
+| *Transition probability* | Gaze left the row's AOI, but never to this column | Nobody left the row's AOI, so the whole row is empty |
+| *Transition relative frequency* | Nobody made this transition | Nobody made any transition |
+| *Mean transition dwell time* | The transitions followed fixations of 0 ms | Nobody made this transition |
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **Transition Matrix** in the **Sequences** section. When another plot is selected, the new one opens on its stimulus and participants.
-3. The pane on the right opens with the plot's settings. Pick the **Stimulus** first.
+A mean is over the participants who have a value, and the figure does not say how many they are. In the demo study, *Transition probability* on *Yarbus Remember clothes* shows 50% twice in the row *Pictures & map*: to *Room details* and to *No AOI*. Both rest on the one participant of 13 who looked at *Pictures & map*. **Download data** gives every participant's value.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+### One AOI per fixation
+
+Each fixation counts for the AOI it was [on longest](/docs/methods/counting/#which-aoi-a-fixation-counts-on). If two shown AOIs share a fixation, the plot names them instead of drawing: *Legend and Visualization share 6 fixations. This plot needs one AOI per fixation.* The check covers every participant over the whole recording, whichever participants and time range the plot shows. Pick an AOI selection with only one of the two, or show them in separate plots.
+
+### Two groups
+
+Pick one group in **Participants**, click **Duplicate**, and pick the other group in the copy. Groups come from a [table of your participants](/docs/workspace/participant-library/#add-a-table).
+
+A sum grows with the number of participants. For groups of different size, pick *Transition relative frequency* or *Transition probability*, or set **Across participants** of *Transitions* to the mean. GazePlotter does not test the difference: see [what you may claim](/docs/guide/compare-groups/#what-you-may-claim).
+
+Exported figures do not [share a color range](/docs/visualizations/#shared-scales), even when the matrices on the board do. Before you export, type the same **Scale max** into both.
+
+### Clicking
+
+Click an AOI's name to highlight the cells from and to it; the other cells turn gray. Click again to undo. Transition Matrix takes no part in [linked hovering](/docs/visualizations/#linked-hovering).
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: the ready-made [transition metrics](/docs/metrics/transitions/).
+  - *Transitions* (default): from fixation to fixation, or between visits. A visit is a run of consecutive fixations on one AOI.
+  - *Transition probability*: of the transitions that leave the row's AOI, the percentage that go to the column's AOI.
+  - *Transition relative frequency*: the pair's percentage of all transitions.
+  - *Mean transition dwell time*: how long gaze stayed on the row's AOI before this transition, by fixation or by visit.
+  - *Returns*: how often gaze went from the row's AOI to the column's AOI and came straight back, counted by visits.
+  - **Edit metric library** changes a metric or adds one. There, **Fixations in no AOI** decides whether fixations on no AOI and outside the stimulus [are steps of the sequence](/docs/metrics/#fixations-in-no-aoi). By default they are.
+- **Areas of Interest**: *All* (default) or a saved selection. Fixations on AOIs left out of the selection count as *No AOI*: a path from A to B through a left-out AOI becomes A to No AOI to B.
+  - **AOIs only** (off): hides the rows and columns *No AOI* and *Outside the stimulus*. No value changes, so the visible percentages need not add up to 100%. To take these fixations out of the values, set **Fixations in no AOI** to *Skip* instead.
+- **Scale min** (0) and **Scale max** (*Auto*: the largest cell), then **Color scale**, kept for each stimulus. Cells beyond the range are gray, without a number. To change this, set:
+  - **Below min color** and **Below min text**, while **Scale min** is above 0.
+  - **Above max color** and **Above max text**, while **Scale max** is set.
 
-### Stimulus
-Choose the stimulus to analyze. Each stimulus contains its own set of Areas of Interest (AOIs) which form the rows and columns of the matrix.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+To see only some AOIs, click **Edit AOIs & selections**, make a selection with them, pick it and tick **AOIs only**.
 
-### Participants
-Filter the eye-tracking data by a participant selection.
-- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+**Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot.
 
-### Metric
-Configure the quantitative transition metric displayed in the matrix cells. For transitions, Markov probability models (`P^k`), and visit collapsing, see [AOI Transitions & Markov Metrics](/docs/metrics/transitions).
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the `aoi-pair-matrix` shape contract. Standard metrics include:
-  - *Transitions*, fixation-based (`transitionCount-fix`): Raw number of transitions between AOI pairs based on individual fixations (see [Transitions](/docs/metrics/transitions)).
-  - *Transitions*, visit-based (`transitionCount-visit`): Raw transitions based on distinct visits (consecutive fixations) (see [Transitions](/docs/metrics/transitions)).
-  - *Transition probability* (`transitionProbability-fix`): Conditional probability of transitioning TO an AOI given you are coming FROM a specific AOI (see [Transitions](/docs/metrics/transitions)).
-  - *Mean transition dwell time*, fixation-based (`transitionDwellMean-fix`): Average fixation duration in the "FROM" AOI before a transition (see [Transitions](/docs/metrics/transitions)).
-  - *Mean transition dwell time*, visit-based (`transitionDwellMean-visit`): Average total duration of consecutive fixations in the "FROM" AOI before transitioning (see [Transitions](/docs/metrics/transitions)).
-  - *Transition relative frequency* (`transitionRelativeFrequency-fix`): Each AOI pair's share of the participant's transitions, in % (see [Transitions](/docs/metrics/transitions)).
-- **Edit metric library**: Opens the Metric Library modal where you can customize transition calculation parameters or define **custom transition/matrix metrics**.
+## How it is computed
 
-### Visualization
-Configure cell scaling, colors, and outlier rendering.
-- **Color scale**: Customizes cell shading mapping.
-  - *Min*: Set value mapped to the minimum color intensity.
-  - *Max (0 = Auto)*: Set value mapped to the maximum color intensity or leave at 0 for automatic maximum scaling.
-- **Color scale picker**: Interactive color picker to select the start, middle, and end colors for the matrix gradient.
-- **Out of bounds**: Custom color settings for values that fall outside the range set above. Each color also appears as an end cap on the color bar legend, and hovering the cap names the values it stands for. Each row is offered only while its end of the range is set.
-  - *Below min*: Choose color (default is gray) and toggle *Show text* labels for cell values below minimum. Shown while Min is above 0.
-  - *Above max*: Choose color (default is gray) and toggle *Show text* labels for cell values above maximum. Shown while Max is set (not 0/Auto).
+GazePlotter computes the metric for each participant, then combines them: a sum for *Transitions*, *Transition dwell sum* and *Returns*, a mean for the others.
 
-### Time range
-Filter the part of each recording transitions are counted in.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
+- The time between the two fixations does not matter, and neither does a blink between them.
+- A transition is in a time range only if both of its fixations are, at least in part.
+- With *Every* occurrence of an event, no transition runs from one occurrence into the next.
 
-### Areas of Interest
-Filters which Areas of Interest (AOIs) are rendered as rows and columns in the matrix.
-- **Included**: *All* or a saved AOI selection; fixations on other AOIs are fixations in no AOI in this plot.
-  - **AOIs only**: Hides the No AOI and Outside the stimulus rows and columns, so only transitions between named AOIs are shown. No value changes. A metric that keeps fixations in no AOI still counts them, so the rows of a probability or share need not sum to 100 %; the color bar title then adds *AOIs only*, and the **Metric** section notes *Hidden only: the values still count fixations in no AOI. To leave them out of the values, set Fixations in no AOI to Skip in the metric.*
-- **Edit AOIs & selections**: Opens the [AOI Library](/docs/workspace/aoi-library/) to customize names, colors, joins, and selections.
+## Report
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the transition matrix as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection, time range, AOI selection and **AOIs only** setting.
+Give the metric, whether it counts fixations or visits, what happens to fixations in no AOI, sum or mean over participants, the AOIs, the time range and n. With probabilities, also say how many participants left each AOI. A sentence to adapt:
 
-## Interactivity
+> The 13 participants made 375 transitions between consecutive fixations, including those within one AOI and those from or to no AOI. The most frequent one between two different AOIs led from Women faces to Women bodies (27, made by all 13 participants).
 
-- **Cell details**: Hovering a cell shows a tooltip with its **From** AOI, **To** AOI, and **Value**. A value that cannot be computed reads *Undefined, not zero*.
-- **Highlighting**: Clicking an AOI label on either axis toggles a persistent highlight of that AOI: transitions from or to it keep their color, and the rest turn grey with their values still shown. With several plots selected, the click sets the same highlight in every selected Transition Matrix, [Scarf Plot](/docs/visualizations/scarf-plot), [AOI Timeline](/docs/visualizations/aoi-timeline) and [AOI Comparison](/docs/visualizations/aoi-comparison) on the same stimulus.
-- **Shared color scale**: Transition matrices with the same metric, color scale, and card size share one color range while they keep the default range, so their colors compare directly.
-
-## Related
-
-- [Scarf Plot](/docs/visualizations/scarf-plot/): the AOI sequence behind the transitions, one row per participant.
-- [AOI Comparison](/docs/visualizations/aoi-comparison/): metrics per AOI rather than per AOI pair.
-- [Scanpath Similarity](/docs/visualizations/scanpath-similarity/): how alike whole AOI sequences of participant pairs are.
-- [AOI Transitions & Markov Metrics](/docs/metrics/transitions): how the transition metrics are calculated.
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.

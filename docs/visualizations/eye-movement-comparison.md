@@ -1,106 +1,79 @@
-# Eye-movement Comparison
+# Eye-movement Comparison: fixations, saccades and blinks side by side
 
-Eye-movement Comparison puts one metric side by side for every eye-movement type in the recording: fixations, saccades, blinks, or whatever else the source classified. It answers questions of oculomotor behaviour ("how much of this recording was spent in saccades?") rather than questions of spatial attention ("which region drew the most dwell time?"), which is what [AOI Comparison](/docs/visualizations/aoi-comparison/) answers.
+Eye-movement Comparison is a plot of one metric for every type of eye movement on a stimulus, such as fixations, saccades and blinks. Each type has a row, and a black tick marks the mean. By default, every single eye movement is a dot. Use it to see how long saccades last, or how much of the time the tracker lost the eyes.
 
-![Eye-movement Comparison card in the workspace: duration of fixations, saccades and other eye-movement types on the Yarbus Remember clothes stimulus.](/docs/images/eye-movement-comparison.webp)
+![Eye-movement Comparison of eye-movement duration on the Yarbus Remember clothes stimulus: one row per eye-movement type, one dot per fixation, saccade or other eye movement, the mean as a black tick with its 95% confidence interval.](/docs/images/eye-movement-comparison.webp)
 
 | | |
 | --- | --- |
-| **Scope** | One stimulus, any participant selection |
-| **Input** | One per-type metric, computed over the selected time range |
-| **Metric Library** | Used: any per-type (`category-vector`) metric that is not windowed; *Eye-movement duration* by default |
+| Answers | How long do fixations and saccades last, how many are there, and how much of the time do they take? |
+| Shows | One stimulus; all participants, a selection or a group |
+| Metric | Any metric with a value per eye-movement type; *Eye-movement duration* by default |
+| Left out | From the whole plot: participants without a fixation on the stimulus, everyone outside a picked selection or group, and recordings that the [time range leaves out](/docs/visualizations/#who-is-left-out-by-a-time-range). From one row, with durations and latencies: participants without an eye movement of that type |
+| Counted as 0 | With counts, times and shares: participants without an eye movement of that type, even if their file [could not have any](#a-type-nobody-recorded) |
+| Not drawn when | No participant is left; no metric is picked; the plot is too small for its rows |
 
-## When to Use It
+The plot works like [AOI Comparison](/docs/visualizations/aoi-comparison/), with types in place of AOIs. This page says what differs.
 
-- **Profile oculomotor behaviour**: Read the time budget across fixations, saccades, and blinks for a condition or a cohort.
-- **Compare cohorts**: Put two plots side by side with different participant selections to contrast their type distributions.
-- **Judge scanning effort**: Saccade count and saccade time index scanning effort; fixation duration indexes processing depth.
-- **Screen latency distributions**: Saccadic latency is right-skewed, so prefer the *Boxplot* overlay (median and IQR) over a mean when comparing groups.
-- **Check data provenance**: A type that reads flat or empty across every participant usually means the source never classified it, not that the behaviour is absent.
+## Reading the plot
 
-## Reading the Plot
+- Row: one type, with its name from the [eye-movement type library](/docs/workspace/eye-movement-type-library/). Types joined there are one row. Every type of the study has a row, even if it does not occur on this stimulus.
+- Dot: with *Eye-movement duration*, one eye movement. With the other four metrics, one participant.
+- Black tick and whiskers: the mean and its [95% confidence interval](/docs/visualizations/aoi-comparison/#reading-the-plot).
+- Empty row: nobody has a value. A measured 0 is a dot at 0.
 
-- **Rows**: one per eye-movement type (columns in *Vertical* orientation), in the order of the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) by default. See [The Type Axis](#the-type-axis).
-- **Dots**: what a single dot is depends on the metric. Metrics measured per event, such as *Eye-movement duration*, plot every segment as its own dot, so a type's spread is the spread of its segment lengths. The rest plot one dot per participant.
-- **Overlay**: the black tick is the mean, and the whiskers show its 95% confidence interval by default. **Statistical overlay** switches to standard deviation or a box plot.
-- **Value axis**: the metric and its unit, followed by the statistic of the overlay, for example *Eye-movement duration / ms (mean ± 95% CI)*. A time range set in the pane is noted there too.
+In the demo study, look at the row *EyesNotFound* on *Yarbus Remember clothes*: the times when the tracker did not find the eyes, because of a blink or lost tracking.
 
-## Add an Eye-movement Comparison
+- With *Eye-movement duration*, the row has 62 dots from 9 of 13 participants.
+- With *Eye-movement count*, it has 13 dots. The 4 people without such a loss count as 0, and the mean is 4.8.
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **Eye-movement Comparison** in the **Metrics** section. When another plot is selected, the new one opens on its stimulus and participants.
-3. The pane on the right opens with the plot's settings. Pick the **Stimulus**, then the metric under **Metric**.
+[Point at an empty place](/docs/visualizations/aoi-comparison/#hovering-and-clicking) in a row for n, the mean and the other statistics. Where dots are eye movements, the number of participants follows n. Click a type's name to highlight its row, also in other selected Eye-movement Comparisons and Scarf Plots.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+This plot can count more fixations than AOI Comparison, because it also counts fixations without a gaze position. AOI Comparison [leaves them out](/docs/methods/counting/#no-aoi-and-outside-the-stimulus) where AOIs are outlines.
+
+### A type nobody recorded
+
+A row of zeros does not always mean that people made no such movement. Their file may not hold that type: some files, such as a list of fixations in CSV, hold fixations only.
+
+| Files in the study | What the plot shows for saccades |
+| --- | --- |
+| No file has saccades | No row *Saccade* |
+| Some files have saccades, others cannot have them | People from the other files count as 0 in *Eye-movement count*, *Eye-movement time* and *Eye-movement time share*, and lower the mean |
+| You switched the classification to [I2MC](/docs/workspace/classification/), which finds fixations only | The row *Saccade* stays. Counts, times and shares are 0; durations and latencies are empty |
+
+In the second case, pick a [selection of participants](/docs/workspace/participant-library/#participant-selections) whose files have the type.
+
+**Classification** in the plot's settings shows whether the recording software or GazePlotter [sorted the gaze into types](/docs/workspace/classification/).
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: the five [eye-movement metrics](/docs/metrics/eye-movement/), and any metric with a value per type that you add.
+  - *Eye-movement duration* (default): the length of each eye movement.
+  - *Eye-movement time*: the lengths added up, per participant.
+  - *Eye-movement time share*: that time as a percentage of the recording or the time range.
+  - *Eye-movement count*: how many there are.
+  - *Time to first eye movement*: the time until the first one began. For saccades, this is the saccadic latency, but only if [time 0 is the stimulus onset](/docs/methods/counting/#time-0-and-the-end-of-a-recording).
+- **Eye movements**: *All* (default) or a saved selection. The ready-made *Just fixations* leaves one row. To show another single type, click **Edit eye-movement types & selections**, make a selection with only that type, and pick it. Its values stay the same.
+- **Order by**: *Type order* (default), as in the library, or *Value*, the mean.
 
-### Stimulus
-Choose the stimulus to analyze. Eye-movement types are dataset-wide, but the segments measured are those recorded on this stimulus.
-- **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimulus files and build stimulus selections.
+**Statistical overlay**, **Direction**, **Orientation**, **Scale min** and **Scale max** are the [settings of AOI Comparison](/docs/visualizations/aoi-comparison/#settings). **Stimulus**, [**Participants**](/docs/visualizations/#participants) and the [time range](/docs/visualizations/#time-range) work as in every plot.
 
-### Participants
-Filter the eye-tracking data by group or individual participant.
-- **Included**: *All* or a saved participant selection. Participants without a recording on the stimulus are always left out.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+To compare two groups, make [one plot for each](/docs/visualizations/aoi-comparison/#two-groups).
 
-### Metric
-Configure the quantitative metric displayed on the value axis. For how these values are calculated, see [Eye-movement Type Metrics](/docs/metrics/eye-movement/).
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the `category-vector` shape contract (one value per eye-movement type) and are not windowed (one aggregate over the selected time range). Individual values are pooled per type rather than reduced to one number. The library ships five, all documented in [Eye-movement Type Metrics](/docs/metrics/eye-movement/):
-  - *Eye-movement time* (`movementTime`): Total time spent in segments of each type (ms).
-  - *Eye-movement time share* (`movementTimeShare`): Share of the recording or bounded range spent in each type (%).
-  - *Eye-movement duration* (`movementDuration`): Length of the individual segments of each type (ms). This is the default.
-  - *Eye-movement count* (`movementCount`): Number of segments of each type.
-  - *Time to first eye movement* (`movementLatency`): Elapsed time from the start of the stimulus timeline to the first segment of each type (ms). Read at the Saccade slot this is saccadic latency.
-- **Edit metric library**: Opens the Metric Library modal where you can customize parameters or define new **custom metrics** on the type axis.
+## How it is computed
 
-The plot draws the instance's whole vector at its identity projection. Reducing an instance to a single type is a `pick-category` projection, which turns it into a scalar and moves it to the scalar plots ([Metric Correlation](/docs/visualizations/metric-correlation/), [Metric Matrix](/docs/visualizations/metric-matrix/), [Metric Timeline](/docs/visualizations/metric-timeline/)); it is never a setting on this plot.
+The mean is the plain mean of the dots in the row. With *Eye-movement duration* it is a mean over eye movements, so people with more of them weigh more.
 
-### Visualization
-Configure the layout and the statistical summary.
-- **Statistical overlay**: The summary drawn over the dots:
-  - *None*: Shows only the dots.
-  - *Mean ± 95% CI*: The mean with whiskers for its 95% confidence interval (default): the standard error times Student's t with (participants − 1) degrees of freedom. Where the dots are events (every fixation or visit), the mean is over the events and the standard error counts each participant's events together (cluster-robust): one participant's fixations are not independent of each other. One participant has no interval, and the tooltip gives n as events and participants.
-  - *Mean ± SD*: The mean with whiskers for one standard deviation.
-  - *Boxplot*: The median, a box from the first to the third quartile, and whiskers to the furthest values within 1.5 × IQR.
-- **Orientation**: Select *Horizontal* (default) or *Vertical* layout.
-- **Order by**: Sort slots by *Value* or by *Type order* (the library's order, default).
-- **Direction**: Sort *Ascending* or *Descending*.
-- **Scale range**: Explicitly set the value axis minimum and maximum (*0 = Auto*).
+**Download data** gives one mean per participant instead, so the mean of the exported values differs from the figure. For *EyesNotFound* above, the plot shows 72 ms, and the mean of the exported values is 80 ms.
 
-### Time range
-Filter the part of each recording segments are read from.
-- **Start** and **End**, the follow row, **Edit events…** and what the figure says about the range are described under [Time range](/docs/visualizations/#time-range).
-- Latency metrics (time to first fixation, eye movement, or event) count from Start.
+An eye movement that crosses the edge of a time range counts by [a rule that depends on the metric](/docs/methods/counting/#fixations-at-the-edge-of-a-time-range).
 
-### Eye movements
-Filters which eye-movement types are drawn.
-- **Eye-movement type selection**: A dropdown containing *All* and the saved eye-movement type selections, including the shipped *Just fixations*.
-- **Edit eye-movement types & selections**: Opens the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) to rename, recolor, join, and build selections.
+Confidence interval, SD and quartiles have the [same formulas as in AOI Comparison](/docs/visualizations/aoi-comparison/#how-it-is-computed). The confidence interval does not treat the eye movements of one person as independent.
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the plot as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics, stimulus, participant selection and time range.
+## Report
 
-## Interactivity
+Give the metric, the types, who classified the eye movements, the time range, what the whiskers show, and n for every type. For *Eye-movement duration*, say that the mean is over eye movements, not over participants. A sentence to adapt:
 
-- **Tooltip**: Hovering a row shows the type and the axis value at the pointer. Over dots it lists the participants there (with a count when one participant has several dots); elsewhere in the row it shows n, mean, median, SD, and the 95% CI.
-- **Highlighting**: Clicking a type label toggles a persistent highlight of that type: its row keeps its color, and the other rows fade, labels included. With several plots selected, the click sets the same highlight in every selected Eye-movement Comparison and [Scarf Plot](/docs/visualizations/scarf-plot), on any stimulus. The Scarf Plot draws fixations by AOI, so a highlighted *Fixation* has nothing to mark there.
+> On Yarbus Remember clothes, fixations lasted 297 ms on average (388 fixations) and saccades 31 ms (440 saccades). All 13 participants had both. Means are over single eye movements, as classified by the recording software.
 
-## The Type Axis
-
-Slots come from the [Eye-movement Type Library](/docs/workspace/eye-movement-type-library/) in its canonical order, one slot per displayed name. Two consequences follow from that:
-
-- A type joined from several is measured as one slot, not summed after the fact.
-- A dataset only carries the types its source recorded. Fixation-only exports (GazePoint, plain CSV fixation lists) have no Saccade slot at all, so a saccade reading reports no value rather than an approximation.
-
-The plot's **Eye movements** selection narrows which slots are drawn. The library ships a *Just fixations* selection, which narrows the axis to the Fixation slot and drops every other type.
-
-## Related
-
-- [AOI Comparison](/docs/visualizations/aoi-comparison/): the same plot along AOIs, for questions of spatial attention.
-- [Event Comparison](/docs/visualizations/event-comparison/): the same plot along event channels.
-- [Scarf Plot](/docs/visualizations/scarf-plot/): fixations and the other eye-movement types in sequence, participant by participant.
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.

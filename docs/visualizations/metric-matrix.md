@@ -1,102 +1,101 @@
-# Metric Matrix
+# Metric Matrix: one value per participant and stimulus
 
-A Metric Matrix is a participants × stimuli grid where every cell is colored by one scalar eye-tracking metric computed for that single recording. It is the un-reduced, per-participant view of a scalar metric: instead of collapsing participants into a group average, the whole grid is laid out so you can scan every recording at once, to compare a metric across stimuli and to spot which recordings are missing, failed, or otherwise untrustworthy before aggregating them elsewhere.
+Metric Matrix is a plot of one metric for every recording: a row per participant, a column per stimulus, and the value in the cell. Nothing is averaged over participants. A blank cell has no value, and hovering it says why. This makes it the plot that shows who is missing from a study.
 
-![Metric Matrix card in the workspace: mean fixation duration per participant and stimulus.](/docs/images/metric-matrix.webp)
+On this page: [reading the plot](#reading-the-plot), [why a cell is blank](#why-a-cell-is-blank), [a 0 that was not observed](#a-0-that-was-not-observed), [settings](#settings), [how it is computed](#how-it-is-computed), [report](#report).
+
+![Metric Matrix of mean fixation duration in the demo study: 13 participants in rows, 4 stimuli in columns, each cell with its value in ms and colored from yellow for 0 to dark red for the longest.](/docs/images/metric-matrix.webp)
 
 | | |
 | --- | --- |
-| **Scope** | A stimulus selection (columns) and a participant selection (rows) |
-| **Input** | Each participant's fixations on each stimulus, over the whole recording |
-| **Metric Library** | One `scalar` metric, not windowed, computed per participant: each cell is one participant's own value with no cross-participant reduction (see [Metrics](/docs/metrics)) |
+| Answers | Who has no usable recording on a stimulus, and why? Whose value stands out? |
+| Shows | All stimuli or a selection of them, or the events of one stimulus; all participants, a selection or a group |
+| Metric | One with one number per participant; *Fixation duration* of the whole stimulus by default |
+| Left out | Participants outside the chosen group or selection. With **Hide empty** on, also participants not recorded on any shown stimulus. Everyone else has a row, with a [blank cell](#why-a-cell-is-blank) where there is no value. A recording that ended before the time range starts is not blank: counts and dwell time [show 0](#a-0-that-was-not-observed) |
+| Not drawn when | No metric is picked; no cell has a value; nobody is in the selection; **Columns** is *Events* and the stimulus has no event with a duration |
 
-## When to Use It
+## Reading the plot
 
-- **Screen data quality**: Missing recordings and capture failures stand out as neutral cells against the value gradient. Check the grid before trusting group-level aggregates computed from the same data.
-- **Compare recordings across stimuli**: Follow a participant's row to see how their metric changes from stimulus to stimulus, or a stimulus's column to spot outlier participants.
-- **Judge the evidence behind a value**: Hover a cell to see how many fixations the metric collapsed. A suspiciously high or low value backed by a handful of fixations deserves less trust than one backed by hundreds.
+- Rows and columns: participants and stimuli, in the order of their libraries.
+- Color: the value. The scale runs from 0 to the largest value in the plot.
+- Number: the same value, where there is room. If the numbers are missing, make the plot larger or hover.
+- Blank cell: no value. A measured 0 is not blank: it has the first color of the scale and the number 0.
+- Gray cell: a value outside the scale you set, see [Settings](#settings).
 
-## Reading the Plot
+Numbers in the cells and in the tooltip are rounded to whole numbers from 100 up, to one decimal from 1 to 100, and to two significant digits below 1. **Download data** has more digits.
 
-- **Rows**: one per participant, in participant order.
-- **Columns**: one per stimulus of the selection, in display order.
-- **Cells**: colored by the metric value, with the value printed in the cell. The color bar beneath the figure is titled with the metric's full label and unit.
-- **Neutral cells**: no usable value, see [Cell states](#cell-states).
+Hover a cell to see the participant, the stimulus and the value. A blank cell shows its **Status** instead of a value. **Fixations** is the number of the participant's fixations on the stimulus within the time range. Look at it before you trust a value. In the demo study, with the time range starting at 14000 ms, the highest value is 1167 ms, for Joost on *Yarbus Remember clothes*, and it rests on 1 fixation.
 
-### Cell states
+## Why a cell is blank
 
-Every cell is classified independently of the chosen metric, so a capture failure reads the same whether the metric would compute to 0 or to nothing at all:
+| Status in the tooltip | What it means | What you can do |
+| --- | --- | --- |
+| *No recording* | No eye movements of this participant on this stimulus: not shown, not imported, or the gaze could not be classified | Look under **Not imported** in **Import**, and see [missing data](/docs/guide/missing-data/) |
+| *Recording present, no fixations (capture failure)* | The recording has other eye movements, such as saccades or lost gaze, but no fixation. GazePlotter has not checked the cause | Look at the participant's row in a [Scarf Plot](/docs/visualizations/scarf-plot/) |
+| *No time range in this recording* | The event of the time range or of the column is missing, or the range ends before it starts. **Why** says which, such as *no Task 5* | Check the event in the [event library](/docs/workspace/event-library/) |
+| *AOI not defined on this stimulus* | The metric is set to one AOI, eye-movement type or event, and this stimulus does not have it | Give AOIs that mean the same thing one name on every stimulus, or pick another metric |
+| *Present with fixations, value not computable* | The recording has fixations, but none gives a value: for example none on the AOI whose fixation duration is asked for, or none within the time range | None needed: [empty is the correct value](/docs/methods/counting/#empty-and-0) |
+| *Not computed: this metric needs one AOI per fixation* | A transition or recurrence metric, on a stimulus where two AOIs share fixations. The whole column is blank. **Why** names the AOIs and the number of fixations | See [Metrics that are not computed](/docs/metrics/#metrics-that-are-not-computed) |
+| *Not computed: this metric needs to know when each AOI is visible* | [Visible time](/docs/metrics/durations/#visible-time), or Time to first fixation counted from when the AOI is visible, on a video with an AOI that counts by [marks from your file](/docs/methods/counting/#which-aoi-a-fixation-counts-on). The whole column is blank | See [Metrics that are not computed](/docs/metrics/#metrics-that-are-not-computed) |
 
-- **Finite value** (including a legitimate 0): colored by the gradient, value printed in the cell.
-- **No recording**: the participant has no recording on that stimulus.
-- **Recording present, no fixations**: the recording exists but contains zero fixations, a capture failure.
-- **AOI not defined on this stimulus**: the metric references an AOI that this stimulus does not have (a benign configuration artifact, not a data problem).
-- **Value not computable**: the recording is present with fixations, yet the metric yields no finite value.
-- **Not computed: this metric needs one AOI per fixation**: a transition, scanpath or AOI recurrence metric on a stimulus where two AOIs share fixations. Only that stimulus's column is affected; the tooltip names the AOIs and how many fixations they share.
-- **Not computed: this metric needs to know when each AOI is visible**: [Visible time](/docs/metrics/durations#7-visible-time), or Time to first fixation counted from when the AOI is visible, on a video stimulus where a shown AOI is counted by the marks in your file. Only that stimulus's column is affected.
+*No recording* and *Recording present, no fixations* make a cell blank for every metric. A count is then blank too, not 0. Most other plots leave these participants out without naming them.
 
-Cells without a usable value use a neutral inactive fill, never the low end of the color scale, so a missing recording can never be misread as a low value. Hovering any cell shows a tooltip with the exact status, and for any cell with a recording also its number of fixations: the sample size a single number hides (a mean over 1 fixation vs. 500).
+To see only who is missing, keep the default metric and the whole recording. In the demo study no cell is blank: all 13 participants have fixations on all 4 stimuli.
 
-## Add a Metric Matrix
+### A 0 that was not observed
 
-1. Load your data: drop the files anywhere on the page, or use **Import**. See [Uploading Data](/docs/upload-data/) for the supported formats.
-2. In the rail on the left, click **Add Visualization**, then **Metric Matrix** in the **Metrics** section. When another plot is selected, the new one opens on its participants.
-3. The pane on the right opens with the plot's settings. Pick the **Participants** and **Stimuli**, then the **Metric**.
+With a time range, a recording that ended before the range starts has 0 for counts and dwell time. In the demo study, Margot's recording on *Yarbus Remember clothes* ends at 3750 ms. With **Start** at 5000, her Fixation count there is 0, the same as for someone who was recorded and made no fixation.
 
-To move, resize, duplicate, or remove the card, see [Plot Manipulation](/docs/workspace/#plot-manipulation).
+To tell the two apart, pick [Trial duration](/docs/metrics/durations/#trial-duration) as the metric. Without an **End**, it is 0 for a recording that had ended. If Trial duration is not in the list, as in the demo study, [add it](/docs/metrics/#add-or-change-a-metric) with **Edit metric library**.
 
 ## Settings
 
-Select the card to open its settings in the **Pane** (a bottom sheet on mobile). The sections, in pane order:
+- **Metric**: any metric with one number per participant. A metric with one value per AOI or in time bins is not offered. For one AOI, click **Edit metric library** and add the metric [as **One AOI**](/docs/metrics/#one-value-per-aoi-or-one-number).
+- **Columns**:
+  - *Stimuli* (default): a column per stimulus, over the plot's [time range](/docs/visualizations/#time-range).
+    - **Stimuli**: *All* (default) or a saved selection. To show only some stimuli, click **Edit stimuli & selections** and make a selection of them.
+  - *Events*: a column per event of one stimulus, such as a task, over the time the event lasts. Only events with a duration become columns. The time range setting is hidden.
+    - **Stimulus**: the stimulus whose events are the columns; the first by default.
+    - **Events**: *All* (default) or a saved [event selection](/docs/workspace/event-library/).
+    - **Occurrence**:
+      - *Every* (default): all occurrences, without the time between them.
+      - *1st*, *2nd* and so on, up to the 20th at most.
+      - *Last*.
+- **Scale min** (0) and **Scale max** (*Auto*: the largest value in the plot).
+  - With **Scale min** above 0: **Below min color** (gray) for lower values, and **Below min text** (off) to print them.
+  - With **Scale max** set: **Above max color** (gray) for higher values, and **Above max text** (off) to print them.
+- **Color scale** (*Yellow to red*).
+- **Participants**: *All* (default), a selection or a group. To show only some people, make a selection with **Edit participants & selections**.
+  - **Hide empty** (off): removes participants not recorded on any shown stimulus. A participant whose recordings have no fixation keeps their row.
 
-### Stimuli
-Choose what the columns are. Unlike single-stimulus plots, the Metric Matrix spans stimuli, so there is no single stimulus picker.
-- **Columns**: *Stimuli* (default) or *Events*.
-  - *Stimuli*: one column per stimulus, each over the plot's **Time range**.
-    - **Included**: A dropdown containing *All* and saved stimulus selections; the columns are the picked selection's members in display order.
-    - **Edit stimuli & selections**: Opens the [Stimuli Library](/docs/workspace/stimuli-library/) to manage stimuli and build stimulus selections.
-  - *Events*: one column per event that lasts on one stimulus (*Task 3*), each over the time during it; instants are never columns. The **Time range** section hides.
-    - **Only**: the stimulus whose events are the columns.
-    - **Included**: *All* (every event that lasts on the stimulus) or a saved [event selection](/docs/workspace/event-library/).
-    - **Occurrence**: *Every* (default; the time between occurrences left out), *1st*, *2nd* and so on, or *Last*.
-    - A recording without the event has a *No time range in this recording* cell, its reason in the tooltip.
+[**Participants**](/docs/visualizations/#participants) works as in every plot. When some recordings have no time range, the title under the figure says how many have one, as the smallest and the largest number over the columns: *N = 28 to 30 of 30*.
 
-### Time range
-The part of each recording every stimulus column uses, as in any plot: see [Time range](/docs/visualizations/#time-range). Hidden while **Columns** is *Events*.
+This plot has no AOI setting: all AOIs of each stimulus count. For a selection of AOIs, use the [metric export](/docs/export/metric-data/).
 
-### Participants
-Choose which participants form the rows.
-- **Included**: *All* or a saved participant selection, one row per participant in participant order.
-  - **Hide empty**: leaves out participants with no recording on any shown stimulus.
-- **Edit participants & selections**: Opens the [Participant Library](/docs/workspace/participant-library/) to rename, join, and build [participant selections](/docs/workspace/participant-library/#participant-selections).
+### Which metric to compare across stimuli
 
-### Metric
-Configure the scalar metric that fills the cells. The metric must compute a single whole-recording value (output shape `scalar`, windowing `forbidden`); one metric instance drives the whole grid.
-- **Select metric**: A dropdown of all metric instances in the library that satisfy the whole-recording `scalar` contract. The default is *Fixation duration*, an intensive (per-recording normalised) metric, so values stay comparable across stimuli of different lengths. Extensive metrics such as total counts or total durations work too, but read longer stimuli as uniformly higher from duration alone.
-- **Edit metric library**: Opens the Metric Library modal to change the metric's parameters, summary statistic (mean, median, max, min), or define custom scalar metrics.
+*Fixation duration* is a mean and does not grow with the length of the recording, so it compares stimuli shown for different lengths of time. Counts and dwell time add up: a stimulus shown longer gets higher values in the whole column. Compare them only between stimuli shown equally long, or set one time range for all.
 
-### Visualization
-Configure the color mapping:
-- **Color scale**: Explicit bounds for the color mapping. A fixed range keeps several matrices comparable side by side.
-  - *Min*: Set value mapped to the minimum color intensity.
-  - *Max (0 = Auto)*: Set value mapped to the maximum color intensity, or leave at 0 for automatic scaling to the data maximum.
-- **Color scale picker**: Select the gradient stops (two or three colors) for the finite-value ramp; the default is a sequential blue ramp. The color bar legend beneath the figure is titled with the selected metric's full label and unit; when a column's time range leaves participants out, the title adds the N, the smallest and largest over the columns, for example *N = 28 to 30 of 30*.
-- **Out of bounds**: Custom color settings for values that fall outside the range set above. Each color also appears as an end cap on the color bar legend, and hovering the cap names the values it stands for. Each row is offered only while its end of the range is set.
-  - *Below min*: Choose color (default is gray) and toggle *Show text* labels for cell values below minimum. Shown while Min is above 0.
-  - *Above max*: Choose color (default is gray) and toggle *Show text* labels for cell values above maximum. Shown while Max is set (not 0/Auto).
+### Two groups
 
-### Export
-Located at the bottom of the Pane:
-- **Download plot**: Opens the [Figure Export](/docs/export/figures/) dialog to save the matrix as a PNG or JPG.
-- **Download data**: Opens the [Metric Data](/docs/export/metric-data/) export preset to this plot's metrics and participant selection, across all stimuli.
+For two groups from a [table of your participants](/docs/workspace/participant-library/#add-a-table), pick one group in **Participants**, click **Duplicate**, and pick the other group in the copy. Two Metric Matrices do not share a scale. Type the same **Scale max** into both before you compare colors. For the mean of each group, use [Stimulus Comparison](/docs/visualizations/stimulus-comparison/). GazePlotter does not test the difference: see [what you may claim](/docs/guide/compare-groups/#what-you-may-claim).
 
-## Interactivity
+## How it is computed
 
-- **Cell details**: Hovering a cell shows its status and, for any cell with a recording, its number of fixations (see [Cell states](#cell-states)).
-- **Linked hovering**: The hovered participant is marked in the other plots of the workspace, and a participant hovered elsewhere is marked here, see [Linked Hovering Across Plots](/docs/visualizations/#linked-hovering-across-plots).
+A cell is the participant's own value of the [metric](/docs/metrics/). For *Fixation duration* it is the mean of their fixations; **Edit metric library** can change it to the median, maximum or minimum.
 
-## Related
+**Fixations** in the tooltip counts every fixation with any part in the time range. [Fixation count](/docs/metrics/counts-latency/#fixation-count) counts only those whose midpoint lies in it, so it can be lower.
 
-- [Metric Correlation](/docs/visualizations/metric-correlation/): how several metrics relate across participants on one stimulus.
-- [Metric Timeline](/docs/visualizations/metric-timeline/): one metric over moving time windows within a stimulus.
-- [Metric Data export](/docs/export/metric-data/): the values behind the cells, for your own statistics.
+**Download data** opens the metric export with this plot's metric, participants and time range. The export differs from the plot:
+
+- It holds all stimuli.
+- With *Events* as columns, it covers whole recordings. Set the range in the export.
+- A participant without a fixation on a stimulus has no row for that stimulus.
+
+## Report
+
+Give the number of recordings, how many have no value and why, the metric with its statistic, and the time range. A sentence to adapt:
+
+> All 13 participants had fixations on all 4 stimuli (52 recordings, none missing). Mean fixation duration per recording ranged from 196 ms to 578 ms.
+
+See [what to report](/docs/guide/paper/#what-to-report) for the rest.

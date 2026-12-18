@@ -41,7 +41,6 @@
   const MOST_OFFERED = 12
   /** A longer variable's name is cut off beside its field, and stands whole on its hover. */
   const LABEL_WIDTH = 112
-  const lit = $derived(ui.pointed?.size === 1 ? [...ui.pointed][0] : null)
   const variable = $derived(ui.variable)
   /** What a phone's button opens. */
   const dataName = $derived(ui.task?.kind === 'table' ? (ui.task.table ? 'which row goes to whom' : 'an example') : variable ? (isGrouping(variable) ? 'the groups' : 'the values') : ui.place.key === 'list' ? 'who took part' : 'recordings')
@@ -147,7 +146,7 @@
   screenView={variablePage}
   pane={variable && ui.task === null ? variableFigure : undefined}
   paneLabel={variable?.name}
-  {lit}
+  lit={ui.pointed}
   onhover={id => ui.point(id === null ? null : [id])}
   {dataName}
 />
