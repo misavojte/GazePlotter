@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments'
-  import CircleHelp from 'lucide-svelte/icons/circle-help'
   import type { ContextMenuOptions, MenuItem, TooltipOptions } from '$lib'
 
   /**
@@ -57,7 +56,7 @@
     onClose: () => (expanded = false),
   }))}
 >
-  <CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />
+  <span aria-hidden="true">?</span>
 </button>
 
 <style>
@@ -69,27 +68,30 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     border: none;
-    border-radius: var(--rounded-md);
-    background: none;
-    color: var(--c-darkgrey);
-    cursor: pointer;
-    transition:
-      background-color var(--transition-fast) ease,
-      color var(--transition-fast) ease;
-  }
-
-  /* The panel's one state layer, as the controls beside it. */
-  .help:hover,
-  .help[aria-expanded='true'] {
+    border-radius: 999px;
     background: var(--c-well);
     color: var(--c-black);
+    font-family: inherit;
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color var(--transition-fast) ease;
+  }
+
+  /* The Add plot pill's shape, lighter so the one main action stays the
+     darkest thing in the foot; the panel's state layer on hover. */
+  .help:hover,
+  .help[aria-expanded='true'] {
+    background: var(--c-grey);
   }
 
   .help:focus-visible {
     outline: 2px solid var(--c-info);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
 </style>

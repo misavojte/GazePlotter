@@ -24,8 +24,8 @@
   const sessionId = endpointService.getSessionId()
   const consentWithdrawEmail = 'mail@vojtechovska.com'
 
-  // --- Store Initialization ---
-  $effect(() => {
+  // --- Store Initialization (once, in the browser) ---
+  onMount(() => {
     if (tasks.length > 0) {
       try {
         surveyStore.setTasks(tasks)

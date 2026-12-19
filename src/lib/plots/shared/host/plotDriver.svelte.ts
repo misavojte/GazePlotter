@@ -244,10 +244,6 @@ export function usePlotDriver(o: {
     h.setImage(STIMULUS_SLOT, kind === 'video' ? frame : image)
   })
 
-  $effect(() => {
-    if (contextMenu.current) tooltip.update(null, 0)
-  })
-
   // ── Pointer, on the sheet's mirror or the strip's.
   let on: { readonly element: HTMLElement; readonly handle: () => AnyHandle | null } | null = null
   let pointer: { x: number; y: number } | null = null

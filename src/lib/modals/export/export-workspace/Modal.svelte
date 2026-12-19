@@ -201,12 +201,6 @@
         </li>
       {/each}
     </ul>
-    <!-- Said where it is needed: when figures leave for a paper. -->
-    <div class="cite">
-      <HelpText>
-        Using these in a paper? <a href="https://gazeplotter.com/docs/#how-to-cite" target="_blank" rel="noopener">How to cite GazePlotter</a>
-      </HelpText>
-    </div>
   </Section>
 </div>
 
@@ -331,16 +325,6 @@
     border: 1px solid var(--c-border);
     border-radius: var(--rounded-md);
     background: var(--c-white);
-  }
-
-  /* Apart from the list it follows; the link in the app's one accent. */
-  .cite {
-    margin-top: 12px;
-  }
-
-  .cite a {
-    color: var(--c-info);
-    text-underline-offset: 2px;
   }
 
   li + li {

@@ -56,16 +56,7 @@
   })
 
   // Controller for the color picker popup logic
-  const picker = new ColorPickerState()
-  $effect(() => {
-    picker.onescape = onescape ?? null
-  })
-  let wasOpen = false
-  $effect(() => {
-    const open = picker.isOpen
-    if (wasOpen && !open) onclose()
-    wasOpen = open
-  })
+  const picker = new ColorPickerState({ escape: () => onescape?.(), close: () => onclose() })
 
   // Ensure minimum width constraint is met
   const actualWidth = $derived(Math.max(35, width))

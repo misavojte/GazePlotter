@@ -14,20 +14,21 @@ export class ColorPickerState {
   popupElement = $state<HTMLElement | null>(null)
   /** The calculated viewport-relative position of the popup. */
   position = $state({ top: 0, left: 0 })
-  /** Esc closed the popup: what was only previewed goes. */
-  onescape: (() => void) | null = null
+  /** `escape`: Esc closed the popup, what was only previewed goes. `close`: the popup closed, the choice is done. */
+  constructor(private readonly on: { escape?: () => void; close?: () => void } = {}) {}
 
   /** Toggles the popup state and recalculates position if opening. */
   async toggle() {
-    this.isOpen = !this.isOpen
-    if (this.isOpen) {
-      await this.calculatePosition()
-    }
+    if (this.isOpen) return this.close()
+    this.isOpen = true
+    await this.calculatePosition()
   }
 
   /** Closes the popup. */
   close() {
+    if (!this.isOpen) return
     this.isOpen = false
+    this.on.close?.()
   }
 
   /** Calculates the optimal position for the popup relative to the trigger. */
@@ -72,7 +73,7 @@ export class ColorPickerState {
         Boolean(trigger?.contains(target)),
       onDismiss: () => this.close(),
       onEscape: () => {
-        this.onescape?.()
+        this.on.escape?.()
         this.close()
         trigger?.focus()
       },

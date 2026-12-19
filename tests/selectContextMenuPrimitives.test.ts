@@ -5,8 +5,9 @@ import {
   shouldCloseMenuOnAction,
 } from '../src/lib/context-menu/behavior'
 import { ContextMenuState } from '../src/lib/context-menu/contextMenuState.svelte'
+import { TooltipState } from '../src/lib/tooltip/tooltipState.svelte'
 
-const contextMenuState = new ContextMenuState()
+const contextMenuState = new ContextMenuState(new TooltipState())
 import {
   type MenuActionItem,
   type MenuItem,

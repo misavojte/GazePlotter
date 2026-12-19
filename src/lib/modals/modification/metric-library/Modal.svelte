@@ -1,6 +1,5 @@
 <script lang="ts">
   import { useTooltipAttachment } from '$lib/tooltip'
-  import { untrack } from 'svelte'
   import { flip } from 'svelte/animate'
   import Copy from 'lucide-svelte/icons/copy'
   import GripVertical from 'lucide-svelte/icons/grip-vertical'
@@ -32,7 +31,6 @@
 
   export interface Props {
     contract: PlotMetricContract
-    editMetricId?: string
     oncreateInstance?: CreateInstanceHandler
     ondeleteInstance?: (id: string) => void
     onrenameInstance?: (id: string, label: string) => void
@@ -40,7 +38,6 @@
 
   let {
     contract,
-    editMetricId,
     oncreateInstance,
     ondeleteInstance,
     onrenameInstance,
@@ -132,15 +129,6 @@
       oncreateInstance,
     })
   }
-
-  // Auto-expand the requested metric for editing on mount.
-  $effect(() => {
-    if (!editMetricId) return
-    untrack(() => {
-      const inst = resolveInstance(engine.metadata?.metricInstances ?? [], editMetricId)
-      if (inst) openEditModal(inst)
-    })
-  })
 </script>
 
 <div class="library-modal">

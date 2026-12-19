@@ -1,10 +1,13 @@
 import { sessionScoped } from '$lib/session/context'
+import { useTooltip, type TooltipState } from '$lib/tooltip'
 import { isOwnedContextMenuState } from './behavior'
 import type { OpenContextMenu } from './types'
 
 /** Per-session context-menu state (`useContextMenu`). */
 export class ContextMenuState {
   current = $state<OpenContextMenu | null>(null)
+
+  constructor(private readonly tooltip: TooltipState) {}
 
   /** Set, or map the current menu to the next; runs the outgoing cleanup. */
   update(
@@ -19,6 +22,8 @@ export class ContextMenuState {
       previous.cleanup()
     }
     this.current = incoming
+    // An open menu covers what a tooltip said.
+    if (incoming) this.tooltip.update(null, 0)
   }
 
   /** Clear the current menu state. */
@@ -33,4 +38,4 @@ export class ContextMenuState {
 }
 
 /** This session's context menu; resolve at component init. */
-export const useContextMenu = sessionScoped(() => new ContextMenuState())
+export const useContextMenu = sessionScoped(session => new ContextMenuState(useTooltip(session)))
