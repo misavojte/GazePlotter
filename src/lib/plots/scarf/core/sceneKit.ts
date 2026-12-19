@@ -16,7 +16,7 @@ import { getScarfXAxisLabel, SCARF_LAYOUT } from '../const'
 import type { ScarfGazeSource } from '../types'
 import { highlightRings } from './sceneRings'
 import { prepareScarf, type ScarfPrepared } from './scenePrepare'
-import { isCompactAt, maxPitch, minPitch, namedPitch, rowGeometry, rowPx, type RowGeometry } from './sceneRows'
+import { maxPitch, minPitch, namedPitch, ROW_FORM, rowFormAt, rowGeometry, rowPx, type RowPos } from './sceneRows'
 import { buildScarfEventTooltipContent } from './tooltip'
 import type { ScarfInput } from './view'
 import { cannotFitPlaceholder, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
@@ -24,8 +24,8 @@ import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
 import type { DecideFrame, HitProbe } from '$lib/render/kit'
 import { dataAt } from '$lib/render/placement'
 import { BOX_STRIDE, FADE_CHANNELS, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { axisReserve, decideAxis, declareTime, emitAxis, timeAxis, TIME_SCALE, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
-import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
+import { axisReserve, axisTitle, decideAxis, declareTime, emitAxis, timeAxis, TIME_SCALE, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
+import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
 import { hitChrome, overlayStrip, overlayTimeCursor, unitIn, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideLegend, emitLegend, legendBand, type LegendDecision } from '$lib/render/chrome/legend'
 import { decideNames, emitNames, namesBand, namesReserve, type NamesDecision } from '$lib/render/chrome/names'
@@ -35,9 +35,6 @@ import { CURSOR_STRIP_RADIUS, emitChromeColors, INK } from '$lib/render/chrome/t
 
 /** The one scale: time in ms, the order index, or percent. */
 export const SCALE = TIME_SCALE
-/** Fade channels of the two row layouts, cross-faded at the app's compact threshold. */
-export const FADE_SPACIOUS = FADE.KIT
-export const FADE_COMPACT = FADE.KIT + 1
 
 const RING_WIDTH = SCARF_LAYOUT.HIGHLIGHT_MARKER_RING_WIDTH
 
@@ -69,8 +66,8 @@ export interface ScarfDecision extends SceneDecision {
   readonly axis: AxisDecision
   readonly names: NamesDecision | null
   readonly legend: LegendDecision | null
-  /** The compact row layout is the one shown. */
-  readonly compact: boolean
+  /** The row form at the stepped pitch (ROW_FORM): the one drawn. */
+  readonly form: number
   /** DATA's width and the row pitch at the stepped size, content px: the highlight rings' ruler. */
   readonly dataWidth: number
   readonly pitch: number
@@ -130,26 +127,24 @@ function decideScarf(input: ScarfInput, frame: DecideFrame): ScarfDecision | Ref
   const layout: FrameLayout = {
     ...BARE_FRAME,
     left: n > 0 ? namesReserve(prep.names, text) : 0,
-    rows: n > 0 ? namesBand(prep.names, text) : null,
+    rows: n > 0 ? namesBand(prep.names, text, Infinity) : null,
     bottom: axisReserve(s.axis, text),
     maxDataHeight: rowsCap / frame.height,
     minDataHeight: Math.min(Math.max(n * namedPitch(prep.overlay, prep.lanes), least), rowsCap),
     legend: prep.legend.labels.length > 0 ? legendBand(prep.legend, text) : null,
-    titles: { ...BARE_FRAME.titles, bottom: s.axis.title },
+    titles: { ...BARE_FRAME.titles, bottom: axisTitle(text, s.axis.title) },
   }
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const dataWidth = boxValue(boxes, BOX.DATA, 2)
   const dataHeight = boxValue(boxes, BOX.DATA, 3)
   const legend = layout.legend === null ? null : decideLegend(prep.legend, frame.width, text, fades, FADE.LEGEND, boxValue(boxes, BOX.LEGEND, 3))
   const axis = decideAxis(s.axis, dataWidth, text, fades, FADE.X)
-  const names = n > 0 ? decideNames(prep.names, dataHeight, text, fades, FADE.Y) : null
+  const names = n > 0 ? decideNames(prep.names, dataHeight, text, fades, FADE.Y, fitFrame(layout, frame.width, frame.height).rows) : null
   const pitch = n > 0 ? dataHeight / n : 0
-  const compact = n > 0 && isCompactAt(prep.overlay, prep.lanes, pitch)
-  fades[FADE_SPACIOUS] = compact ? 0 : 1
-  fades[FADE_COMPACT] = compact ? 1 : 0
+  const form = n > 0 ? rowFormAt(prep.overlay, prep.lanes, pitch) : ROW_FORM.SPACIOUS
   if (n > 0) fitGuard(fades, frame, s.fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, 0, least))
-  const emitKey = `${axis.key}|${names === null ? '' : names.key}|${legend === null ? '' : legend.key}`
-  return { emitKey, fades, frame: layout, fit: n > 0 ? s.fit : null, axis, names, legend, compact, dataWidth, pitch }
+  const emitKey = `${axis.key}|${names === null ? '' : names.key}|${legend === null ? '' : legend.key}|rows ${form}`
+  return { emitKey, fades, frame: layout, fit: n > 0 ? s.fit : null, axis, names, legend, form, dataWidth, pitch }
 }
 
 /** The rows' box: DATA on the time scale when the rows share it, else its unit space (BOX.UNIT). */
@@ -167,33 +162,35 @@ function declare(b: SceneBuilder, input: ScarfInput, prep: ScarfPrepared): void 
   declareTime(b, prep.base, prep.ticksPerUnit, input.data.timeline.minValue, input.data.timeline.maxValue)
 }
 
-/** A row-relative position (share a, offset b) as unit and offset in the rows' box for row p of n. */
-function unitOf(p: number, n: number, a: number): number {
-  return (p + a) / n
-}
-function offsetOf(g: RowGeometry, a: number, b: number): number {
-  return b - a * g.fixed
+/** A row position's unit in the rows' box for row p of n; its offset is the position's o. */
+function unitOf(p: number, n: number, pos: RowPos): number {
+  return (p + pos.u) / n
 }
 
-function emitRows(b: SceneBuilder, input: ScarfInput, prep: ScarfPrepared, field: number, compact: boolean, eventsAt: number): void {
+/** The sum of positions, a + k * b: lane k's start, or a point inside a lane. */
+function plus(a: RowPos, b: RowPos, k = 1): RowPos {
+  return { u: a.u + k * b.u, o: a.o + k * b.o }
+}
+
+function emitRows(b: SceneBuilder, input: ScarfInput, prep: ScarfPrepared, field: number, form: number, eventsAt: number): void {
   const gs = input.data.gazeSource
   const n = prep.n
   const { minValue, maxValue } = input.data.timeline
   const span = maxValue - minValue
-  const g = rowGeometry(prep.overlay, prep.lanes, compact)
-  const fade = PLACE_CHANNELS + (compact ? FADE_COMPACT : FADE_SPACIOUS)
+  const g = rowGeometry(prep.overlay, prep.lanes, form)
   const rows = rowsBox(prep)
-  b.fade(fade)
   b.clip(BOX.DATA)
-  // Dividers between participant rows (none above the first, none under the last), under the data.
-  if (!compact) for (let p = 0; p + 1 < n; p++) b.line(BOX.UNIT, 0, (p + 1) / n, 1, (p + 1) / n, 0, 0, 0, 0, 1, INK.GRID)
+  // Dividers between participant rows (none above the first, none under the last), in the middle of
+  // the row gap, under the data; none where the bars touch.
+  const divider = g.divider
+  if (divider !== null) for (let p = 0; p + 1 < n; p++) b.line(BOX.UNIT, 0, unitOf(p, n, divider), 1, unitOf(p, n, divider), 0, divider.o, 0, divider.o, 1, INK.GRID)
 
   b.begin(ROLE.DATA)
   for (let p = 0; p < n; p++) {
     const y0 = unitOf(p, n, g.barTop)
     const y1 = unitOf(p, n, g.barBottom)
-    const oy0 = offsetOf(g, g.barTop, 0)
-    const oy1 = offsetOf(g, g.barBottom, 0)
+    const oy0 = g.barTop.o
+    const oy1 = g.barBottom.o
     b.id(p + 1)
     if (field >= 0) {
       if (prep.shared) {
@@ -219,7 +216,6 @@ function emitRows(b: SceneBuilder, input: ScarfInput, prep: ScarfPrepared, field
 
   // Event and visibility strips, each in its own lane under the seam: never stacked into one.
   const half = SCARF_LAYOUT.MIN_POINT_PX / 2
-  const gap = compact ? 0 : SCARF_LAYOUT.EVENT_LANE_GAP
   for (let k = 0; k < prep.eventStyles.length; k++) {
     const buffer = input.data.visualEventBuckets[prep.eventStyles[k]]
     const color = eventsAt + k
@@ -229,13 +225,12 @@ function emitRows(b: SceneBuilder, input: ScarfInput, prep: ScarfPrepared, field
       const wn = buffer[i + 2]
       const lane = buffer[i + 3]
       const point = buffer[i + 4] === 1
-      const aTop = g.laneTop + lane * g.laneShare
-      const aBottom = aTop + g.laneShare
-      const bTop = g.laneOffset + lane * g.laneFixed
-      const ty = unitOf(p, n, aTop)
-      const by = unitOf(p, n, aBottom)
-      const toy = offsetOf(g, aTop, bTop) + gap
-      const boy = offsetOf(g, aBottom, bTop + g.laneFixed)
+      const top = plus(g.laneTop, g.lane, lane)
+      const bottom = plus(top, g.lane)
+      const ty = unitOf(p, n, top)
+      const by = unitOf(p, n, bottom)
+      const toy = top.o + g.laneGap
+      const boy = bottom.o
       const x0 = prep.shared ? minValue + xn * span : xn
       const x1 = prep.shared ? x0 + wn * span : xn + wn
       if (point) {
@@ -266,8 +261,7 @@ function emitScarf(input: ScarfInput, d: ScarfDecision, b: SceneBuilder): void {
 
   if (prep.n > 0) {
     const field = prep.field === null ? -1 : b.spans(prep.field, slotsAt)
-    emitRows(b, input, prep, field, false, eventsAt)
-    emitRows(b, input, prep, field, true, eventsAt)
+    emitRows(b, input, prep, field, d.form, eventsAt)
   }
   emitAxis(b, s.axis, d.axis, FADE.X)
   if (d.names !== null) emitNames(b, prep.names, d.names, inks.names[0], FADE.Y)
@@ -315,16 +309,16 @@ function overlayScarf(input: ScarfInput, d: ScarfDecision, state: ScarfSceneStat
   if (active.length > 0 && d.dataWidth > 0) {
     const mask = new Uint8Array(prep.styleItems.length)
     for (const h of active) for (const s of prep.stylesOfRef.get(h) ?? []) mask[s] = 1
-    const g = rowGeometry(prep.overlay, prep.lanes, d.compact)
-    const centre = (g.barTop + g.barBottom) / 2
-    const cy = rowPx(g, centre, 0, d.pitch)
+    const g = rowGeometry(prep.overlay, prep.lanes, d.form)
+    const centre: RowPos = { u: (g.barTop.u + g.barBottom.u) / 2, o: (g.barTop.o + g.barBottom.o) / 2 }
+    const cy = rowPx(centre, d.pitch)
     const r = Math.min(SCARF_LAYOUT.HIGHLIGHT_MARKER_RADIUS, Math.floor(Math.min(cy, d.pitch - cy)))
     if (r >= SCARF_LAYOUT.HIGHLIGHT_MARKER_MIN_RADIUS) {
       const colorsAt = b.colors(prep.styleColors)
       const reach = r + RING_WIDTH / 2
       const width = d.dataWidth
       const y = (row: number): number => unitOf(row, n, centre)
-      const oy = offsetOf(g, centre, 0)
+      const oy = centre.o
       b.clip(BOX.DATA)
       highlightRings(input.data.gazeSource, mask, prep.eventBase, width, r, (style, row, from, to) => {
         const a = prep.shared ? minValue + (from / width) * span : from / width
@@ -438,11 +432,10 @@ function hitScarf(input: ScarfInput, d: ScarfDecision, probe: HitProbe): ScarfSc
 
   // The event band hangs under the seam: a pointer in it asks about the strip there.
   if (prep.lanes > 0) {
-    const g = rowGeometry(prep.overlay, prep.lanes, d.compact)
-    const flexible = pitch - g.fixed * cs
+    const g = rowGeometry(prep.overlay, prep.lanes, d.form)
     const yIn = y - (by + row * pitch)
-    const bandTop = g.laneTop * flexible + g.laneOffset * cs
-    const lane = g.laneShare * flexible + g.laneFixed * cs
+    const bandTop = g.laneTop.u * pitch + g.laneTop.o * cs
+    const lane = g.lane.u * pitch + g.lane.o * cs
     if (lane > 0 && yIn >= bandTop && yIn < bandTop + prep.lanes * lane) {
       const want = Math.floor((yIn - bandTop) / lane)
       const right = bx + bw

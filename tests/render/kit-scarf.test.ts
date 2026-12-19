@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { FIXATION_CATEGORY_ID } from '$lib/data/binary/schema'
 import { highlightRef, type HighlightRef } from '$lib/data/highlightRef'
 import {
-  FADE_COMPACT, FADE_SPACIOUS, scarfSceneKit,
+  scarfSceneKit,
   type ScarfSceneHit, type ScarfSceneState,
 } from '$lib/plots/scarf/core/sceneKit'
 import { paintedPieces, prepareScarf } from '$lib/plots/scarf/core/scenePrepare'
 import { highlightRings } from '$lib/plots/scarf/core/sceneRings'
-import { rowGeometry, rowPx } from '$lib/plots/scarf/core/sceneRows'
+import { barPx, ROW_FORM, rowFormAt, rowGeometry, rowPx, type RowGeometry, type RowPos } from '$lib/plots/scarf/core/sceneRows'
 import { deriveScarfView, getScarfData, type ScarfInput } from '$lib/plots/scarf/core/view'
 import type { ScarfData, ScarfGazeSource, ScarfPlotSettings, ScarfStyleItem } from '$lib/plots/scarf/types'
 import { checkKit } from '$lib/render/kit/rules'
@@ -230,14 +230,22 @@ const PIECES = synthData(12, { rows: 6, perRow: 30, aois: 4, events: false, piec
 
 const still = stillOf(scarfSceneKit, QUIET)
 
-/** Device x of a time on a shared row, and the centre of row p's bar (spacious layout unless compact). */
-function rowsPoint(input: ScarfInput, p: PlotPlacement, row: number, t: number, compact = false): [number, number] {
+/** The bar's middle, and the middle of lane k. */
+function barMid(g: RowGeometry): RowPos {
+  return { u: (g.barTop.u + g.barBottom.u) / 2, o: (g.barTop.o + g.barBottom.o) / 2 }
+}
+function laneMid(g: RowGeometry, k: number): RowPos {
+  return { u: g.laneTop.u + (k + 0.5) * g.lane.u, o: g.laneTop.o + (k + 0.5) * g.lane.o }
+}
+
+/** Device x of a time on a shared row, and the centre of row p's bar (spacious form unless given). */
+function rowsPoint(input: ScarfInput, p: PlotPlacement, row: number, t: number, form: number = ROW_FORM.SPACIOUS): [number, number] {
   const prep = prepareScarf(input.data)
   const rows = boxOf(p, BOX.DATA)
   const { minValue, maxValue } = input.data.timeline
-  const g = rowGeometry(prep.overlay, prep.lanes, compact)
+  const g = rowGeometry(prep.overlay, prep.lanes, form)
   const pitch = rows.h / prep.n / p.contentScale
-  const cy = rowPx(g, (g.barTop + g.barBottom) / 2, 0, pitch) * p.contentScale
+  const cy = rowPx(barMid(g), pitch) * p.contentScale
   return [rows.x + ((t - minValue) / (maxValue - minValue)) * rows.w, rows.y + row * (rows.h / prep.n) + cy]
 }
 
@@ -279,11 +287,9 @@ function answersAt(input: ScarfInput, probes: Probe[], w = 900, h = 600): (Answe
   const prep = prepareScarf(input.data)
   const rows = boxOf(s.placement, BOX.DATA)
   const pitch = rows.h / prep.n
-  const g = rowGeometry(prep.overlay, prep.lanes, d.compact)
+  const g = rowGeometry(prep.overlay, prep.lanes, d.form)
   return probes.map(({ row, xn, at }) => {
-    const y = at === 'bar'
-      ? rows.y + row * pitch + rowPx(g, (g.barTop + g.barBottom) / 2, 0, pitch)
-      : rows.y + row * pitch + rowPx(g, g.laneTop + (at + 0.5) * g.laneShare, g.laneOffset + (at + 0.5) * g.laneFixed, pitch)
+    const y = rows.y + row * pitch + rowPx(at === 'bar' ? barMid(g) : laneMid(g, at), pitch)
     const hit = scarfSceneKit.hit?.(input, d, { scene: s.scene, placement: s.placement, text, x: rows.x + xn * rows.w, y }) ?? null
     return hit === null ? null : { row: 'row' in hit.target ? hit.target.row : -1, rows: hit.rows }
   })
@@ -519,14 +525,15 @@ describe('scarf scene kit: nothing dropped', () => {
       const joins = pieces - gs.participantIds.length
       const s = plotStill(scarfSceneKit, input, text, 720, 480, 1)
       const k = kinds(s.scene)
-      // Two row layouts (spacious and compact), cross-faded.
-      expect(k.get(MARK.FIELD) ?? 0).toBe(2 * (prep.shared ? prep.n : pieces))
-      expect(k.get(MARK.RECT) ?? 0).toBe(2 * intervals)
-      expect(k.get(MARK.TRIANGLE) ?? 0).toBe(2 * 2 * points)
-      // Dividers in the spacious layout, a start line per interval and a tick per join in both.
-      expect(k.get(MARK.LINE) ?? 0).toBe(prep.n - 1 + 2 * intervals + 2 * joins)
-      // The legend's whole rows: every item, less those the count stands for.
+      // One row form, the one the size stands in.
       const d = drawn(scarfSceneKit.decide(input, { width: 720, height: 480, text }))
+      expect(k.get(MARK.FIELD) ?? 0).toBe(prep.shared ? prep.n : pieces)
+      expect(k.get(MARK.RECT) ?? 0).toBe(intervals)
+      expect(k.get(MARK.TRIANGLE) ?? 0).toBe(2 * points)
+      // Dividers where the bars do not touch, a start line per interval and a tick per join.
+      const dividers = rowGeometry(prep.overlay, prep.lanes, d.form).divider === null ? 0 : prep.n - 1
+      expect(k.get(MARK.LINE) ?? 0).toBe(dividers + intervals + joins)
+      // The legend's whole rows: every item, less those the count stands for.
       expect(semanticCount(s.scene, ROLE.LEGEND_ENTRY)).toBe(prep.legend.labels.length - (d.legend?.hidden ?? 0))
       expect(semanticCount(s.scene, ROLE.TICK_LABEL)).toBe(prep.n)
       expect(semanticCount(s.scene, ROLE.TICK)).toBeGreaterThan(1)
@@ -787,19 +794,20 @@ describe('scarf scene kit: stills', () => {
     // Participant 0: A1 over 0 to 100 ms, Ev over 50 to 150 ms in lane 0.
     near(pixel(img, ...rowsPoint(input, placement, 0, 30)), cssBytes('#e41a1c'), 2)
     const prep = prepareScarf(SMALL)
-    const g = rowGeometry(prep.overlay, prep.lanes, false)
+    const g = rowGeometry(prep.overlay, prep.lanes, ROW_FORM.SPACIOUS)
     const rows = boxOf(placement, BOX.DATA)
     const pitch = rows.h / prep.n / 2
-    const laneMid = rowPx(g, g.laneTop + g.laneShare / 2, g.laneOffset + g.laneFixed / 2, pitch) * 2 + 1
     const [x] = rowsPoint(input, placement, 0, 100)
-    near(pixel(img, x, rows.y + laneMid), cssBytes('#3366cc'), 3)
+    near(pixel(img, x, rows.y + rowPx(laneMid(g, 0), pitch) * 2 + 1), cssBytes('#3366cc'), 3)
     // The 100 to 110 ms gap is the sheet.
     near(pixel(img, ...rowsPoint(input, placement, 0, 105)), [255, 255, 255], 0)
-    // The divider between the two rows runs the whole width.
+    // The divider between the two rows, in the middle of the row gap, runs the whole width.
+    if (g.divider === null) throw new Error('rows with events keep their divider')
+    const line = rows.y + rowPx(g.divider, pitch) * 2
     for (const share of [0.1, 0.5, 0.9]) {
       const x = rows.x + rows.w * share
       let lightest = 255
-      for (let y = rows.y + rows.h / 2 - 2; y < rows.y + rows.h / 2 + 2; y++) lightest = Math.min(lightest, pixel(img, x, y)[0])
+      for (let y = line - 2; y < line + 2; y++) lightest = Math.min(lightest, pixel(img, x, y)[0])
       expect(lightest, `divider at ${share}`).toBeLessThan(250)
     }
   })
@@ -809,7 +817,7 @@ describe('scarf scene kit: stills', () => {
     const lit: ScarfSceneState = { ...QUIET, highlights: [highlightRef('aoi', 2) as HighlightRef] }
     const plain = await still('dense-plain', input, 1200, 760)
     const tinted = await still('dense-highlight', input, 1200, 760, 2, lit)
-    const { compact } = drawn(scarfSceneKit.decide(input, { width: 1200, height: 760, text }))
+    const { form } = drawn(scarfSceneKit.decide(input, { width: 1200, height: 760, text }))
     // A fixation of AOI 1 only, wide enough for a clean pixel: toward white by 0.85.
     const gs = DENSE.gazeSource
     let probe: [number, number] | null = null
@@ -819,7 +827,7 @@ describe('scarf scene kit: stills', () => {
         const slot = gs.resolvedSlotBase[p] + i - startIndex
         if (gs.reader.category[i] !== FIXATION_CATEGORY_ID || gs.resolvedSliceStart[slot + 1] - gs.resolvedSliceStart[slot] !== 1) continue
         if (gs.resolvedSliceStyles[gs.resolvedSliceStart[slot]] !== 0 || gs.reader.endMs[i] - gs.reader.startMs[i] < 300) continue
-        probe = rowsPoint(input, plain.placement, p, (gs.reader.startMs[i] + gs.reader.endMs[i]) / 2, compact)
+        probe = rowsPoint(input, plain.placement, p, (gs.reader.startMs[i] + gs.reader.endMs[i]) / 2, form)
         break
       }
     }
@@ -898,11 +906,38 @@ describe('scarf scene kit: stills', () => {
     expect(blue).toBeGreaterThan(10)
   })
 
-  it('cross-fades the compact rows in when the rows get thin', () => {
+  it('draws the spacious rows when roomy and the compact ones when thin', () => {
     const input = inputOf(DENSE)
     const roomy = drawn(scarfSceneKit.decide(input, { width: 1200, height: 1400, text }))
     const tight = drawn(scarfSceneKit.decide(input, { width: 1200, height: 480, text }))
-    expect([roomy.fades[FADE_SPACIOUS], roomy.fades[FADE_COMPACT]]).toEqual([1, 0])
-    expect([tight.fades[FADE_SPACIOUS], tight.fades[FADE_COMPACT]]).toEqual([0, 1])
+    expect(roomy.form).toBe(ROW_FORM.SPACIOUS)
+    expect(tight.form).toBe(ROW_FORM.COMPACT)
+  })
+
+  it('shrinks the rows in one order whose forms meet, for any number of lanes', () => {
+    const positions = (g: RowGeometry, pitch: number): number[] => {
+      const out = [rowPx(g.barTop, pitch), rowPx(g.barBottom, pitch), rowPx(g.laneTop, pitch), rowPx(g.lane, pitch)]
+      if (g.divider !== null) out.push(rowPx(g.divider, pitch))
+      return out
+    }
+    for (const [overlay, lanes] of [[false, 0], [true, 0], [true, 1], [true, 4], [true, 14]] as const) {
+      let form = ROW_FORM.SPACIOUS as number
+      let last = positions(rowGeometry(overlay, lanes, form), 80)
+      for (let pitch = 80; pitch > 1; pitch -= 0.05) {
+        const at = rowFormAt(overlay, lanes, pitch)
+        // The forms only follow the shrink order, and where one ends the next begins: no mark moves.
+        expect(at, `${overlay} ${lanes} at ${pitch}`).toBeGreaterThanOrEqual(form)
+        const now = positions(rowGeometry(overlay, lanes, at), pitch)
+        const before = positions(rowGeometry(overlay, lanes, form), pitch)
+        for (let k = 0; k < Math.min(now.length, before.length); k++) expect(Math.abs(now[k] - before[k]), `${overlay} ${lanes} at ${pitch}`).toBeLessThan(0.1)
+        for (let k = 0; k < Math.min(now.length, last.length); k++) expect(Math.abs(now[k] - last[k])).toBeLessThan(0.2)
+        // The bar never thicker as the row gets thinner, and lanes never under their floor.
+        expect(barPx(rowGeometry(overlay, lanes, at), pitch)).toBeLessThanOrEqual(barPx(rowGeometry(overlay, lanes, form), pitch + 0.05) + 1e-9)
+        if (lanes > 0) expect(rowPx(rowGeometry(overlay, lanes, at).lane, pitch)).toBeGreaterThanOrEqual(3 - 1e-9)
+        form = at
+        last = now
+      }
+      expect(form).toBe(ROW_FORM.COMPACT)
+    }
   })
 })
