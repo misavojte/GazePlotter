@@ -27,9 +27,10 @@ export class MediaCache {
 
   /** The decoded picture of a file, or null while it decodes (the `version` bump on ready triggers the re-read) or when it failed. */
   picture(file: number): HTMLImageElement | null {
-    this.sweep()
     const cached = this.pictures.get(file)
-    if (cached) return cached.ready ? cached.el : null
+    if (cached && cached.stamp === this.store.stamp(file)) return cached.ready ? cached.el : null
+    // A replaced picture holds no reactive state, so it is released here; stale videos close in `sweep`, after the read.
+    if (cached) this.evictPicture(file)
     const blob = this.store.getBlob(file)
     if (!blob || typeof document === 'undefined') return null
     const url = URL.createObjectURL(blob)
@@ -69,7 +70,7 @@ export class MediaCache {
     return (this.videos.get(file)?.source.error ?? null) !== null
   }
 
-  /** Releases what bytes the store replaced or dropped hold (recordings can be GBs). */
+  /** Releases what bytes the store replaced or dropped hold (recordings can be GBs). Closing a video writes its state: call it from an effect or an action, never while deriving. */
   sweep(): void {
     for (const [id, entry] of this.pictures) if (entry.stamp !== this.store.stamp(id)) this.evictPicture(id)
     for (const [id, entry] of this.videos) if (entry.stamp !== this.store.stamp(id)) this.evictVideo(id)
