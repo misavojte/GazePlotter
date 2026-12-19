@@ -111,11 +111,11 @@
 >
   <StimulusTiles>
     {#each tiles as tile (tile.stimulus.id)}
-      {@const s = tile.stimulus}
-      {@const hits = open ? ui.openHits?.get(s.id) : undefined}
-      {@const word = hits ? hitsWord(hits, ui.software) : null}
-      {@const counted = open !== null && hits !== undefined && (open.countBy === 'outline' ? hits.outline : hits.file)}
-      {@const label = open && word ? `${s.name}, ${word}, counted by ${countByWord(open.countBy, ui.software).toLowerCase()}` : s.name}
+      {const s = $derived(tile.stimulus)}
+      {const hits = $derived(open ? ui.openHits?.get(s.id) : undefined)}
+      {const word = $derived(hits ? hitsWord(hits, ui.software) : null)}
+      {const counted = $derived(open !== null && hits !== undefined && (open.countBy === 'outline' ? hits.outline : hits.file))}
+      {const label = $derived(open && word ? `${s.name}, ${word}, counted by ${countByWord(open.countBy, ui.software).toLowerCase()}` : s.name)}
       <StimulusTile
         name={s.name}
         {label}
@@ -144,12 +144,12 @@
         {/each}
         {#if tile.aois.length > 0}
           <span class="equals" aria-hidden="true">=</span>
-          <span class="square" class:hollow={into === null} style:background={into} title="The AOI they become"></span>
+          <span class={['square', into === null && 'hollow']} style:background={into} title="The AOI they become"></span>
         {/if}
       {/snippet}
       {#snippet hitsLine()}
         {#if open && word}
-          <span class="check" class:counted style:--aoi={open.color}><Check size={9} strokeWidth={3.5} /></span>{word}
+          <span class={['check', counted && 'counted']} style:--aoi={open.color}><Check size={9} strokeWidth={3.5} /></span>{word}
         {/if}
       {/snippet}
     {/each}

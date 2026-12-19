@@ -7,7 +7,7 @@
   import { eyeMovementTotalsFor, gapSpans, gapSpansOver, lengthsOf, percentText, segmentSpans, segmentSpansOver, shareOf, typeShare } from '$lib/data/library/eyeMovementSummary'
   import { formatDuration } from '$lib/shared/format'
   import { timeLabel } from './kit/timeAxis'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import PaneTable, { type PaneTableRow } from '$lib/workspace/pane/PaneTable.svelte'
   import Figure from './kit/Figure.svelte'
   import TimeAxis from './kit/TimeAxis.svelte'
@@ -52,7 +52,7 @@
   }
 
   let { cells, typeCount, types, order, stimuli, scope, nameOf, classified, joining }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const STRIP_MS = 10_000
   const STRIP_H = 40
@@ -207,10 +207,10 @@
 <Figure title={joining?.title ?? 'What a recording is made of'} {lead} {key}>
   {#if strip}
     <div class="who">
-      <button type="button" class="arrow" aria-label="Previous recording" use:tooltipAction={{ content: 'Previous recording' }} onclick={() => step(-1)}><ChevronLeft size={16} /></button>
-      <span class="name" use:tooltipAction={{ content: nameOf(strip.participant), whenClipped: true }}>{nameOf(strip.participant)}</span>
-      <button type="button" class="arrow" aria-label="Next recording" use:tooltipAction={{ content: 'Next recording' }} onclick={() => step(1)}><ChevronRight size={16} /></button>
-      <span class="place" use:tooltipAction={{ content: `${placeWords}, ${span}`, whenClipped: true }}>{placeWords}, {span}</span>
+      <button type="button" class="arrow" aria-label="Previous recording" {@attach tooltip({ content: 'Previous recording' })} onclick={() => step(-1)}><ChevronLeft size={16} /></button>
+      <span class="name" {@attach tooltip({ content: nameOf(strip.participant), whenClipped: true })}>{nameOf(strip.participant)}</span>
+      <button type="button" class="arrow" aria-label="Next recording" {@attach tooltip({ content: 'Next recording' })} onclick={() => step(1)}><ChevronRight size={16} /></button>
+      <span class="place" {@attach tooltip({ content: `${placeWords}, ${span}`, whenClipped: true })}>{placeWords}, {span}</span>
     </div>
     <div class="strip" bind:clientWidth={width}>
       <div class="tags">

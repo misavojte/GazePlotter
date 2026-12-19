@@ -57,8 +57,7 @@
   <input
     id={inputId}
     type="text"
-    class:compact={compact}
-    class:fill
+    class={[compact && 'compact', fill && 'fill']}
     bind:value
     {disabled}
     aria-label={ariaLabel ?? (!showLabel ? label : undefined)}

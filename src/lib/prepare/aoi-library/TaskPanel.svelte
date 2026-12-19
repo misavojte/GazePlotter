@@ -513,7 +513,7 @@
 {#snippet body(id: string)}
   {#if isSketch(task) && id === 'draw'}
     {#if !(drawnPart && task.drawn)}
-      {@const block = newAoiBlock(task.stimulus === null ? null : (ui.stimuli.find(s => s.id === task.stimulus) ?? null))}
+      {const block = $derived(newAoiBlock(task.stimulus === null ? null : (ui.stimuli.find(s => s.id === task.stimulus) ?? null)))}
       {#if block !== null}
         <p>{noNewAoiWords(block === 'pick-stimulus' ? 'all' : block, task.stimulus === null ? '' : stimulusName(task.stimulus))}</p>
       {:else}

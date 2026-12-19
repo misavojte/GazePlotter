@@ -65,20 +65,20 @@
 {#snippet soft(text: string)}{#each parts(text) as part, i (i)}{#if i > 0}<wbr />{/if}{part}{/each}{/snippet}
 
 {#snippet names(row: FigureRow)}
-  {@const all = row.people.map(nameOf)}
-  {@const shown = row.named || unfolded === row.key ? all.length : namesInLine(all, fit.narrow ? fit.width : fit.field)}
+  {const all = $derived(row.people.map(nameOf))}
+  {const shown = $derived(row.named || unfolded === row.key ? all.length : namesInLine(all, fit.narrow ? fit.width : fit.field))}
   <p class="names">
     {#each row.people.slice(0, shown) as id, i (id)}{i === 0 ? '' : shown === all.length && i === shown - 1 ? ' and ' : ', '}<button type="button" onclick={() => ui.open(id)} onpointerenter={() => ui.point([id])} onpointerleave={() => ui.point(null)}>{all[i]}</button>{/each}{#if shown < all.length}{' and '}<button type="button" class="more" onclick={event => unfold(event, row, shown)}>{count(all.length - shown)} more</button>{/if}
   </p>
 {/snippet}
 
-<div class="sections" class:narrow={fit.narrow} class:alone={fit.name === 0} style:--name="{fit.name}px" style:--value="{fit.value}px" style:--count="{fit.count}px">
+<div class={['sections', fit.narrow && 'narrow', fit.name === 0 && 'alone']} style:--name="{fit.name}px" style:--value="{fit.value}px" style:--count="{fit.count}px">
   {#each sections as s (s.key)}
     <section>
       {#if fit.name > 0}
         <h3 style:--drop="{fit.narrow ? 0 : (s.rows[0]?.drop ?? 0)}px">
           {#if s.variable !== null}
-            {@const id = s.variable}
+            {const id = $derived(s.variable)}
             <button type="button" data-opens={screenKey({ view: 'variable', id })} onclick={() => ui.openVariable(id)}>{@render soft(s.name)}</button>
           {:else}{@render soft(s.name)}{/if}
         </h3>
@@ -86,14 +86,11 @@
       <div class="rows">
         {#if s.words}<p class="words">{s.words}</p>{/if}
         {#each s.rows as row (row.key)}
-          {@const on = row.key === ui.pressed}
-          <div class="line" class:named={row.named}>
+          {const on = $derived(row.key === ui.pressed)}
+          <div class={['line', row.named && 'named']}>
             <button
               type="button"
-              class="row"
-              class:broad={row.broad}
-              class:quiet={row.quiet}
-              class:on
+              class={['row', row.broad && 'broad', row.quiet && 'quiet', on && 'on']}
               style:--drop="{fit.narrow && row.broad ? 0 : row.drop}px"
               disabled={row.people.length === 0}
               aria-pressed={on}

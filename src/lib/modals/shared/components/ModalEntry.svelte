@@ -4,7 +4,7 @@
   import Button from '$lib/shared/components/Button.svelte'
   import type { ModalStackEntry } from '$lib/modals/modalState.svelte'
   import { getDebugMessage } from '$lib/errors'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * One dialog of the stack: a header (back when stacked, the title, close)
@@ -21,7 +21,7 @@
 
   let { entry, stacked, isActive, onclose, onerror }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   /* More content below the fold: a hairline over the bottom inset says so. */
   let more = $state(false)
@@ -43,12 +43,10 @@
     mutation.observe(body, { childList: true })
     body.addEventListener('scroll', measure, { passive: true })
     measure()
-    return {
-      destroy() {
-        resize.disconnect()
-        mutation.disconnect()
-        body.removeEventListener('scroll', measure)
-      },
+    return () => {
+      resize.disconnect()
+      mutation.disconnect()
+      body.removeEventListener('scroll', measure)
     }
   }
 
@@ -82,7 +80,7 @@
   }
 </script>
 
-<div class:is-active={isActive} class="modal-stack-entry">
+<div class={['modal-stack-entry', isActive && 'is-active']}>
   <div
     class="modal"
     role="dialog"
@@ -100,7 +98,7 @@
           class="icon-btn"
           onclick={onclose}
           aria-label="Go back"
-          use:tooltipAction={{ content: 'Back (Esc)', position: 'bottom' }}
+          {@attach tooltip({ content: 'Back (Esc)', position: 'bottom' })}
         >
           <ArrowLeft size={18} />
         </button>
@@ -112,12 +110,12 @@
         class="icon-btn"
         onclick={onclose}
         aria-label="Close dialog"
-        use:tooltipAction={{ content: 'Close (Esc)', position: 'bottom' }}
+        {@attach tooltip({ content: 'Close (Esc)', position: 'bottom' })}
       >
         <X size={18} />
       </button>
     </header>
-    <div class="body" class:more use:watchOverflow>
+    <div class={['body', more && 'more']} {@attach watchOverflow}>
       <svelte:boundary {onerror}>
         <entry.definition.component {...entry.props} />
 

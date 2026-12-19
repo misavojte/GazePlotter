@@ -24,7 +24,7 @@
   } from './interaction'
   import { responsive } from '../responsive.svelte'
   import { GRID_ITEM_HEADER_HEIGHT } from './const'
-  import { useContextMenu, useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  import { useContextMenu, type MenuItem } from '$lib/context-menu'
   import { exportFiguresModal } from '$lib/modals/definitions'
   import Copy from 'lucide-svelte/icons/copy'
   import Download from 'lucide-svelte/icons/download'
@@ -49,7 +49,6 @@
   import { DEFAULT_CANVAS_EXPORT_MARGIN } from '$lib/modals/export/shared/helpers'
 
   const contextMenuState = useContextMenu()
-  const contextMenuAction = useContextMenuAction()
   import {
     DELETE_KEY_LABEL,
     isTextEntryTarget,
@@ -350,18 +349,20 @@
 
 <div
   bind:this={gridEl}
-  class="grid-container"
-  class:is-interacting={interaction.isInteracting}
-  class:is-panning={interaction.isPanning}
+  class={[
+    'grid-container',
+    interaction.isInteracting && 'is-interacting',
+    interaction.isPanning && 'is-panning'
+  ]}
   style="width: {gridWidth}px; height: {gridHeight}px; --band: {GRID_ITEM_HEADER_HEIGHT}px; --unzoom: {unzoom};"
   role="application"
 >
   {#if !gridIsEmpty}
     {#each gridItems as item (item.id)}
-      {@const plotLabel = getPlotDisplayName(item.type)}
-      {@const plotSubtitle = getPlotSubtitle(item, engine)}
-      {@const at = interaction.placementOf(item)}
-      {@const rects = tileRects(at, interaction.travelOf(item.id) ?? { x: 0, y: 0 }, gridConfig)}
+      {const plotLabel = $derived(getPlotDisplayName(item.type))}
+      {const plotSubtitle = $derived(getPlotSubtitle(item, engine))}
+      {const at = $derived(interaction.placementOf(item))}
+      {const rects = $derived(tileRects(at, interaction.travelOf(item.id) ?? { x: 0, y: 0 }, gridConfig))}
       <!-- No wrapper transition here: GridItem's root `.grid-item`
            already fades (120ms). An outer `transition:fade` would wrap
            the component in an opacity<1 stacking context with z-index
@@ -419,7 +420,7 @@
   {/if}
 
   {#if interaction.marqueeBounds}
-    {@const bounds = interaction.marqueeBounds}
+    {const bounds = $derived(interaction.marqueeBounds)}
     <div
       class="marquee"
       style:transform="translate({bounds.left}px, {bounds.top}px)"

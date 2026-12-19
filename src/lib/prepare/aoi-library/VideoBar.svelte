@@ -35,7 +35,7 @@
   } from '$lib/data/aois/outlines'
   import InputText from '$lib/shared/components/InputText.svelte'
   import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { getLibraryUi } from './ui.svelte'
   import { canOutline, isSketch } from './steps'
   import { clock } from '$lib/data/library/format'
@@ -66,7 +66,7 @@
    * Zoom and pan are a view, outside Undo.
    */
   const ui = getLibraryUi()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   /** Labelled ruler steps: round tenths, seconds and minutes. */
   const TICK_STEPS_US = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].map(s => Math.round(s * 1_000_000))
@@ -802,7 +802,7 @@
     <div class="row">
       <PaneEditLink icon={player.playing ? Pause : Play} keyshortcuts="Space" title={player.playing ? 'Pause (Space)' : 'Play (Space)'} onclick={togglePlay}>
         <!-- Both words hold the width, so nothing beside the button moves when it turns. -->
-        <span class="swap word"><span class:off={player.playing}>Play</span><span class:off={!player.playing}>Pause</span></span>
+        <span class="swap word"><span class={[player.playing && 'off']}>Play</span><span class={[!player.playing && 'off']}>Pause</span></span>
       </PaneEditLink>
       <PaneEditLink icon={StepBack} iconEnd keyshortcuts="ArrowLeft" title="Previous frame (Left arrow)" onclick={() => stepFrames(-1)}><span class="word">Previous frame</span></PaneEditLink>
       <PaneEditLink icon={StepForward} keyshortcuts="ArrowRight" title="Next frame (Right arrow)" onclick={() => stepFrames(1)}><span class="word">Next frame</span></PaneEditLink>
@@ -821,7 +821,7 @@
           onclick={() => (keyHere !== null ? removeSelectedKey() : addKey())}
           disabled={keyHere === null && !shownHere}
         >
-          <span class="swap"><span class:off={keyHere !== null}>Add keyframe</span><span class:off={keyHere === null}>Delete keyframe</span></span>
+          <span class="swap"><span class={[keyHere !== null && 'off']}>Add keyframe</span><span class={[keyHere === null && 'off']}>Delete keyframe</span></span>
         </PaneEditLink>
         <PaneEditLink icon={SkipForward} keyshortcuts="Shift+ArrowRight" title="Next keyframe (Shift and Right arrow)" onclick={() => jumpKey(1)}><span class="word">Next keyframe</span></PaneEditLink>
         <PaneEditLink
@@ -834,7 +834,7 @@
           Hold until next keyframe
         </PaneEditLink>
         <PaneEditLink icon={shownHere ? EyeOff : Eye} keyshortcuts="H" title="{shownHere ? 'Hide' : 'Show'} the outline from here (H)" onclick={toggleShown}>
-          <span class="swap"><span class:off={!shownHere}>Hide from here</span><span class:off={shownHere}>Show from here</span></span>
+          <span class="swap"><span class={[!shownHere && 'off']}>Hide from here</span><span class={[shownHere && 'off']}>Show from here</span></span>
         </PaneEditLink>
       </div>
     {/if}
@@ -860,24 +860,23 @@
         <span class="tick frame" style:left="{xOf(us)}px"></span>
       {/each}
       {#each ruler.labels as us (us)}
-        <span class="tick" class:first={xOf(us) < 24} class:covered={scrubbing && Math.abs(xOf(us) - xOf(t)) < 64} style:left="{xOf(us)}px"><span class="tick-label">{clock(us)}</span></span>
+        <span class={['tick', xOf(us) < 24 && 'first', scrubbing && Math.abs(xOf(us) - xOf(t)) < 64 && 'covered']} style:left="{xOf(us)}px"><span class="tick-label">{clock(us)}</span></span>
       {/each}
       {#if inView(t)}
         <span class="pin" style:left="{xOf(t)}px">
-          {#if scrubbing}<span class="pin-time" class:first={xOf(t) < 40} class:last={xOf(t) > trackWidth - 40}>{clock(t)}</span>{/if}
+          {#if scrubbing}<span class={['pin-time', xOf(t) < 40 && 'first', xOf(t) > trackWidth - 40 && 'last']}>{clock(t)}</span>{/if}
         </span>
       {/if}
     </div>
 
     {#each parts as part, index (index)}
-      {@const selected = active === index}
-      {@const lane = laneViews[index]}
+      {const selected = $derived(active === index)}
+      {const lane = $derived(laneViews[index])}
       <span class="gutter lane-head">
         {#if sketch}<span class="one-line">{laneName(index)}</span>{:else}<PaneEditLink title="Open {outlineName(index)}" onclick={() => ui.pick(index)}>{outlineName(index)}</PaneEditLink>{/if}
       </span>
       <div
-        class="lane"
-        class:on={selected}
+        class={['lane', selected && 'on']}
         role="presentation"
         onpointerdown={event => laneDown(event, index)}
       >
@@ -886,7 +885,7 @@
           <span class="gap" style:left="{g.left}px" style:width="{g.width}px"></span>
         {/each}
         {#each lane.bars as b (b.left)}
-          <span class="bar" class:dashed={!counted} style:left="{b.left}px" style:width="{b.width}px" style:--c={color}></span>
+          <span class={['bar', !counted && 'dashed']} style:left="{b.left}px" style:width="{b.width}px" style:--c={color}></span>
         {/each}
         {#each lane.trims as tr (tr.us)}
           <span
@@ -902,18 +901,16 @@
           ></span>
         {/each}
         {#each lane.motion as m (m.left)}
-          <span class="motion" class:hold={m.hold} style:left="{m.left}px" style:width="{m.width}px"></span>
+          <span class={['motion', m.hold && 'hold']} style:left="{m.left}px" style:width="{m.width}px"></span>
         {/each}
         {#each lane.keys as key (key.us)}
           <button
             type="button"
-            class="key"
-            class:hold={key.hold}
-            class:sel={selected && Math.abs(key.us - t) <= 1}
+            class={['key', key.hold && 'hold', selected && Math.abs(key.us - t) <= 1 && 'sel']}
             style:left="{xOf(keyUs(index, key.us))}px"
             aria-label="Keyframe at {clock(key.us)}"
             aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowLeft Alt+ArrowRight"
-            use:tooltipAction={{ content: `Keyframe at ${clock(key.us)}` }}
+            {@attach tooltip({ content: `Keyframe at ${clock(key.us)}` })}
             onpointerdown={event => keyDown(event, index, key.us)}
             onkeydown={event => keyKey(event, index, key.us)}
           ></button>
@@ -928,7 +925,7 @@
       <div class="lane" role="presentation">
         <div class="track">
           {#each ui.clicks as c (c)}
-            {#if inView(c)}<span class="click" style:left="{xOf(c)}px" use:tooltipAction={{ content: `Click at ${clock(c)}. C goes to the frame after the next click.` }}></span>{/if}
+            {#if inView(c)}<span class="click" style:left="{xOf(c)}px" {@attach tooltip({ content: `Click at ${clock(c)}. C goes to the frame after the next click.` })}></span>{/if}
           {/each}
           {#if inView(t)}<span class="playhead" style:left="{xOf(t)}px"></span>{/if}
         </div>
@@ -936,8 +933,8 @@
     {/if}
 
     <span class="gutter zoom">
-      <button type="button" class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" disabled={!zoomed} use:tooltipAction={{ content: 'Zoom out' }} onclick={zoomOut}><Minus size={16} strokeWidth={1.75} /></button>
-      <button type="button" class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" disabled={zoomInTo === null} use:tooltipAction={{ content: 'Zoom in' }} onclick={zoomIn}><Plus size={16} strokeWidth={1.75} /></button>
+      <button type="button" class="zoom-btn" aria-label="Zoom out" aria-keyshortcuts="-" disabled={!zoomed} {@attach tooltip({ content: 'Zoom out' })} onclick={zoomOut}><Minus size={16} strokeWidth={1.75} /></button>
+      <button type="button" class="zoom-btn" aria-label="Zoom in" aria-keyshortcuts="+" disabled={zoomInTo === null} {@attach tooltip({ content: 'Zoom in' })} onclick={zoomIn}><Plus size={16} strokeWidth={1.75} /></button>
     </span>
     <div class="overview" role="presentation" onpointerdown={overviewDown}>
       <div class="track">
@@ -960,7 +957,7 @@
         aria-valuemax={durationUs / 1000}
         aria-valuenow={Math.round(view.startUs / 1000)}
         aria-valuetext="{clock(view.startUs)} to {clock(viewEndUs)}"
-        use:tooltipAction={{ content: `Shown in the lanes: ${clock(view.startUs)} to ${clock(viewEndUs)}. Drag it, or drag an end.` }}
+        {@attach tooltip({ content: `Shown in the lanes: ${clock(view.startUs)} to ${clock(viewEndUs)}. Drag it, or drag an end.` })}
         onkeydown={overviewKey}
       >
         <span class="grip" data-edge="start"></span>

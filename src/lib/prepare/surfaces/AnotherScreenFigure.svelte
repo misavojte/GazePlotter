@@ -30,7 +30,7 @@
 {#snippet side(px: { width: number; height: number } | null, ids: readonly number[], word: string, columns: number)}
   <div class="side">
     <div class="frame-row">
-      <div class="frame" class:unknown={!px} style:width={box(px).width} style:height={box(px).height}></div>
+      <div class={['frame', !px && 'unknown']} style:width={box(px).width} style:height={box(px).height}></div>
       <span class="size">{px ? `${px.width} × ${px.height} px` : '? px'}</span>
     </div>
     <p>{count(ids.length)} {word}</p>

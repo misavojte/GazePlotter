@@ -46,8 +46,7 @@
   <svg viewBox="0 0 40 40" aria-hidden="true">
     <circle class="track" cx="20" cy="20" r={RADIUS} />
     <circle
-      class="arc fill"
-      class:shown={fraction !== null}
+      class={['arc fill', fraction !== null && 'shown']}
       cx="20"
       cy="20"
       r={RADIUS}
@@ -55,7 +54,7 @@
     />
   </svg>
   <!-- Crossfades with the ring, so neither jumps when the size turns up. -->
-  <svg class="spinner" class:shown={fraction === null} viewBox="0 0 40 40" aria-hidden="true">
+  <svg class={['spinner', fraction === null && 'shown']} viewBox="0 0 40 40" aria-hidden="true">
     <circle
       class="arc"
       cx="20"

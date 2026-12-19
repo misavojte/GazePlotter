@@ -1,4 +1,4 @@
-import type { Readable } from 'svelte/store';
+import type { Condition } from '$survey/utils/conditions.svelte';
 
 /**
  * Survey task interface defining the structure of individual survey tasks
@@ -11,8 +11,8 @@ export interface SurveyTask {
   buttonText?: string;
   /** Optional callback function when button is clicked */
   onButtonClick?: () => void;
-  /** Optional condition store that when true, automatically completes the task */
-  condition?: Readable<boolean>;
+  /** Optional condition that, once met, completes the task */
+  condition?: Condition;
   /** Whether this task can be skipped by the user - defaults to true if not specified */
   skippable?: boolean;
   /** Optional callback when task is skipped - receives task index and skip reason */

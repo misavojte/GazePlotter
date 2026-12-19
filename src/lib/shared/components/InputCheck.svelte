@@ -58,8 +58,8 @@
   }
 </script>
 
-<label class:noLabel={!hasLabel} class:compact={compact} class:disabled class:greyed={disabled || greyed} class:row>
-  <span class="check-wrap" class:size-xs={compact} class:compact={compact}>
+<label class={[!hasLabel && 'noLabel', compact && 'compact', disabled && 'disabled', (disabled || greyed) && 'greyed', row && 'row']}>
+  <span class={['check-wrap', compact && 'size-xs', compact && 'compact']}>
     <input
       type="checkbox"
       class="check"
@@ -89,7 +89,7 @@
   </span>
   {#if hasLabel}
     <div class="label-content">
-      <span class="main-label" class:swatched={!!swatch}>{#if swatch}<Swatch color={swatch} />{/if}{label}</span>
+      <span class={['main-label', !!swatch && 'swatched']}>{#if swatch}<Swatch color={swatch} />{/if}{label}</span>
       {#if sublabel}
         <span class="sub-label">{sublabel}</span>
       {/if}

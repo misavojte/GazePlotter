@@ -15,7 +15,7 @@
   import Scan from 'lucide-svelte/icons/scan'
   import Download from 'lucide-svelte/icons/download'
   import { exportFiguresModal } from '$lib/modals/definitions'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
   import { addablePlots, addPlot } from './controls/addPlot'
   import { ADD_MENU_WIDTH, addVisualizationItems } from './controls/config'
 
@@ -28,7 +28,7 @@
   } from './grid'
   import {
     GridInteractionController,
-    gridGestureAction,
+    gridGesture,
     itemIdsTouchedByMarquee,
   } from './grid/interaction'
   import type { Camera } from '$lib/shared/camera/camera.svelte'
@@ -68,7 +68,7 @@
   }: Props = $props()
   const session = getGazePlotterSession()
   const { engine, ingest, grid, workspace, modalState, prepare } = session
-  const contextMenuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
 
   // Single upload owner: the drag-drop handler below and the click entry
   // points (the host's import trigger, the empty-state button) all feed
@@ -339,13 +339,6 @@
     else camera.reset()
   }
 
-  $effect(() => {
-    document.addEventListener('keydown', handleGlobalKeydown)
-    return () => {
-      document.removeEventListener('keydown', handleGlobalKeydown)
-    }
-  })
-
   const styleProps = $derived(
     `--min-workspace-height: ${MIN_WORKSPACE_HEIGHT}px; --sticky-banner-height: ${stickyBanner.height}px;`
   )
@@ -363,6 +356,8 @@
     surface.frame(performance.now())
   })
 </script>
+
+<svelte:document onkeydown={handleGlobalKeydown} />
 
 {#snippet dropHint()}
   <div class="drop-indicator">
@@ -390,9 +385,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
-      class="workspace-container"
-      class:is-drop-target={dropOffered}
-      class:covered={prepare.isOpen}
+      class={['workspace-container', dropOffered && 'is-drop-target', prepare.isOpen && 'covered']}
       bind:this={workspaceContainer}
       role="none"
       inert={prepare.isOpen}
@@ -402,11 +395,11 @@
       ondrop={fileDrop.drop}
       onclick={handleWorkspaceBackgroundClick}
       oncontextmenucapture={noteMenuCell}
-      use:contextMenuAction={{
+      {@attach contextMenu(() => ({
         trigger: 'pointer',
         items: canvasMenuItems,
         disabled: isLoading || !engine.hasValidData || responsive.isMobile,
-      }}
+      }))}
       {@attach camera.surface({
         // The grid's drag controller pans; canvas-first adds one finger and the plain wheel.
         pan: false,
@@ -416,7 +409,7 @@
         // The browser's middle-click autoscroll would fight the pan.
         if (hasGrid && event.button === MIDDLE_BUTTON) event.preventDefault()
       }}
-      use:gridGestureAction={{
+      {@attach gridGesture(() => ({
         enabled: hasGrid,
         interaction,
         gesture: { kind: 'panning' },
@@ -427,8 +420,8 @@
         preventDefaultOnStart: true,
         // Cooperative: one finger still scrolls the page.
         touchAction: 'pan-x pan-y',
-      }}
-      use:gridGestureAction={{
+      }))}
+      {@attach gridGesture(() => ({
         enabled: hasGrid,
         interaction,
         gesture: { kind: 'selecting' },
@@ -440,7 +433,7 @@
         touchAction: 'pan-x pan-y',
         onStart: () => (marqueeBase = [...grid.selectedItemIds]),
         onUpdate: applyMarquee,
-      }}
+      }))}
     >
       <!-- The board's canvas, kept mounted so WebGL shaders and font atlas survive empty/loading transitions. -->
       <canvas class="board" aria-hidden="true" {@attach board.attach} {@attach boardBack}></canvas>

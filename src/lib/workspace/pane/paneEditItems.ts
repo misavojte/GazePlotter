@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte'
+import { createContext } from 'svelte'
 import type { PaneSectionItem } from '$lib/plots/definePlot'
 
 /**
@@ -13,17 +13,14 @@ import type { PaneSectionItem } from '$lib/plots/definePlot'
  * This is the "single is cardinality-1" principle: a section never branches on
  * single vs bulk — it always edits a set, which defaults to one.
  */
-const PANE_EDIT_ITEMS = Symbol('pane-edit-items')
+const [itemsContext, setItemsContext, hasItems] = createContext<() => PaneSectionItem[]>()
 
 /** Provider: a live getter for the items pane edits apply to (bulk mode). */
-export function setPaneEditItems(getItems: () => PaneSectionItem[]): void {
-  setContext(PANE_EDIT_ITEMS, getItems)
-}
+export const setPaneEditItems = setItemsContext
 
 /**
  * Consumer: returns the live items getter when inside a multi-selection pane,
- * else undefined (single pane → the section edits just its own item).
+ * else undefined (single pane: the section edits just its own item).
  */
-export function getPaneEditItems(): (() => PaneSectionItem[]) | undefined {
-  return getContext(PANE_EDIT_ITEMS) as (() => PaneSectionItem[]) | undefined
-}
+export const getPaneEditItems = (): (() => PaneSectionItem[]) | undefined =>
+  hasItems() ? itemsContext() : undefined

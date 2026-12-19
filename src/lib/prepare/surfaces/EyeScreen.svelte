@@ -49,31 +49,31 @@
   )
 </script>
 
-<div class="host" class:faded bind:clientWidth={width}>
+<div class={['host', faded && 'faded']} bind:clientWidth={width}>
   {#if width > 0}
     <svg {width} height={g.total} role="img" aria-label={words}>
       <polygon class="face" points={screen} />
       {#each [1, 2, 3, 4, 5, 6, 7] as i (i)}
-        {@const c = g.at(i / 8)}
+        {const c = $derived(g.at(i / 8))}
         <line class="grid" x1={c.x} x2={c.x} y1={g.cy - c.half} y2={g.cy + c.half} />
       {/each}
       {#each [1, 2, 3, 4, 5] as i (i)}
         <line class="grid" x1={g.x0} x2={g.x1} y1={g.cy - g.far + (2 * g.far * i) / 6} y2={g.cy - g.near + (2 * g.near * i) / 6} />
       {/each}
-      <polygon class="edge" class:unknown={!px} points={screen} />
+      <polygon class={['edge', !px && 'unknown']} points={screen} />
       {#if g.spot > 0}
         <path class="wedge" d="M{LEFT} {g.cy} L{g.cx} {g.cy - g.spot} V{g.cy + g.spot} Z" />
         <ellipse class="spot" cx={g.cx} cy={g.cy} rx={Math.max(1.5, g.spot * 0.75)} ry={Math.max(2, g.spot)} />
       {/if}
-      <line class="sight" class:unknown={!distanceMm} x1={LEFT} x2={g.cx} y1={g.cy} y2={g.cy} />
+      <line class={['sight', !distanceMm && 'unknown']} x1={LEFT} x2={g.cx} y1={g.cy} y2={g.cy} />
       <circle class="eye" cx="34" cy={g.cy} r="13" />
       <circle class="pupil" cx="40" cy={g.cy} r="5" />
-      <text x={(LEFT + g.x0) / 2} y={g.cy - 14} text-anchor="middle" class:open={!distanceMm}>{distanceMm ? `${cm(distanceMm)} cm` : '? cm'}</text>
-      <text x={g.cx} y={g.cy - g.near - 12} text-anchor="middle" class:open={!px}>{px ? `${px.width} × ${px.height} px` : '? px'}</text>
+      <text x={(LEFT + g.x0) / 2} y={g.cy - 14} text-anchor="middle" class={[!distanceMm && 'open']}>{distanceMm ? `${cm(distanceMm)} cm` : '? cm'}</text>
+      <text x={g.cx} y={g.cy - g.near - 12} text-anchor="middle" class={[!px && 'open']}>{px ? `${px.width} × ${px.height} px` : '? px'}</text>
       <path class="dim" d="M{g.x0} {g.cy + g.far + 12} L{g.x1} {g.cy + g.near + 12} M{g.x0} {g.cy + g.far + 7} v10 M{g.x1} {g.cy + g.near + 7} v10" />
-      <text x={g.cx} y={g.cy + g.near + 34} text-anchor="middle" class:open={!mm}>{mm ? `${cm(mm.width)} cm` : '? cm'}</text>
+      <text x={g.cx} y={g.cy + g.near + 34} text-anchor="middle" class={[!mm && 'open']}>{mm ? `${cm(mm.width)} cm` : '? cm'}</text>
       <path class="dim" d="M{g.x1 + 12} {g.cy - g.near} V{g.cy + g.near} M{g.x1 + 7} {g.cy - g.near} h10 M{g.x1 + 7} {g.cy + g.near} h10" />
-      <text x={g.x1 + 21} y={g.cy + 5} class:open={!mm}>{mm ? `${cm(mm.height)} cm` : '? cm'}</text>
+      <text x={g.x1 + 21} y={g.cy + 5} class={[!mm && 'open']}>{mm ? `${cm(mm.height)} cm` : '? cm'}</text>
       {#if g.spot > 0}
         {#if g.x1 - g.x0 > 170}
           <path class="lead" d="M{g.cx + 3} {g.cy + 5} l14 {g.far * 0.42}" />

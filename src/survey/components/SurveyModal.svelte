@@ -159,8 +159,7 @@
     <div class="progress-dots">
       {#each Array(steps.length) as _, index}
         <div
-          class="dot"
-          class:active={index === surveyState.currentStepIndex}
+          class={['dot', index === surveyState.currentStepIndex && 'active']}
         ></div>
       {/each}
     </div>
@@ -171,7 +170,7 @@
       <div class="slide-wrapper">
         <div class="slide">
           <!-- Always render all components so they maintain state -->
-          <div class:hidden={currentStep !== 'ueqs'}>
+          <div class={[currentStep !== 'ueqs' && 'hidden']}>
             <UEQSSurvey
               initialValues={surveyState.ueqsResults}
               onValueChange={(results, complete) => {
@@ -184,7 +183,7 @@
             />
           </div>
 
-          <div class:hidden={currentStep !== 'eye-tracking'}>
+          <div class={[currentStep !== 'eye-tracking' && 'hidden']}>
             <SingleChoiceQuestion
               instructions="How long have you worked with eye-tracking?"
               options={Object.values(EyeTrackingExperience)}
@@ -195,7 +194,7 @@
             />
           </div>
 
-          <div class:hidden={currentStep !== 'feedback'}>
+          <div class={[currentStep !== 'feedback' && 'hidden']}>
             <OpenEndedFeedback
               instructions="(i) One thing you liked, (ii) one thing you disliked, and (iii) any other comment. Write as much or as little as you wish."
               placeholder="Share your thoughts here..."

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatPlaybackTime } from '$lib/shared/format'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import type { ScreenLane } from '$lib/data/library/ownScreens'
   import MarkKey from './kit/MarkKey.svelte'
 
@@ -21,7 +21,7 @@
   }
 
   let { lanes, color = null, onopen }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const aoi = $derived(color !== null)
 
   /** The scale: from the earliest start to the latest end of any recording or video, ms. */
@@ -53,7 +53,7 @@
   }
 </script>
 
-<div class="lanes" class:aoi>
+<div class={['lanes', aoi && 'aoi']}>
   <div class="key" aria-hidden="true">
     <MarkKey keys={[{ shape: 'line', colour: 'var(--c-darkgrey)', label: 'Recording' }, { shape: 'bar', colour: aoi ? 'var(--c-midgrey)' : undefined, label: 'Video' }, ...(color ? [{ shape: 'bar' as const, colour: color, label: 'AOI shown' }] : [])]} />
     <span>{formatPlaybackTime(span.from)} to {formatPlaybackTime(span.to)}</span>
@@ -62,17 +62,17 @@
     {#each lanes as lane (lane.participant)}
       <li>
         <button type="button" class="lane" onclick={() => onopen(lane.participant)}>
-          <span class="name" use:tooltipAction={{ content: lane.name, whenClipped: true }}>{lane.name}</span>
+          <span class="name" {@attach tooltip({ content: lane.name, whenClipped: true })}>{lane.name}</span>
           <span class="track">
             <span class="rec" style:left={at(lane.start)} style:width={length(lane.start, lane.end)}></span>
             {#if lane.video}
-              <span class="vid" class:open={lane.video.end === null} style:left={at(lane.video.start)} style:width={length(lane.video.start, lane.video.end ?? span.to)}></span>
+              <span class={['vid', lane.video.end === null && 'open']} style:left={at(lane.video.start)} style:width={length(lane.video.start, lane.video.end ?? span.to)}></span>
             {/if}
             {#each pairs(lane.shown) as [a, b], k (k)}
               <span class="shown" style:left={at(a)} style:width={length(a, b)} style:background={color}></span>
             {/each}
           </span>
-          <span class="state" use:tooltipAction={{ content: stateOf(lane), whenClipped: true }} class:problem={lane.problem === 'not-found'} class:attention={lane.problem === 'no-video' || (lane.problem === null && lane.unchecked)}>{stateOf(lane)}</span>
+          <span class={['state', lane.problem === 'not-found' && 'problem', (lane.problem === 'no-video' || (lane.problem === null && lane.unchecked)) && 'attention']} {@attach tooltip({ content: stateOf(lane), whenClipped: true })}>{stateOf(lane)}</span>
         </button>
       </li>
     {/each}

@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import { plural } from '$lib/data/library/format'
   import Swatch from '$lib/shared/components/Swatch.svelte'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * The text of a list row in every library: a leading mark (a colour
@@ -27,14 +27,14 @@
   }
 
   let { name, parts = 1, swatch = null, glyph, word = null, absent = false, nobody = false, second = null }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const end = $derived(word ?? (parts > 1 ? plural(parts, 'name', 'names') : null))
 </script>
 
 {#snippet first()}
   {#if glyph}<span class="glyph">{@render glyph()}</span>{:else if swatch}<Swatch color={swatch} />{/if}
-  <span class="name" class:absent use:tooltipAction={{ content: name, whenClipped: true }}>{name}</span>
-  {#if end}<span class="word" class:nobody>{end}</span>{/if}
+  <span class={['name', absent && 'absent']} {@attach tooltip({ content: name, whenClipped: true })}>{name}</span>
+  {#if end}<span class={['word', nobody && 'nobody']}>{end}</span>{/if}
 {/snippet}
 
 {#if second === null}
@@ -42,7 +42,7 @@
 {:else}
   <span class="lines">
     <span class="first">{@render first()}</span>
-    <span class="second" use:tooltipAction={{ content: second, whenClipped: true }}>{second}</span>
+    <span class="second" {@attach tooltip({ content: second, whenClipped: true })}>{second}</span>
   </span>
 {/if}
 

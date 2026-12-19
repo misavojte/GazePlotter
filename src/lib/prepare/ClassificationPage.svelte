@@ -99,7 +99,7 @@
       <InputRadio layout="list" legend="Eye movements come from" options={rows} value={lit} onchange={event => choose(event.detail)} />
     {/key}
     {#if study.setting}
-      {@const method = study.setting.method}
+      {const method = $derived(study.setting.method)}
       <div class="change"><PaneEditLink flush onclick={() => values(method)}>Change values…</PaneEditLink></div>
     {/if}
   </PaneSection>
@@ -108,7 +108,7 @@
     <PaneSection title="Recordings">
       <div class="lines">
         {#each recordings.lines as line (line.key)}
-          <div class="line" class:warn={line.warn}>
+          <div class={['line', line.warn && 'warn']}>
             {#if line.fraction !== undefined}
               <span class="progress" aria-live="polite">
                 <ProgressRing fraction={line.fraction} phase="classify" label="Classifying eye movements" />
@@ -118,7 +118,7 @@
               <span>{line.text}</span>
             {/if}
             {#if line.action}
-              {@const does = line.action.does}
+              {const does = $derived(line.action.does)}
               <PaneEditLink onclick={() => act(does)}>{line.action.words}</PaneEditLink>
             {/if}
           </div>

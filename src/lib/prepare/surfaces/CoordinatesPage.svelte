@@ -38,9 +38,9 @@
     <PaneSection title="Where does your gaze data start?">
       <ChoiceGrid name="Where the gaze data starts, {LOOKS[kind.units]}" columns={2} options={optionsOf(kind.units)} value={kind.value} onchange={v => ui.run({ kind: 'coordinates', recordings: kind.recordings, coordinates: readingOf(v) }, { stay: true })}>
         {#snippet figure(v)}
-          {@const o = originOf(readingOf(v))}
-          {@const x = 4 + o.x * 64}
-          {@const y = 4 + o.y * 36}
+          {const o = $derived(originOf(readingOf(v)))}
+          {const x = $derived(4 + o.x * 64)}
+          {const y = $derived(4 + o.y * 36)}
           <svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true">
             <rect class="screen" x="4" y="4" width="64" height="36" />
             <path class="axis" d="M{x} {y} h22 m-5 -3 l5 3 l-5 3 M{x} {y} v{o.down * 16} m-3 {o.down * -5} l3 {o.down * 5} l3 {o.down * -5}" />

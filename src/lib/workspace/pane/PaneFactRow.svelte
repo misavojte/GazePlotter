@@ -32,7 +32,7 @@
     {#if swatch}<span class="swatch" style:background={swatch}></span>{/if}
     <span class="lines">
       {#each lines as line, i (i)}
-        <span class="line" class:wrap class:has={i === 0 && tone === 'has'} class:none={i === 0 && tone === 'none'}>
+        <span class={['line', wrap && 'wrap', i === 0 && tone === 'has' && 'has', i === 0 && tone === 'none' && 'none']}>
           <span class="text">{line}</span>
         </span>
       {/each}

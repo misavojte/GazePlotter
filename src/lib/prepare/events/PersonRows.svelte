@@ -18,7 +18,7 @@
 </script>
 
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { count } from '$lib/data/library/format'
   import TimeAxis from '../kit/TimeAxis.svelte'
   import { timeTicks } from '../kit/timeAxis'
@@ -44,7 +44,7 @@
   }
 
   let { rows, extent, countLabel, notes, color }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   let width = $state(0)
   /** As many labels as fit, one per 56 px at most: a phone's narrow axis gets fewer. */
   const ticks = $derived(timeTicks(extent, width > 0 ? Math.max(2, Math.floor(width / 56)) : 7))
@@ -80,7 +80,7 @@
   <span></span>
   <span class="head">{countLabel}</span>
   {#each rows as row (row.id)}
-    <span class="name" use:tooltipAction={{ content: row.name, whenClipped: true }}>{row.name}</span>
+    <span class="name" {@attach tooltip({ content: row.name, whenClipped: true })}>{row.name}</span>
     <canvas style:width="{width}px" style:height="{ROW_H}px" {@attach paint(row, width)} aria-hidden="true"></canvas>
     <span class="count">{count(row.count)}</span>
   {/each}
@@ -91,8 +91,8 @@
 
 <div class="notes">
   {#each notes.filter(n => n.text !== '') as note, i (i)}
-    {@const line = `${note.label} ${note.text}`}
-    <p class="note" use:tooltipAction={{ content: line, whenClipped: true }}>
+    {const line = $derived(`${note.label} ${note.text}`)}
+    <p class="note" {@attach tooltip({ content: line, whenClipped: true })}>
       <span class="label">{note.label}</span>
       {note.text}
     </p>

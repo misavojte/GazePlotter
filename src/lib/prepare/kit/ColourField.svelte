@@ -48,7 +48,7 @@
 </script>
 
 <!-- The plot settings' colour row: its label on the left, the swatch as the field. -->
-<div class="field" use:confirm={stamp}>
+<div class="field" {@attach confirm(stamp)}>
   <InputColor
     value={preview ?? color}
     label="Colour"

@@ -1,3 +1,5 @@
+import type { Attachment } from 'svelte/attachments'
+
 // ── Motion (Material 3) ─────────────────────────────────────────────────────
 // M3 motion = easing + duration tokens. "Emphasized decelerate" starts fast and
 // eases into rest, which suits things that arrive somewhere (a card settling
@@ -52,8 +54,8 @@ export interface ListReorderConfig<TId = number> {
 
 export function createListReorder<TId = number>(
   config: ListReorderConfig<TId>
-): (node: HTMLElement, itemId: TId) => { destroy(): void } {
-  return (node: HTMLElement, itemId: TId) => {
+): (itemId: TId) => Attachment<HTMLElement> {
+  return itemId => node => {
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return
       e.preventDefault()
@@ -215,10 +217,6 @@ export function createListReorder<TId = number>(
     }
 
     node.addEventListener('pointerdown', onPointerDown)
-    return {
-      destroy() {
-        node.removeEventListener('pointerdown', onPointerDown)
-      },
-    }
+    return () => node.removeEventListener('pointerdown', onPointerDown)
   }
 }

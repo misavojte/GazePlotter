@@ -10,7 +10,7 @@
   const { stacked = false, children }: Props = $props()
 </script>
 
-<footer class="foot" class:stacked>
+<footer class={['foot', stacked && 'stacked']}>
   {@render children()}
 </footer>
 

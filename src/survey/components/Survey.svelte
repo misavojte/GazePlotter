@@ -112,17 +112,7 @@
 
   // --- Automatic Task Progression ---
   $effect(() => {
-    if (!browser || isCompleted || !currentTask?.condition) return
-
-    const unsubscribe = currentTask.condition.subscribe(
-      (conditionMet: boolean) => {
-        if (conditionMet) {
-          surveyStore.nextTask()
-        }
-      }
-    )
-
-    return unsubscribe
+    if (browser && !isCompleted && currentTask?.condition?.met) surveyStore.nextTask()
   })
 
   /**
@@ -148,7 +138,7 @@
 
 {#if showBanner && !isCompleted && currentTask}
   <!-- class scroll-banner is used to detect the banner height in workspace toolbar-->
-  <div class="banner scroll-banner" class:hiding={bannerHiding}>
+  <div class={['banner scroll-banner', bannerHiding && 'hiding']}>
     <div class="banner-content-wrapper">
       {#key currentTaskIndex}
         <div
@@ -194,14 +184,12 @@
 
     <div class="tasks">
       {#each tasks as task, index (index)}
-        {@const isTaskCompleted =
-          index < currentTaskIndex ||
-          (isCompleted && index === currentTaskIndex)}
-        {@const isActive = index === currentTaskIndex && !isCompleted}
+        {const isTaskCompleted = $derived(
+          index < currentTaskIndex || (isCompleted && index === currentTaskIndex)
+        )}
+        {const isActive = $derived(index === currentTaskIndex && !isCompleted)}
         <div
-          class="task"
-          class:active={isActive}
-          class:completed={isTaskCompleted}
+          class={['task', isActive && 'active', isTaskCompleted && 'completed']}
           bind:this={activeTaskElements[index]}
         >
           <div class="task-text">{task.text}</div>
@@ -225,8 +213,7 @@
           {/if}
         </h3>
         <p
-          class="skip-instructions"
-          class:unskippable={!isCurrentTaskSkippable && !isCompleted}
+          class={['skip-instructions', !isCurrentTaskSkippable && !isCompleted && 'unskippable']}
         >
           {#if isCompleted}
             Thank you for completing all tasks. Please save your session
@@ -270,7 +257,7 @@
           ></textarea>
 
           <div class="skip-footer">
-            <span class="char-count" class:at-limit={remainingChars <= 50}>
+            <span class={['char-count', remainingChars <= 50 && 'at-limit']}>
               {remainingChars} characters remaining
             </span>
             <button

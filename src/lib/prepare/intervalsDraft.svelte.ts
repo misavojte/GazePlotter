@@ -34,7 +34,11 @@ export class IntervalsDraft {
   manualStart = $state('')
   manualEnd = $state('')
   chosen = $state<DraftRow | null>(null)
-  policy = $state<ErrorPairPolicy | null>(null)
+  /** Starts over when no picked pair has errors left, so a pair with errors ticked later asks again. */
+  policy = $derived.by<ErrorPairPolicy | null>(() => {
+    void this.#hasFaulty
+    return null
+  })
 
   constructor(engine: DataEngine, version: () => number) {
     this.#engine = engine
@@ -99,6 +103,7 @@ export class IntervalsDraft {
 
   /** Picked pairs whose events do not alternate everywhere. */
   readonly faulty = $derived(this.picked.filter(i => (this.previews[i]?.skippedCount ?? 0) > 0))
+  readonly #hasFaulty = $derived(this.faulty.length > 0)
   /** Picked pairs that make intervals under the chosen policy (names aside). */
   readonly making = $derived(
     this.picked.filter(i => {

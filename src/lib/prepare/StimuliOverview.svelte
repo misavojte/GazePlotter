@@ -96,8 +96,8 @@
   <Figure title="What people saw" lead="Each tile is one stimulus with its fixations over it.{tiles.some(t => unplaced.has(t.id)) ? ' Dashed: its place on the screen is not known.' : ''} Pick one to open it.">
     {#snippet control()}{#if tiles.some(t => t.screen?.dots?.length)}<MarkKey keys={[{ shape: 'dot', label: 'Fixation' }, { shape: 'dot', colour: 'var(--c-stimuli)', label: 'Off the picture' }]} />{/if}{/snippet}
     {#each sections as { key, group, tiles }, i (key)}
-      {@const folded = group !== null && tiles.length > FOLD_OVER && !unfolded.has(key)}
-      <section class:next={i > 0 && (group !== null || key === 'rest')}>
+      {const folded = $derived(group !== null && tiles.length > FOLD_OVER && !unfolded.has(key))}
+      <section class={[i > 0 && (group !== null || key === 'rest') && 'next']}>
         {#if group}
           {#if groups.length > 1}<h3>{groupTitle(group, groups)}</h3>{/if}
           <CheckBand {group} onopen={check => oncheck(group, check)} onpoint={check => onpoint(check?.stimuli ?? null)} />
@@ -116,7 +116,7 @@
 {#snippet grid(shown: typeof tiles)}
   <StimulusTiles>
     {#each shown as tile (tile.id)}
-      {@const screen = tile.screen}
+      {const screen = $derived(tile.screen)}
       <div class="drop" data-stimulus={tile.id}>
         <StimulusTile
           name={tile.name}
@@ -146,7 +146,7 @@
         {/if}
       {/snippet}
       {#snippet tilePeople()}
-        {@const words = `${count(tile.people.length)} of ${count(roster)} people`}
+        {const words = $derived(`${count(tile.people.length)} of ${count(roster)} people`)}
         <span class="people">
           <svg class="ring" width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="{words} saw it">
             <circle class="track" cx="15" cy="15" r={RING_R} />

@@ -4,8 +4,8 @@
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import GripVertical from 'lucide-svelte/icons/grip-vertical'
   import { confirm, reorder } from '$lib/shared/motion'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { itemKey } from './libraryUi.svelte'
   import { moveBy, moveTo } from './order'
 
@@ -51,8 +51,8 @@
   }
 
   let { rows, label, row, size = 'regular', onopen, onreorder, grab: gesture, current = null, onhover, lit = null, stamp, moving = false, menuFor }: Props = $props()
-  const contextMenuAction = useContextMenuAction()
-  const tooltipAction = useTooltipAction()
+  const contextMenu = useContextMenuAttachment()
+  const tooltip = useTooltipAttachment()
   /** The row last pressed or focused: its menu is built then, before the right-click, long press or menu key that may follow opens it. */
   let menuRow = $state<number | null>(null)
 
@@ -212,21 +212,23 @@
   }
 </script>
 
-<ul class="rows" class:tall={size === 'tall'} class:dragging={dragging !== null} class:movable={onreorder !== undefined} bind:this={listEl} aria-label={label}>
+<ul class={['rows', size === 'tall' && 'tall', dragging !== null && 'dragging', onreorder !== undefined && 'movable']} bind:this={listEl} aria-label={label}>
   {#each shownRows as item (item.id)}
-    {@const on = item.id === current}
-    {@const lifted = dragging === item.id}
+    {const on = $derived(item.id === current)}
+    {const lifted = $derived(dragging === item.id)}
     <li
-      class="row-wrap"
-      class:on
-      class:lit={lit?.has(item.id)}
-      class:lifted
-      class:settling={settling === item.id}
+      class={[
+        'row-wrap',
+        on && 'on',
+        lit?.has(item.id) && 'lit',
+        lifted && 'lifted',
+        settling === item.id && 'settling'
+      ]}
       data-id={item.id}
       style:transform={lifted ? `translateY(${lift}px)` : null}
       animate:glide
-      use:confirm={stamp?.(item.id) ?? null}
-      use:contextMenuAction={{ items: menuFor && menuRow === item.id ? menuFor(item.id) : [], trigger: 'pointer', disabled: !menuFor || dragging !== null }}
+      {@attach confirm(stamp?.(item.id) ?? null)}
+      {@attach contextMenu(() => ({ items: menuFor && menuRow === item.id ? menuFor(item.id) : [], trigger: 'pointer', disabled: !menuFor || dragging !== null }))}
       onpointerdowncapture={() => (menuRow = item.id)}
       onfocusin={() => (menuRow = item.id)}
       onpointerenter={() => onhover?.(item.id)}
@@ -251,7 +253,7 @@
         <ChevronRight class="chevron" size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {#if onreorder}
-        <span class="grip" aria-hidden="true" use:tooltipAction={{ content: 'Drag to move', disabled: dragging !== null }} onpointerdown={event => down(event, item.id, true)} onpointermove={move} onpointerup={() => end(true)} onpointercancel={() => end(false)}>
+        <span class="grip" aria-hidden="true" {@attach tooltip({ content: 'Drag to move', disabled: dragging !== null })} onpointerdown={event => down(event, item.id, true)} onpointermove={move} onpointerup={() => end(true)} onpointercancel={() => end(false)}>
           <GripVertical size={12} strokeWidth={1.75} />
         </span>
       {/if}

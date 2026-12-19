@@ -83,7 +83,7 @@
       {/each}
     {/snippet}
     {#snippet facts()}
-      {@const selections = ui.selections.list.filter(s => s.rows.includes(item.id)).map(s => s.name)}
+      {const selections = $derived(ui.selections.list.filter(s => s.rows.includes(item.id)).map(s => s.name))}
       {#if recorded}
         <PaneFactRow label="Recorded on" lines={[`${count(recorded.on)} of ${plural(recorded.of, 'stimulus', 'stimuli')}`]} />
         <PaneFactRow label="Recorded for" lines={[formatPlaybackTime(recorded.ms)]} />
@@ -123,7 +123,7 @@
 {/snippet}
 
 {#snippet joinView(join: JoinPreview)}
-  {@const ids = [...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)]}
+  {const ids = $derived([...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)])}
   {#if ids.length > 1}
     <ParticipantRecordings participants={ids} title="{ids.map(id => ui.item(id)?.name ?? '').join(' and ')} as one participant" />
   {:else}

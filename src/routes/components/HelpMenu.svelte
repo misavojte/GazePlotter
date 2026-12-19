@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { Action } from 'svelte/action'
+  import type { Attachment } from 'svelte/attachments'
   import CircleHelp from 'lucide-svelte/icons/circle-help'
-  import type { ContextMenuOptions, MenuItem, TooltipActionOptions } from '$lib'
+  import type { ContextMenuOptions, MenuItem, TooltipOptions } from '$lib'
 
   /**
    * The bar's last button: everything about the app itself, off the
@@ -9,8 +9,8 @@
    * version with its changes.
    */
   interface Props {
-    contextMenu: Action<HTMLElement, ContextMenuOptions>
-    tooltip: Action<HTMLElement, TooltipActionOptions>
+    contextMenu: (options: () => ContextMenuOptions) => Attachment<HTMLElement>
+    tooltip: (options: TooltipOptions) => Attachment<HTMLElement>
     /** Where the tooltip and menu open: above the panel's foot, right of
      *  its rail, below a phone's bar. */
     side: 'top' | 'right' | 'bottom'
@@ -45,8 +45,8 @@
   aria-haspopup="menu"
   aria-expanded={expanded}
   aria-label="Help"
-  use:tooltip={{ content: 'Help', position: side, beside: side === 'right' ? '[data-pane]' : undefined, disabled: expanded }}
-  use:contextMenu={{
+  {@attach tooltip({ content: 'Help', position: side, beside: side === 'right' ? '[data-pane]' : undefined, disabled: expanded })}
+  {@attach contextMenu(() => ({
     items,
     position: side,
     horizontalAlign: 'end',
@@ -55,7 +55,7 @@
     width: 260,
     onOpen: () => (expanded = true),
     onClose: () => (expanded = false),
-  }}
+  }))}
 >
   <CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />
 </button>

@@ -3,7 +3,7 @@
   import Download from 'lucide-svelte/icons/download'
   import { flip } from 'svelte/animate'
   import { prefersReducedMotion } from 'svelte/motion'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { getGazePlotterSession } from '$lib/session'
   import { LIBRARY_LABELS, type Library } from '$lib/prepare/panelState.svelte'
   import { getPlotDisplayName, getPlotSubtitle } from '$lib/plots/registry'
@@ -29,7 +29,7 @@
   }
 
   const { actions, camera, rail }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const { engine, grid } = getGazePlotterSession()
 
   const libraries = $derived(actions.canPrepare ? actions.libraries : [])
@@ -66,7 +66,7 @@
   }
 </script>
 
-<div class="study" class:rail>
+<div class={['study', rail && 'rail']}>
   <!-- One line for both. Import comes once, before there is anything to
        look at; Export keeps the work, so it alone stays at icon width. -->
   <div class="pair">
@@ -74,7 +74,7 @@
       <span class="slot"><Upload size={16} strokeWidth={1.75} aria-hidden="true" /></span>
       <span class="name">Import</span>
     </button>
-    <button type="button" class="row" disabled={!actions.canExport} onclick={() => actions.openExport()} use:tooltipAction={{ content: unsaved ? 'Export (unsaved changes)' : 'Export', ...RAIL_TIP, disabled: !rail }}>
+    <button type="button" class="row" disabled={!actions.canExport} onclick={() => actions.openExport()} {@attach tooltip({ content: unsaved ? 'Export (unsaved changes)' : 'Export', ...RAIL_TIP, disabled: !rail })}>
       <span class="slot">
         <Download size={16} strokeWidth={1.75} aria-hidden="true" />
         <!-- The study's unsaved-changes dot stands beside its name; at icon
@@ -95,7 +95,7 @@
               type="button"
               class="row"
               onclick={() => actions.openLibrary(library)}
-              use:tooltipAction={{ content: `${LIBRARY_LABELS[library]}: ${actions.librarySummary(library)}`, ...RAIL_TIP, disabled: !rail }}
+              {@attach tooltip({ content: `${LIBRARY_LABELS[library]}: ${actions.librarySummary(library)}`, ...RAIL_TIP, disabled: !rail })}
             >
               <span class="slot"><LibraryChip {library} /></span>
               <span class="name">{LIBRARY_LABELS[library]}</span>
@@ -115,14 +115,13 @@
         <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 200 }}>
           <button
             type="button"
-            class="row plot"
-            class:selected={plot.selected}
+            class={['row plot', plot.selected && 'selected']}
             onclick={() => open(plot.item)}
             onpointerenter={() => (grid.pointedItemId = plot.item.id)}
             onpointerleave={() => (grid.pointedItemId = null)}
             onfocus={() => (grid.pointedItemId = plot.item.id)}
             onblur={() => (grid.pointedItemId = null)}
-            use:tooltipAction={{ content: `${plot.name}, ${plot.scope}`, ...RAIL_TIP, disabled: !rail }}
+            {@attach tooltip({ content: `${plot.name}, ${plot.scope}`, ...RAIL_TIP, disabled: !rail })}
           >
             <span class="slot glyph" aria-hidden="true">{#if plot.glyph}<span class="picture">{@html plot.glyph}</span>{/if}</span>
             <span class="text">

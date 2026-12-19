@@ -3,7 +3,7 @@
   import Plus from 'lucide-svelte/icons/plus'
   import UsersRound from 'lucide-svelte/icons/users-round'
   import type { MediaMarks } from './screenTile'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import type { Snippet } from 'svelte'
 
   /**
@@ -51,18 +51,15 @@
   let boxWidth = $state(0)
   const W = $derived(small ? 90 : boxWidth)
   const H = $derived(small ? 60 : Math.round((boxWidth * 10) / 16))
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
 <svelte:element
   this={onclick ? 'button' : 'div'}
   type={onclick ? 'button' : undefined}
   role={onclick ? undefined : 'group'}
-  class="tile"
-  class:lit
-  class:small
-  class:still={!onclick}
-  use:tooltipAction={{ content: label ?? name, disabled: (label ?? name) === name }}
+  class={['tile', lit && 'lit', small && 'small', !onclick && 'still']}
+  {@attach tooltip({ content: label ?? name, disabled: (label ?? name) === name })}
   aria-label={label ?? name}
   {onclick}
   onpointerenter={() => onhover?.(true)}
@@ -70,7 +67,7 @@
   onfocus={() => onhover?.(true)}
   onblur={() => onhover?.(false)}
 >
-  <span class="box" class:add class:dark class:plain={!thumb && !add} bind:clientWidth={boxWidth}>
+  <span class={['box', add && 'add', dark && 'dark', !thumb && !add && 'plain']} bind:clientWidth={boxWidth}>
     {#if add}
       <Plus size={16} />
     {:else if thumb && W > 0}
@@ -87,7 +84,7 @@
       </span>
     {/if}
   </span>
-  <span class="name" use:tooltipAction={{ content: name, whenClipped: true, disabled: (label ?? name) !== name }}>{name}</span>
+  <span class="name" {@attach tooltip({ content: name, whenClipped: true, disabled: (label ?? name) !== name })}>{name}</span>
   {#if kind !== undefined}<span class="kind">{kind}</span>{/if}
   {#if line}<span class="line">{@render line()}</span>{/if}
 </svelte:element>

@@ -133,7 +133,7 @@
   ondragleave={fileDrop.leave}
   ondrop={fileDrop.drop}
 >
-  <section class="drop" class:dropping={fileDrop.isActive} aria-label="Drop files to load">
+  <section class={['drop', fileDrop.isActive && 'dropping']} aria-label="Drop files to load">
     <span class="mark"><Upload size={22} strokeWidth={1.75} aria-hidden="true" /></span>
     <!-- No promise of what a drop does: the import decides by the files and
          asks where it is not plain (events onto loaded data, unsaved work). -->

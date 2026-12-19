@@ -98,11 +98,11 @@
 
 <ol class="stepper">
   {#each flow.steps as step, index (step.id)}
-    {@const row = flow.row(step)}
-    {@const now = row === 'open'}
-    {@const why = step.check ? commit.note : step.auto ? null : step.missing}
-    {@const said = row === 'problem' ? step.missing : row === 'done' ? step.answer : null}
-    <li class="step {row}" class:done={row === 'done' || row === 'problem'} class:now aria-current={now ? 'step' : undefined} bind:this={items[step.id]}>
+    {const row = $derived(flow.row(step))}
+    {const now = $derived(row === 'open')}
+    {const why = $derived(step.check ? commit.note : step.auto ? null : step.missing)}
+    {const said = $derived(row === 'problem' ? step.missing : row === 'done' ? step.answer : null)}
+    <li class={[`step ${row}`, (row === 'done' || row === 'problem') && 'done', now && 'now']} aria-current={now ? 'step' : undefined} bind:this={items[step.id]}>
       {#if row === 'done' || row === 'problem'}
         <h4 class="head" tabindex="-1">
           <button type="button" class="row link" aria-label={said ? `Change ${step.title}, ${said}` : `Change ${step.title}`} onclick={() => flow.change(step.id)}>

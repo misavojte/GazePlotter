@@ -460,7 +460,7 @@ export class IngestService {
   /** The files a running parse reads; its total comes once the formats have named what they read. */
   reading = $state<LoadProgress | null>(null)
   /** The layout the visible dataset opened with: what Reset Layout returns to. */
-  loadedLayout = $state<GridItemSnapshot[] | null>(null)
+  loadedLayout = $state.raw<GridItemSnapshot[] | null>(null)
 
   /** The visible dataset is the user's own (an upload, a link they typed),
    *  not the host's (its initial data, an example). */

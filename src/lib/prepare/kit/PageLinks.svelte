@@ -44,9 +44,9 @@
 </script>
 
 {#snippet row(link: PageLink)}
-  {@const Icon = link.icon}
+  {const Icon = $derived(link.icon)}
   <li>
-    <button type="button" class="item" class:danger={link.danger} disabled={!!link.reason} onclick={link.onclick}>
+    <button type="button" class={['item', link.danger && 'danger']} disabled={!!link.reason} onclick={link.onclick}>
       <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
       <span class="body">
         <span class="label">{link.label}</span>

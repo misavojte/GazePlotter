@@ -2,8 +2,8 @@
   import {
     GazePlotter,
     fromUrl,
-    hostContextMenuAction,
-    hostTooltipAction,
+    hostContextMenuAttachment,
+    hostTooltipAttachment,
     withShortcut,
     allowFileDrag,
     unclaimedDrop,
@@ -39,8 +39,8 @@
     getActions: () => WorkspaceActions
   }>()
   const workspaceActions = $derived(gazePlotterRef?.getActions())
-  const contextMenu = hostContextMenuAction(() => gazePlotterRef?.getSession())
-  const tooltip = hostTooltipAction(() => gazePlotterRef?.getSession())
+  const contextMenu = hostContextMenuAttachment(() => gazePlotterRef?.getSession())
+  const tooltip = hostTooltipAttachment(() => gazePlotterRef?.getSession())
   const saveStatus = {
     unsaved: 'Unsaved changes',
     saved: 'All changes saved',

@@ -123,7 +123,7 @@
   {/if}
 
   <!-- Sidebar -->
-  <aside class="docs-sidebar" class:open={sidebarOpen}>
+  <aside class={['docs-sidebar', sidebarOpen && 'open']}>
     <!-- Layer 1: Persistent Background & Border -->
     <div class="sidebar-bg"></div>
 
@@ -147,8 +147,7 @@
                 >
                   <span class="nav-title">{item.title}</span>
                   <svg
-                    class="chevron-icon"
-                    class:rotated={isSectionExpanded(item.title)}
+                    class={['chevron-icon', isSectionExpanded(item.title) && 'rotated']}
                     xmlns="http://www.w3.org/2000/svg"
                     width="12"
                     height="12"
@@ -168,8 +167,10 @@
                       <li>
                         <a
                           href={link.href}
-                          class="nav-link"
-                          class:active={isMatchingDocPath(link.href, page.url.pathname)}
+                          class={[
+                            'nav-link',
+                            isMatchingDocPath(link.href, page.url.pathname) && 'active'
+                          ]}
                           onclick={() => (sidebarOpen = false)}
                         >
                           {link.name}
@@ -181,8 +182,10 @@
               {:else}
                 <a
                   href={item.href}
-                  class="nav-section-link"
-                  class:active={isMatchingDocPath(item.href, page.url.pathname)}
+                  class={[
+                    'nav-section-link',
+                    isMatchingDocPath(item.href, page.url.pathname) && 'active'
+                  ]}
                   onclick={() => (sidebarOpen = false)}
                 >
                   <span class="nav-title">{item.name}</span>
@@ -200,7 +203,7 @@
     <div class="prose-wrapper">
       <nav class="breadcrumbs" aria-label="Breadcrumb">
         <ol>
-          {#each breadcrumbs as crumb, i}
+          {#each breadcrumbs as crumb, i (crumb.href)}
             <li>
               {#if i < breadcrumbs.length - 1}
                 <a href={crumb.href}>{crumb.name}</a>

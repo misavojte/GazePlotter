@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * The one frame of every right side of Prepare: a column at most 720 px
@@ -25,13 +25,13 @@
   }
 
   let { title, lead, control, key, width = 720, children }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
 <div class="scroll">
   <div class="column" style:max-width="{width}px">
     <div class="title-row">
-      <h2 class="title" use:tooltipAction={{ content: title, whenClipped: true }}>{title}</h2>
+      <h2 class="title" {@attach tooltip({ content: title, whenClipped: true })}>{title}</h2>
       {#if control}<div class="control">{@render control()}</div>{/if}
     </div>
     <p class="lead">{lead}</p>

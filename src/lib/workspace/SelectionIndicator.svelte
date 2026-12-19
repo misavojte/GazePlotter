@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fade } from 'svelte/transition'
   import { getGazePlotterSession } from '$lib/session'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { gridBoundsOf } from './grid/pixels'
   import type { GridConfig } from './grid/types'
   import type { Camera } from '$lib/shared/camera/camera.svelte'
@@ -19,7 +19,7 @@
     gridConfig,
   }: Props = $props()
   const { grid } = getGazePlotterSession()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const MARGIN = 20
 
@@ -135,7 +135,7 @@
     style="left: {indicator.pageX}px; top: {indicator.pageY}px; transform: translate(-50%, -50%) rotate({indicator.angle}deg);"
     onclick={revealSelection}
     aria-label={revealLabel}
-    use:tooltipAction={{ content: revealLabel }}
+    {@attach tooltip({ content: revealLabel })}
     transition:fade={{ duration: 120 }}
   >
     <svg viewBox="0 0 16 16" aria-hidden="true">

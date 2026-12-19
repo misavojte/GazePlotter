@@ -22,15 +22,15 @@
 
 {#snippet circles(dots: Drawing['dots'])}
   {#each dots as d, i (i)}
-    <circle class:ring={d.ring} data-person={d.id} cx={d.x} cy={d.y} r={d.ring ? drawing.radius - 0.5 : drawing.radius}><title>{d.title}</title></circle>
+    <circle class={[d.ring && 'ring']} data-person={d.id} cx={d.x} cy={d.y} r={d.ring ? drawing.radius - 0.5 : drawing.radius}><title>{d.title}</title></circle>
   {/each}
 {/snippet}
 
 <svg width={drawing.width} height={drawing.height} style:--dot={group === null ? 'var(--c-participants)' : CATEGORICAL_PALETTE[group % CATEGORICAL_PALETTE.length]} aria-hidden="true">
   {#each drawing.lines as l, i (i)}<line class={l.kind} x1={l.x1} x2={l.x2} y1={l.y1} y2={l.y2} />{/each}
-  <g class:faded={marks !== null}>{@render circles(drawing.dots)}</g>
+  <g class={[marks !== null && 'faded']}>{@render circles(drawing.dots)}</g>
   {#if marked.length > 0}<g>{@render circles(marked)}</g>{/if}
-  {#each drawing.words as w, i (i)}<text class:quiet={w.quiet} x={w.x} y={w.y} text-anchor={w.anchor}>{w.text}</text>{/each}
+  {#each drawing.words as w, i (i)}<text class={[w.quiet && 'quiet']} x={w.x} y={w.y} text-anchor={w.anchor}>{w.text}</text>{/each}
 </svg>
 
 <style>

@@ -1,4 +1,5 @@
-import type { Action } from 'svelte/action'
+import { untrack } from 'svelte'
+import type { Attachment } from 'svelte/attachments'
 import {
   useContextMenu,
   type ContextMenuState,
@@ -13,82 +14,68 @@ import {
   attachOutsideDismiss,
   computeZIndex,
 } from '$lib/shared/placement'
-import type { Position, Alignment } from '$lib/shared/placement'
 import type {
   ContextMenuOptions,
 } from './types'
 import { DEFAULT_OFFSET, MENU_SELECTOR } from './const'
 import type { GazePlotterSession } from '$lib/session'
 
-interface InternalState {
-  anchor: HTMLElement
-  position: Position
-  vAlign: Alignment
-  hAlign: Alignment
-  offset: number
-  disabled: boolean
-}
-
-const resolveInternalState = (
-  node: HTMLElement,
-  previous: InternalState | null,
-  options: ContextMenuOptions
-): InternalState => ({
-  anchor: options.anchor ?? previous?.anchor ?? node,
-  position: options.position ?? previous?.position ?? 'bottom',
-  vAlign: options.verticalAlign ?? previous?.vAlign ?? 'start',
-  hAlign: options.horizontalAlign ?? previous?.hAlign ?? 'start',
-  offset: options.offset ?? previous?.offset ?? DEFAULT_OFFSET,
-  disabled: options.disabled ?? previous?.disabled ?? false,
+/** The options as they stand, their defaults filled in. */
+const resolve = (node: HTMLElement, options: ContextMenuOptions) => ({
+  anchor: options.anchor ?? node,
+  position: options.position ?? 'bottom',
+  vAlign: options.verticalAlign ?? 'start',
+  hAlign: options.horizontalAlign ?? 'start',
+  offset: options.offset ?? DEFAULT_OFFSET,
+  disabled: options.disabled ?? false,
 })
 
-/** Session-bound action; resolve at init, use as `use:contextMenuAction`. */
-export function useContextMenuAction(): Action<HTMLElement, ContextMenuOptions> {
+/**
+ * Session-bound menu; resolve at init, use as `{@attach contextMenu(() => options)}`.
+ * The options are a getter, read when the menu opens: a change never tears
+ * down an open menu, and the menu closes when they turn disabled.
+ */
+export function useContextMenuAttachment(): (options: () => ContextMenuOptions) => Attachment<HTMLElement> {
   const menu = useContextMenu()
-  return (node, opts) => contextMenuAction(() => menu, node, opts)
+  return options => node => menuOn(() => menu, node, options)
 }
 
 /** The same menu for host chrome outside the GazePlotter tree, resolved
  *  through the session when it opens (it may not exist yet at mount). */
-export function hostContextMenuAction(
+export function hostContextMenuAttachment(
   getSession: () => GazePlotterSession | undefined
-): Action<HTMLElement, ContextMenuOptions> {
-  const resolve = () => {
+): (options: () => ContextMenuOptions) => Attachment<HTMLElement> {
+  const resolveMenu = () => {
     const session = getSession()
     return session ? useContextMenu(session) : undefined
   }
-  return (node, opts) => contextMenuAction(resolve, node, opts)
+  return options => node => menuOn(resolveMenu, node, options)
 }
 
-const contextMenuAction = (
+const menuOn = (
   resolveMenu: () => ContextMenuState | undefined,
   node: HTMLElement,
-  opts: ContextMenuOptions = {}
+  getOptions: () => ContextMenuOptions
 ) => {
-  let options = { ...opts }
-  let state = resolveInternalState(node, null, options)
-
   const ownerId = Symbol('context-menu-owner')
 
   let ownsMenu = false
   let detachDismiss: (() => void) | null = null
-  const atPointer = () => options.trigger === 'pointer'
+  const atPointer = () => getOptions().trigger === 'pointer'
 
-  const attachGlobalListeners = () => {
+  const attachGlobalListeners = (anchor: HTMLElement) => {
     if (detachDismiss) return
     detachDismiss = attachOutsideDismiss({
       isInside: target =>
         Boolean(
           target.closest?.(MENU_SELECTOR) ||
-            (!atPointer() &&
-              state.anchor &&
-              (state.anchor === target || state.anchor.contains(target))) ||
+            (!atPointer() && (anchor === target || anchor.contains(target))) ||
             target.closest?.('[data-context-menu-ignore]')
         ),
       onDismiss: close,
       // Scrolling anywhere but within the menu itself closes it.
       scroll: {
-        anchor: state.anchor,
+        anchor,
         keepWithin: target => Boolean(target.closest?.(MENU_SELECTOR)),
       },
     })
@@ -103,7 +90,7 @@ const contextMenuAction = (
     if (!ownsMenu) return
     ownsMenu = false
     detachGlobalListeners()
-    options.onClose?.()
+    getOptions().onClose?.()
   }
 
   const close = () => {
@@ -111,9 +98,12 @@ const contextMenuAction = (
     resolveMenu()?.clearOwned(ownerId)
   }
 
-  const openAt = (rect: DOMRect = state.anchor.getBoundingClientRect()) => {
+  const openAt = (at?: DOMRect) => {
+    const options = getOptions()
+    const state = resolve(node, options)
     const menu = resolveMenu()
     if (state.disabled || !menu) return
+    const rect = at ?? state.anchor.getBoundingClientRect()
 
     ownsMenu = true
     const computedZIndex = computeZIndex(state.anchor)
@@ -147,11 +137,13 @@ const contextMenuAction = (
     })
 
     options.onOpen?.()
-    attachGlobalListeners()
+    attachGlobalListeners(state.anchor)
   }
 
+  const disabled = () => getOptions().disabled ?? false
+
   const onTriggerClick = (e: MouseEvent) => {
-    if (state.disabled || atPointer()) return
+    if (disabled() || atPointer()) return
     e.preventDefault()
     e.stopPropagation()
 
@@ -164,7 +156,7 @@ const contextMenuAction = (
   }
 
   const onContextMenu = (e: MouseEvent) => {
-    if (state.disabled) return
+    if (disabled()) return
     e.preventDefault()
     if (atPointer()) {
       // Each right-click reopens the menu where it happened.
@@ -178,20 +170,14 @@ const contextMenuAction = (
   node.addEventListener('click', onTriggerClick)
   node.addEventListener('contextmenu', onContextMenu)
 
-  return {
-    update(next: ContextMenuOptions) {
-      options = { ...options, ...next }
-      state = resolveInternalState(node, state, options)
+  $effect(() => {
+    if (disabled()) untrack(close)
+  })
 
-      if (state.disabled) {
-        close()
-      }
-    },
-    destroy() {
-      close()
-      node.removeEventListener('click', onTriggerClick)
-      node.removeEventListener('contextmenu', onContextMenu)
-      detachGlobalListeners()
-    },
+  return () => {
+    close()
+    node.removeEventListener('click', onTriggerClick)
+    node.removeEventListener('contextmenu', onContextMenu)
+    detachGlobalListeners()
   }
 }

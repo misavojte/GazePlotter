@@ -183,8 +183,7 @@
   <div class="state">
     <!-- M3 linear progress: it runs while there is no total, then fills. -->
     <div
-      class="bar"
-      class:running={progress.fraction === null}
+      class={['bar', progress.fraction === null && 'running']}
       role="progressbar"
       aria-label={progress.title}
       aria-valuemin="0"

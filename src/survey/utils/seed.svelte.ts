@@ -1,19 +1,12 @@
-/**
- * Seed helper for survey questions
- */
+import { untrack } from 'svelte'
+
+/** A survey answer, seeded once from its initial value. */
 
 export function createSeededState<T>(
   getInitialValue: () => T,
   fallback: T
 ) {
-  let value = $state<T>(fallback)
-  let seeded = false
-
-  $effect(() => {
-    if (seeded) return
-    value = getInitialValue() ?? fallback
-    seeded = true
-  })
+  let value = $state<T>(untrack(getInitialValue) ?? fallback)
 
   return {
     get current() {

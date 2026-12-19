@@ -1,4 +1,4 @@
-import { getContext, onDestroy, setContext } from 'svelte'
+import { createContext, onDestroy } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 
 /**
@@ -9,11 +9,10 @@ import { SvelteSet } from 'svelte/reactivity'
  */
 type ResetGetter = () => (() => void) | undefined
 
-const STAGE_KEY = Symbol('paneStage')
+const [stageContext, setStageContext, hasStage] = createContext<SvelteSet<ResetGetter>>()
 
 export function createStageResets(): { readonly current: (() => void)[] } {
-  const getters = new SvelteSet<ResetGetter>()
-  setContext(STAGE_KEY, getters)
+  const getters = setStageContext(new SvelteSet<ResetGetter>())
   return {
     get current() {
       return [...getters].map(get => get()).filter(reset => reset !== undefined)
@@ -23,8 +22,8 @@ export function createStageResets(): { readonly current: (() => void)[] } {
 
 /** Outside a stage (a library page) a section's reset has no heading to sit on. */
 export function registerStageReset(get: ResetGetter): void {
-  const getters = getContext<SvelteSet<ResetGetter> | undefined>(STAGE_KEY)
-  if (!getters) return
+  if (!hasStage()) return
+  const getters = stageContext()
   getters.add(get)
   onDestroy(() => getters.delete(get))
 }

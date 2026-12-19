@@ -97,13 +97,13 @@
     }
 </script>
 
-<section class="carousel" class:many aria-roledescription="carousel" aria-label="Figures as they will export">
+<section class={['carousel', many && 'many']} aria-roledescription="carousel" aria-label="Figures as they will export">
   <div class="viewport">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="track" bind:this={track} onscroll={measure} {@attach arrows} tabindex={many ? 0 : -1} role="group" aria-label="Figures, use the arrow keys">
       {#each items as item, i (item.id)}
         <!-- One markup whatever the slide's place, so a drawn figure is never torn down when it becomes the current one. -->
-        <div class="slide" class:current={i === at} bind:this={slides[i]} role="group" aria-roledescription="slide" aria-label="{i + 1} of {items.length}, {describe(item).name}" {@attach bringIn(i)}>
+        <div class={['slide', i === at && 'current']} bind:this={slides[i]} role="group" aria-roledescription="slide" aria-label="{i + 1} of {items.length}, {describe(item).name}" {@attach bringIn(i)}>
           {#if Math.abs(i - at) <= DRAWN}
             <FigurePreview {item} {margin} maxHeight={HEIGHT - 32} />
           {:else}

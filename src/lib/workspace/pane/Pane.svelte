@@ -25,7 +25,7 @@
   import Copy from 'lucide-svelte/icons/copy'
   import Trash2 from 'lucide-svelte/icons/trash-2'
   import Layers from 'lucide-svelte/icons/layers'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { DELETE_KEY_LABEL, withShortcut } from '../keys'
   import { commitGridItemsRemoval, duplicateGridItems } from '../grid/itemCommands'
 
@@ -58,7 +58,7 @@
   // Export is not a setting: it lives on the Export step and in the plot's
   // right-click menu, so the pane holds settings only.
   const { grid, modalState, prepare, workspace, engine } = getGazePlotterSession()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
 
   // Pane/sheet visibility is driven by paneOpenId (explicitly opened by a
@@ -192,11 +192,11 @@
     </PaneSheet>
   {/if}
 {:else}
-  <aside class="pane" class:rail data-pane aria-label={rail ? 'Study, collapsed' : desktopAriaLabel} style:--pane-width="{PANE_WIDTH}px">
+  <aside class={['pane', rail && 'rail']} data-pane aria-label={rail ? 'Study, collapsed' : desktopAriaLabel} style:--pane-width="{PANE_WIDTH}px">
     <div class="inner">
       <div class="main">
       <!-- Under an open library the study or the plot waits, out of sight: back returns to it as it was. -->
-      <div class="views" class:covered={library} inert={library} {@attach viewsBack}>
+      <div class={['views', library && 'covered']} inert={library} {@attach viewsBack}>
       {#if showsPlot}
         <!-- The way back up, where the study's name stays: the panel's
              first line is the same line in both views. -->
@@ -210,13 +210,13 @@
               {/snippet}
               {#snippet verbs()}
                 <span class="verbs">
-                  <button type="button" class="tool" onclick={duplicate} aria-label="Duplicate" use:tooltipAction={{ content: withShortcut('Duplicate', 'duplicate'), position: 'top' }}>
+                  <button type="button" class="tool" onclick={duplicate} aria-label="Duplicate" {@attach tooltip({ content: withShortcut('Duplicate', 'duplicate'), position: 'top' })}>
                     <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
                   </button>
-                  <button type="button" class="tool" onclick={download} aria-label="Download as a figure" use:tooltipAction={{ content: 'Download as a figure', position: 'top' }}>
+                  <button type="button" class="tool" onclick={download} aria-label="Download as a figure" {@attach tooltip({ content: 'Download as a figure', position: 'top' })}>
                     <Download size={16} strokeWidth={1.75} aria-hidden="true" />
                   </button>
-                  <button type="button" class="tool remove" onclick={remove} aria-label={removeLabel} use:tooltipAction={{ content: `${removeLabel} (${DELETE_KEY_LABEL})`, position: 'top' }}>
+                  <button type="button" class="tool remove" onclick={remove} aria-label={removeLabel} {@attach tooltip({ content: `${removeLabel} (${DELETE_KEY_LABEL})`, position: 'top' })}>
                     <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </span>
@@ -244,7 +244,7 @@
             aria-expanded={!rail}
             aria-label={toggleLabel}
             onclick={toggle}
-            use:tooltipAction={{ content: toggleLabel, ...BESIDE }}
+            {@attach tooltip({ content: toggleLabel, ...BESIDE })}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path class="bar" d="M4 7 H20" />

@@ -357,7 +357,7 @@
       <PersonRows rows={person.rows} extent={person.extent} countLabel="Times" notes={person.notes} color={colourOf(item.id)} />
     </Figure>
   {:else if scope === null}
-    {@const places = itemTiles.filter(t => t.have > 0).length}
+    {const places = $derived(itemTiles.filter(t => t.have > 0).length)}
     <Figure
       title="{item.name} on each stimulus"
       lead="{plural(counts.occurrences, 'time', 'times')}, for {count(counts.people)} of {peopleOf(total)}, on {count(places)} of the {count(itemTiles.length)} stimuli. Each ring fills with the people who had it there, out of those who recorded that stimulus. Pick one to see it person by person."
@@ -390,8 +390,8 @@
 {/snippet}
 
 {#snippet joinView(join: JoinPreview)}
-  {@const view = joinPreview(join)}
-  {@const note = ui.join?.note ?? null}
+  {const view = $derived(joinPreview(join))}
+  {const note = $derived(ui.join?.note ?? null)}
   {#if view?.kind === 'lanes'}
     <Figure
       title={view.title}
@@ -414,8 +414,8 @@
 {/snippet}
 
 {#snippet taskView(task: EventTask)}
-  {@const deleting = task.kind === 'delete' ? ui.item(task.id) : null}
-  {@const pair = deleting ? null : pairView(task)}
+  {const deleting = $derived(task.kind === 'delete' ? ui.item(task.id) : null)}
+  {const pair = $derived(deleting ? null : pairView(task))}
   {#if deleting}
     {@render data(deleting)}
   {:else if pair?.kind === 'rows'}

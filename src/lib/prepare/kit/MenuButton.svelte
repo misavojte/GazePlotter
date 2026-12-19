@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronDown from 'lucide-svelte/icons/chevron-down'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
 
   /**
    * A labelled button that opens a menu, never a bare ⋯: the list header's
@@ -14,12 +14,12 @@
   }
 
   const { label, items }: Props = $props()
-  const menuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
   let open = $state(false)
 </script>
 
-<span class="actions" use:menuAction={{ items, position: 'bottom', horizontalAlign: 'end', onOpen: () => (open = true), onClose: () => (open = false) }}>
-  <button type="button" class="button" class:open aria-haspopup="menu">{label}<ChevronDown size={14} aria-hidden="true" /></button>
+<span class="actions" {@attach contextMenu(() => ({ items, position: 'bottom', horizontalAlign: 'end', onOpen: () => (open = true), onClose: () => (open = false) }))}>
+  <button type="button" class={['button', open && 'open']} aria-haspopup="menu">{label}<ChevronDown size={14} aria-hidden="true" /></button>
 </span>
 
 <style>

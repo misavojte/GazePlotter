@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
   import FileText from 'lucide-svelte/icons/file-text'
   import PenLine from 'lucide-svelte/icons/pen-line'
@@ -36,7 +36,7 @@
   }
 
   let { root, nodes, note = null }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
 <PaneSection title="Made from">
@@ -58,7 +58,7 @@
           {:else}
             <FileText class="file" size={16} strokeWidth={1.5} aria-hidden="true" />
           {/if}
-          <span class="name" use:tooltipAction={{ content: node.name, whenClipped: true }}>{node.name}</span>
+          <span class="name" {@attach tooltip({ content: node.name, whenClipped: true })}>{node.name}</span>
           <span class="num">{node.value}</span>
           <ChevronRight class="end" size={14} strokeWidth={1.75} aria-hidden="true" />
         </button></li>

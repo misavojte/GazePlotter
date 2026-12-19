@@ -1,4 +1,4 @@
-export { useContextMenuAction, hostContextMenuAction } from './contextMenu.action'
+export { useContextMenuAttachment, hostContextMenuAttachment } from './contextMenu.attachment.svelte'
 export type {
   MenuActionItem,
   MenuItem,

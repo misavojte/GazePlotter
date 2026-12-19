@@ -121,7 +121,7 @@
 </script>
 
 {#snippet value(cell: PlannedCell)}
-  {#if cell.change === null}{said(cell)}{:else}<s>{cell.old || 'no value'}</s> <b class:warn={cell.change !== 'filled'}>{said(cell)}</b>{/if}
+  {#if cell.change === null}{said(cell)}{:else}<s>{cell.old || 'no value'}</s> <b class={[cell.change !== 'filled' && 'warn']}>{said(cell)}</b>{/if}
 {/snippet}
 
 <div class="outer" bind:clientWidth={outer}>
@@ -143,20 +143,20 @@
               <th scope="col">{layout.who}</th>
               <th scope="col" class="to">Participant</th>
               {#each layout.shown as c, i (i)}
-                <th scope="col" class="value" class:number={c.numeric} class:out={c.out}>{c.name}{#each c.notes as note (note.text)}<small class:warn={note.warn}>{note.text}</small>{/each}</th>
+                <th scope="col" class={['value', c.numeric && 'number', c.out && 'out']}>{c.name}{#each c.notes as note (note.text)}<small class={[note.warn && 'warn']}>{note.text}</small>{/each}</th>
               {/each}
             </tr>
           </thead>
           <tbody>
             {#each rows as row (row.key)}
-              {@const open = isOpen(row)}
-              {@const one = joined(row)}
-              {@const people = open ? row.fits : row.to}
-              <tr class:out={people.length === 0}>
+              {const open = $derived(isOpen(row))}
+              {const one = $derived(joined(row))}
+              {const people = $derived(open ? row.fits : row.to)}
+              <tr class={[people.length === 0 && 'out']}>
                 <th scope="row">{row.name}</th>
                 <td>
                   {#each people as id, i (id)}
-                    <div class="person" class:open>
+                    <div class={['person', open && 'open']}>
                       <span class="arrow" aria-hidden="true"><ArrowRight size={16} strokeWidth={1.5} /></span>
                       <span class="who">{#if open && i === 0}<em>{closeness(row)}</em>{' '}{/if}{nameOf(id)}{#if one !== null && i === people.length - 1}{' '}<em>become</em> {one}{/if}</span>
                     </div>
@@ -165,8 +165,8 @@
                   {/each}
                 </td>
                 {#each layout.shown as c, i (i)}
-                  {@const cells = distinct(c.cells.get(row.key) ?? [])}
-                  <td class="value" class:number={c.numeric} class:quiet={c.out || row.to.length === 0 || (c.had && cells.every(cell => cell.change === null)) || cells.every(cell => cell.change === null && cell.text === '')}>
+                  {const cells = $derived(distinct(c.cells.get(row.key) ?? []))}
+                  <td class={['value', c.numeric && 'number', (c.out || row.to.length === 0 || (c.had && cells.every(cell => cell.change === null)) || cells.every(cell => cell.change === null && cell.text === '')) && 'quiet']}>
                     {#each cells as cell, j (j)}<div>{@render value(cell)}</div>{/each}
                   </td>
                 {/each}

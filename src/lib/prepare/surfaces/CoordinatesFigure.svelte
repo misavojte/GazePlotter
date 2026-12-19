@@ -20,7 +20,7 @@
   {#if shown}
     <ScreenGrid stimulus={shown.stimulus} screen={shown.screen} ways={shown.readings.map(r => ({ label: COORDINATES_WORDS[r.coordinates].label, region: shown.region, dots: r.dots }))}>
       {#snippet over(i, w, h)}
-        {@const o = originOf(shown.readings[i].coordinates)}
+        {const o = $derived(originOf(shown.readings[i].coordinates))}
         <svg width={w} height={h} aria-hidden="true">
           <path d="M{o.x * w} {o.y * h} h{w * 0.2} M{o.x * w} {o.y * h} v{o.down * h * 0.3}" />
           <circle cx={o.x * w} cy={o.y * h} r="5" />

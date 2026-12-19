@@ -38,16 +38,16 @@
   {#if check.key === 'distance'}
     <circle class="ink" cx="9" cy="15" r="5.5" />
     <circle class="dot" cx="11.5" cy="15" r="2.2" />
-    <path class="measure" class:open={unmeasured} d="M16 15 H34" />
+    <path class={['measure', unmeasured && 'open']} d="M16 15 H34" />
     <path class="ink" d="M36 4 V26" />
   {:else}
-    <rect class="ink" class:open class:under={pictures.length > 0} {...screen} rx="1" />
+    <rect class={['ink', open && 'open', pictures.length > 0 && 'under']} {...screen} rx="1" />
     {#if check.key === 'size'}
-      <path class="measure" class:open={unmeasured} d="M{screen.x} {bottom + 6} H{right}" />
+      <path class={['measure', unmeasured && 'open']} d="M{screen.x} {bottom + 6} H{right}" />
       <path class="measure" d="M{screen.x} {bottom + 3.5} V{bottom + 8.5} M{right} {bottom + 3.5} V{bottom + 8.5}" />
     {:else if check.key === 'placement'}
       {#each pictures as p, i (i)}
-        <rect class="fill" class:some={pictures.length > 1} x={screen.x + p.x * screen.width} y={screen.y + p.y * screen.height} width={p.width * screen.width} height={p.height * screen.height} />
+        <rect class={['fill', pictures.length > 1 && 'some']} x={screen.x + p.x * screen.width} y={screen.y + p.y * screen.height} width={p.width * screen.width} height={p.height * screen.height} />
       {/each}
       {#if check.state === 'needed'}
         <rect class="measure open" x={screen.x + screen.width * 0.22} y={screen.y + screen.height * 0.22} width={screen.width * 0.56} height={screen.height * 0.56} />
@@ -56,8 +56,8 @@
       {#if pictures.length > 0}<rect class="ink frame" {...screen} rx="1" />{/if}
     {:else if check.key === 'coordinates'}
       {#each origins as o, i (i)}
-        {@const x = screen.x + o.x * screen.width}
-        {@const y = screen.y + o.y * screen.height}
+        {const x = $derived(screen.x + o.x * screen.width)}
+        {const y = $derived(screen.y + o.y * screen.height)}
         <path class="axis" d="M{x} {y} H{x + screen.width * 0.36} M{x} {y} V{y + o.down * screen.height * 0.4}" />
         <circle class="dot" cx={x} cy={y} r="2.6" />
       {/each}

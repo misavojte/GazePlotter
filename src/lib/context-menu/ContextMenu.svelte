@@ -18,12 +18,10 @@
   let searchInput: HTMLInputElement | null = $state(null)
 
   // The search box's text, cleared whenever a different menu opens.
-  let query = $state('')
-  let queryOwner: symbol | null = null
-  $effect(() => {
-    const owner = contextMenuState.current?.ownerId ?? null
-    if (owner !== queryOwner) query = ''
-    queryOwner = owner
+  const menuOwner = $derived(contextMenuState.current?.ownerId ?? null)
+  let query = $derived.by(() => {
+    void menuOwner
+    return ''
   })
   const shownItems = $derived.by(() => {
     const menu = contextMenuState.current
@@ -112,20 +110,14 @@
     buttons[next].focus()
   }
 
-  $effect(() => {
-    window.addEventListener('keydown', onEscape, true)
-    window.addEventListener('keydown', onKeydown)
-    return () => {
-      window.removeEventListener('keydown', onEscape, true)
-      window.removeEventListener('keydown', onKeydown)
-    }
-  })
 </script>
 
+<svelte:window onkeydowncapture={onEscape} onkeydown={onKeydown} />
+
 <!-- Stable Portal Host: Never unmounts, stays as a child of document.body -->
-<div class="gp-context-menu-portal-root" use:portal>
+<div class="gp-context-menu-portal-root" {@attach portal()}>
   {#if contextMenuState.current}
-    {@const menu = contextMenuState.current}
+    {const menu = $derived(contextMenuState.current)}
     <!-- Transition Unit: Contains main menu AND submenus, fades as one unit.
          A deliberate overlay over the page (data-overlay, for the layout check). -->
     <div class="context-menu-transition-unit" data-overlay>
@@ -150,7 +142,7 @@
                 aria-label={menu.search}
                 autocomplete="off"
                 spellcheck="false"
-                use:focusSearch
+                {@attach focusSearch}
                 onkeydown={onSearchKeydown}
               />
             </div>

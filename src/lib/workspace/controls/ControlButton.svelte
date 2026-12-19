@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { LucideIconComponent } from '$lib/shared/icon'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import {
-    useContextMenuAction,
+    useContextMenuAttachment,
     type MenuItem,
     useContextMenu,
   } from '$lib/context-menu'
 
-  const tooltipAction = useTooltipAction()
-  const contextMenuAction = useContextMenuAction()
+  const tooltip = useTooltipAttachment()
+  const contextMenu = useContextMenuAttachment()
   const contextMenuState = useContextMenu()
 
   interface Props {
@@ -54,22 +54,24 @@
 
 <button
   type="button"
-  class="control"
-  class:filled
-  class:with-label={showLabel || caption !== undefined}
-  class:with-text={text !== undefined}
+  class={[
+    'control',
+    filled && 'filled',
+    (showLabel || caption !== undefined) && 'with-label',
+    text !== undefined && 'with-text'
+  ]}
   {onclick}
   {disabled}
   aria-label={label}
-  use:tooltipAction={{
+  {@attach tooltip({
     content: label,
     position: side,
     // Stacked in the panel's rail: said beside the panel, as its rows.
     beside: side === 'right' ? '[data-pane]' : undefined,
     // A caption that says it all needs no tooltip to repeat it.
     disabled: isMenuVisible || showLabel || caption === label,
-  }}
-  use:contextMenuAction={{
+  })}
+  {@attach contextMenu(() => ({
     items,
     position: side,
     horizontalAlign: side === 'top' ? 'center' : 'start',
@@ -79,7 +81,7 @@
     width: menuWidth,
     maxHeight: menuMaxHeight,
     disabled: disabled || !items,
-  }}
+  }))}
 >
   {#if text !== undefined}
     <span class="control-text">{text}</span>

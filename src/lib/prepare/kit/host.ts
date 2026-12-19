@@ -1,4 +1,4 @@
-import { getContext, setContext, type Snippet } from 'svelte'
+import { createContext, type Snippet } from 'svelte'
 import type { Library } from '../panelState.svelte'
 
 /**
@@ -25,10 +25,6 @@ export interface LibraryHost {
   readonly scope: Snippet | null
 }
 
-const KEY = Symbol('library-host')
-
-export const setLibraryHost = (host: LibraryHost): void => {
-  setContext(KEY, host)
-}
-
-export const getLibraryHost = (): LibraryHost | undefined => getContext<LibraryHost | undefined>(KEY)
+const [hostContext, setHostContext, hasHost] = createContext<LibraryHost>()
+export const setLibraryHost = setHostContext
+export const getLibraryHost = (): LibraryHost | undefined => (hasHost() ? hostContext() : undefined)

@@ -33,7 +33,7 @@
   {#if head || end}
     <PaneHeader title={current} lead={head} {end} />
   {/if}
-  <div class="body" class:padded={!head}>
+  <div class={['body', !head && 'padded']}>
     {@render children()}
   </div>
   {#if foot}{@render foot()}{/if}

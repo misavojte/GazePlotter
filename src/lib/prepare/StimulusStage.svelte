@@ -3,7 +3,7 @@
   import Button from '$lib/shared/components/Button.svelte'
   import Select from '$lib/shared/components/Select.svelte'
   import { getGazePlotterSession } from '$lib/session'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { getAllParticipants, mediumOfCell, stimulusMedium } from '$lib/data/engine'
   import { cleanFloat, type Rect } from '$lib/data/media/mediaAlignment'
   import { boundsOf, type View } from '$lib/shared/camera/core'
@@ -57,7 +57,7 @@
 
   let { stimulus, participant, onmedia, onattach, onaddfiles, reading, switcher }: Props = $props()
   const { engine } = getGazePlotterSession()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const mediaCache = useMediaCache()
 
   const ALL = 'all'
@@ -108,7 +108,11 @@
   /** A custom position is typed here; the rules are picked on the page. */
   const custom = $derived(participant === null && media?.fit === 'custom' && !frame.mapped)
 
-  let fixationsFrom = $state(ALL)
+  /** A new stimulus starts with everyone's fixations. */
+  let fixationsFrom = $derived.by(() => {
+    void stimulus
+    return ALL
+  })
   /** How many people were recorded on the stimulus: the "All 41 people" of the picker. */
   const recorded = $derived.by(() => {
     void engine.metadata
@@ -178,13 +182,10 @@
   const height = $derived(camera.size?.height ?? 0)
   const view = $derived<View | null>(width > 0 && height > 0 ? camera.view : null)
 
-  // A new stimulus starts fitted, with everyone's fixations.
+  // A new stimulus starts fitted.
   $effect(() => {
     void stimulus
-    untrack(() => {
-      camera.fitNow()
-      fixationsFrom = ALL
-    })
+    untrack(() => camera.fitNow())
   })
 
   /** Fits the view to the stimulus: after its file or its placement changed, so the picture shows whole. */
@@ -384,7 +385,7 @@
         bind:this={svg}
         {width}
         {height}
-        class:quiet={quietFocus}
+        class={[quietFocus && 'quiet']}
         role="img"
         tabindex="0"
         aria-label="The screen with the picture or video where it was shown, and the fixations. Drag to pan, Ctrl + scroll or two fingers to zoom, double-click fits."
@@ -398,11 +399,11 @@
           <!-- The end labels turn inward, so none reaches past the screen's edge. -->
           {#each xMarks as m, i (i)}
             {#if !m.edge}<line class="tick" x1={screenPx.x + m.at} x2={screenPx.x + m.at} y1={axisY} y2={axisY - 5} />{/if}
-            {#if m.label}<text class="label" class:edge={m.edge} x={screenPx.x + m.at} y={axisY - 9} text-anchor={m.at <= 0 ? 'start' : m.at >= screenPx.w ? 'end' : 'middle'}>{m.label}</text>{/if}
+            {#if m.label}<text class={['label', m.edge && 'edge']} x={screenPx.x + m.at} y={axisY - 9} text-anchor={m.at <= 0 ? 'start' : m.at >= screenPx.w ? 'end' : 'middle'}>{m.label}</text>{/if}
           {/each}
           {#each yMarks as m, i (i)}
             {#if !m.edge}<line class="tick" x1={axisX} x2={axisX - 5} y1={screenPx.y + m.at} y2={screenPx.y + m.at} />{/if}
-            {#if m.label}<text class="label" class:edge={m.edge} x={axisX - 9} y={screenPx.y + m.at} dy="4" text-anchor="end">{m.label}</text>{/if}
+            {#if m.label}<text class={['label', m.edge && 'edge']} x={axisX - 9} y={screenPx.y + m.at} dy="4" text-anchor="end">{m.label}</text>{/if}
           {/each}
           {#if box}
             <line class="guide" x1={box.x} x2={box.x} y1={axisY - 4} y2={box.y} />
@@ -428,7 +429,7 @@
           </label>
         {/each}
         {#if startMs !== null}
-          <label class="well wide" use:tooltipAction={{ content: "When the video's first frame shows, in ms since this stimulus began in the recording. Negative if the video started first." }}>
+          <label class="well wide" {@attach tooltip({ content: "When the video's first frame shows, in ms since this stimulus began in the recording. Negative if the video started first." })}>
             <span class="k">Starts at</span>
             <input type="number" step="any" value={String(startMs)} aria-label="Video starts at, in ms" onchange={e => typedStart(e.currentTarget)} onkeydown={onFieldKey} />
             <span class="k">ms</span>

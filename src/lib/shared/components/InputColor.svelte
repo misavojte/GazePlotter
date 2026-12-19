@@ -3,7 +3,7 @@
   import { ColorPicker, ColorPickerState } from '$lib/color'
   import { getContrastTextColor, detectColorFormat } from '$lib/color'
   import { fade } from 'svelte/transition'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * Color picker input component wrapper.
@@ -44,7 +44,7 @@
     palette = null,
   }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   /** Hard stops, one band per color: no in-between color nobody chose. */
   const MAX_STRIPES = 6
@@ -99,19 +99,17 @@
     <button
       id={inputId}
       type="button"
-      class="color-preview"
-      class:compact={compact}
+      class={['color-preview', compact && 'compact', mixed && !stripes && 'mixed']}
       onclick={() => picker.toggle()}
       aria-label={ariaLabel}
-      class:mixed={mixed && !stripes}
       style:background-color={mixed ? 'var(--c-lightgrey)' : formatColorValue}
       style:background-image={stripes}
       style:width="{actualWidth}px"
       bind:this={picker.triggerElement}
-      use:tooltipAction={{
+      {@attach tooltip({
         content: `Mixed: ${mixedColors.length} colors. Picking a color applies it to all.`,
         disabled: !stripes,
-      }}
+      })}
     >
       <!-- Stripes speak for themselves; the label is for the plain grey swatch. -->
       {#if mixed && !stripes}
@@ -125,7 +123,7 @@
 
     {#if picker.isOpen}
       <div
-        use:picker.portal
+        {@attach picker.portal}
         class="color-popup"
         style:position="fixed"
         style:top="{picker.position.top}px"

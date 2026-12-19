@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { onDestroy, untrack } from 'svelte'
   import type { Snippet } from 'svelte'
   import Select from '$lib/shared/components/Select.svelte'
@@ -48,7 +48,7 @@
   let { open, below, isActive, covered, lead, stage }: Props = $props()
   // A page is made for one library: a library opened in its place is another page. Its stimulus may be asked for again.
   const { library, id } = untrack(() => open)
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const { engine, prepare, workspace } = getGazePlotterSession()
 
@@ -171,7 +171,7 @@
 <!-- The panel's head is the library's own (`LibraryHead`, on every screen): the study's identity or the page's parent as the way back, the name or the page's own as the title. Here the stimulus picker, which holds at every level. -->
 {#snippet scopeRow()}
   {#if scoped}
-    <div class="scope" use:tooltipAction={{ content: drawing ? 'Finish or cancel the drawing to switch stimulus.' : 'Stimulus (Alt + Up and Alt + Down step through)', position: 'bottom' }}>
+    <div class="scope" {@attach tooltip({ content: drawing ? 'Finish or cancel the drawing to switch stimulus.' : 'Stimulus (Alt + Up and Alt + Down step through)', position: 'bottom' })}>
       <Select label="" ariaLabel="Stimulus" compact disabled={drawing} options={scopeOptions} value={scopeValue} onchange={e => pickScope(String(e.detail))} />
     </div>
   {/if}

@@ -185,7 +185,7 @@
       <PaneFactRow label="Shares" lines={inScope.shares.map(s => `${fixationWord(s.fixations)} with ${s.name}`)} />
     {/if}
     {#if own}
-      <div use:confirm={ui.confirmFor('rule')}>
+      <div {@attach confirm(ui.confirmFor('rule'))}>
         <PaneFactRow label="Counted by" lines={[countByWord(aoi.countBy, software)]}>
           {#snippet door()}
             {#if counts.kind === 'choice'}<PaneEditLink onclick={() => (ui.ruleOpen = ruleOpen ? null : aoi.id)}>{ruleOpen ? 'Close' : 'Change'}</PaneEditLink>{/if}
@@ -221,10 +221,10 @@
       {#if here.media === null}
         <div class="act"><PaneEditLink flush onclick={() => ui.onattach?.(here.id)}>Attach picture or video</PaneEditLink></div>
       {:else}
-        {@const media = here.media}
+        {const media = $derived(here.media)}
         <div class="tiles" role="group" aria-label="Outlines on {here.name}">
           {#each parts as part, index (index)}
-            {@const word = tileWord(media.kind === 'video', isStill(part))}
+            {const word = $derived(tileWord(media.kind === 'video', isStill(part)))}
             <StimulusTile size="small" name={outlineName(index)} onclick={() => ui.pick(index)}>
               {#snippet thumb(width, height)}
                 <OutlineThumb blob={pictureBlob} {media} outlines={[{ shape: shapeAt(part, ui.player.us), color: aoi.color }]} dashed={!counting} {width} {height} crop badge />

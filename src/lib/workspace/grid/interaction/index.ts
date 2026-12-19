@@ -1,3 +1,3 @@
 export { GridInteractionController } from './controller.svelte'
-export { gridGestureAction, type GridGestureParams } from './gesture.action'
+export { gridGesture, type GridGestureParams } from './gesture.attachment'
 export * from './model'

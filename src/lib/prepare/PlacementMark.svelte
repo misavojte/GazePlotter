@@ -33,7 +33,7 @@
 </script>
 
 <svg width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
-  <rect class="screen" class:open={fit === 'unknown'} x={sx + 0.5} y={sy + 0.5} width={on.width * k - 1} height={on.height * k - 1} />
+  <rect class={['screen', fit === 'unknown' && 'open']} x={sx + 0.5} y={sy + 0.5} width={on.width * k - 1} height={on.height * k - 1} />
   {#if picture}
     <rect class="picture" x={sx + picture.x * on.width * k} y={sy + picture.y * on.height * k} width={picture.width * on.width * k} height={picture.height * on.height * k} />
   {:else if fit === 'unknown'}

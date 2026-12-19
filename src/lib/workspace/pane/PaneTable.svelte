@@ -39,7 +39,7 @@
    * total is not the sum of its rows. One action column at most, last.
    * No row cap: the screen's body scrolls.
    */
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   interface Props {
     /** The head row; the first column is the name and flexes, the rest are numbers unless marked text. */
@@ -55,7 +55,7 @@
   }
 
   let { columns, summary = [], groups, total = null, note = null, label }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const acts = $derived(groups.some(g => g.rows.some(r => r.action)))
   const span = $derived(columns.length + (acts ? 1 : 0))
   const isText = $derived(columns.map(c => typeof c !== 'string'))
@@ -71,33 +71,33 @@
 </script>
 
 {#snippet row(r: PaneTableRow, kind: 'body' | 'summary' | 'total')}
-  <tr class={kind} class:acts={r.action} class:opens={r.onopen}>
+  <tr class={[kind, r.action && 'acts', r.onopen && 'opens']}>
     {#each r.cells as cell, i (i)}
-      {@const tone = toneOf(cell)}
+      {const tone = $derived(toneOf(cell))}
       {#if i === 0}
-        <th scope="row" class="name" class:strong={tone === 'strong'} class:problem={tone === 'problem'}>
+        <th scope="row" class={['name', tone === 'strong' && 'strong', tone === 'problem' && 'problem']}>
           <span class="name-in">
             {#if r.swatch}<span class="swatch" style:background={r.swatch}></span>{/if}
             {#if r.onopen}
-              <button type="button" class="text open" use:tooltipAction={hover(cell)} onclick={r.onopen}>{textOf(cell)}</button>
+              <button type="button" class="text open" {@attach tooltip(hover(cell))} onclick={r.onopen}>{textOf(cell)}</button>
             {:else}
-              <span class="text" use:tooltipAction={hover(cell)}>{textOf(cell)}</span>
+              <span class="text" {@attach tooltip(hover(cell))}>{textOf(cell)}</span>
             {/if}
           </span>
         </th>
       {:else}
-        {@const kind = isText[i] ? 'text' : 'num'}
+        {const kind = $derived(isText[i] ? 'text' : 'num')}
         {#if isText[i] || tipOf(cell) !== null}
-          <td class={kind} class:strong={tone === 'strong'} class:problem={tone === 'problem'} use:tooltipAction={hover(cell)}>{textOf(cell)}</td>
+          <td class={[kind, tone === 'strong' && 'strong', tone === 'problem' && 'problem']} {@attach tooltip(hover(cell))}>{textOf(cell)}</td>
         {:else}
-          <td class={kind} class:strong={tone === 'strong'} class:problem={tone === 'problem'}>{textOf(cell)}</td>
+          <td class={[kind, tone === 'strong' && 'strong', tone === 'problem' && 'problem']}>{textOf(cell)}</td>
         {/if}
       {/if}
     {/each}
     {#if acts}
       <td class="act">
         {#if r.action}
-          {@const action = r.action}
+          {const action = $derived(r.action)}
           <button type="button" class="link" aria-label={action.ariaLabel} onclick={action.onclick}>{action.label}</button>
         {/if}
       </td>
@@ -109,7 +109,7 @@
   <thead>
     <tr>
       {#each columns as column, i (i)}
-        <th scope="col" class:name={i === 0} class:num={i > 0 && !isText[i]} class:text={i > 0 && isText[i]}>{typeof column === 'string' ? column : column.label}</th>
+        <th scope="col" class={[i === 0 && 'name', i > 0 && !isText[i] && 'num', i > 0 && isText[i] && 'text']}>{typeof column === 'string' ? column : column.label}</th>
       {/each}
       {#if acts}<th scope="col" class="act"><span class="sr-only">Action</span></th>{/if}
     </tr>

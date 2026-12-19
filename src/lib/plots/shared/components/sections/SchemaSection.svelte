@@ -173,13 +173,13 @@
 </script>
 
 {#snippet fieldControl(f: SectionField)}
-  {@const visible = fieldVisible(f)}
+  {const visible = $derived(fieldVisible(f))}
   <!-- A hidden control keeps its mount but not its display state: read
        overrides, dynamic options, and dynamic labels can be expensive (the
        scangraph's derive a full similarity matrix), and an invisible control
        shows nothing. -->
-  {@const state = visible ? fieldState(f) : { value: undefined, mixed: false }}
-  {@const label = visible ? labelOf(f) : undefined}
+  {const state = $derived(visible ? fieldState(f) : { value: undefined, mixed: false })}
+  {const label = $derived(visible ? labelOf(f) : undefined)}
   <!-- Keep-mounted visibility for every control: `display: none` instead
        of `{#if}` so bindable plumbing never tears down mid-edit. -->
   <div style:display={visible ? 'contents' : 'none'}>
@@ -266,8 +266,8 @@
         onUpdate={next => commitScaleRange(f, next)}
       />
     {:else if f.kind === 'stimulusColorRange'}
-      {@const rangeMin = bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId]?.[0] ?? 0)}
-      {@const rangeMax = bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId]?.[1] ?? 0)}
+      {const rangeMin = $derived(bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId]?.[0] ?? 0))}
+      {const rangeMax = $derived(bulk.common(s => s.stimuliColorValueRanges?.[s.stimulusId]?.[1] ?? 0))}
       <ScaleRangePair
         idPrefix="{entry.key}-{f.key}"
         min={rangeMin}
@@ -295,7 +295,7 @@
     {:else if f.kind === 'info'}
       <p class="info-description">{visible ? (typeof f.description === 'function' ? f.description(ctx) : f.description) : ''}</p>
     {:else if f.kind === 'metrics'}
-      {@const contract = resolvePlotDefinition(item.type).consumesMetrics}
+      {const contract = $derived(resolvePlotDefinition(item.type).consumesMetrics)}
       {#if contract}
         <MetricSelect
           {engine}

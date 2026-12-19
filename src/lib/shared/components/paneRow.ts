@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte'
+import { createContext } from 'svelte'
 
 /**
  * Pane rows: inside a settings-pane section every labelled control renders as
@@ -9,12 +9,6 @@ import { getContext, setContext } from 'svelte'
  * A context rather than a prop: the pane section sets it once, and every
  * control inside it, however deeply nested, lays itself out the same way.
  */
-const PANE_ROW_KEY = Symbol('paneRow')
-
-export function setPaneRowLayout(): void {
-  setContext(PANE_ROW_KEY, true)
-}
-
-export function inPaneRow(): boolean {
-  return getContext<boolean | undefined>(PANE_ROW_KEY) === true
-}
+const [, setPaneRow, hasPaneRow] = createContext<true>()
+export const setPaneRowLayout = (): void => void setPaneRow(true)
+export const inPaneRow = hasPaneRow

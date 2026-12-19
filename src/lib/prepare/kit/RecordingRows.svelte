@@ -20,7 +20,7 @@
   import { labelWidth, timeTicks } from './timeAxis'
   import TimeAxis from './TimeAxis.svelte'
   import { BAND, drawOccurrences, laneContext } from './lane'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * Recordings on one time axis, a row each. Each recording is a grey band
@@ -34,7 +34,7 @@
   }
 
   let { countLabel, extent, rows }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const ROW = 22
   const SPAN_COLOUR = 'rgba(30, 41, 59, 0.72)'
@@ -70,15 +70,15 @@
   <div class="rows">
     {#each rows as row (row.id)}
       <div class="row">
-        <span class="name" use:tooltipAction={{ content: row.name, whenClipped: true }}>{row.name}</span>
+        <span class="name" {@attach tooltip({ content: row.name, whenClipped: true })}>{row.name}</span>
         <div class="lane">
           {#if row.recording}
             <canvas style:width="{width}px" style:height="{ROW}px" {@attach paint(row, width)} aria-hidden="true"></canvas>
           {:else}
-            <span class="absent" class:problem={!!row.note} use:tooltipAction={{ content: row.note ?? '', disabled: !row.note, whenClipped: true }}>{row.note ?? 'not recorded'}</span>
+            <span class={['absent', !!row.note && 'problem']} {@attach tooltip({ content: row.note ?? '', disabled: !row.note, whenClipped: true })}>{row.note ?? 'not recorded'}</span>
           {/if}
         </div>
-        <span class="count" class:strong={row.strong}>{row.count ?? ''}</span>
+        <span class={['count', row.strong && 'strong']}>{row.count ?? ''}</span>
       </div>
     {/each}
   </div>

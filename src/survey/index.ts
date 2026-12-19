@@ -15,7 +15,7 @@ export { consentModal } from './components/ConsentModal.definition';
 export { surveyModal, type SurveyModalResult } from './components/SurveyModal.definition';
 
 // Export utilities
-export { createCondition } from './utils/index';
+export { Condition } from './utils/index';
 
 // Export endpoint service
 export { 

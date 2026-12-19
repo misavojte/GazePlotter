@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { untrack } from 'svelte'
   import { flip } from 'svelte/animate'
   import Copy from 'lucide-svelte/icons/copy'
@@ -11,8 +11,8 @@
     createListReorder,
     reorderEasing,
     REORDER_FLIP_MS,
-  } from '../shared/listReorder.action'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  } from '../shared/listReorder'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
   import { getGazePlotterSession } from '$lib/session'
   import { listMetrics } from '$lib/metrics/core/defineMetric'
   import {
@@ -45,10 +45,10 @@
     ondeleteInstance,
     onrenameInstance,
   }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const { engine, workspace, modalState } = getGazePlotterSession()
-  const contextMenuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
 
   // Right-click on a card: the row's three buttons, at the pointer.
   function cardMenu(inst: MetricInstance): MenuItem[] {
@@ -147,25 +147,24 @@
   {#if instances.length > 0}
     <div class="metric-grid">
       {#each instances as inst (inst.id)}
-        {@const detail = instanceDetailLine(inst)}
+        {const detail = $derived(instanceDetailLine(inst))}
         <div
-          class="metric-card"
-          class:dragging={dragItemId === inst.id}
+          class={['metric-card', dragItemId === inst.id && 'dragging']}
           animate:flip={{ duration: dragItemId === inst.id ? 0 : REORDER_FLIP_MS, easing: reorderEasing }}
-          use:contextMenuAction={{ trigger: 'pointer', items: cardMenu(inst) }}
+          {@attach contextMenu(() => ({ trigger: 'pointer', items: cardMenu(inst) }))}
         >
           <div class="card-row">
-            <div class="drag-handle" use:dragHandle={inst.id}>
+            <div class="drag-handle" {@attach dragHandle(inst.id)}>
               <GripVertical size={14} />
             </div>
             <div class="card-body">
-              <span class="card-name" use:tooltipAction={{ content: inst.label, whenClipped: true }}>{inst.label}</span>
-              {#if detail}<span class="card-detail" use:tooltipAction={{ content: detail, whenClipped: true }}>{detail}</span>{/if}
+              <span class="card-name" {@attach tooltip({ content: inst.label, whenClipped: true })}>{inst.label}</span>
+              {#if detail}<span class="card-detail" {@attach tooltip({ content: detail, whenClipped: true })}>{detail}</span>{/if}
             </div>
             <button
               class="icon-btn"
               onclick={() => openEditModal(inst)}
-              use:tooltipAction={{ content: 'Edit' }}
+              {@attach tooltip({ content: 'Edit' })}
               aria-label="Edit {inst.label}"
             >
               <Pencil size={13} />
@@ -173,7 +172,7 @@
             <button
               class="icon-btn"
               onclick={() => duplicateInstance(inst)}
-              use:tooltipAction={{ content: 'Duplicate' }}
+              {@attach tooltip({ content: 'Duplicate' })}
               aria-label="Duplicate {inst.label}"
             >
               <Copy size={13} />
@@ -181,7 +180,7 @@
             <button
               class="icon-btn"
               onclick={() => ondeleteInstance?.(inst.id)}
-              use:tooltipAction={{ content: 'Delete' }}
+              {@attach tooltip({ content: 'Delete' })}
               aria-label="Delete {inst.label}"
             >
               <X size={13} />

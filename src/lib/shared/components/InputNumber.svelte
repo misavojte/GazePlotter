@@ -96,7 +96,7 @@
   <input
     id={inputId}
     type="number"
-    class:compact
+    class={[compact && 'compact']}
     aria-label={compact && !showLabel ? label : undefined}
     {min}
     {max}
@@ -121,7 +121,7 @@
     <!-- The well reads left to right like text: the value, then its unit or
          the value Auto stands for. The whole well is the input's label, so a
          click anywhere in it starts typing. -->
-    <label class="well" class:disabled for={inputId}>
+    <label class={['well', disabled && 'disabled']} for={inputId}>
       <span class="value">
         <span class="sizer" aria-hidden="true">{sized || ' '}</span>
         {@render field()}

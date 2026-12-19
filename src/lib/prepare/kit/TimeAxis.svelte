@@ -18,9 +18,9 @@
   let { ticks, extent, rule = false, width = $bindable(0) }: Props = $props()
 </script>
 
-<div class="axis" class:rule bind:clientWidth={width}>
+<div class={['axis', rule && 'rule']} bind:clientWidth={width}>
   {#each ticks as t (t)}
-    <span class="tick" style:left="{(t / extent) * 100}%" class:first={t === 0} class:last={t > 0 && (extent - t) / extent < 0.04}>{timeLabel(t)}{t === ticks[ticks.length - 1] ? ' s' : ''}</span>
+    <span class={['tick', t === 0 && 'first', t > 0 && (extent - t) / extent < 0.04 && 'last']} style:left="{(t / extent) * 100}%">{timeLabel(t)}{t === ticks[ticks.length - 1] ? ' s' : ''}</span>
   {/each}
 </div>
 

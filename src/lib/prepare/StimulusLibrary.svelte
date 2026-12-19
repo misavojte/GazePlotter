@@ -288,7 +288,7 @@
 </script>
 
 {#snippet row(item: NamedItem)}
-  {@const m = mediaOf.get(item.id) ?? null}
+  {const m = $derived(mediaOf.get(item.id) ?? null)}
   <RowText name={item.name} parts={item.parts.length} second={ownLine(item.id) ?? `${mediaLine(m)}, ${peopleWords(coverage.byId.get(item.id) ?? 0, coverage.roster)}`} />
   {#if unplaced.has(item.id)}<span role="img" aria-label="Placement not said"><CheckMark state="needed" /></span>{/if}
 {/snippet}
@@ -296,7 +296,7 @@
 {#snippet page(item: NamedItem)}
   <ItemPage {...namedPage(ui, item, label, linksOf(item))}>
     {#snippet facts()}
-      {@const own = ownLine(item.id)}
+      {const own = $derived(ownLine(item.id))}
       {#if own}
         <PaneFactRow label="Videos" lines={[own]} wrap />
       {:else}
@@ -346,7 +346,7 @@
 {/snippet}
 
 {#snippet joinView(join: JoinPreview)}
-  {@const ids = [...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)]}
+  {const ids = $derived([...(join.into === null ? [] : [join.into]), ...join.ids.filter(id => id !== join.into)])}
   <StimuliJoin {ids} into={join.into} nameOf={id => ui.item(id)?.name ?? ''} note={ui.join?.note ?? null} />
 {/snippet}
 
@@ -374,9 +374,9 @@
 
 {#snippet screenPane()}
   {#if ui.screen?.view === 'placement'}
-    {@const ids = ui.screen.stimuli}
-    {@const open = ids.find(id => unplaced.has(id))}
-    {@const size = open === undefined ? null : (engine.cells?.commonScreen(open) ?? null)}
+    {const ids = $derived(ui.screen.stimuli)}
+    {const open = $derived(ids.find(id => unplaced.has(id)))}
+    {const size = $derived(open === undefined ? null : (engine.cells?.commonScreen(open) ?? null))}
     {#if open !== undefined && size}
       <PlacementCandidates stimulus={open} screen={size} />
     {:else}

@@ -439,14 +439,15 @@
 
 <div class="configure-metric-container">
   {#if metric}
-    {@const leaves = availableLeavesFor(metric)}
-    {@const windowable = canBeWindowed(metric, leafDraft)}
-    {@const windowingLocked = contract.windowing === 'required' || mode === 'edit'}
+    {const leaves = $derived(availableLeavesFor(metric))}
+    {const windowable = $derived(canBeWindowed(metric, leafDraft))}
+    {const windowingLocked = $derived(contract.windowing === 'required' || mode === 'edit')}
     <!-- An edit hides choices it locks; say so only when one is actually hidden. -->
-    {@const editLocks =
+    {const editLocks = $derived(
       mode === 'edit' &&
-      (metricLeafKindsInContract(metric, contract, paramDraft).length > leaves.length ||
-        (windowable && contract.windowing !== 'required'))}
+        (metricLeafKindsInContract(metric, contract, paramDraft).length > leaves.length ||
+          (windowable && contract.windowing !== 'required'))
+    )}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <form
       class="form-inner"
@@ -471,9 +472,9 @@
         <section class="cfg-section">
           <div class="cfg-title">Metric Parameters</div>
           {#each metric.meta.params as param (param.id)}
-            {@const offered = param.type === 'enum' ? offeredFor(param) : []}
-            {@const shown = shownFor(param, offered)}
-            {@const help = paramHelp(param, shown, facts)}
+            {const offered = $derived(param.type === 'enum' ? offeredFor(param) : [])}
+            {const shown = $derived(shownFor(param, offered))}
+            {const help = $derived(paramHelp(param, shown, facts))}
             <div class="param">
               {#if param.type === 'enum'}
                 <Select
@@ -509,7 +510,7 @@
                 />
               {/if}
               {#if help}
-                <p class="param-help" class:after-check={param.type === 'boolean'}>{help}</p>
+                <p class={['param-help', param.type === 'boolean' && 'after-check']}>{help}</p>
               {/if}
             </div>
           {/each}
@@ -519,7 +520,7 @@
       {#snippet shapeConfig()}
         {#if metric}
           {#if leafDraft.kind === 'pick-aoi' || leafDraft.kind === 'matrix-row' || leafDraft.kind === 'matrix-col'}
-            {@const currentName = leafDraft.aoiRef.by === 'name' ? leafDraft.aoiRef.name : ''}
+            {const currentName = $derived(leafDraft.aoiRef.by === 'name' ? leafDraft.aoiRef.name : '')}
             <Select
               compact
               label="AOI"
@@ -570,11 +571,11 @@
           {/if}
 
           {#if leafDraft.kind === 'matrix-cell'}
-            {@const cell = leafDraft}
+            {const cell = $derived(leafDraft)}
             <div class="two-col">
               {#each CELL_SIDES as { side, label } (side)}
-                {@const ref = cell[side]}
-                {@const currentName = ref.by === 'name' ? ref.name : ''}
+                {const ref = $derived(cell[side])}
+                {const currentName = $derived(ref.by === 'name' ? ref.name : '')}
                 <Select
                   compact
                   {label}
@@ -634,11 +635,10 @@
           <div class="cfg-title">What this produces</div>
           <div class="shape-options">
             {#each leaves as kind (kind)}
-              {@const selected = leafDraft.kind === kind}
+              {const selected = $derived(leafDraft.kind === kind)}
               <button
                 type="button"
-                class="shape-option"
-                class:selected
+                class={['shape-option', selected && 'selected']}
                 aria-pressed={selected}
                 onclick={() => {
                   if (leafDraft.kind === kind) return
@@ -682,7 +682,7 @@
             {/if}
 
             {#if windowDraft}
-              {@const unit = metric.meta.windowUnit === 'fixations' ? 'fixations' : 'ms'}
+              {const unit = $derived(metric.meta.windowUnit === 'fixations' ? 'fixations' : 'ms')}
               <div class="two-col">
                 <InputNumber
                   id="modal-window-{metric.meta.id}"

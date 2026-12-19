@@ -124,13 +124,11 @@
   <!-- Scale Items -->
   <div class="scale-items">
     {#each scaleItems as item, index (item.id)}
-      {@const currentValue = results[item.id] ?? null}
-      {@const isAnimating = animatingItem === item.id}
+      {const currentValue = $derived(results[item.id] ?? null)}
+      {const isAnimating = $derived(animatingItem === item.id)}
 
       <div
-        class="scale-item"
-        class:completed={currentValue !== null}
-        class:animating={isAnimating}
+        class={['scale-item', currentValue !== null && 'completed', isAnimating && 'animating']}
         style="animation-delay: {index * 50}ms"
       >
         <!-- Scale Labels -->
@@ -142,17 +140,19 @@
         <!-- Scale Slider -->
         <div class="scale-slider">
           {#each scaleValues as value}
-            {@const isSelected = currentValue === value}
-            {@const intensity = getIntensity(value)}
-            {@const color = getColor(value)}
-            {@const backgroundColor = getBackgroundColor(value)}
+            {const isSelected = $derived(currentValue === value)}
+            {const intensity = $derived(getIntensity(value))}
+            {const color = $derived(getColor(value))}
+            {const backgroundColor = $derived(getBackgroundColor(value))}
 
             <button
-              class="scale-button"
-              class:selected={isSelected}
-              class:positive={value > 0}
-              class:negative={value < 0}
-              class:neutral={value === 0}
+              class={[
+                'scale-button',
+                isSelected && 'selected',
+                value > 0 && 'positive',
+                value < 0 && 'negative',
+                value === 0 && 'neutral'
+              ]}
               style="
                 --intensity: {intensity};
                 --color: {color};

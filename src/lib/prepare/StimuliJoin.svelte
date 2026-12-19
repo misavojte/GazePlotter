@@ -121,7 +121,7 @@
   <div class="fit">
     <div class="row" style:--tiles={shown.length + empty + (more.length > 0 ? 1 : 0) + 1}>
       {#each shown as tile, i (tile.id)}
-        {@const screen = tile.screen}
+        {const screen = $derived(tile.screen)}
         {#if i > 0}<span class="op" aria-hidden="true">+</span>{/if}
         <StimulusTile name={tile.name} label={tile.label} note={boxNote(tile)} marks={tile.marks} dark={screen === null} kind={plural(tile.people.length, 'person', 'people')} thumb={screen ? sourceThumb : undefined} />
         {#snippet sourceThumb(width: number, height: number)}
@@ -139,9 +139,9 @@
           <span class="names">{andList(more.map(t => t.name), 8)}</span>
         </div>
       {/if}
-      <span class="op" class:blocked aria-hidden="true">{blocked ? '≠' : '='}</span>
+      <span class={['op', blocked && 'blocked']} aria-hidden="true">{blocked ? '≠' : '='}</span>
       {#if result && !blocked}
-        {@const screen = result.screen}
+        {const screen = $derived(result.screen)}
         <StimulusTile
           name={result.name}
           note={result.note}
@@ -154,7 +154,7 @@
           {#if screen}{@render thumb(screen, width, height)}{/if}
         {/snippet}
       {:else}
-        <div class="slot" class:blocked>
+        <div class={['slot', blocked && 'blocked']}>
           <StimulusTile name={blocked ? 'Cannot join' : 'One stimulus'} note={blocked ? 'Someone recorded more than one' : 'Their recordings together'} />
         </div>
       {/if}
@@ -165,7 +165,7 @@
     <span class="who-head">{sources.length < 2 ? `Who recorded them, each of the ${count(people.length)} people a square` : `Who recorded them: ${count(people.length)} people`}</span>
     <div class="squares" role="img" aria-label={blocked ? `${plural(twice.length, 'person', 'people')} recorded more than one of them` : 'Nobody recorded more than one of them'}>
       {#each people as person, i (i)}
-        <span class="sq" class:one={person.on === 1} class:many={person.on > 1} title={person.name}></span>
+        <span class={['sq', person.on === 1 && 'one', person.on > 1 && 'many']} title={person.name}></span>
       {/each}
     </div>
     <MarkKey

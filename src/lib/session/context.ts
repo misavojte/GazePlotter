@@ -1,22 +1,15 @@
-import { getContext, hasContext, setContext } from 'svelte'
+import { createContext } from 'svelte'
 import type { GazePlotterSession } from './session'
 
 // Deliberately light: leaf state modules import this, never ./session's graph.
 
-const GAZEPLOTTER_SESSION_CONTEXT = Symbol.for('gazeplotter-session')
+const [getSession, setSession, hasSession] = createContext<GazePlotterSession>()
 
-export function setGazePlotterSessionContext(
-  session: GazePlotterSession
-): GazePlotterSession {
-  setContext(GAZEPLOTTER_SESSION_CONTEXT, session)
-  return session
-}
+export const setGazePlotterSessionContext = setSession
 
 export function getGazePlotterSession(): GazePlotterSession {
   try {
-    if (hasContext(GAZEPLOTTER_SESSION_CONTEXT)) {
-      return getContext<GazePlotterSession>(GAZEPLOTTER_SESSION_CONTEXT)
-    }
+    if (hasSession()) return getSession()
   } catch {
     // Context access is only available during component initialization.
   }

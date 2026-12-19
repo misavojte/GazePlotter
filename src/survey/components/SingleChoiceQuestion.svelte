@@ -64,13 +64,11 @@
 
   <div class="options-container">
     {#each options as option, index (option)}
-      {@const isSelected = selectedOption === option}
-      {@const isAnimating = animatingOption === option}
+      {const isSelected = $derived(selectedOption === option)}
+      {const isAnimating = $derived(animatingOption === option)}
       
       <button
-        class="option-button"
-        class:selected={isSelected}
-        class:animating={isAnimating}
+        class={['option-button', isSelected && 'selected', isAnimating && 'animating']}
         style="
           animation-delay: {index * 50}ms;
           --color: {getColor(option)};

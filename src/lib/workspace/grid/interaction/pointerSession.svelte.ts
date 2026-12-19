@@ -70,11 +70,12 @@ function suppressNextClick(): void {
   const timeoutId = window.setTimeout(cleanup, 50)
 }
 
+/** Pointer tracking on `node`. The options are a getter, read at each event,
+ *  so a change never ends a press in progress. */
 export function createPointerSession(
   node: HTMLElement,
-  initialOptions: PointerSessionOptions
+  getOptions: () => PointerSessionOptions
 ) {
-  let options = initialOptions
   let activePointerId: number | null = null
   let isTracking = false
   let downPoint: InteractionPoint | null = null
@@ -107,11 +108,8 @@ export function createPointerSession(
     } as EventListenerOptions)
   }
 
-  function maybeRestoreTouchAction(): void {
-    node.style.touchAction = initialTouchAction
-  }
-
   function handlePointerDown(event: PointerEvent): void {
+    const options = getOptions()
     if (!options.enabled || !event.isPrimary) return
     if (
       event.pointerType === 'mouse' &&
@@ -142,8 +140,9 @@ export function createPointerSession(
       if (!downPoint || !wasDrag(getPoint(event))) return
       armed = false
       node.setPointerCapture?.(event.pointerId)
-      options.onStart(downPoint, event)
+      getOptions().onStart(downPoint, event)
     }
+    const options = getOptions()
     if (options.preventDefaultOnMove) event.preventDefault()
     options.onMove(getPoint(event), event)
   }
@@ -172,7 +171,7 @@ export function createPointerSession(
     const upPoint = getPoint(event)
     if (wasDrag(upPoint)) suppressNextClick()
     downPoint = null
-    options.onEnd(upPoint, event)
+    getOptions().onEnd(upPoint, event)
     endTracking()
   }
 
@@ -182,40 +181,21 @@ export function createPointerSession(
     node.releasePointerCapture?.(event.pointerId)
     activePointerId = null
     downPoint = null
-    options.onEnd(null, event)
+    getOptions().onEnd(null, event)
     endTracking()
   }
 
-  function bindStartListeners(): void {
-    if (!options.enabled) return
-    node.style.touchAction = options.touchAction ?? 'none'
-    node.addEventListener('pointerdown', handlePointerDown)
-  }
+  // Presses are always heard and ignored while disabled; only the touch
+  // action follows the options.
+  node.addEventListener('pointerdown', handlePointerDown)
+  $effect(() => {
+    const { enabled, touchAction } = getOptions()
+    node.style.touchAction = enabled ? (touchAction ?? 'none') : initialTouchAction
+  })
 
-  function unbindStartListeners(): void {
-    maybeRestoreTouchAction()
+  return () => {
     node.removeEventListener('pointerdown', handlePointerDown)
-  }
-
-  bindStartListeners()
-
-  return {
-    update(nextOptions: PointerSessionOptions) {
-      const wasEnabled = options.enabled
-      options = nextOptions
-
-      if (wasEnabled !== options.enabled) {
-        if (wasEnabled) {
-          unbindStartListeners()
-        }
-        if (options.enabled) {
-          bindStartListeners()
-        }
-      }
-    },
-    destroy() {
-      unbindStartListeners()
-      endTracking()
-    },
+    node.style.touchAction = initialTouchAction
+    endTracking()
   }
 }

@@ -11,7 +11,7 @@
   import { untrack } from 'svelte'
   import InputScaffold from './InputScaffold.svelte'
   import type { SelectOption } from './select'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   interface Props {
     options: readonly SelectOption[]
@@ -25,7 +25,7 @@
 
   let { options, value, label, mixed = false, showLabel = true, onchange = () => {} }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   /** An option's tooltip: why it is unavailable, else what it means. */
   const hint = (option: SelectOption) => (option.disabled ? (option.disabledReason ?? option.detail) : option.detail) ?? ''
 
@@ -61,14 +61,13 @@
 
 <InputScaffold {label} id={labelId} compact {showLabel}>
   <div
-    class="track"
+    class={['track', chosenIndex < 0 && 'none']}
     role="radiogroup"
     aria-label={label}
     bind:this={group}
     id={labelId}
     style:--count={options.length}
     style:--at={chosenIndex}
-    class:none={chosenIndex < 0}
   >
     <!-- The chosen segment's lift: one thumb that slides to the pick. -->
     <span class="thumb" aria-hidden="true"></span>
@@ -78,7 +77,7 @@
         role="radio"
         aria-checked={option.value === current}
         tabindex={option.value === tabStop ? 0 : -1}
-        use:tooltipAction={{ content: hint(option), disabled: !hint(option) }}
+        {@attach tooltip({ content: hint(option), disabled: !hint(option) })}
         disabled={option.disabled}
         data-value={option.value}
         onclick={() => pick(option.value)}

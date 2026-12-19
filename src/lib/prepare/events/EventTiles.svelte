@@ -54,8 +54,8 @@
 
 <StimulusTiles>
   {#each tiles as tile (tile.id)}
-    {@const shown = pictureOf(tile.id)}
-    <div class="tile" class:faded={tile.faded}>
+    {const shown = $derived(pictureOf(tile.id))}
+    <div class={['tile', tile.faded && 'faded']}>
       <StimulusTile
         name={tile.name}
         label="{tile.name}: {tile.first}, {tile.second}"
@@ -78,7 +78,7 @@
         {/if}
       </svg>
       <span class="words">
-        <span class="first" class:warn={tile.warn}>{tile.first}</span>
+        <span class={['first', tile.warn && 'warn']}>{tile.first}</span>
         <span class="second">{tile.second}</span>
       </span>
     {/snippet}

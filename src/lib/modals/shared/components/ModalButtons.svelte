@@ -28,7 +28,7 @@
 </script>
 
 <div class="modal-buttons">
-  {#each shown as button}
+  {#each shown as button (button.label)}
     <Button
       onclick={button.onclick}
       isDisabled={button.isDisabled ?? false}

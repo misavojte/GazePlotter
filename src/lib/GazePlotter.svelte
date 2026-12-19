@@ -100,14 +100,6 @@
     if (actions.pasteText(event.clipboardData?.getData('text/plain') ?? '')) event.preventDefault()
   }
 
-  $effect(() => {
-    document.addEventListener('keydown', handleSaveKey)
-    document.addEventListener('paste', handlePaste)
-    return () => {
-      document.removeEventListener('keydown', handleSaveKey)
-      document.removeEventListener('paste', handlePaste)
-    }
-  })
   // The libraries edit the loaded data: a load (or a failed one) closes them
   // and what sits over them, and the load shows its progress on the workspace.
   $effect(() => {
@@ -155,6 +147,8 @@
     return actions
   }
 </script>
+
+<svelte:document onkeydown={handleSaveKey} onpaste={handlePaste} />
 
 <DesignTokens colors={options?.colors} />
 

@@ -9,7 +9,6 @@
   import { farFromOthers, medianSorted } from '$lib/metrics/core/numeric'
   import Select from '$lib/shared/components/Select.svelte'
   import PaneTable, { type PaneTableRow } from '$lib/workspace/pane/PaneTable.svelte'
-  import { useTooltipAction } from '$lib/tooltip'
   import RecordingTrace from './RecordingTrace.svelte'
   import Figure from './kit/Figure.svelte'
   import { MEASURES, choiceValue, choices, compareTable, fromWords, notClassifiedWords, sideName, type ClassificationState } from './classification'
@@ -38,7 +37,6 @@
 
   let { ui, view, scope, stimulusName }: Props = $props()
   const { engine } = getGazePlotterSession()
-  const tooltipAction = useTooltipAction()
   const study = $derived(view.study)
 
   interface Row {

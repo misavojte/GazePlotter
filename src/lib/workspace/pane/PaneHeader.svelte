@@ -14,7 +14,7 @@
   const { title, lead, end, centered = false }: Props = $props()
 </script>
 
-<div class="pane-header" class:centered>
+<div class={['pane-header', centered && 'centered']}>
   <!-- The plot's name alone: the pane is obviously its settings, and the
        aria-label on the pane says so for screen readers. -->
   {#if lead}

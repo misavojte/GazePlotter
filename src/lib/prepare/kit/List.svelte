@@ -5,7 +5,7 @@
   import Search from 'lucide-svelte/icons/search'
   import InputText from '$lib/shared/components/InputText.svelte'
   import PaneEmptyLine from '$lib/workspace/pane/PaneEmptyLine.svelte'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
   import { count } from '$lib/data/library/format'
   import Screen from './Screen.svelte'
   import MenuButton from './MenuButton.svelte'
@@ -72,7 +72,7 @@
   }
 
   let { rows, total, one, many, menu, selections, groups, group, ongroup, current, onopen, onreorder, grab, row, size = 'regular', foot, onhover, lit = null, find, findShown, onfind, stamp, moving = false, menuFor }: Props = $props()
-  const contextMenuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
 
   const FIND_SELECTIONS_FROM = 8
 
@@ -131,10 +131,9 @@
 {#snippet head()}
   <button
     type="button"
-    class="scope"
-    class:active={headOpen}
+    class={['scope', headOpen && 'active']}
     aria-haspopup="menu"
-    use:contextMenuAction={{
+    {@attach contextMenu(() => ({
       items: headItems,
       position: 'bottom',
       horizontalAlign: 'start',
@@ -143,7 +142,7 @@
       search: selections.list.length >= FIND_SELECTIONS_FROM ? 'Find a selection' : undefined,
       onOpen: () => (headOpen = true),
       onClose: () => (headOpen = false),
-    }}
+    }))}
   >
     <h2 class="scope-name">{headLabel}</h2>
     <ChevronDown size={14} />

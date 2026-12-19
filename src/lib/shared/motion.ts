@@ -1,4 +1,3 @@
-import type { Action } from 'svelte/action'
 import type { Attachment } from 'svelte/attachments'
 import { flip } from 'svelte/animate'
 import type { AnimationConfig } from 'svelte/animate'
@@ -158,27 +157,22 @@ function successTint(alpha: number): string {
  * The changed object's own surface takes a success tint at 18% that fades
  * to nothing over 600 ms (rows, fields, tiles, lanes). Under reduced motion
  * the tint shows still for 600 ms, then goes. It plays whenever `stamp`
- * changes to a number; null rests.
+ * changes to a number; null rests. A screen that opens on a fresh commit
+ * (a landing) plays it too.
  */
-export const confirm: Action<HTMLElement, number | null> = (node, stamp) => {
-  let last: number | null = null
-  const play = () => {
-    const tint = successTint(0.18)
-    const frames = reducedMotion()
-      ? [{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.999 }, { backgroundColor: 'transparent' }]
-      : [{ backgroundColor: tint }, { backgroundColor: 'transparent' }]
-    node.animate(frames, { duration: CONFIRM_MS, easing: reducedMotion() ? 'linear' : 'ease-out' })
-  }
-  // A screen that opens on a fresh commit (a landing) plays it too.
-  if (stamp !== null && stamp !== undefined) play()
-  last = stamp ?? null
-  return {
-    update(next: number | null) {
-      if (next !== null && next !== last) play()
-      last = next
-    },
-  }
+export const confirm = (stamp: number | null): Attachment<HTMLElement> => node => {
+  if (stamp === null) return void played.delete(node)
+  if (played.get(node) === stamp) return
+  played.set(node, stamp)
+  const tint = successTint(0.18)
+  const frames = reducedMotion()
+    ? [{ backgroundColor: tint }, { backgroundColor: tint, offset: 0.999 }, { backgroundColor: 'transparent' }]
+    : [{ backgroundColor: tint }, { backgroundColor: 'transparent' }]
+  node.animate(frames, { duration: CONFIRM_MS, easing: reducedMotion() ? 'linear' : 'ease-out' })
 }
+
+/** The stamp each node last played: a re-run with the same one stays still. */
+const played = new WeakMap<Element, number>()
 
 // ── A reordered row moves ───────────────────────────────────────────────────
 
@@ -244,7 +238,7 @@ function leaveQuietly(node: Element) {
 // ── Input never waits ───────────────────────────────────────────────────────
 
 /** Any press or key under `node` jumps every motion there to its end. */
-export const finishOnInput: Action<HTMLElement> = node => {
+export const finishOnInput: Attachment<HTMLElement> = node => {
   const finishAll = () => {
     for (const animation of node.getAnimations({ subtree: true })) {
       if (animation.playState !== 'running') continue
@@ -255,10 +249,8 @@ export const finishOnInput: Action<HTMLElement> = node => {
   }
   node.addEventListener('pointerdown', finishAll, true)
   node.addEventListener('keydown', finishAll, true)
-  return {
-    destroy() {
-      node.removeEventListener('pointerdown', finishAll, true)
-      node.removeEventListener('keydown', finishAll, true)
-    },
+  return () => {
+    node.removeEventListener('pointerdown', finishAll, true)
+    node.removeEventListener('keydown', finishAll, true)
   }
 }

@@ -38,8 +38,8 @@
   {#if selections.length > 0}
     <div class="chips" role="group" aria-label="Saved selections">
       {#each selections as selection (selection.id)}
-        {@const active = selectionOn(items, selection, picked)}
-        <button type="button" class="chip" class:active aria-pressed={active} onclick={() => onchange(selectionToggle(items, picked, selection))}>{selection.name}</button>
+        {const active = $derived(selectionOn(items, selection, picked))}
+        <button type="button" class={['chip', active && 'active']} aria-pressed={active} onclick={() => onchange(selectionToggle(items, picked, selection))}>{selection.name}</button>
       {/each}
     </div>
   {/if}
@@ -54,8 +54,8 @@
     <span class="count" aria-live="polite">{view.countLine}</span>
   </div>
   {#each view.shown as item (item.key)}
-    {@const second = item.reason ?? item.faded ?? item.detail}
-    <div class="row" class:two={!!second} class:shown={item.key === shown}>
+    {const second = $derived(item.reason ?? item.faded ?? item.detail)}
+    <div class={['row', !!second && 'two', item.key === shown && 'shown']}>
       <InputCheck label={item.name} sublabel={second ?? undefined} end={item.note ?? undefined} swatch={item.swatch ?? undefined} checked={on.has(item.key)} disabled={!!item.reason} greyed={!!item.faded} onchange={event => set([item.key], event.detail === true)} />
     </div>
   {/each}

@@ -15,7 +15,7 @@
 {#if facts.length > 0}
   <div class="facts">
     {#each facts as fact, i (i)}
-      <p><b class:warn={fact.warn}>{fact.text}</b>{fact.more}</p>
+      <p><b class={[fact.warn && 'warn']}>{fact.text}</b>{fact.more}</p>
     {/each}
   </div>
 {/if}

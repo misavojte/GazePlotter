@@ -7,7 +7,7 @@
    * the label. A disabled option shows its reason in place of its
    * description, in readable text, and is described by it.
    */
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   interface Props {
     options: {
@@ -39,7 +39,7 @@
     onchange,
   }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const uniqueID = crypto.randomUUID()
   const hasLegend = $derived(legend.trim().length > 0)
 
@@ -62,9 +62,9 @@
   {#if layout === 'list'}
     <div class="list">
       {#each options as option (option.value)}
-        {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(option.value)}-${uniqueID}`}
-        {@const words = option.disabled ? (option.reason ?? null) : (option.description ?? null)}
-        <div class="list-option" class:disabled={option.disabled} class:swatched={!!option.swatch}>
+        {const optionId = $derived(`${slugify(ariaLabel ?? legend)}-${slugify(option.value)}-${uniqueID}`)}
+        {const words = $derived(option.disabled ? (option.reason ?? null) : (option.description ?? null))}
+        <div class={['list-option', option.disabled && 'disabled', !!option.swatch && 'swatched']}>
           <input
             class="sr-only"
             type="radio"
@@ -81,7 +81,7 @@
           <label for={optionId} class="list-label">
             <span class="ring" aria-hidden="true"></span>
             {#if option.swatch}<span class="swatch" style:background={option.swatch} aria-hidden="true"></span>{/if}
-            <span class="list-text" use:tooltipAction={{ content: option.label, whenClipped: true }}>{option.label}</span>
+            <span class="list-text" {@attach tooltip({ content: option.label, whenClipped: true })}>{option.label}</span>
             {#if option.trailing}<span class="trailing">{option.trailing}</span>{/if}
           </label>
           <!-- The description labels the option too, so clicking it picks the option (and screen readers read it with the name). -->
@@ -91,8 +91,8 @@
     </div>
   {:else}
   <div class="options">
-    {#each options as { value: optionValue, label }}
-      {@const optionId = `${slugify(ariaLabel ?? legend)}-${slugify(label)}-${uniqueID}`}
+    {#each options as { value: optionValue, label } (optionValue)}
+      {const optionId = $derived(`${slugify(ariaLabel ?? legend)}-${slugify(label)}-${uniqueID}`)}
       <div class="option">
         <input
           class="sr-only"

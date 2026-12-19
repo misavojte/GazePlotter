@@ -20,9 +20,9 @@
   import { takesKey, type KeyPlace } from './keys'
   import { REFUSE, peopleWords } from '$lib/data/library/words'
   import { count } from '$lib/data/library/format'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   /**
    * The AOI library in the kit's library shell: an AOI's page as the kit's
@@ -161,8 +161,8 @@
 
 <!-- An AOI's row: how many people looked at it in scope, out of every participant ("14 of 15 people"), or "Not here". -->
 {#snippet row(aoi: LibraryAoi)}
-  {@const absent = ui.stimulus !== null && !isOn(aoi, ui.stimulus.id)}
-  {@const looked = ui.numbers.aois.get(aoi.name)?.participants ?? 0}
+  {const absent = $derived(ui.stimulus !== null && !isOn(aoi, ui.stimulus.id))}
+  {const looked = $derived(ui.numbers.aois.get(aoi.name)?.participants ?? 0)}
   <RowText name={aoi.name} swatch={aoi.color} {absent} word={absent ? 'Not here' : peopleWords(looked, ui.numbers.roster)} nobody={!absent && looked === 0} />
 {/snippet}
 
@@ -191,11 +191,11 @@
 
 {#snippet checkTool()}
   {#if ui.toCheck.length > 0 && ui.task === null}
-    {@const single = ui.toCheck.length === 1}
+    {const single = $derived(ui.toCheck.length === 1)}
     {#if single}
       <span class="unchecked">{ui.toCheck[0]} copied, not checked</span>
     {:else}
-      <span class="unchecked" use:tooltipAction={{ content: ui.toCheck.join(', ') }}>{count(ui.toCheck.length)} AOIs copied, not checked</span>
+      <span class="unchecked" {@attach tooltip({ content: ui.toCheck.join(', ') })}>{count(ui.toCheck.length)} AOIs copied, not checked</span>
     {/if}
     <Button variant="secondary" onclick={() => ui.looksRight()}>{single ? 'Looks right' : 'All look right'}</Button>
   {/if}

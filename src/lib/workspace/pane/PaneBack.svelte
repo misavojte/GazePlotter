@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import ArrowLeft from 'lucide-svelte/icons/arrow-left'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * The panel's first line when it is not the study: the study's identity
@@ -23,11 +23,11 @@
   }
 
   const { label, key = 'Esc', onclick, leaves = true, text, children }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
 <div class="top">
-  <button type="button" class="lead" data-back={leaves ? "leave" : "up"} {onclick} aria-label={label} use:tooltipAction={{ content: `${label} (${key})`, position: 'right', beside: '[data-pane]' }}>
+  <button type="button" class="lead" data-back={leaves ? "leave" : "up"} {onclick} aria-label={label} {@attach tooltip({ content: `${label} (${key})`, position: 'right', beside: '[data-pane]' })}>
     {#if text !== undefined}
       <span class="arrow"><ArrowLeft size={16} strokeWidth={2} aria-hidden="true" /></span>
       <span class="text">{text}</span>

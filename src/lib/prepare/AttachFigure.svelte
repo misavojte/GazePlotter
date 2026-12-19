@@ -108,7 +108,7 @@
         <tr>
           <td>
             <span class="file">
-              <span class="swatch" class:dark={row.kind === 'video'} aria-hidden="true">
+              <span class={['swatch', row.kind === 'video' && 'dark']} aria-hidden="true">
                 {#if row.url}
                   <img src={row.url} alt="" />
                 {:else if row.kind === 'aoi'}
@@ -119,7 +119,7 @@
             </span>
           </td>
           <td class="gap" aria-hidden="true">{#if row.goes}<ArrowRight size={16} strokeWidth={1.5} />{/if}</td>
-          <td><span class="text" class:warn={!row.goes}>{row.to}</span></td>
+          <td><span class={['text', !row.goes && 'warn']}>{row.to}</span></td>
         </tr>
       {/each}
     </tbody>

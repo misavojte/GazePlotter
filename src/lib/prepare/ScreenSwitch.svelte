@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import ChevronLeft from 'lucide-svelte/icons/chevron-left'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   /**
    * The header of a stimulus that shows each participant's own video, over
@@ -23,7 +23,7 @@
   }
 
   let { participants, screen, onscreen, tools, children }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const at = $derived(screen === null ? -1 : participants.findIndex(p => p.participant === screen))
   const name = $derived(at >= 0 ? participants[at].name : '')
@@ -43,13 +43,13 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="screens" class:whole={children} {onkeydown}>
+<div class={['screens', children && 'whole']} {onkeydown}>
   <div class="head" role="group" aria-label="Whose screen">
     <button type="button" class="tab" aria-pressed={screen === null} onclick={() => onscreen(null)}>All participants</button>
     <span class="who">
-      <button type="button" class="arrow" aria-label="Previous participant" use:tooltipAction={{ content: 'Previous participant (Alt+Left)' }} onclick={() => step(-1)}><ChevronLeft size={16} /></button>
+      <button type="button" class="arrow" aria-label="Previous participant" {@attach tooltip({ content: 'Previous participant (Alt+Left)' })} onclick={() => step(-1)}><ChevronLeft size={16} /></button>
       <button type="button" class="tab" aria-pressed={screen !== null} onclick={() => step(1)} disabled={screen !== null}>{screen === null ? 'One participant' : name}</button>
-      <button type="button" class="arrow" aria-label="Next participant" use:tooltipAction={{ content: 'Next participant (Alt+Right)' }} onclick={() => step(1)}><ChevronRight size={16} /></button>
+      <button type="button" class="arrow" aria-label="Next participant" {@attach tooltip({ content: 'Next participant (Alt+Right)' })} onclick={() => step(1)}><ChevronRight size={16} /></button>
     </span>
     {#if tools}<span class="tools">{@render tools()}</span>{/if}
   </div>

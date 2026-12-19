@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
   import InputText from '$lib/shared/components/InputText.svelte'
   import { confirm } from '$lib/shared/motion'
   import { writtenName } from '$lib/data/parts/table'
@@ -39,14 +38,13 @@
   }
 
   let { value, label, mode = 'page', oncommit, oninput, stamp = null, disabled = false, clearable = false, placeholder, suggestions = [], definition, showLabel = mode !== 'task' }: Props = $props()
-  let text = $state(untrack(() => value))
-  let invalid = $state(false)
-  let root = $state<HTMLDivElement | null>(null)
-
-  $effect(() => {
-    text = value
-    invalid = false
+  // Both start over whenever the value changes from outside.
+  let text = $derived(value)
+  let invalid = $derived.by(() => {
+    void value
+    return false
   })
+  let root = $state<HTMLDivElement | null>(null)
 
   /** Enter or Esc leaves the field after its own commit or revert: the blur that follows commits nothing more. */
   let leaving = false
@@ -95,7 +93,7 @@
 </script>
 
 <div bind:this={root} class="name" role="presentation" onkeydown={key} onfocusout={blurred}>
-  <div class="box" use:confirm={stamp}>
+  <div class="box" {@attach confirm(stamp)}>
     <InputText bind:value={text} {label} {showLabel} {placeholder} {suggestions} {definition} compact {disabled} {invalid} oninput={event => mode === 'task' && oninput?.(String(event.detail))} />
   </div>
 </div>

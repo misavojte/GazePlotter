@@ -191,7 +191,7 @@
   </p>
 
   {#each CONSENT_ITEMS as label, i}
-    <div class:mt-2={i === 0} class:mt-1={i > 0}>
+    <div class={[i === 0 && 'mt-2', i > 0 && 'mt-1']}>
       <InputCheck
         {label}
         checked={checked[i]}

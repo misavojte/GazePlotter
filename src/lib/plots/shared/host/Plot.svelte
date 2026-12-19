@@ -36,7 +36,7 @@
 
 {#snippet controls()}
   {#if driver.playback}
-    {@const control = driver.playback}
+    {const control = $derived(driver.playback)}
     <button
       type="button"
       class="playback-control"

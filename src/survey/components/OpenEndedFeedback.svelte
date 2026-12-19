@@ -48,7 +48,7 @@
     ></textarea>
     
     <div class="feedback-footer">
-      <span class="char-count" class:at-limit={remainingChars <= 50}>
+      <span class={['char-count', remainingChars <= 50 && 'at-limit']}>
         {remainingChars} characters remaining
       </span>
     </div>

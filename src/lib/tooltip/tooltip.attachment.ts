@@ -6,7 +6,8 @@ import {
   type TooltipStateType,
 } from './tooltipState.svelte'
 import { TOOLTIP_DEFAULT_OFFSET, TOOLTIP_REST_DELAY, WIDTH_ESTIMATION } from './const'
-import type { Action } from 'svelte/action'
+import { untrack } from 'svelte'
+import type { Attachment } from 'svelte/attachments'
 import {
   estimateTextWidth,
   SYSTEM_SANS_SERIF_SMALL_STACK,
@@ -15,7 +16,7 @@ import { placeInViewport } from '$lib/shared/placement'
 import type { Position, Alignment } from '$lib/shared/placement'
 import type { GazePlotterSession } from '$lib/session/session'
 
-export interface TooltipActionOptions {
+export interface TooltipOptions {
   content: string | TooltipRow[]
   position?: Position
   width?: number
@@ -33,7 +34,7 @@ export interface TooltipActionOptions {
   beside?: string
 }
 
-const normalizeContent = (content: TooltipActionOptions['content']) =>
+const normalizeContent = (content: TooltipOptions['content']) =>
   typeof content === 'string' ? [{ key: '', value: content }] : content
 
 /** Rough height estimate for the tooltip based on content row count AND
@@ -69,30 +70,30 @@ export const estimateTooltipHeight = (
   return lines * LINE_HEIGHT + content.length * ITEM_PADDING + BOX_EDGES
 }
 
-/** Session-bound action; resolve at init, use as `use:tooltipAction`. */
-export function useTooltipAction(): Action<HTMLElement, TooltipActionOptions> {
-  const tooltip = useTooltip()
-  return (node, options) => tooltipAction(() => tooltip, node, options)
+/** Session-bound tooltip; resolve at init, use as `{@attach tooltip(options)}`. */
+export function useTooltipAttachment(): (options: TooltipOptions) => Attachment<HTMLElement> {
+  const state = useTooltip()
+  return options => node => tooltipOn(() => state, node, options)
 }
 
 /** The same tooltip for host chrome outside the GazePlotter tree, resolved
  *  through the session on each hover (it may not exist yet at mount). */
-export function hostTooltipAction(
+export function hostTooltipAttachment(
   getSession: () => GazePlotterSession | undefined
-): Action<HTMLElement, TooltipActionOptions> {
+): (options: TooltipOptions) => Attachment<HTMLElement> {
   const resolve = () => {
     const session = getSession()
     return session ? useTooltip(session) : undefined
   }
-  return (node, options) => tooltipAction(resolve, node, options)
+  return options => node => tooltipOn(resolve, node, options)
 }
 
-/** Where the tooltip for `anchor` stands, as the action places it: for a
+/** Where the tooltip for `anchor` stands, as the attachment places it: for a
  *  hover target that is a region of an element (a cell drawn on a canvas)
  *  rather than an element of its own. */
 export const placeTooltip = (
   anchor: DOMRect,
-  options: TooltipActionOptions
+  options: TooltipOptions
 ): TooltipStateType => {
   const content = normalizeContent(options.content)
   const width = options.width ?? estimateTooltipWidth(content)
@@ -122,7 +123,7 @@ export const placeTooltip = (
 }
 
 /** The node's box, or on `position`'s axis the box of the ancestor it stands beside. */
-const anchorOf = (node: HTMLElement, options: TooltipActionOptions): DOMRect => {
+const anchorOf = (node: HTMLElement, options: TooltipOptions): DOMRect => {
   const own = node.getBoundingClientRect()
   const lane = options.beside ? node.closest(options.beside)?.getBoundingClientRect() : undefined
   if (!lane) return own
@@ -134,21 +135,20 @@ const anchorOf = (node: HTMLElement, options: TooltipActionOptions): DOMRect => 
 /** The node's text is cut off: wider than its own box. */
 const isClipped = (node: HTMLElement) => node.scrollWidth > node.clientWidth
 
-const tooltipAction = (
+/** Nodes hovered when their options changed: the re-run shows the new ones at once. */
+const hovered = new WeakSet<HTMLElement>()
+
+const tooltipOn = (
   tooltip: () => TooltipState | undefined,
   node: HTMLElement,
-  initial: TooltipActionOptions
+  options: TooltipOptions
 ) => {
   let isHovering = false
-  let options = initial
 
-  /** The node says what its tooltip reads, as a title would (the layout lint looks for it). */
-  const mark = () => {
-    node.dataset.tooltip = normalizeContent(options.content)
-      .map(r => (r.key ? `${r.key}: ${r.value}` : r.value))
-      .join(', ')
-  }
-  mark()
+  // The node says what its tooltip reads, as a title would (the layout lint looks for it).
+  node.dataset.tooltip = normalizeContent(options.content)
+    .map(r => (r.key ? `${r.key}: ${r.value}` : r.value))
+    .join(', ')
 
   const show = () => {
     isHovering = true
@@ -173,19 +173,15 @@ const tooltipAction = (
   node.addEventListener('mouseenter', show)
   node.addEventListener('mouseleave', hide)
   node.addEventListener('pointerdown', hideImmediate)
+  if (hovered.delete(node)) untrack(show)
 
-  return {
-    update(next: TooltipActionOptions) {
-      options = next
-      mark()
-      if (isHovering) show()
-    },
-    destroy() {
-      node.removeEventListener('mouseenter', show)
-      node.removeEventListener('mouseleave', hide)
-      node.removeEventListener('pointerdown', hideImmediate)
-      delete node.dataset.tooltip
-      if (isHovering) hide()
-    },
+  return () => {
+    node.removeEventListener('mouseenter', show)
+    node.removeEventListener('mouseleave', hide)
+    node.removeEventListener('pointerdown', hideImmediate)
+    delete node.dataset.tooltip
+    if (!isHovering) return
+    hovered.add(node)
+    hide()
   }
 }

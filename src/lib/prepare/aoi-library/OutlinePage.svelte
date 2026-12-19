@@ -98,7 +98,7 @@
 >
   <PaneSection>
     {#if inside !== undefined}
-      {@const value = insideFact(inside)}
+      {const value = $derived(insideFact(inside))}
       <PaneFactRow label="Inside the outline" lines={value.lines} tone={value.tone} />
     {/if}
     <PaneFactRow label="Counted" lines={counted.lines} door={hasRule ? ruleDoor : undefined} />

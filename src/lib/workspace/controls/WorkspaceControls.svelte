@@ -79,9 +79,7 @@
 </script>
 
   <div
-    class="controls"
-    class:strip={isMobile && !historyOnly}
-    class:vertical
+    class={['controls', isMobile && !historyOnly && 'strip', vertical && 'vertical']}
     aria-label="Workspace controls"
     role="toolbar"
     aria-orientation={vertical ? 'vertical' : 'horizontal'}

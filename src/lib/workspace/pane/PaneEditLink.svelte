@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { LucideIconComponent } from '$lib/shared/icon'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   interface Props {
     onclick: (event: MouseEvent) => void
@@ -27,23 +27,22 @@
   }
 
   const { onclick, children, title, describedby, icon = null, iconEnd = false, haspopup = false, keyshortcuts, flush = false, disabled = false, pressed }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
 {#snippet glyph()}
   {#if icon}
-    {@const Icon = icon}
+    {const Icon = $derived(icon)}
     <Icon size={16} strokeWidth={1.75} />
   {/if}
 {/snippet}
 
 <button
   type="button"
-  class="pane-edit-link"
-  class:flush
+  class={['pane-edit-link', flush && 'flush']}
   {onclick}
   {disabled}
-  use:tooltipAction={{ content: title ?? '', disabled: !title }}
+  {@attach tooltip({ content: title ?? '', disabled: !title })}
   aria-pressed={pressed}
   aria-describedby={describedby}
   aria-haspopup={haspopup ? 'menu' : undefined}

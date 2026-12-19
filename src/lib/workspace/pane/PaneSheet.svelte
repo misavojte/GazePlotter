@@ -64,8 +64,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="sheet-backdrop"
-  class:settling={!dragging}
+  class={['sheet-backdrop', !dragging && 'settling']}
   style="opacity: {height ? Math.max(0, 1 - pull / height) : 1};"
   onclick={onClose}
   transition:fade={{ duration: 200, easing: cubicInOut }}
@@ -73,8 +72,7 @@
 
 <!-- Modal over the page: the backdrop takes the page's clicks, Escape closes. -->
 <aside
-  class="sheet"
-  class:settling={!dragging}
+  class={['sheet', !dragging && 'settling']}
   role="dialog"
   aria-modal="true"
   aria-label={`${title} settings`}

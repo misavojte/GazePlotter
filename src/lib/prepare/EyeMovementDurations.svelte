@@ -135,7 +135,7 @@
   {:else}
     <div class="plot" bind:clientWidth={width}>
       {#if width > 0}
-        {@const h = histogram}
+        {const h = $derived(histogram)}
         <svg {width} height="290" role="img" aria-label="Histogram of {word} lengths, median {formatDuration(median)}">
           {#each yTicks as t (t)}
             <line x1={LEFT} x2={width - RIGHT} y1={Y(t)} y2={Y(t)} class="grid" />
@@ -149,8 +149,8 @@
           {/if}
           {#each h.counts as c, i (i)}
             {#if c > 0}
-              {@const a = X(i * h.bin - h.offset)}
-              {@const b = X((i + 1) * h.bin - h.offset)}
+              {const a = $derived(X(i * h.bin - h.offset))}
+              {const b = $derived(X((i + 1) * h.bin - h.offset))}
               <rect x={(a + b) / 2 - barW / 2} y={Y(c)} width={barW} height={TOP + PLOT_H - Y(c)} fill={colour}><title>{binRange(i)}: {count(c)}</title></rect>
             {/if}
           {/each}

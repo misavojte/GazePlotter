@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { createStageResets } from './paneStage'
 
   /**
@@ -17,7 +17,7 @@
 
   let { label, first = false, children }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const resets = createStageResets()
 
   function resetAll() {
@@ -25,7 +25,7 @@
   }
 </script>
 
-<section class="stage" class:first aria-label={label}>
+<section class={['stage', first && 'first']} aria-label={label}>
   <h2 class="heading">
     <span class="label">{label}</span>
     {#if resets.current.length}
@@ -33,7 +33,7 @@
         type="button"
         class="reset"
         aria-label="Reset {label} to defaults"
-        use:tooltipAction={{ content: 'Reset to defaults', position: 'right', beside: '[data-pane]' }}
+        {@attach tooltip({ content: 'Reset to defaults', position: 'right', beside: '[data-pane]' })}
         onclick={resetAll}
       >
         <RotateCcw size={16} strokeWidth={1.75} />

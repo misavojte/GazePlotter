@@ -150,7 +150,7 @@
 {/snippet}
 
 {#snippet joinView(join: JoinPreview)}
-  {@const view = joinPreview(join)}
+  {const view = $derived(joinPreview(join))}
   {#if view && study?.cells && engine.metadata}
     <EyeMovementComposition cells={study.cells} typeCount={engine.metadata.categories.partIds} types={view.types} order={study.order} stimuli={study.stimuli} {scope} {nameOf} {classified} joining={view.joining} />
   {:else}

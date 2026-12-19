@@ -1,11 +1,11 @@
 <script lang="ts">
   import ChevronDown from 'lucide-svelte/icons/chevron-down'
   import Pencil from 'lucide-svelte/icons/pencil'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { untrack } from 'svelte'
-  import { useContextMenuAction } from '$lib/context-menu'
+  import { useContextMenuAttachment } from '$lib/context-menu'
 
-  const contextMenuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
   import type {
     MenuActionItem,
     MenuItem,
@@ -73,7 +73,7 @@
   }: Props = $props()
 
   // The app's tooltip: the whole value when the trigger cuts it off, and what the pencil edits.
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   // In a panel's row the whole value is said beside the panel, as every
   // tooltip there; elsewhere above the field.
   const valueTip = inPaneRow() ? ({ position: 'right', beside: '[data-pane]' } as const) : ({ position: 'top' } as const)
@@ -220,14 +220,11 @@
 </script>
 
 {#snippet trigger()}
-  <div bind:this={wrapperEl} class="select-wrapper" class:compact={compact} use:contextMenuAction={menuConfig}>
+  <div bind:this={wrapperEl} class={['select-wrapper', compact && 'compact']} {@attach contextMenu(() => menuConfig)}>
     <button
       type="button"
       id={triggerId}
-      class="trigger"
-      class:compact={compact}
-      class:disabled
-      class:open={isOpen}
+      class={['trigger', compact && 'compact', disabled && 'disabled', isOpen && 'open']}
       {disabled}
       aria-label={ariaLabel}
       aria-expanded={isOpen}
@@ -236,8 +233,8 @@
     >
       <span class="trigger-content">
         {#if swatch}<span class="swatch" style:background={swatch} aria-hidden="true"></span>{/if}
-        <span class="label" class:placeholder={showPlaceholder} use:tooltipAction={{ content: triggerLabel, whenClipped: true, ...valueTip }}>{triggerLabel}</span>
-        <div class="svg-wrap" class:open={isOpen}>
+        <span class={['label', showPlaceholder && 'placeholder']} {@attach tooltip({ content: triggerLabel, whenClipped: true, ...valueTip })}>{triggerLabel}</span>
+        <div class={['svg-wrap', isOpen && 'open']}>
           {#if compact}
             <!-- The pane's one caret: a 12px chevron, the same stroke as every pane arrow. -->
             <svg class="caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 4.75 L6 7.25 L8.5 4.75" /></svg>
@@ -261,7 +258,7 @@
         type="button"
         class="edit"
         aria-label="{editAction.label}…"
-        use:tooltipAction={{ content: `${editAction.label}…`, position: 'right', beside: '[data-pane]' }}
+        {@attach tooltip({ content: `${editAction.label}…`, position: 'right', beside: '[data-pane]' })}
         onclick={editAction.onclick}
       >
         <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />

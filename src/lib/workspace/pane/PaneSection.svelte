@@ -23,11 +23,11 @@
   registerStageReset(() => onReset)
 </script>
 
-<section class="pane-section" class:titled={title !== undefined}>
+<section class={['pane-section', title !== undefined && 'titled']}>
   {#if title !== undefined}
     <h3 class="title">{title}</h3>
   {/if}
-  <div class="body" data-pane-body class:list={body === 'list'}>
+  <div class={['body', body === 'list' && 'list']} data-pane-body>
     {@render children()}
   </div>
 </section>

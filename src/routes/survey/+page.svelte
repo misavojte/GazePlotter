@@ -11,7 +11,7 @@
   import {
     Survey,
     surveyStore,
-    createCondition,
+    Condition,
     consentModal,
     endpointService,
     type EndpointConfig,
@@ -34,21 +34,21 @@
   } | null>(null)
 
   // Create condition stores for automatic task completion
-  const consentCondition = createCondition() // Monitor for consent confirmation
-  const stimulusCondition = createCondition() // Monitor for "Task 2" stimulus
-  const timelineCondition = createCondition() // Monitor for "relative" timeline
-  const selectionCondition = createCondition() // Monitor for the "Analytics" selection
-  const duplicateCondition = createCondition() // Monitor for plot duplication
-  const selection2Condition = createCondition() // Monitor for the "Holistics" selection
-  const aoiCustomizationCondition = createCondition() // Monitor for AOI grouping
-  const transitionMatrixCondition = createCondition() // Monitor for Transition Matrix aggregation
-  const aoiComparisonCondition = createCondition() // Monitor for AOI Metrics aggregation
-  const explorationCondition = createCondition() // Monitor for UI exploration completion
-  const transitionMatrixStimulusCondition = createCondition() // Monitor for Transition Matrix stimulus
-  const aoiComparisonStimulusCondition = createCondition() // Monitor for AOI Metrics stimulus
+  const consentCondition = new Condition() // Monitor for consent confirmation
+  const stimulusCondition = new Condition() // Monitor for "Task 2" stimulus
+  const timelineCondition = new Condition() // Monitor for "relative" timeline
+  const selectionCondition = new Condition() // Monitor for the "Analytics" selection
+  const duplicateCondition = new Condition() // Monitor for plot duplication
+  const selection2Condition = new Condition() // Monitor for the "Holistics" selection
+  const aoiCustomizationCondition = new Condition() // Monitor for AOI grouping
+  const transitionMatrixCondition = new Condition() // Monitor for Transition Matrix aggregation
+  const aoiComparisonCondition = new Condition() // Monitor for AOI Metrics aggregation
+  const explorationCondition = new Condition() // Monitor for UI exploration completion
+  const transitionMatrixStimulusCondition = new Condition() // Monitor for Transition Matrix stimulus
+  const aoiComparisonStimulusCondition = new Condition() // Monitor for AOI Metrics stimulus
 
-  // State for forcing banner to close on any modal content
-  let forceCloseBanner = $state(false)
+  // Any open dialog closes the banner.
+  const forceCloseBanner = $derived(gazePlotterRef?.getSession().modalState.activeModal !== null)
 
   // Track previous task index for logging task progression
   let previousTaskIndex = $state(-1)
@@ -60,12 +60,6 @@
   // Track previous consent session information to surface a warning banner when necessary
   let previousConsentSessionId = $state<string | null>(null)
   let showPreviousConsentBanner = $state(false)
-
-  // Monitor modal store to force close banner when any modal is open
-  $effect(() => {
-    forceCloseBanner =
-      gazePlotterRef?.getSession().modalState.activeModal !== null
-  })
 
   // Monitor survey store to log task fulfillment
   $effect(() => {
@@ -158,7 +152,7 @@
   // Task auto-completed by its condition; a skip logs skipText.
   const autoTask = (
     text: string,
-    condition: ReturnType<typeof createCondition>,
+    condition: Condition,
     skipText = text
   ): SurveyTask => ({
     text,
@@ -221,7 +215,7 @@
           gazePlotterRef.resetLayout()
         }
 
-        consentCondition.set(true) // Manually trigger condition
+        consentCondition.met = true
       },
       condition: consentCondition,
       skippable: false,
@@ -290,7 +284,7 @@
           'Your survey answers could not be logged.'
         )
 
-        explorationCondition.set(true) // Manually trigger condition
+        explorationCondition.met = true
       },
       condition: explorationCondition,
       skippable: false,
@@ -322,7 +316,7 @@
   type SettingsRule = [
     string,
     (settings: Partial<AllPlotSettings>) => boolean,
-    ReturnType<typeof createCondition>,
+    Condition,
   ]
   // Task 2 is stimulusId 1
   const isTask2 = (s: Partial<AllPlotSettings>) =>
@@ -351,7 +345,7 @@
           command.updates.some(u => predicate(u.settings)) &&
           isCommandFromPlotType(command.source, plotType)
         ) {
-          condition.set(true)
+          condition.met = true
         }
       }
     }
@@ -369,7 +363,7 @@
 
     // Check for plot duplication (works from any plot type)
     if (command.type === 'duplicateGridItems') {
-      duplicateCondition.set(true)
+      duplicateCondition.met = true
     }
 
     // Check for AOI customization: the two target AOIs combined into one, a
@@ -379,7 +373,7 @@
       const pair = ['T2-DataPAQ-OsayY', 'T2-DataPAQ-OsaX']
       const removed = command.steps.flatMap(step => (step.type === 'aoi.put' ? step.remove.map(n => n.trim()) : []))
       const into = command.steps.flatMap(step => (step.type === 'part.put' ? step.moves.map(m => m.aoi?.trim() ?? '') : []))
-      if (pair.some((name, i) => removed.includes(name) && into.includes(pair[1 - i]))) aoiCustomizationCondition.set(true)
+      if (pair.some((name, i) => removed.includes(name) && into.includes(pair[1 - i]))) aoiCustomizationCondition.met = true
     }
 
     fire([

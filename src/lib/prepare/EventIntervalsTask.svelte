@@ -43,11 +43,6 @@
     !p || p.pairedCount + p.skippedCount === 0 ? 'No occurrences' : p.skippedCount > 0 ? plural(p.skippedCount, 'error', 'errors') : countText(p.pairedCount, 'occurrence')
   const pairItems = $derived(d.rows.map((row, i) => ({ key: i, name: pairWords(row), note: intervalWords(d.previews[i]) })))
 
-  // No pair with errors left: the choice goes, so a pair with errors ticked later asks again.
-  $effect(() => {
-    if (d.faulty.length === 0 && d.policy !== null) d.policy = null
-  })
-
   /** A pair's errors, the first three in words. */
   function errorLines(preview: IntervalDraftPreview): string[] {
     const lines = preview.errors.slice(0, 3).map(error => {
@@ -174,7 +169,7 @@
   {:else if id === 'errors'}
     <p>In these pairs, a start and an end do not always alternate. A start pairs with the first end after it; a second start before that end is dropped.</p>
     {#each d.faulty as i (i)}
-      {@const p = d.previews[i]}
+      {const p = $derived(d.previews[i])}
       <div class="fault">
         <p class="fault-name">{pairWords(d.rows[i])}<span class="fault-count">{plural(p?.skippedCount ?? 0, 'error', 'errors')}</span></p>
         {#if p}{#each errorLines(p) as line, j (j)}<p class="fault-line">{line}</p>{/each}{/if}
@@ -192,7 +187,7 @@
     />
   {:else if id === 'names'}
     {#each d.making as i (i)}
-      {@const p = d.previews[i]}
+      {const p = $derived(d.previews[i])}
       <div class="name">
         <span class="caption">{pairWords(d.rows[i])}</span>
         <InputText value={d.rows[i].draft.name} label="Name for {pairWords(d.rows[i])}" showLabel={false} compact invalid={p?.nameError !== undefined} oninput={event => d.rename(i, String(event.detail))} />

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import Check from 'lucide-svelte/icons/check'
   import CircleAlert from 'lucide-svelte/icons/circle-alert'
   import ChevronRight from 'lucide-svelte/icons/chevron-right'
@@ -39,7 +39,7 @@
     selectionMode = undefined,
     list = $bindable(null),
   }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 
   const contextMenuState = useContextMenu()
 
@@ -97,20 +97,21 @@
         <li class="divider" role="presentation"></li>
       {/if}
     {:else}
-      {@const showIndicator =
-        selectionMode !== undefined && it.value !== undefined}
-      {@const flyout = isMenuFlyoutItem(it) ? it : null}
-      {@const isOpen = flyout !== null && open !== null && open.label === it.label}
-      <li class:has-secondary={!!it.secondaryAction}>
+      {const showIndicator = $derived(selectionMode !== undefined && it.value !== undefined)}
+      {const flyout = $derived(isMenuFlyoutItem(it) ? it : null)}
+      {const isOpen = $derived(flyout !== null && open !== null && open.label === it.label)}
+      <li class={[!!it.secondaryAction && 'has-secondary']}>
         <!-- data-label: what type-ahead matches, the label alone (never the detail or the aside). -->
         <button
           role="menuitem"
           data-label={it.label}
           aria-haspopup={flyout ? 'true' : undefined}
           aria-expanded={flyout ? isOpen : undefined}
-          class:active={isOpen}
-          class:selected={it.isHighlighted}
-          class:has-secondary={!!it.secondaryAction}
+          class={[
+            isOpen && 'active',
+            it.isHighlighted && 'selected',
+            !!it.secondaryAction && 'has-secondary'
+          ]}
           disabled={it.disabled}
           onclick={e => {
             e.stopPropagation()
@@ -119,8 +120,7 @@
         >
           {#if showIndicator}
             <span
-              class={`indicator ${selectionMode}`}
-              class:checked={it.isHighlighted}
+              class={[`indicator ${selectionMode}`, it.isHighlighted && 'checked']}
             >
               {#if selectionMode === 'checkbox' && it.isHighlighted}
                 <Check size={10} strokeWidth={2.5} />
@@ -133,22 +133,22 @@
                  beside its radio. -->
             <span class="thumbnail" aria-hidden="true">{@html it.thumbnail}</span>
           {:else if !showIndicator && it.icon}
-            {@const Icon = it.icon}
+            {const Icon = $derived(it.icon)}
             <span class="icon" aria-hidden="true"><Icon size={16} strokeWidth={1.75} /></span>
           {:else if !showIndicator && iconColumn}
             <span class="icon" aria-hidden="true"></span>
           {/if}
           {#if it.disabled && it.disabledReason}
             <span class="item-body">
-              <span class="item-label" use:tooltipAction={{ content: it.label ?? '', whenClipped: true }}>{it.label}</span>
+              <span class="item-label" {@attach tooltip({ content: it.label ?? '', whenClipped: true })}>{it.label}</span>
               <span class="item-detail reason">
                 <CircleAlert size={12} strokeWidth={2} aria-hidden="true" />{it.disabledReason}
               </span>
             </span>
           {:else if it.detail}
             <span class="item-body">
-              <span class="item-label" use:tooltipAction={{ content: it.label ?? '', whenClipped: true }}>{it.label}</span>
-              <span class="item-detail" use:tooltipAction={{ content: it.detail, whenClipped: true }}>{it.detail}</span>
+              <span class="item-label" {@attach tooltip({ content: it.label ?? '', whenClipped: true })}>{it.label}</span>
+              <span class="item-detail" {@attach tooltip({ content: it.detail, whenClipped: true })}>{it.detail}</span>
             </span>
           {:else}
             {it.label}
@@ -173,12 +173,12 @@
           </MenuPanel>
         {/if}
         {#if it.secondaryAction}
-          {@const SecIcon = it.secondaryAction.icon}
+          {const SecIcon = $derived(it.secondaryAction.icon)}
           <button
             type="button"
             class="secondary-action"
             aria-label={it.secondaryAction.label}
-            use:tooltipAction={{ content: it.secondaryAction.label }}
+            {@attach tooltip({ content: it.secondaryAction.label })}
             onclick={ev => {
               ev.stopPropagation()
               it.secondaryAction!.onAction()

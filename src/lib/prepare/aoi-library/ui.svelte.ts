@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte'
+import { createContext } from 'svelte'
 import Trash2 from 'lucide-svelte/icons/trash-2'
 import type { Bucket, Focus, LibraryAoi, LibraryCommand, LibraryStimulus, OutlineEdit, Outcome, StimulusId } from './libraryData'
 import type { AoiLibraryData } from '$lib/data/library/aoiLibraryData'
@@ -712,14 +712,5 @@ export class AoiLibraryUi extends LibraryUi<LibraryAoi, LibraryCommand, Task, Ou
   }
 }
 
-const KEY = Symbol('aoi-library')
-
-export function setLibraryUi(ui: AoiLibraryUi): AoiLibraryUi {
-  return setContext(KEY, ui)
-}
-
-export function getLibraryUi(): AoiLibraryUi {
-  const ui = getContext<AoiLibraryUi | undefined>(KEY)
-  if (!ui) throw new Error('The AOI library is not mounted.')
-  return ui
-}
+/** getLibraryUi throws outside a mounted AOI library. */
+export const [getLibraryUi, setLibraryUi] = createContext<AoiLibraryUi>()

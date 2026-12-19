@@ -124,7 +124,7 @@
   <div class="left" data-popover-edge>
     <Swap key={view.key} depth={view.depth} keepFocus>
       {#if ui.task}
-        {@const task = ui.task}
+        {const task = $derived(ui.task)}
         {#if isKitTask(task)}
           {#key task}<NamedTask {ui} {task} />{/key}
         {:else}
@@ -182,7 +182,7 @@
     {#if pane}
       {@render pane()}
     {:else if joinView && ui.join}
-      {@const join = ui.join}
+      {const join = $derived(ui.join)}
       {@render joinView({ ids: join.joining, into: typeof join.into === 'number' ? join.into : null })}
     {:else if ui.renaming}
       <RenameFigure rename={ui.renaming} {words} />
@@ -196,7 +196,7 @@
   </Swap>
 {/snippet}
 
-<div class="lib" use:finishOnInput>
+<div class="lib" {@attach finishOnInput}>
   <p class="sr-only" aria-live="polite">{ui.spoken}</p>
   <Frame {label} paneLabel={paneLabel ?? (overviewShown ? words.many : (ui.dataItem?.name ?? words.many))} {dataName} list={left} pane={right} bind:showData />
 </div>

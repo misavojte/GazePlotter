@@ -50,17 +50,17 @@
   <PaneStage label={stage.label} first={i === 0}>
   {#each stage.sections as section (paneSectionKey(section))}
     {#if typeof section === 'string'}
-      {@const resolved = resolveShared(section)}
+      {const resolved = $derived(resolveShared(section))}
       {#if isSchema(resolved)}
         <SchemaSection {item} entry={resolved} />
       {:else}
-        {@const Section = resolved}
+        {const Section = $derived(resolved)}
         <Section {item} />
       {/if}
     {:else if 'fields' in section}
       <SchemaSection {item} entry={section} />
     {:else}
-      {@const resolved = resolveShared(section.key)}
+      {const resolved = $derived(resolveShared(section.key))}
       {#if isSchema(resolved)}
         <!-- `props` on a schema key are entry-field overrides (e.g.
              metric-correlation's plural title for 'metric'). -->
@@ -69,7 +69,7 @@
           entry={{ ...resolved, ...section.props } as SchemaPaneSectionEntry}
         />
       {:else}
-        {@const Section = resolved}
+        {const Section = $derived(resolved)}
         <Section {item} {...section.props} />
       {/if}
     {/if}

@@ -8,7 +8,7 @@
   let { label, isActive = false, onclick = () => {} }: Props = $props()
 </script>
 
-<button class="preset-btn" class:active={isActive} {onclick}>
+<button class={['preset-btn', isActive && 'active']} {onclick}>
   {label}
 </button>
 

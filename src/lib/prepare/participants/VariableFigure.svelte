@@ -65,7 +65,7 @@
           <ul>
             {#each column as { person, number, first } (person.id)}
               <li>
-                <button type="button" class:me={ui.pointed?.has(person.id)} aria-label="{person.name}, {number}" onclick={() => ui.open(person.id)} onpointerenter={() => ui.point([person.id])} onpointerleave={() => ui.point(null)}>
+                <button type="button" class={[ui.pointed?.has(person.id) && 'me']} aria-label="{person.name}, {number}" onclick={() => ui.open(person.id)} onpointerenter={() => ui.point([person.id])} onpointerleave={() => ui.point(null)}>
                   <span class="number">{first ? number : ''}</span><span class="who">{person.name}</span>
                 </button>
               </li>

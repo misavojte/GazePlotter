@@ -7,7 +7,7 @@
    * the label sits above the control.
    */
   import { inPaneRow } from './paneRow'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
 
   interface Props {
     /** The text label for the input field */
@@ -38,15 +38,15 @@
   }: Props = $props()
 
   const row = inPaneRow()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
 </script>
 
-<div class="input" class:compact class:fill class:noLabel={!showLabel} class:row={row && showLabel}>
+<div class={['input', compact && 'compact', fill && 'fill', !showLabel && 'noLabel', row && showLabel && 'row']}>
   {#if showLabel}
     <label
-      class:compact-label={compact}
+      class={[compact && 'compact-label']}
       for={id}
-      use:tooltipAction={{ content: definition ?? '', disabled: !definition, width: 240, ...(row ? { position: 'right', beside: '[data-pane]' } : { position: 'bottom', horizontalAlign: 'start' }) }}
+      {@attach tooltip({ content: definition ?? '', disabled: !definition, width: 240, ...(row ? { position: 'right', beside: '[data-pane]' } : { position: 'bottom', horizontalAlign: 'start' }) })}
     >{label}</label>
   {/if}
   {@render children?.()}

@@ -1,5 +1,6 @@
 import { throttleByRaf } from '$lib/shared/throttle'
-import { createPointerSession, type PointerSessionOptions } from './pointerSession'
+import type { Attachment } from 'svelte/attachments'
+import { createPointerSession, type PointerSessionOptions } from './pointerSession.svelte'
 import type { GridInteractionController } from './controller.svelte'
 import type { Gesture, GridInteractionRect, InteractionPoint } from './model'
 
@@ -19,9 +20,12 @@ export type GridGestureParams = Omit<PointerSessionOptions, 'onStart' | 'onMove'
   onCommit?: (rects: GridInteractionRect[]) => void
 }
 
-/** One drag on the workspace grid: move, resize, pan or marquee. */
-export function gridGestureAction(node: HTMLElement, initialParams: GridGestureParams) {
-  let params = initialParams
+/**
+ * One drag on the workspace grid: move, resize, pan or marquee
+ * (`{@attach gridGesture(() => params)}`). The params are a getter, read at
+ * each event, so a change never ends a drag in progress.
+ */
+export const gridGesture = (getParams: () => GridGestureParams): Attachment<HTMLElement> => node => {
   let active = false
 
   const setCursor = (cursor: string) => {
@@ -32,45 +36,40 @@ export function gridGestureAction(node: HTMLElement, initialParams: GridGestureP
   }
 
   const step = (point: InteractionPoint) => {
+    const params = getParams()
     params.interaction.update(point)
     params.onUpdate?.()
   }
   const throttledStep = throttleByRaf(step)
 
   const sessionOptions = (): PointerSessionOptions => {
-    const { interaction, gesture, cursor, onStart, onUpdate, onCommit, ...pointer } = params
+    const { interaction, gesture, cursor, onStart, onUpdate, onCommit, ...pointer } = getParams()
     return {
       ...pointer,
       onStart(point) {
         active = true
-        setCursor(params.cursor)
-        params.onStart?.()
-        params.interaction.begin(params.gesture, point)
+        setCursor(cursor)
+        onStart?.()
+        interaction.begin(gesture, point)
       },
       onMove: throttledStep,
       onEnd(point) {
         active = false
         setCursor('')
-        if (!point) return params.interaction.cancel()
+        if (!point) return interaction.cancel()
         // The last sliver of the drag, which the frame throttle may not have
         // applied yet, lands before the gesture closes.
         step(point)
-        const rects = params.interaction.finish()
-        if (rects.length > 0) params.onCommit?.(rects)
+        const rects = interaction.finish()
+        if (rects.length > 0) onCommit?.(rects)
       },
     }
   }
 
-  const session = createPointerSession(node, sessionOptions())
+  const endSession = createPointerSession(node, sessionOptions)
 
-  return {
-    update(nextParams: GridGestureParams) {
-      params = nextParams
-      session.update(sessionOptions())
-    },
-    destroy() {
-      if (active) setCursor('')
-      session.destroy()
-    },
+  return () => {
+    if (active) setCursor('')
+    endSession()
   }
 }

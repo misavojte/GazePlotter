@@ -49,7 +49,7 @@
   const enter = (node: Element) => (way ? drill(node, { way }) : { duration: 0 })
 </script>
 
-<div class="swap" bind:this={root} use:finishOnInput>
+<div class="swap" bind:this={root} {@attach finishOnInput}>
   {#key key}
     <div class="view" in:enter>{@render children()}</div>
   {/key}

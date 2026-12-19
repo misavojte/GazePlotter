@@ -7,7 +7,7 @@
  * Render on demand only: the surface schedules a frame when a setter runs or
  * a fade is under way, and none at rest.
  */
-import { getContext, setContext, untrack } from 'svelte'
+import { createContext, untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { getGazePlotterSession } from '$lib/session/context'
 import { attachCanvas } from '$lib/render/board/attach'
@@ -228,17 +228,11 @@ export function createBoard(): Board {
   }
 }
 
-const BOARD = Symbol('board')
-const TILE_STACK = Symbol('tile-stack')
-
-export function setBoard(board: Board): void {
-  setContext(BOARD, board)
-}
+const [boardContext, setBoardContext, hasBoard] = createContext<Board>()
+export const setBoard = setBoardContext
 
 /** The board this component draws on, or null outside one. */
-export function getBoard(): Board | null {
-  return getContext<Board | undefined>(BOARD) ?? null
-}
+export const getBoard = (): Board | null => (hasBoard() ? boardContext() : null)
 
 /**
  * A tile and the plot on it, its playback included, raised together so the
@@ -252,10 +246,6 @@ export interface TileStack {
   failure: string | null
 }
 
-export function setTileStack(stack: TileStack): void {
-  setContext(TILE_STACK, stack)
-}
-
-export function getTileStack(): TileStack | null {
-  return getContext<TileStack | undefined>(TILE_STACK) ?? null
-}
+const [tileStackContext, setTileStackContext, hasTileStack] = createContext<TileStack>()
+export const setTileStack = setTileStackContext
+export const getTileStack = (): TileStack | null => (hasTileStack() ? tileStackContext() : null)

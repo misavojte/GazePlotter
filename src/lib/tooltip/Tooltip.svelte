@@ -45,7 +45,7 @@
 {#each tooltipState.current ? [tooltipState.current] : [] as current (current.id)}
   <aside
     class="tooltip"
-    use:portal={'gp-tooltip-portal-host'}
+    {@attach portal('gp-tooltip-portal-host')}
     animate:tooltipMove
     transition:fade={{ duration: TOOLTIP_TRANSITION_DURATION }}
     style="left: {current.x}px; top: {current.y}px; width: {current.width}px; transform: translateY({-(current.rise ?? 0) * 100}%);"

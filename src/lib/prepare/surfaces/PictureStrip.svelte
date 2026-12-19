@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { getGazePlotterSession } from '$lib/session'
   import { count } from '$lib/data/library/format'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { getStimulus } from '$lib/data/engine'
   import { screenTile } from '../screenTile'
   import ScreenThumb from '../ScreenThumb.svelte'
@@ -10,7 +10,7 @@
   /** Some stimuli as small pictures side by side, each as it lay on its screen, with its name under it (`named`); `columns` at most, fewer where they would be too small to tell apart. */
   let { stimuli, columns = 8, named = false }: { stimuli: readonly number[]; columns?: number; named?: boolean } = $props()
   const { engine } = getGazePlotterSession()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const MOST = 24
 
   const tiles = $derived.by(() => {
@@ -30,7 +30,7 @@
 <div class="strip" style:--columns={fitting} bind:clientWidth={width}>
   {#if w > 0}
     {#each tiles as t (t.id)}
-      <div class="item" use:tooltipAction={{ content: t.name }} role="img" aria-label={t.name}>
+      <div class="item" {@attach tooltip({ content: t.name })} role="img" aria-label={t.name}>
         {#if t.screen}
           <ScreenThumb width={w} height={h} screen={t.screen.size} region={t.screen.region} picture={t.screen.picture ? { blob: engine.files.getBlob(t.screen.picture.file), kind: t.screen.picture.kind } : null} dots={null} />
         {:else}

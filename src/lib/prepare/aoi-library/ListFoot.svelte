@@ -45,7 +45,7 @@
 </script>
 
 {#snippet bucketRow(b: { bucket: Bucket; name: string; n: number })}
-  {@const noAoi = b.bucket === 'no-aoi'}
+  {const noAoi = $derived(b.bucket === 'no-aoi')}
   {#snippet icon()}
     {#if b.bucket === 'outside'}<Scan size={16} strokeWidth={1.5} />{:else}<LocateOff size={16} strokeWidth={1.5} />{/if}
   {/snippet}

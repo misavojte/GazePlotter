@@ -28,10 +28,10 @@
 <script lang="ts">
   import RotateCcw from 'lucide-svelte/icons/rotate-ccw'
   import TriangleAlert from 'lucide-svelte/icons/triangle-alert'
-  import { onDestroy, onMount, untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { count, plural } from '$lib/data/library/format'
   import { reducedMotion } from '$lib/shared/motion'
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { estimateTextWidth } from '$lib/shared/textMeasure'
   import PaneEditLink from '$lib/workspace/pane/PaneEditLink.svelte'
   import { BAND } from '../kit/lane'
@@ -69,7 +69,7 @@
 
   let { name, startName, endName, startColor, endColor, color, example, rows, extent, notes, faults, show }: Props = $props()
 
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const PLAY_MS = 2800
   const SHOWN_FAULTS = 3
   let width = $state(0)
@@ -102,16 +102,7 @@
     played = true
     untrack(play)
   })
-  onMount(() => {
-    window.addEventListener('pointerdown', finish, true)
-    window.addEventListener('keydown', finish, true)
-  })
-  onDestroy(() => {
-    cancelAnimationFrame(frame)
-    if (typeof window === 'undefined') return
-    window.removeEventListener('pointerdown', finish, true)
-    window.removeEventListener('keydown', finish, true)
-  })
+  onDestroy(() => cancelAnimationFrame(frame))
 
   const phase = (a: number, b: number) => {
     const t = Math.max(0, Math.min(1, (p - a) / (b - a)))
@@ -191,12 +182,12 @@
 
 {#if show === 'example' && example}
   <div class="grid example">
-    <span class="who" use:tooltipAction={{ content: example.name, whenClipped: true }}>{example.name}</span>
+    <span class="who" {@attach tooltip({ content: example.name, whenClipped: true })}>{example.name}</span>
     <div class="art" bind:clientWidth={width}>
       {#if scene}
         <svg {width} {height} role="img" aria-label={sentence}>
           {#if example.recording}
-            {@const b = band(XE, example.recording)}
+            {const b = $derived(band(XE, example.recording))}
             <rect x={b.x} y="38" width={b.w} height="14" fill={BAND} />
           {/if}
           <g opacity={phase(0, 0.18)}>
@@ -247,16 +238,16 @@
 {#if show === 'faults' && faults.length > 0}
   <div class="faults">
       {#each shownFaults as f (f.id)}
-        {@const X = rowScale(f)}
+        {const X = $derived(rowScale(f))}
         <div class="grid fault">
           <span></span>
           <p class="fault-text"><span class="warn-icon"><TriangleAlert size={12} strokeWidth={2.25} aria-hidden="true" /></span>{faultLine(f)}</p>
           <span></span>
-          <span class="who" use:tooltipAction={{ content: f.name, whenClipped: true }}>{f.name}</span>
+          <span class="who" {@attach tooltip({ content: f.name, whenClipped: true })}>{f.name}</span>
           <div class="art" bind:clientWidth={width}>
             <svg {width} height="34" role="img" aria-label={faultSentence(f)}>
               {#if f.recording}
-                {@const b = band(X, f.recording)}
+                {const b = $derived(band(X, f.recording))}
                 <rect x={b.x} y="12" width={b.w} height="12" fill={BAND} />
               {/if}
               {#each f.spans as _, i (i)}

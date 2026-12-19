@@ -126,10 +126,10 @@
      while there is no event to count from. With an event, the follow row under
      it: [occurrence ▾][point ▾]. -->
 {#snippet boundRows(s: BoundState)}
-  {@const id = `${idPrefix}-${s.bound}`}
-  {@const isEnd = s.bound === 'end'}
+  {const id = $derived(`${idPrefix}-${s.bound}`)}
+  {const isEnd = $derived(s.bound === 'end')}
   <InputScaffold label={s.label} {id} compact>
-    <div class="pair" class:single={!showSources}>
+    <div class={['pair', !showSources && 'single']}>
       {#if showSources}
         <Select
           compact
@@ -157,7 +157,7 @@
     </div>
   </InputScaffold>
   {#if s.kind === 'event' && !s.event.mixed && !s.follow.mixed && (s.follow.value.occurrence || s.follow.value.point)}
-    <div class="follow" class:indent={paneRow} class:pair={s.follow.value.occurrence && s.follow.value.point}>
+    <div class={['follow', paneRow && 'indent', s.follow.value.occurrence && s.follow.value.point && 'pair']}>
       {#if s.follow.value.occurrence}
         <Select
           compact

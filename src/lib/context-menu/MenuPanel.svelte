@@ -35,9 +35,6 @@
     children,
   }: Props = $props()
 
-  const portalTo = (node: HTMLElement, id: string | undefined) =>
-    id ? portal(node, id) : undefined
-
   // The card settles in from its anchor's corner: a fade and a slight
   // grow, short and decelerating. It leaves at once, as a choice is made.
   const open = (_node: Element): TransitionConfig => {
@@ -51,11 +48,10 @@
 </script>
 
 <div
-  class="menu"
+  class={['menu', rises && 'rises']}
   role="menu"
   bind:this={element}
-  use:portalTo={host}
-  class:rises
+  {@attach host ? portal(host) : null}
   style={`left:${x}px; ${rises ? `bottom:calc(100dvh - ${y}px)` : `top:${y}px`}; z-index:${zIndex}; width:${width}px;`}
   in:open
 >

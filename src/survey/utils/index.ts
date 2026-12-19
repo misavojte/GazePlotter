@@ -2,6 +2,6 @@
  * Survey utilities exports
  */
 
-export { createCondition } from './conditions';
+export { Condition } from './conditions.svelte';
 export { createSeededState } from './seed.svelte';
 

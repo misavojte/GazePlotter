@@ -19,7 +19,7 @@
 <div class="keys">
   {#each keys as key, i (i)}
     <span class="k">
-      <span class="swatch {key.shape}" class:empty={key.shape === 'square' && !key.colour} style:background={key.colour ?? DEFAULT[key.shape]}></span>
+      <span class={[`swatch ${key.shape}`, key.shape === 'square' && !key.colour && 'empty']} style:background={key.colour ?? DEFAULT[key.shape]}></span>
       {key.label}
     </span>
   {/each}

@@ -8,7 +8,7 @@
 <script lang="ts">
   import { type Snippet } from 'svelte'
   import {
-    gridGestureAction,
+    gridGesture,
     type GridGestureParams,
     type GridInteractionController,
     type ResizeDirection,
@@ -16,7 +16,7 @@
   import { getGazePlotterSession } from '$lib/session'
   import type { PlotSubtitleParts } from '$lib/plots/definePlot'
   import { responsive } from '../responsive.svelte'
-  import { useContextMenuAction, type MenuItem } from '$lib/context-menu'
+  import { useContextMenuAttachment, type MenuItem } from '$lib/context-menu'
   import { useTooltip } from '$lib/tooltip'
   import {
     getBoard,
@@ -32,7 +32,7 @@
   import { ease, ms, reducedMotion } from '$lib/shared/motion'
 
   const { grid } = getGazePlotterSession()
-  const contextMenuAction = useContextMenuAction()
+  const contextMenu = useContextMenuAttachment()
   const tooltip = useTooltip()
   const board = getBoard()
 
@@ -266,35 +266,36 @@
 </script>
 
 <div
-  class="grid-item"
+  class={[
+    'grid-item',
+    isDragging && 'is-being-dragged',
+    isResizing && 'resizing',
+    isPreviewed && 'is-ghosted',
+    isSelected && 'selected'
+  ]}
   data-no-fit
-  class:is-being-dragged={isDragging}
-  class:resizing={isResizing}
-  class:is-ghosted={isPreviewed}
-  class:selected={isSelected}
   style:transform="translate({tile.x}px, {tile.y}px)"
   style:width="{tile.width}px"
   style:height="{tile.height}px"
   style:--foot="{GRID_ITEM_FOOT_HEIGHT}px"
   role="figure"
   aria-label={title}
-  use:contextMenuAction={{
+  {@attach contextMenu(() => ({
     trigger: 'pointer',
     items: menuItems,
     disabled: !menuItems || responsive.isMobile,
     onOpen: () => (isMenuTarget = true),
     onClose: () => (isMenuTarget = false),
-  }}
+  }))}
 >
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class="grid-item-frame"
-    class:selected={isSelected}
+    class={['grid-item-frame', isSelected && 'selected']}
     onclick={onFrameClick}
     onpointermove={onPointerMove}
     onpointerleave={() => (isHovered = false)}
-    use:gridGestureAction={moveGesture}
+    {@attach gridGesture(() => moveGesture)}
   >
     <div class="grid-item-header" onpointermove={onHeaderMove} onpointerleave={onHeaderLeave}>
       <h3 class="grid-item-title">{title}</h3>
@@ -313,7 +314,7 @@
       <div
         class="corner-handle {corner}"
         data-block-select
-        use:gridGestureAction={resizeGesture(direction)}
+        {@attach gridGesture(() => resizeGesture(direction))}
         aria-hidden="true"
       ></div>
     {/each}

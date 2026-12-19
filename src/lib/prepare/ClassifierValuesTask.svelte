@@ -127,7 +127,7 @@
 {/snippet}
 
 {#snippet stage(name: string, value: Snippet, toggle: { on: boolean; set: (on: boolean) => void } | null)}
-  <div class="stage" class:greyed={toggle !== null && !toggle.on} role="group" aria-label={name}>
+  <div class={['stage', toggle !== null && !toggle.on && 'greyed']} role="group" aria-label={name}>
     <div class="name">
       {#if toggle}
         <InputCheck label={name} checked={toggle.on} onchange={() => { toggle.set(!toggle.on); edited() }} />
@@ -203,8 +203,8 @@
     </div>
     {#if task.method === 'ivt'}{@render ivtStages(task)}{:else}{@render i2mcStages(task)}{/if}
     {#each refused.lines as line (line.key)}
-      {@const fix = line.fix}
-      <div class="line" class:warn={line.warn}>
+      {const fix = $derived(line.fix)}
+      <div class={['line', line.warn && 'warn']}>
         <span>{line.text}</span>
         {#if fix}<PaneEditLink onclick={() => fill(fix.params)}>{fix.words}</PaneEditLink>{/if}
       </div>

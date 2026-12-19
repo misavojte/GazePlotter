@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Action } from 'svelte/action'
+  import type { Attachment } from 'svelte/attachments'
   import { MediaQuery } from 'svelte/reactivity'
   import ChevronDown from 'lucide-svelte/icons/chevron-down'
   import ArrowLeft from 'lucide-svelte/icons/arrow-left'
@@ -22,7 +22,7 @@
     /** The study's name: the user's file, or "Demo study". */
     name: string
     actions: WorkspaceActions | undefined
-    contextMenu: Action<HTMLElement, ContextMenuOptions>
+    contextMenu: (options: () => ContextMenuOptions) => Attachment<HTMLElement>
     /** The save state in words, under Export. */
     saveLabel: string
     /** The line leads back to the study: an arrow takes the mark's place. */
@@ -90,7 +90,7 @@
     aria-expanded={expanded}
     aria-busy={actions?.isLoading ?? true}
     aria-label="{name}, study menu"
-    use:contextMenu={{
+    {@attach contextMenu(() => ({
       items,
       position: 'bottom',
       horizontalAlign: 'start',
@@ -98,7 +98,7 @@
       width: 280,
       onOpen: () => (expanded = true),
       onClose: () => (expanded = false),
-    }}
+    }))}
   >
     {@render identity()}
     <span class="caret"><ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></span>

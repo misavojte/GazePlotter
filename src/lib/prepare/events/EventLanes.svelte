@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useTooltipAction } from '$lib/tooltip'
+  import { useTooltipAttachment } from '$lib/tooltip'
   import { count } from '$lib/data/library/format'
   import TimeAxis from '../kit/TimeAxis.svelte'
   import { timeTicks } from '../kit/timeAxis'
@@ -24,7 +24,7 @@
   }
 
   let { data, stimulus, colourOf }: Props = $props()
-  const tooltipAction = useTooltipAction()
+  const tooltip = useTooltipAttachment()
   const ticks = $derived(timeTicks(data.extent))
   const binCount = $derived(data.lanes[0]?.bins.length ?? 1)
   /** The area's height in its own units: everyone recording at the top. */
@@ -58,12 +58,12 @@
   {/if}
 
   {#each data.lanes as lane (lane.id)}
-    <span class="name lane-name" use:tooltipAction={{ content: lane.name, whenClipped: true }}>{lane.name}</span>
+    <span class="name lane-name" {@attach tooltip({ content: lane.name, whenClipped: true })}>{lane.name}</span>
     <span class="cell bars">
       <svg viewBox="0 0 {binCount} 26" preserveAspectRatio="none" role="img" aria-label="{lane.name}: {lane.times} occurrences over time">
         {#each lane.bins as n, k (k)}
           {#if n > 0}
-            {@const h = (n / Math.max(1, data.tallest)) * 26}
+            {const h = $derived((n / Math.max(1, data.tallest)) * 26)}
             <rect x={k + 0.1} y={26 - h} width="0.8" height={h} fill={colourOf(lane.id)} />
           {/if}
         {/each}

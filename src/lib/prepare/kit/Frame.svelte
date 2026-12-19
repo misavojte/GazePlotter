@@ -55,7 +55,7 @@
       data-library-page
       aria-label={paneLabel}
       hidden={host.covered}
-      use:portal={host.stage}
+      {@attach portal(host.stage)}
       {@attach dataBack}
       in:drill|global={{ way: 'forward' }}
     >

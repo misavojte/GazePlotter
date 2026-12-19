@@ -56,7 +56,7 @@ export class ColorPickerState {
   }
 
   /**
-   * Svelte action to portal the popup to the document body and handle click-away/scroll.
+   * Attachment that portals the popup to the document body and handles click-away/scroll.
    */
   portal = (node: HTMLElement) => {
     node.setAttribute('data-context-menu-ignore', 'true')
@@ -87,11 +87,9 @@ export class ColorPickerState {
         : {}),
     })
 
-    return {
-      destroy: () => {
-        detach()
-        node.remove()
-      },
+    return () => {
+      detach()
+      node.remove()
     }
   }
 }

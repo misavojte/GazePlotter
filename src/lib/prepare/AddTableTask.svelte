@@ -115,7 +115,7 @@
     {#if !plan || !task.table}
       {@render source()}
     {:else}
-      {@const table = task.table}
+      {const table = $derived(task.table)}
       <div class="came">
         {#if task.refusal}<p class="warn" role="alert">{task.refusal}</p>{/if}
         <div class="again">
@@ -134,7 +134,7 @@
       />
       {#if plan.headless === null}
         {#if close.length > 0}
-          {@const n = close.length}
+          {const n = $derived(close.length)}
           <InputCheck
             label={close.every(row => row.byNumber) ? `Match ${plural(n, 'name', 'names')} by ${agree(n, 'its', 'their')} number only` : n === 1 ? 'Read the close name as that participant' : `Read the ${count(n)} close names as those participants`}
             sublabel="{close[0].name} as {nameOf(close[0].fits[0])}"
@@ -157,7 +157,7 @@
         {#if asked.length > 0}
           <div class="asked">
             {#if open > 0}<p class="quiet">{open === 1 ? 'This name goes' : `These ${count(open)} names go`} to nobody yet. Pick the participant, or leave the row out.</p>{/if}
-            <div class="names" class:many={asked.length > 12}>
+            <div class={['names', asked.length > 12 && 'many']}>
               {#each asked as row (row.key)}
                 <Select compact label={row.name} options={optionsOf(row)} value={valueOf(row)} subLabel={row.clash ?? (answers.twice === 'one' ? (row.apart ?? undefined) : undefined)} onchange={event => task.pick(row.key, pickOf(row, String(event.detail)))} />
               {/each}
