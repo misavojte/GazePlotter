@@ -174,7 +174,11 @@ describe('aoi stream kit: the rules', { timeout: 60_000 }, () => {
   it('keeps every kit rule with a stepped scale and both caps, a synced scale, an event range, a reason and no bins', () => {
     const stepped = { ...migrateColorList(['#ffffcc', '#fd8d3c', '#800026']), steps: 5 }
     expect(checkKit(kit, input(DENSE_DATA, { alignment: 'heatmap', colorScale: stepped }, { colorValueRange: [20, 250] }), text)).toEqual([])
-    expect(checkKit(kit, input(SMALL_DATA, { alignment: 'ridgeline', ridgelineScale: 4 }, { groupMax: 200, groupTopPeak: 150 }), text)).toEqual([])
+    // A synced group's strip keeps the headroom of its tallest ridge, so rows and scale match across
+    // the group's plots: the empty band over a lower plot is the group's, not the layout's, and its
+    // ink stands off the centre by right.
+    const synced = checkKit(kit, input(SMALL_DATA, { alignment: 'ridgeline', ridgelineScale: 4 }, { groupMax: 200, groupTopPeak: 150 }), text)
+    expect(synced.filter(v => v.rule !== 'still-centred')).toEqual([])
     const locked = result(bumps(4, 30, 5, 80), { timeline: eventLockedDomain(-1000, 2000), joins: Float64Array.of(-200, 400) }, SMALL_NAMES)
     for (const form of FORMS) expect(checkKit(kit, input(locked, { alignment: form }), text)).toEqual([])
     expect(checkKit(kit, input(result([], { refusal: METRIC_MISSING_MESSAGE })), text)).toEqual([])

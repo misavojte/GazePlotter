@@ -16,7 +16,7 @@ import {
 import { createTypesetter, openFont } from '$lib/render/text/font'
 import {
   alignAxes, axisReserve, decideAxis, emitAxis, emitGrid, formatTick, ladderStep, rungTicks,
-  fitTitles, TICK_LEVELS, titleRun, type AxisDecision, type AxisSpec,
+  axisTitle, labelsReserve, TICK_LEVELS, titleRun, type AxisDecision, type AxisSpec,
 } from '$lib/render/chrome/axes'
 import {
   type PlaybackState,
@@ -104,14 +104,14 @@ const NAME_REFS = (n: number) => Int32Array.from({ length: n }, (_, i) => i * 8 
 function decideShow(input: ShowInput, frame: DecideFrame): ShowDecision {
   const fades = new Float32Array(FADE_CHANNELS)
   const c = input.columns
-  const layout: FrameLayout = {
+  const reserved: FrameLayout = {
     ...BARE_FRAME,
     left: input.y !== null ? axisReserve(input.y, frame.text) : input.names !== null ? namesReserve(input.names, frame.text) : 0,
     bottom: input.x !== null ? axisReserve(input.x, frame.text) : c !== null && c.side === 'bottom' ? namesReserve(c, frame.text) : 0,
     top: c !== null && c.side === 'top' ? namesReserve(c, frame.text) : 0,
     spillRight: c !== null ? namesSpill(c, frame.text) : 0,
-    titles: { bottom: input.x?.title ?? '', left: input.y?.title ?? '', colorbar: input.colorbar?.title ?? '' },
-    rows: input.y === null && input.names !== null ? namesBand(input.names, frame.text) : null,
+    titles: { bottom: axisTitle(frame.text, input.x?.title ?? ''), left: axisTitle(frame.text, input.y?.title ?? '') },
+    rows: input.y === null && input.names !== null ? namesBand(input.names, frame.text, Infinity) : null,
     columns: c === null ? null : namesBand(c, frame.text),
     aspect: input.aspect,
     maxDataHeight: input.maxDataHeight / frame.height,
@@ -119,19 +119,20 @@ function decideShow(input: ShowInput, frame: DecideFrame): ShowDecision {
     colorbar: input.colorbar === null ? null : decideColorbar(input.colorbar, frame.text),
     legend: input.legend === null ? null : legendBand(input.legend, frame.text),
   }
+  const y = input.y === null ? null : decideAxis(input.y, boxValue(frameBoxes(reserved, frame.width, frame.height), BOX.DATA, 3), frame.text, fades, FADE.Y)
+  const layout = input.y === null || y === null ? reserved : { ...reserved, left: labelsReserve(input.y, y, frame.text) }
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const dataW = boxValue(boxes, BOX.DATA, 2)
   const dataH = boxValue(boxes, BOX.DATA, 3)
   const legend = input.legend === null ? null : decideLegend(input.legend, frame.width, frame.text, fades, FADE.LEGEND, boxValue(boxes, BOX.LEGEND, 3))
   const x = input.x === null ? null : decideAxis(input.x, dataW, frame.text, fades, FADE.X)
-  const y = input.y === null ? null : decideAxis(input.y, dataH, frame.text, fades, FADE.Y)
-  const names = input.names === null ? null : decideNames(input.names, dataH, frame.text, fades, FADE.Y)
-  const columns = c === null ? null : decideNames(c, dataW, frame.text, fades, FADE_COLUMNS)
+  const fitted = fitFrame(layout, frame.width, frame.height)
+  const names = input.names === null ? null : decideNames(input.names, dataH, frame.text, fades, FADE.Y, fitted.rows)
+  const columns = c === null ? null : decideNames(c, dataW, frame.text, fades, FADE_COLUMNS, fitted.columns)
   fitGuard(fades, frame, input.placeholder, (w, h) => boxValue(frameBoxes(layout, w, h), BOX.DATA, 3) < input.minDataHeight - 1e-9)
   const emitKey = [x?.key, y?.key, names?.key, columns?.key, legend?.key].join('|')
-  const titled = fitTitles(layout, frame.width, frame.height, frame.text, fades)
-  const fit = fitFrame(titled, frame.width, frame.height)
-  giveWay(titled, fit, fades)
+  const fit = fitFrame(layout, frame.width, frame.height)
+  giveWay(layout, fit, fades, frame.width)
   return { emitKey, fades, frame: fit, x, y, names, columns, legend }
 }
 
@@ -157,7 +158,8 @@ function emitShow(input: ShowInput, d: ShowDecision, b: SceneBuilder): void {
   declareScales(input, b)
   if (input.y !== null && d.y !== null) emitGrid(b, input.y, d.y, FADE.Y)
   b.begin(ROLE.DATA)
-  for (let i = 1; i < input.xs.length && input.y !== null; i++) {
+  // The line needs both scales: without one its values are no positions in DATA.
+  for (let i = 1; i < input.xs.length && input.x !== null && input.y !== null; i++) {
     b.line(BOX.DATA, input.xs[i - 1], input.ys[i - 1], input.xs[i], input.ys[i], 0, 0, 0, 0, 1.5, line, 0, 0, true)
   }
   b.rect(KIT_BOX, 0, 0, 1, 1, 0, 0, 0, 0, INK.RULE, 0, 1)
@@ -667,20 +669,27 @@ describe('chrome: titles', () => {
   it('shows a title without its qualifiers where the whole one does not fit', () => {
     const title = 'Fixation duration share / % (R = 75; N = 13)'
     const colorbar = { lowText: '0', highText: '9', low: 8, high: 8, below: false, above: false, title: titleRun(text, 'Count'), titleWhole: titleRun(text, 'Count') }
-    const layout: FrameLayout = { ...BARE_FRAME, colorbar, titles: { bottom: title, left: title, colorbar: 'Count' } }
+    const layout: FrameLayout = { ...BARE_FRAME, colorbar, titles: { bottom: axisTitle(text, title), left: axisTitle(text, title) } }
     const at = (w: number, h: number) => {
       const fades = new Float32Array(FADE_CHANNELS)
-      const f = fitTitles(layout, w, h, text, fades)
+      const f = fitFrame(layout, w, h)
+      giveWay(layout, f, fades, w)
       return { fades: Array.from(fades.subarray(FADE.TITLE_BOTTOM, FADE.TITLE_COLORBAR + 2)), leftTitle: f.leftTitle }
     }
     const roomy = at(900, 600)
     expect(roomy.fades).toEqual([1, 0, 1, 0, 1, 0])
     expect(roomy.leftTitle).toBeCloseTo(titleRun(text, title), 6)
-    // Narrow and low: the bottom title loses its qualifiers, the turned one does not fit even without
-    // them and shows not at all (a cut title would cut its unit); a title without any stays whole.
-    const tight = at(200, 160)
+    // Narrow: the bottom title loses its qualifiers, the turned one does not fit even without them
+    // and shows not at all (a cut title would cut its unit); a title without any stays whole.
+    const tight = at(200, 320)
     expect(tight.fades).toEqual([0, 1, 0, 0, 1, 0])
     expect(tight.leftTitle).toBe(0)
+    // Low: the bottom title's line would take more than 1 - TITLE_KEEP of DATA's height, so it gives
+    // way though it fits across, and a lower plot never takes it back.
+    const shown = [400, 300, 200, 160, 120].map(h => at(900, h).fades[0] + at(900, h).fades[1])
+    expect(shown[0]).toBe(1)
+    expect(shown[shown.length - 1]).toBe(0)
+    for (let i = 1; i < shown.length; i++) expect(shown[i]).toBeLessThanOrEqual(shown[i - 1])
   })
 })
 

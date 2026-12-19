@@ -25,7 +25,6 @@ import {
   FADE_CHANNELS, PLACE_CHANNELS, ROLE, RUN_BYTES, RUN_FIRST_MARK, RUN_STRIDE, RUN_STRING, SEM_FIRST_MARK, SEM_ID, SEM_MARKS, SEM_ROLE,
   SEMANTIC_STRIDE, type Scene, type SceneBuilder,
 } from '../scene'
-import { fitTitles } from './axes'
 import { BARE_FRAME, BOX, declareFrame, FADE, fitFrame, giveWay, placeFrame, type FrameLayout } from './frame'
 import type { ChromeTarget, PlotHit, TooltipRow } from './hover'
 import { FACE, INK, LINE_PITCH, PLACEHOLDER_SIZE, SHEET_RADIUS, capHeight, emitChromeColors } from './tokens'
@@ -88,9 +87,8 @@ export function defineSceneKit<I, D extends SceneDecision, H, S>(kit: SceneKit<I
         if (d.refusal !== null) showPlaceholder(d.fades, frame.text, d.refusal, frame.width, frame.height, false)
         return d
       }
-      const titled = fitTitles(d.frame, frame.width, frame.height, frame.text, d.fades)
-      const fit = fitFrame(titled, frame.width, frame.height)
-      giveWay(titled, fit, d.fades)
+      const fit = fitFrame(d.frame, frame.width, frame.height)
+      giveWay(d.frame, fit, d.fades, frame.width)
       return { ...d, frame: fit }
     },
     place: (d, width, height, cs, boxes, channels) => (refused(d) ? placeFrame(d, width, height, cs, boxes, channels) : place(d, width, height, cs, boxes, channels)),

@@ -4,14 +4,14 @@
 // as a density field, under the cohort's interquartile band and mean line). Axes, names, colour
 // bar, placeholder and cursor are the shared chrome. No highlights: the plot has none to toggle.
 import { binRow, msText } from '$lib/plots/shared/labels'
-import { AREA_DIVIDER } from '$lib/plots/shared/const'
+import { AREA_DIVIDER, HEAT_ROW_LEAST } from '$lib/plots/shared/const'
 import { cannotFitPlaceholder } from '$lib/plots/shared/placeholderContent'
 import { toFixedMinus } from '$lib/shared/format'
 import type { DecideFrame, Decision, HitProbe } from '$lib/render/kit'
 import { dataAt } from '$lib/render/placement'
 import { FADE_CHANNELS, GRID_POOL, NONE8, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { axisReserve, decideAxis, declareTime, emitAxis, emitGrid, scaleWindow, timeAxis, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
-import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
+import { axisReserve, axisTitle, labelsReserve, decideAxis, declareTime, emitAxis, emitGrid, scaleWindow, timeAxis, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
+import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
 import { hitChrome, overlayTimeCursor, unitIn, type ChromeTarget, type PlotHit, type PlotState } from '$lib/render/chrome/hover'
 import { decideColorbar, emitColorbar, emitHeatRamp } from '$lib/render/chrome/legend'
 import { decideNames, emitNames, namesBand, namesReserve, type NamesDecision } from '$lib/render/chrome/names'
@@ -49,8 +49,6 @@ export interface EvolvingMetricsDecision extends SceneDecision {
   readonly lattice: Lattice | null
 }
 
-/** Heatmap rows thinner than this cannot be told apart (the old fit guard). */
-const MIN_ROW_HEIGHT = 4
 const FIT = cannotFitPlaceholder('height', ['Switch to Overlay mode in Plot Settings > Visualization'])
 /** The mean and its band (OVERLAY_SUMMARY_RGB), the faint individual lines (OVERLAY_INDIVIDUAL_RGB). */
 const SUMMARY = [205 / 255, 20 / 255, 4 / 255] as const
@@ -80,24 +78,26 @@ function decide(input: EvolvingMetricsInput, frame: DecideFrame): EvolvingMetric
   const s = seriesOf(input)
   const heatmap = (input.settings.presentation ?? 'heatmap') === 'heatmap'
   const x = timeSpec(s, data)
-  const layout: FrameLayout = {
+  const reserved: FrameLayout = {
     ...BARE_FRAME,
     left: heatmap ? namesReserve(s.names, frame.text) : axisReserve(valueSpec(s, data), frame.text),
-    titles: { bottom: x.title, left: heatmap ? '' : valueSpec(s, data).title, colorbar: heatmap ? heatOf(input).colorbar.title : '' },
-    rows: heatmap ? namesBand(s.names, frame.text) : null,
+    titles: { bottom: axisTitle(frame.text, x.title), left: axisTitle(frame.text, heatmap ? '' : valueSpec(s, data).title) },
+    rows: heatmap ? namesBand(s.names, frame.text, Infinity) : null,
     bottom: axisReserve(x, frame.text),
     colorbar: heatmap ? decideColorbar(heatOf(input).colorbar, frame.text) : null,
-    minDataHeight: heatmap ? s.n * MIN_ROW_HEIGHT : 0,
+    minDataHeight: heatmap ? s.n * HEAT_ROW_LEAST : 0,
   }
+  // The value axis is decided on DATA's height, which LEFT's width leaves alone; LEFT then holds the labels it shows.
+  const yd = heatmap ? null : decideAxis(valueSpec(s, data), boxValue(frameBoxes(reserved, frame.width, frame.height), BOX.DATA, 3), frame.text, fades, FADE.Y)
+  const layout = yd === null ? reserved : { ...reserved, left: labelsReserve(valueSpec(s, data), yd, frame.text) }
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const dataH = boxValue(boxes, BOX.DATA, 3)
   const xd = decideAxis(x, boxValue(boxes, BOX.DATA, 2), frame.text, fades, FADE.X)
-  if (heatmap) {
-    const nd = decideNames(s.names, dataH, frame.text, fades, FADE.Y)
+  if (yd === null) {
+    const nd = decideNames(s.names, dataH, frame.text, fades, FADE.Y, fitFrame(layout, frame.width, frame.height).rows)
     fitGuard(fades, frame, FIT, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, 0, layout.minDataHeight))
     return { emitKey: `heatmap ${xd.key} ${nd.key}`, fades, heatmap: true, frame: layout, fit: FIT, x: xd, y: null, names: nd, lattice: null }
   }
-  const yd = decideAxis(valueSpec(s, data), dataH, frame.text, fades, FADE.Y)
   const lattice = overlayLattice(boxValue(boxes, BOX.DATA, 2), dataH)
   const emitKey = `overlay ${xd.key} ${yd.key} ${lattice.cols}x${lattice.rows}`
   return { emitKey, fades, heatmap: false, frame: layout, fit: null, x: xd, y: yd, names: null, lattice }

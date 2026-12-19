@@ -20,7 +20,7 @@ import type { Typesetter } from '$lib/render/font'
 import type { DecideFrame, Decision, HitProbe } from '$lib/render/kit'
 import { DECIDE_STEP, dataAt, unitAt } from '$lib/render/placement'
 import { BOX_STRIDE, FADE_CHANNELS, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { axisReserve, decideAxis, emitAxis, emitGrid, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
+import { axisReserve, axisTitle, labelsReserve, decideAxis, emitAxis, emitGrid, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
 import {
   BARE_FRAME, BOX, cannotFit, FADE, KIT_BOX, declareFrame, fitFrame, frameBoxes, boxValue, placeFrame, type FrameLayout,
 } from '$lib/render/chrome/frame'
@@ -111,11 +111,11 @@ const chromeOf = memoByRef((input: BeeswarmInput): Chrome => {
 /** The frame the chrome measures to. */
 function layoutOf({ valueSpec, names }: Chrome, text: Typesetter): FrameLayout {
   const horizontal = names.side === 'left'
-  const band = namesBand(names, text)
+  const band = namesBand(names, text, horizontal ? Infinity : undefined)
   return {
     ...BARE_FRAME,
     left: horizontal ? namesReserve(names, text) : axisReserve(valueSpec, text),
-    titles: { bottom: horizontal ? valueSpec.title : '', left: horizontal ? '' : valueSpec.title, colorbar: '' },
+    titles: { bottom: axisTitle(text, horizontal ? valueSpec.title : ''), left: axisTitle(text, horizontal ? '' : valueSpec.title) },
     bottom: horizontal ? axisReserve(valueSpec, text) : namesReserve(names, text),
     spillRight: horizontal ? 0 : namesSpill(names, text),
     rows: horizontal ? band : null,
@@ -152,17 +152,19 @@ function decide(input: BeeswarmInput, frame: DecideFrame): BeeswarmDecision | Re
   const chrome = chromeOf(input)
   // The rows' least thickness across them, content px: the frame gives way to it.
   const least = prep.rows * MIN_ROW_DOT_WIDTHS * DOT_PITCH
-  const layout: FrameLayout = { ...layoutOf(chrome, frame.text), minDataWidth: horizontal ? 0 : least, minDataHeight: horizontal ? least : 0 }
+  const reserved: FrameLayout = { ...layoutOf(chrome, frame.text), minDataWidth: horizontal ? 0 : least, minDataHeight: horizontal ? least : 0 }
   // DATA's length along the value axis and across the rows, content px.
   const lengths = (boxes: Float32Array): [number, number] => {
     const dw = boxValue(boxes, BOX.DATA, 2)
     const dh = boxValue(boxes, BOX.DATA, 3)
     return horizontal ? [dw, dh] : [dh, dw]
   }
-  const boxes = frameBoxes(layout, frame.width, frame.height)
-  const [length, across] = lengths(boxes)
-  const axis = decideAxis(chrome.valueSpec, length, frame.text, fades, valueFade(horizontal))
-  const names = decideNames(chrome.names, across, frame.text, fades, nameFade(horizontal), fitFrame(layout, frame.width, frame.height).columns)
+  // Upright, the value axis is decided on DATA's height, which LEFT's width leaves alone; LEFT then holds the labels it shows.
+  const axis = decideAxis(chrome.valueSpec, lengths(frameBoxes(reserved, frame.width, frame.height))[0], frame.text, fades, valueFade(horizontal))
+  const layout = horizontal ? reserved : { ...reserved, left: labelsReserve(chrome.valueSpec, axis, frame.text) }
+  const [length, across] = lengths(frameBoxes(layout, frame.width, frame.height))
+  const fitted = fitFrame(layout, frame.width, frame.height)
+  const names = decideNames(chrome.names, across, frame.text, fades, nameFade(horizontal), horizontal ? fitted.rows : fitted.columns)
   fitGuard(fades, frame, fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, layout.minDataWidth, layout.minDataHeight))
   let swarm: Swarm | null = null
   if (!input.proportion) {

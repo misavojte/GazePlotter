@@ -386,7 +386,6 @@ function decideMatrix(input: MatrixInput, frame: DecideFrame): MatrixDecision | 
     columns,
     aspect: (C * cellAspect(square, R, C)) / R,
     colorbar: prep.colorbar === null ? null : decideColorbar(prep.colorbar, frame.text),
-    titles: { ...BARE_FRAME.titles, colorbar: prep.colorbar?.title ?? '' },
     minDataWidth: prep.minCell * C,
     minDataHeight: prep.minCell * R,
     maxDataWidth: CELL_WIDE * C,

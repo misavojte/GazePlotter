@@ -9,6 +9,7 @@
 // floor's height and width set to 1, so a ridge, a band edge or a cell lands where it did.
 import { resolveScale } from '$lib/color/scale'
 import { highlightRef } from '$lib/data/highlightRef'
+import { HEAT_ROW_LEAST } from '$lib/plots/shared/const'
 import { formatCompact } from '$lib/plots/shared/labels'
 import { cannotFitPlaceholder, type PlotPlaceholderContent } from '$lib/plots/shared/placeholderContent'
 import { BOX } from '$lib/render/chrome/frame'
@@ -275,7 +276,7 @@ export const prepare = memoByRef((input: AoiStreamInput): Prepared => {
     stack,
     heat,
     fit: cannotFitPlaceholder('height', rows ? ['Join some AOIs in Prepare'] : []),
-    minDataHeight: n === 0 ? 0 : rows ? n * MIN_SERIES_ROW_HEIGHT : MIN_STREAM_HEIGHT,
+    minDataHeight: n === 0 ? 0 : alignment === 'heatmap' ? n * HEAT_ROW_LEAST : rows ? n * MIN_RIDGE_HEIGHT : MIN_STREAM_HEIGHT,
   }
   return prepared
 })
@@ -338,8 +339,8 @@ function ridgeBand(knotXs: Float32Array, tops: Float32Array, baselines: Float64A
   return { xs, ys, lines, colors: palette, refs: owners }
 }
 
-/** The fit guard: a row per AOI needs this many px, a stream this much height. */
-const MIN_SERIES_ROW_HEIGHT = 8
+/** The fit guard: a ridge per AOI needs this many px, a stream this much height. */
+const MIN_RIDGE_HEIGHT = 8
 const MIN_STREAM_HEIGHT = 40
 
 function prepareHeat(input: AoiStreamInput, n: number, bins: number, values: Float32Array, scaleMax: number): Heat {

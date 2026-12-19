@@ -17,14 +17,14 @@ import { binRow, formatCompact } from '$lib/plots/shared/labels'
 import { AREA_DIVIDER } from '$lib/plots/shared/const'
 import { ticksPerUnitFor, type DecideFrame, type Decision, type HitProbe } from '$lib/render/kit'
 import { FADE_CHANNELS, NONE8, PLACE_CHANNELS, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { axisLeast, axisReserve, decideAxis, declareTime, emitAxis, emitTitle, timeAxis, timeTicks, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
-import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
+import { axisLeast, axisReserve, axisTitle, labelsReserve, decideAxis, declareTime, emitAxis, emitTitle, timeAxis, timeTicks, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
+import { BARE_FRAME, BOX, boxValue, cannotFit, declareFrame, FADE, fitFrame, frameBoxes, type FrameLayout } from '$lib/render/chrome/frame'
 import { hitChrome, overlayStrip, overlayTimeCursor, unitIn, type ChromeTarget, type PlotHit, type PlotState, type TooltipRow } from '$lib/render/chrome/hover'
 import { decideColorbar, decideLegend, emitColorbar, emitHeatRamp, emitLegend, legendBand, type LegendDecision } from '$lib/render/chrome/legend'
 import { decideNames, emitNames, namesBand, namesReserve, type NamesDecision } from '$lib/render/chrome/names'
 import { defineSceneKit, fitGuard, refuse, timelineReason, type Refusal, type SceneDecision } from '$lib/render/chrome/placeholder'
 import { dimExcept, dimLegend, drawnHighlights } from '$lib/render/chrome/tint'
-import { chromeInks, cssRgba, emitChromeColors, FACE, INK, TICK_LABEL_GAP, TITLE_LINE, AXIS_TITLE_GAP, capHeight } from '$lib/render/chrome/tokens'
+import { chromeInks, cssRgba, emitChromeColors, FACE, INK, TICK_LABEL_GAP, capHeight } from '$lib/render/chrome/tokens'
 import { prepare, type Prepared } from './scenePrepare'
 import type { AoiStreamInput } from './view'
 
@@ -68,13 +68,12 @@ function valueSpec(input: AoiStreamInput, p: Prepared): AxisSpec | null {
   return { side: 'left', format: 'number', lo: 0, hi: p.axisMax, scale: 1, title: input.data.yAxisLabel, mirror }
 }
 
-/** LEFT for the ridgeline: the scale bar's widest label right of its ticks, and the title. */
-function ridgeReserve(input: AoiStreamInput, p: Prepared, frame: DecideFrame): number {
+/** LEFT for the ridgeline: the scale bar's widest label right of its ticks. */
+function ridgeReserve(p: Prepared, frame: DecideFrame): number {
   if (p.ridge === null) return 0
   let widest = 0
   for (const t of p.ridge.reserveTexts) widest = Math.max(widest, frame.text.measure(t, FACE.REGULAR) * BAR_TEXT)
-  const title = input.data.yAxisLabel === '' ? 0 : TITLE_LINE + AXIS_TITLE_GAP
-  return BAR_OFFSET + BAR_TICK + BAR_LABEL_GAP + widest - TICK_LABEL_GAP + title
+  return BAR_OFFSET + BAR_TICK + BAR_LABEL_GAP + widest - TICK_LABEL_GAP
 }
 
 /** The categorical legend: every form but the heatmap, whose rows are named. */
@@ -91,24 +90,27 @@ function decide(input: AoiStreamInput, frame: DecideFrame): AoiStreamDecision | 
   const x = timeSpec(input)
   const y = valueSpec(input, p)
   const legend = legendOf(p)
-  const layout: FrameLayout = {
+  const reserved: FrameLayout = {
     ...BARE_FRAME,
-    left: y !== null ? axisReserve(y, text) : p.names !== null ? namesReserve(p.names, text) : ridgeReserve(input, p, frame),
-    titles: { bottom: x.title, left: p.names === null ? input.data.yAxisLabel : '', colorbar: p.heat?.colorbar.title ?? '' },
-    rows: p.names === null ? null : namesBand(p.names, text),
+    left: y !== null ? axisReserve(y, text) : p.names !== null ? namesReserve(p.names, text) : ridgeReserve(p, frame),
+    titles: { bottom: axisTitle(text, x.title), left: axisTitle(text, p.names === null ? input.data.yAxisLabel : '') },
+    rows: p.names === null ? null : namesBand(p.names, text, Infinity),
     bottom: axisReserve(x, text),
     // The legend gives way before the value axis crowds; the fit guard stays the kit's own.
     minDataHeight: Math.max(p.minDataHeight, y === null ? 0 : axisLeast(y, text)),
     colorbar: p.heat !== null ? decideColorbar(p.heat.colorbar, text) : null,
     legend: legend === null ? null : legendBand(legend, text),
   }
+  // The value axis is decided on DATA's height, which LEFT's width leaves alone; LEFT then holds the labels it shows.
+  const reservedH = boxValue(frameBoxes(reserved, frame.width, frame.height), BOX.DATA, 3)
+  const yd = y === null ? null : decideAxis(y, y.mirror ? reservedH / 2 : reservedH, text, fades, FADE.Y)
+  const layout = y === null || yd === null ? reserved : { ...reserved, left: labelsReserve(y, yd, text) }
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const dataW = boxValue(boxes, BOX.DATA, 2)
   const dataH = boxValue(boxes, BOX.DATA, 3)
   const ld = legend === null ? null : decideLegend(legend, frame.width, text, fades, FADE.LEGEND, boxValue(boxes, BOX.LEGEND, 3))
   const xd = decideAxis(x, dataW, text, fades, FADE.X)
-  const yd = y === null ? null : decideAxis(y, y.mirror ? dataH / 2 : dataH, text, fades, FADE.Y)
-  const nd = p.names === null ? null : decideNames(p.names, dataH, text, fades, FADE.Y)
+  const nd = p.names === null ? null : decideNames(p.names, dataH, text, fades, FADE.Y, fitFrame(layout, frame.width, frame.height).rows)
   const fit = p.n > 0 ? p.fit : null
   if (fit !== null) fitGuard(fades, frame, fit, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, 0, p.minDataHeight))
   fades[DIVIDER_FADE] = dataW / p.bins >= DIVIDER_MIN_BIN ? 1 : 0

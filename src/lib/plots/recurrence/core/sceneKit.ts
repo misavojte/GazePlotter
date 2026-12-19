@@ -17,7 +17,7 @@ import type { PlotPlaceholderContent } from '$lib/plots/shared/placeholderConten
 import { ticksPerUnitFor, type DecideFrame, type Decision, type HitProbe } from '$lib/render/kit'
 import { dataAt } from '$lib/render/placement'
 import { FADE_CHANNELS, GRID_POOL, ROLE, type SceneBuilder } from '$lib/render/scene'
-import { alignAxes, axisLeast, axisReserve, decideAxis, emitAxis, emitGrid, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
+import { alignAxes, axisLeast, axisReserve, axisTitle, labelsReserve, decideAxis, emitAxis, emitGrid, type AxisDecision, type AxisSpec } from '$lib/render/chrome/axes'
 import { BARE_FRAME, BOX, declareFrame, FADE, frameBoxes, boxValue, type FrameLayout } from '$lib/render/chrome/frame'
 import type { ChromeTarget, PlotHit, PlotState } from '$lib/render/chrome/hover'
 import { defineSceneKit, refuse, type Refusal, type SceneDecision } from '$lib/render/chrome/placeholder'
@@ -241,17 +241,18 @@ function decideRecurrence(input: RecurrenceInput, frame: DecideFrame): Recurrenc
   const fades = new Float32Array(FADE_CHANNELS)
   // A dense matrix stays a pooled field, so no size is too small to draw: it has no fit guard. Its
   // axes give way where they would crowd, and the matrix stands alone.
-  const layout: FrameLayout = {
+  const reserved: FrameLayout = {
     ...BARE_FRAME,
     left: axisReserve(prep.i, frame.text),
-    titles: { bottom: prep.j.title, left: prep.i.title, colorbar: '' },
+    titles: { bottom: axisTitle(frame.text, prep.j.title), left: axisTitle(frame.text, prep.i.title) },
     bottom: axisReserve(prep.j, frame.text),
     aspect: 1,
     minDataWidth: axisLeast(prep.j, frame.text),
     minDataHeight: axisLeast(prep.i, frame.text),
   }
-  const boxes = frameBoxes(layout, frame.width, frame.height)
-  // One scale on both sides of the square: the same tick levels.
+  const boxes = frameBoxes(reserved, frame.width, frame.height)
+  // One scale on both sides of the square: the same tick levels, decided with LEFT holding every
+  // level's labels; LEFT then holds the labels shown, and the square grows into what it gives up.
   const [j, i] = alignAxes(
     decideAxis(prep.j, boxValue(boxes, BOX.DATA, 2), frame.text, fades, FADE.X),
     decideAxis(prep.i, boxValue(boxes, BOX.DATA, 3), frame.text, fades, FADE.Y),
@@ -259,6 +260,7 @@ function decideRecurrence(input: RecurrenceInput, frame: DecideFrame): Recurrenc
     FADE.X,
     FADE.Y
   )
+  const layout = { ...reserved, left: labelsReserve(prep.i, i, frame.text) }
   return { emitKey: `${j.key}|${i.key}`, fades, frame: layout, fit: null, prep, j, i }
 }
 

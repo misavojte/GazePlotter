@@ -331,7 +331,6 @@ function decideMap(input: FixationHeatmapInput, frame: DecideFrame): FixationHea
     ...BARE_FRAME,
     aspect: p.stage.aspect,
     colorbar: decideColorbar(p.colorbar, frame.text),
-    titles: { ...BARE_FRAME.titles, colorbar: p.colorbar.title },
   }
   fitGuard(fades, frame, CANNOT_FIT, (w, h) => cannotFit(frameBoxes(layout, w, h), BOX.DATA, MIN_DATA, MIN_DATA))
   // The overlay's map, dots and ring go under this, since the overlay lies over the placeholder.

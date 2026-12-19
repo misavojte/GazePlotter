@@ -126,7 +126,7 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
       vLo,
       vHi,
       vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
-      names: { side: 'left', labels: p.labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
+      names: { side: 'left', labels: p.labels, centers: null, box: 0, title: 'Participant', face: FACE.REGULAR },
     }
   }
 
@@ -180,7 +180,7 @@ const seriesOfData = memoByRef((data: EvolvingMetricsInput['data']): Series => {
     vLo,
     vHi,
     vTicks: Math.pow(2, Math.floor(Math.log2(2147483648 / (vHi - vLo)))),
-    names: { side: 'left', labels, centers: null, box: 0, title: '', face: FACE.REGULAR },
+    names: { side: 'left', labels, centers: null, box: 0, title: 'Participant', face: FACE.REGULAR },
   }
 })
 

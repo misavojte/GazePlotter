@@ -16,8 +16,9 @@
 //                 the plot's right edge, so a turned name fades at the sheet's edge, never inside it
 //
 // Two steps, as everywhere in the engine. decide picks the frame that stands at its stepped size
-// (fitFrame): which bands give way to DATA's least size, each band whole or dropped, and whether
-// column names stand upright or turned. place puts that frame at the exact size by + - * / min max, the group
+// (fitFrame): which bands give way to DATA's least size, each band whole or dropped, each axis
+// title whole, without its qualifiers or absent with its room, and whether column names stand
+// upright or turned. place puts that frame at the exact size by + - * / min max, the group
 // of DATA and its bands centred on the sheet. Where a new decision moves the boxes, the board
 // morphs them over a moment, so at rest every plot shows the best frame for its size.
 
@@ -183,8 +184,8 @@ export const NAME_EDGE = NAME_PITCH / 2
 
 /**
  * The gradient band: the line of the bar and its values, a gap, the title line under them, as an
- * axis's title stands under its values (content px). The bar meets the data; a title that does not
- * fit leaves its line empty at the band's outer edge.
+ * axis's title stands under its values (content px). The bar meets the data; a band whose title does
+ * not stand gives up the gap and the title line (keyBand), as an axis gives up its title's.
  */
 export const COLORBAR_TITLE_LINE = TEXT_SIZE * 1.25
 export const COLORBAR_TITLE_GAP = 3
@@ -248,13 +249,12 @@ export interface ColorbarBand {
   readonly above: boolean
   /**
    * Width of its title without qualifiers: in a plot of fixed aspect the band stands only where that
-   * fits. In a fitted frame (fitFrame), of the title that stands.
+   * fits. In a fitted frame (fitFrame), of the title that stands; 0 for none, the band then without its title line.
    */
   readonly title: number
   /** Width of its title whole. */
   readonly titleWhole: number
 }
-
 
 /** A band's names as drawn at a cut, content px. A cut ends on a whole word, so a name may be well short of it. */
 export interface DrawnNames {
@@ -343,18 +343,20 @@ const TITLE_CLEAR = TEXT_SIZE / 2
 
 /** What place needs to know, filled by decide from the input alone. Lengths in content px. */
 export interface FrameLayout {
-  /** Width of LEFT's labels and title, before the gap to the data; 0 for no left band. */
+  /** Width of LEFT's labels, before the gap to the data; 0 for no left band. Row names bring their title's room (rowsRoom). */
   readonly left: number
   /**
-   * Length of the turned title shown at LEFT's outer edge; 0 for none. Set by fitTitles from
-   * titles.left, never by a kit. Row names bring their own (rows.title).
+   * Runs of the axis titles shown, content px, 0 for none: the turned one at LEFT's outer edge and
+   * the one under BOTTOM's labels. Each holds its line beside its band only while it stands. Set by
+   * fitFrame from `titles`, never by a kit.
    */
   readonly leftTitle: number
-  /** The titles of the bottom axis, the left axis and the colour bar, whole; '' for none. */
+  readonly bottomTitle: number
+  /** The runs of the bottom and the left axis title (axisTitle). The colour bar's title is its band's. */
   readonly titles: FrameTitles
   /** Depth of the header for turned names; 0 for none. */
   readonly top: number
-  /** Height of BOTTOM; 0 for none. */
+  /** Height of BOTTOM's labels or names, without the title; 0 for none. */
   readonly bottom: number
   /** How far labels reach past DATA's left and right edges (end tick labels, turned names). */
   readonly spillLeft: number
@@ -392,33 +394,56 @@ export interface FrameLayout {
   readonly legend: LegendBand | null
 }
 
-export interface FrameTitles {
-  readonly bottom: string
-  readonly left: string
-  readonly colorbar: string
+/** An axis title's run whole and without its qualifiers, content px; 0 and 0 for none. */
+export interface TitleRuns {
+  readonly whole: number
+  readonly bare: number
 }
+
+export interface FrameTitles {
+  readonly bottom: TitleRuns
+  readonly left: TitleRuns
+}
+
+const NO_TITLE: TitleRuns = { whole: 0, bare: 0 }
+/** The line an axis title takes beside its band, with its gap to the labels. */
+const TITLE_ROOM = AXIS_TITLE_GAP + TITLE_LINE
+/** LEFT's width with the title shown, and BOTTOM's height, before the gap to the data, content px. */
+const leftBand = (f: FrameLayout): number => f.left + (f.leftTitle > 0 ? TITLE_ROOM : 0)
+const bottomBand = (f: FrameLayout): number => f.bottom + (f.bottomTitle > 0 ? TITLE_ROOM : 0)
 
 /** A layout with nothing but the pads: the start of a kit's own. */
 export const BARE_FRAME: FrameLayout = {
-  left: 0, leftTitle: 0, top: 0, bottom: 0, spillLeft: 0, spillRight: 0, aspect: 0, stretchWide: 1, stretchTall: 1, textWidth: 0, textHeight: 0, maxDataWidth: 0, maxDataHeight: 0, minDataWidth: 0, minDataHeight: 0,
-  rows: null, columns: null, colorbar: null, legend: null, titles: { bottom: '', left: '', colorbar: '' },
+  left: 0, leftTitle: 0, bottomTitle: 0, top: 0, bottom: 0, spillLeft: 0, spillRight: 0, aspect: 0, stretchWide: 1, stretchTall: 1, textWidth: 0, textHeight: 0, maxDataWidth: 0, maxDataHeight: 0, minDataWidth: 0, minDataHeight: 0,
+  rows: null, columns: null, colorbar: null, legend: null, titles: { bottom: NO_TITLE, left: NO_TITLE },
 }
 
 /**
- * The room of each title at a size, content px, from the frame's boxes there: the bottom axis's,
- * centred on DATA, as wide as twice its centre's distance to the nearer side pad; the colour bar's,
- * its width within the side pads; the turned left title from the top pad down to the legend, or to
- * the bottom pad.
+ * `f` with each axis title in the form that fits its room at a size: whole, else without its
+ * qualifiers, else none (a cut title would cut its unit). The turned left title's room runs from the
+ * top pad down to the legend, or to the bottom pad, read with the bottom title held whole; the bottom
+ * title's is centred on DATA, as wide as twice its centre's distance to the nearer side pad, read
+ * beside the left title as it stands and the row names at their reserve. A title given up gives its
+ * line to DATA, so the group stays centred on what is drawn.
  */
-export function titleRooms(f: FrameLayout, boxes: Float32Array, width: number, height: number): FrameRooms {
-  const centred = (box: number): number => {
-    const cx = boxes[box * BOX_STRIDE] + boxes[box * BOX_STRIDE + 2] / 2
-    return 2 * Math.min(cx - PAD_SIDE, width - PAD_SIDE - cx)
+function fitTitles(f: FrameLayout, width: number, height: number): FrameLayout {
+  const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
+  const channels = new Float32Array(KIT_CHANNEL)
+  const placed = (l: FrameLayout): FrameLayout => {
+    const fit = bandsAt(l, width, height)
+    placeFrame({ frame: fit }, width, height, 1, boxes, channels)
+    return fit
   }
-  const start = f.legend === null ? height - PAD_BOTTOM : boxes[BOX.LEGEND * BOX_STRIDE + 1]
-  return { bottom: centred(BOX.BOTTOM), left: start - PAD_TOP, colorbar: width - 2 * PAD_SIDE }
+  const shown = (t: TitleRuns, room: number): number => (t.whole <= room ? t.whole : t.bare <= room ? t.bare : 0)
+  const held = placed({ ...f, leftTitle: f.titles.left.whole, bottomTitle: f.titles.bottom.whole })
+  const start = held.legend === null ? height - PAD_BOTTOM : boxValue(boxes, BOX.LEGEND, 1)
+  const leftTitle = shown(f.titles.left, start - PAD_TOP)
+  // Beside row names at their reserve, not at the cut they stand at: names that give way never bring the title.
+  const beside = placed({ ...f, leftTitle, bottomTitle: f.titles.bottom.whole })
+  placeFrame({ frame: { ...beside, rows: f.rows, left: f.left } }, width, height, 1, boxes, channels)
+  const cx = boxValue(boxes, BOX.BOTTOM, 0) + boxValue(boxes, BOX.BOTTOM, 2) / 2
+  return { ...f, leftTitle, bottomTitle: shown(f.titles.bottom, 2 * Math.min(cx - PAD_SIDE, width - PAD_SIDE - cx)) }
 }
-export type FrameRooms = { readonly [K in keyof FrameTitles]: number }
 
 /**
  * How far the bar's centre stands right of the plot's centre, content px: the group of its end
@@ -433,11 +458,21 @@ export function colorbarShift(cb: ColorbarBand): number {
 
 /** Height of the categorical legend at a width, content px: the rows of the column count that fits there, as many as stand whole in `room`. */
 export function legendHeightAt(band: LegendBand, width: number, room: number): number {
+  let h = 0
+  for (const rows of legendRowsAt(band, width)) if (rows <= room) h = rows
+  return h
+}
+
+/** The heights of each count of whole rows of the column count that fits a width, ascending. */
+function legendRowsAt(band: LegendBand, width: number): Float64Array {
   let at = 0
   while (at < band.dropAt.length && band.dropAt[at] <= width) at++
-  let h = 0
-  for (const rows of band.rows[at]) if (rows <= room) h = rows
-  return h
+  return band.rows[at]
+}
+
+/** `l` with a fitted legend of a height, none at 0. */
+function withLegend(l: FrameLayout, height: number): FrameLayout {
+  return { ...l, legend: height > 0 ? { height, dropAt: NO_DROPS, rows: [] } : null }
 }
 
 function setBox(boxes: Float32Array, b: number, x: number, y: number, w: number, h: number): void {
@@ -473,8 +508,9 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
 
   // The horizontal bands: LEFT with its gap, or the labels reaching past DATA's left, whichever is
   // wider, and those reaching past its right; at most SIDE_SHARE of the width together.
-  const leftGap = f.left > 0 ? nameGap : 0
-  const leftWhole = Math.max(f.left * cs + leftGap, f.spillLeft * cs)
+  const left = leftBand(f)
+  const leftGap = left > 0 ? nameGap : 0
+  const leftWhole = Math.max(left * cs + leftGap, f.spillLeft * cs)
   const sides = leftWhole + f.spillRight * cs
   const share = sides > SIDE_SHARE * width ? (SIDE_SHARE * width) / sides : 1
   const leftW = leftWhole * share
@@ -483,8 +519,8 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   // colour bar with its gap, the legend's rows under LEGEND_SHARE with its gap.
   const cols = f.columns
   const topH = Math.min(f.top * cs, SIDE_SHARE * height)
-  const bottomH = cols !== null && cols.side === 'bottom' ? Math.min(f.bottom * cs, SIDE_SHARE * height) : f.bottom * cs
-  const colorbarH = f.colorbar === null ? 0 : COLORBAR_BAND * cs + gap
+  const bottomH = cols !== null && cols.side === 'bottom' ? Math.min(bottomBand(f) * cs, SIDE_SHARE * height) : bottomBand(f) * cs
+  const colorbarH = f.colorbar === null ? 0 : keyBand(f.colorbar) * cs + gap
   const legendH = f.legend === null ? 0 : Math.min(f.legend.height * cs, LEGEND_SHARE * height)
   const belowH = bottomH + colorbarH + (f.legend === null ? 0 : legendH + gap)
 
@@ -515,8 +551,8 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
   setBox(boxes, BOX.UNIT, dx, dy, dw, dh)
   // LEFT: what holds DATA off its left, less the gap, NAME_EDGE beyond DATA above and below so
   // the first and last row's name keeps its ascenders. Without a left band, DATA's left edge.
-  const edge = f.left > 0 ? NAME_EDGE * cs : 0
-  const leftX = f.left === 0 ? dx : dx - inkW
+  const edge = left > 0 ? NAME_EDGE * cs : 0
+  const leftX = left === 0 ? dx : dx - inkW
   setBox(boxes, BOX.LEFT, leftX, dy - edge, Math.max(dx - leftGap * share - leftX, 0), dh + 2 * edge)
   const topY = dy - inkT
   setBox(boxes, BOX.TOP, dx, topY, dw, inkT)
@@ -569,11 +605,17 @@ export function placeFrame(d: { readonly frame: FrameLayout }, width: number, he
 }
 
 /**
- * The frame that stands at a size (content px, decide's stepped size): `f` with the bands that do
- * not fit dropped whole and column names in the form that stands (fitBands; over an aspect-held
- * DATA the names and the key of the best score, bestFrame). Between two sizes the board morphs the boxes.
+ * The frame that stands at a size (content px, decide's stepped size): `f` with its axis titles in
+ * the form that fits (fitTitles), the bands that do not fit dropped whole, a title with its band,
+ * and column names in the form that stands (fitBands; over an aspect-held DATA the names and the key
+ * of the best score, bestFrame). Between two sizes the board morphs the boxes.
  */
 export function fitFrame(f: FrameLayout, width: number, height: number): FrameLayout {
+  return bandsAt(fitTitles(f, width, height), width, height)
+}
+
+/** `f` with its bands and column names as they stand at a size, its titles as given. */
+function bandsAt(f: FrameLayout, width: number, height: number): FrameLayout {
   const fit = fitBands(f, width, height)
   const cols = fit.columns
   if (f.aspect > 0 || cols === null || cols.name === 0 || (cols.side === 'top' ? fit.top : fit.bottom) === 0) return fit
@@ -626,12 +668,14 @@ function columnForm(f: FrameLayout, cols: NamesBand, cutOf: (form: number) => nu
 
 /**
  * `f` with the bands that do not fit at a size dropped whole, each judged with the bands of names at
- * their names' reserve. Under DATA's least height the legend goes first, then the colour bar, BOTTOM
- * and TOP, the outermost first; under its least width LEFT and the labels reaching past DATA's sides
- * go together. Over an aspect-held DATA with names the key and the names stand as bestFrame weighs
- * them; without names the colour bar stands on a plot at least COLORBAR_FROM times its band, the axis
- * bands never without it. The legend takes the height of the rows decideLegend shows at this width, so
- * DATA has what the rows left out would take.
+ * their names' reserve, and DATA's least size never under LEAST_DATA. Under DATA's least height the
+ * bottom title goes first, under its least width the left title; then the legend gives up rows, the
+ * whole legend only where not one row leaves DATA its least height; then the colour bar, BOTTOM and
+ * TOP, the outermost first; under its least width LEFT and the labels reaching past DATA's sides go
+ * together. Over an aspect-held DATA with names the key and the names stand as bestFrame weighs them;
+ * without names the colour bar stands on a plot at least COLORBAR_FROM times its band, the axis bands
+ * never without it. The legend takes the height of the rows decideLegend shows at this width (within
+ * LEGEND_SHARE of the height), so DATA has what the rows left out would take.
  */
 function fitBands(f: FrameLayout, width: number, height: number): FrameLayout {
   const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
@@ -640,30 +684,82 @@ function fitBands(f: FrameLayout, width: number, height: number): FrameLayout {
     placeFrame({ frame: layout }, width, height, 1, boxes, channels)
     return boxValue(boxes, BOX.DATA, k)
   }
-  const legendH = f.legend === null ? 0 : legendHeightAt(f.legend, width - 2 * PAD_SIDE, LEGEND_SHARE * height)
+  const legendW = width - 2 * PAD_SIDE
+  const legendRoom = LEGEND_SHARE * height
   const cb = f.colorbar
   // The key's title stands whole wherever the plot is wide enough for it, so growth never takes a word of it.
   const titled = cb !== null && cb.titleWhole <= width - 2 * PAD_SIDE ? { ...cb, title: cb.titleWhole } : cb
-  let fit = { ...f, colorbar: titled, legend: legendH > 0 ? { height: legendH, dropAt: NO_DROPS, rows: [] } : null }
-  if (f.aspect > 0 && (f.rows !== null || f.columns !== null)) return shownRows(bestFrame(fit, width, height), width, height)
+  let fit = withLegend({ ...f, colorbar: titled }, f.legend === null ? 0 : legendHeightAt(f.legend, legendW, legendRoom))
+  // DATA's least size: the kit's, and never less than LEAST_DATA, so no band takes DATA's last pixel.
+  const least = Math.max(f.minDataHeight, LEAST_DATA)
+  const leastW = Math.max(f.minDataWidth, LEAST_DATA)
+  const rows = f.legend === null ? NO_DROPS : legendRowsAt(f.legend, legendW).filter(h => h <= legendRoom)
+  // The legend takes the most whole rows that leave DATA its least height, none where not one does:
+  // a taller plot only adds rows, so the legend never comes and goes as the plot grows.
+  const legendRows = (l: FrameLayout): FrameLayout => {
+    let h = 0
+    for (const at of rows) if (data(withLegend(l, at), 3) >= least) h = at
+    return withLegend(l, h)
+  }
+  if (f.aspect > 0 && (f.rows !== null || f.columns !== null)) return shownRows(bestFrame(legendRows(fit), width, height), width, height)
   // In a plot of fixed aspect the key stands with its unit only: where its title fits, never bare.
   if (f.aspect > 0 && cb !== null && (height < COLORBAR_FROM * keyHeight(cb) || cb.title > width - 2 * PAD_SIDE)) fit = { ...fit, colorbar: null }
-  const least = f.minDataHeight
-  if (least > 0 && fit.legend !== null && data(fit, 3) < least) fit = { ...fit, legend: null }
-  if (f.aspect === 0 && least > 0 && fit.colorbar !== null && data(fit, 3) < least) fit = { ...fit, colorbar: null }
-  const bare = { ...fit, top: 0, bottom: 0, left: 0, leftTitle: 0, spillLeft: 0, spillRight: 0 }
+  // Elsewhere a key whose title does not fit even without its qualifiers stands without it.
+  if (fit.colorbar !== null && fit.colorbar.title > width - 2 * PAD_SIDE) fit = { ...fit, colorbar: { ...fit.colorbar, title: 0 } }
+  // The axis titles give way first, to the legend's first row: a title only names labels.
+  if (fit.bottomTitle > 0 && data(withLegend(fit, rows.length > 0 ? rows[0] : 0), 3) < least) fit = { ...fit, bottomTitle: 0 }
+  // Beside a free DATA a title stands where its line costs DATA at most 1 - TITLE_KEEP of its side: a
+  // smaller plot gives it up first and never takes it back. Over an aspect-held DATA the titles come
+  // and go with the axis bands, in one step (below).
+  if (f.aspect === 0 && fit.bottomTitle > 0 && data(fit, 3) < TITLE_KEEP * data({ ...fit, bottomTitle: 0 }, 3)) fit = { ...fit, bottomTitle: 0 }
+  if (f.aspect === 0 && fit.leftTitle > 0 && data(fit, 2) < TITLE_KEEP * data({ ...fit, leftTitle: 0 }, 2)) fit = { ...fit, leftTitle: 0 }
+  if (fit.leftTitle > 0 && data(fit, 2) < leastW) fit = { ...fit, leftTitle: 0 }
+  fit = legendRows(fit)
+  if (f.aspect === 0 && fit.colorbar !== null && data(fit, 3) < least) fit = { ...fit, colorbar: null }
+  const bare = { ...fit, top: 0, bottom: 0, left: 0, leftTitle: 0, bottomTitle: 0, spillLeft: 0, spillRight: 0 }
   if (f.aspect > 0) {
     if (cb !== null && fit.colorbar === null) return bare
-    // Without names the axis bands stand whole, or go together under DATA's least size.
-    return data(fit, 2) >= f.minDataWidth && data(fit, 3) >= least && !squeezed(fit, width, height) ? fit : bare
+    // Without names the axis bands stand whole, or go together under DATA's least size; their titles
+    // stand together on them where both fit, so a title that comes never takes the axes away.
+    const stands = (l: FrameLayout): boolean => data(l, 2) >= leastW && data(l, 3) >= least && !squeezed(l, width, height)
+    const untitled = { ...fit, leftTitle: 0, bottomTitle: 0 }
+    const whole = (f.titles.bottom.whole === 0 || fit.bottomTitle > 0) && (f.titles.left.whole === 0 || fit.leftTitle > 0)
+    return whole && stands(fit) ? fit : stands(untitled) ? untitled : bare
   }
-  if (least > 0 && fit.bottom > 0 && data(fit, 3) < least) fit = { ...fit, bottom: 0 }
-  if (least > 0 && fit.top > 0 && data(fit, 3) < least) fit = { ...fit, top: 0 }
-  if (f.minDataWidth > 0 && horizontalBands(fit) && data(fit, 2) < f.minDataWidth) fit = { ...fit, left: bare.left, leftTitle: 0, spillLeft: 0, spillRight: 0 }
-  return fit
+  if (fit.bottom > 0 && data(fit, 3) < least) fit = { ...fit, bottom: 0, bottomTitle: 0 }
+  if (fit.top > 0 && data(fit, 3) < least) fit = { ...fit, top: 0 }
+  if (horizontalBands(fit) && data(fit, 2) < leastW) fit = { ...fit, left: bare.left, leftTitle: 0, spillLeft: 0, spillRight: 0 }
+  return fit.rows === null ? fit : shownRows(freeRows(fit, width, height, leastW), width, height)
+}
+
+/**
+ * Row names beside a free DATA at the longest of their cuts (cutsOf, the whole run the last) whose
+ * band is not squeezed (SIDE_SHARE of the plot's width, as over a matrix), tells something at the rows' pitch and leaves
+ * DATA its least width; else none, their title standing alone so the rows are still named. A
+ * narrower plot only shortens them, so they never come back as it shrinks.
+ */
+function freeRows(f: FrameLayout, width: number, height: number, leastW: number): FrameLayout {
+  const rows = f.rows
+  if (rows === null) return f
+  const boxes = new Float32Array(BOX_LIMIT * BOX_STRIDE)
+  const channels = new Float32Array(KIT_CHANNEL)
+  const at = (r: NamesBand): FrameLayout => ({ ...f, rows: r, left: rowsRoom(r) })
+  let best = at(namesAt(rows, 0, false, rows.form, rows.title > 0))
+  for (const cut of cutsOf(rows)) {
+    const l = at(namesAt(rows, cut, false))
+    if (squeezed(l, width, height)) break
+    placeFrame({ frame: l }, width, height, 1, boxes, channels)
+    if (boxValue(boxes, BOX.DATA, 2) < leastW || toldOf(l.rows ?? rows, boxValue(boxes, BOX.DATA, 3) * rows.share) === 0) continue
+    best = l
+  }
+  return best
 }
 
 const NO_DROPS = new Float64Array(0)
+/** The least share of DATA's side an axis title leaves it (fitBands). */
+const TITLE_KEEP = 0.85
+/** The least side of DATA any band leaves it, content px, where the kit sets no larger least size. */
+const LEAST_DATA = 1
 /** How far from the room held for the names to the names as drawn the group is centred (placeFrame), 0 to 1. */
 const INK_SHARE = 0.6
 /** The most the group stands off the centre of what is drawn, a share of the plot's side. */
@@ -941,7 +1037,12 @@ function shownRows(l: FrameLayout, width: number, height: number): FrameLayout {
 
 /** The height the gradient band takes with its gap to the data, 0 without one. */
 function keyHeight(cb: ColorbarBand | null): number {
-  return cb === null ? 0 : COLORBAR_BAND + LEGEND_GAP
+  return cb === null ? 0 : keyBand(cb) + LEGEND_GAP
+}
+
+/** The gradient band's height without its gap: the bar's line, and the title's under it where one stands. */
+function keyBand(cb: ColorbarBand): number {
+  return cb.title > 0 ? COLORBAR_BAND : TEXT_SIZE
 }
 
 /** Whether two bands name the same items, in order (a square matrix's rows and columns). */
@@ -974,38 +1075,42 @@ export function frameBoxes(f: FrameLayout, width: number, height: number, channe
 }
 
 /**
- * The colour bar and the value axes' rules shown where their bands stand, and the bands fitFrame
- * dropped from `whole` faded out:
- * the legend; the colour bar's title;
- * BOTTOM's axis or names and the bottom title; TOP's names; the left axis or names and the left
- * title with the horizontal bands. The axis slots hold names or values alike (FADE.X for TOP or
- * BOTTOM, FADE.Y for LEFT).
+ * The colour bar and the value axes' rules shown where their bands stand, the bands fitFrame
+ * dropped from `whole` faded out (the legend; BOTTOM's axis or names; TOP's names; the left axis or
+ * names with the horizontal bands), and the two fades of each title, whole or without its
+ * qualifiers, as `fit` shows it; the colour bar's as its band's title fits the plot's `width`. The
+ * axis slots hold names or values alike (FADE.X for TOP or BOTTOM, FADE.Y for LEFT).
  */
-export function giveWay(whole: FrameLayout, fit: FrameLayout, fades: Float32Array): void {
+export function giveWay(whole: FrameLayout, fit: FrameLayout, fades: Float32Array, width: number): void {
   const off = (from: number, count: number) => fades.fill(0, from, from + count)
   if (fit.legend === null) off(FADE.LEGEND, FADE.PLACEHOLDER - FADE.LEGEND)
   fades[FADE.COLORBAR] = fit.colorbar === null ? 0 : 1
   fades[FADE.AXIS_BOTTOM] = fit.bottom > 0 ? 1 : 0
   fades[FADE.AXIS_LEFT] = fit.left > 0 ? 1 : 0
-  if (fit.colorbar === null) off(FADE.TITLE_COLORBAR, 2)
   const xOnTop = whole.columns !== null && whole.columns.side === 'top'
-  if (whole.bottom > 0 && fit.bottom === 0) off(FADE.TITLE_BOTTOM, 2)
   if (xOnTop ? whole.top > 0 && fit.top === 0 : whole.bottom > 0 && fit.bottom === 0) off(FADE.X, FADE.Y - FADE.X)
-  if (horizontalBands(whole) && !horizontalBands(fit)) {
-    off(FADE.Y, FADE.LEGEND - FADE.Y)
-    off(FADE.TITLE_LEFT, 2)
+  if (horizontalBands(whole) && !horizontalBands(fit)) off(FADE.Y, FADE.LEGEND - FADE.Y)
+  const title = (fade0: number, isWhole: boolean, isBare: boolean) => {
+    fades[fade0] = isWhole ? 1 : 0
+    fades[fade0 + 1] = isBare ? 1 : 0
   }
+  title(FADE.TITLE_BOTTOM, fit.bottomTitle > 0 && fit.bottomTitle === whole.titles.bottom.whole, fit.bottomTitle > 0 && fit.bottomTitle !== whole.titles.bottom.whole)
+  title(FADE.TITLE_LEFT, fit.leftTitle > 0 && fit.leftTitle === whole.titles.left.whole, fit.leftTitle > 0 && fit.leftTitle !== whole.titles.left.whole)
+  const cb = whole.colorbar
+  const room = width - 2 * PAD_SIDE
+  const cbWhole = cb !== null && fit.colorbar !== null && cb.titleWhole <= room
+  title(FADE.TITLE_COLORBAR, cbWhole, cb !== null && fit.colorbar !== null && !cbWhole && cb.title <= room)
 }
 
 /** Whether placeFrame would shrink a band at this size: the sides past SIDE_SHARE of the width, column names past it of the height. */
 function squeezed(f: FrameLayout, width: number, height: number): boolean {
-  const left = Math.max(f.left > 0 ? f.left + TICK_LABEL_GAP : 0, f.spillLeft)
+  const left = Math.max(leftBand(f) > 0 ? leftBand(f) + TICK_LABEL_GAP : 0, f.spillLeft)
   const cols = f.columns
   return left + f.spillRight > SIDE_SHARE * width || f.top > SIDE_SHARE * height || (cols !== null && cols.side === 'bottom' && f.bottom > SIDE_SHARE * height)
 }
 
 function horizontalBands(f: FrameLayout): boolean {
-  return f.left > 0 || f.spillLeft > 0 || f.spillRight > 0
+  return leftBand(f) > 0 || f.spillLeft > 0 || f.spillRight > 0
 }
 
 /** The fit guard: DATA (or a kit's box inside it) narrower than minWidth or lower than minHeight, content px. */

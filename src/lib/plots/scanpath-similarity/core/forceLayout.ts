@@ -91,7 +91,9 @@ function findComponents(n: number, links: ScangraphData['links']): Int32Array {
  * Key design:
  * - No post-hoc rescaling. The simulation itself is aware of the canvas
  *   boundaries and uses wall repulsion forces so nodes naturally spread
- *   to fill the space (including corners).
+ *   to fill the space (including corners). Afterwards the drawing is only
+ *   shifted, so the extent of its nodes is centred on the content area: a
+ *   force layout's place means nothing, its distances everything.
  * - Connected-component detection gives cross-component repulsion so
  *   natural groups separate visually.
  * - Deterministic seeded PRNG for consistent results across runs.
@@ -273,5 +275,22 @@ export function computeForceLayout(
     }
   }
 
+  // The extent within the bounds stays within them when centred on them.
+  let loX = Infinity
+  let hiX = -Infinity
+  let loY = Infinity
+  let hiY = -Infinity
+  for (const node of nodes) {
+    loX = Math.min(loX, node.x)
+    hiX = Math.max(hiX, node.x)
+    loY = Math.min(loY, node.y)
+    hiY = Math.max(hiY, node.y)
+  }
+  const shiftX = cx - (loX + hiX) / 2
+  const shiftY = cy - (loY + hiY) / 2
+  for (const node of nodes) {
+    node.x += shiftX
+    node.y += shiftY
+  }
   return { nodes, links }
 }

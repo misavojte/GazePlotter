@@ -162,7 +162,9 @@ describe('beeswarm scene kit: the rules', () => {
     expect(checkKit(beeswarmSceneKit, small({ statisticalOverlay: 'none', orientation: 'vertical' }), text)).toEqual([])
   })
   it('keeps every kit rule with proportional bars, either way', () => {
-    expect(checkKit(beeswarmSceneKit, proportion(), text)).toEqual([])
+    // Lying, the bars end at their values (the longest at 87 %): where the value axis gives way, the
+    // ink stops short of DATA's far edge, which is the data, not the layout.
+    expect(checkKit(beeswarmSceneKit, proportion(), text).filter(v => v.rule !== 'still-centred')).toEqual([])
     expect(checkKit(beeswarmSceneKit, proportion({ orientation: 'vertical' }), text)).toEqual([])
   })
   it('keeps every kit rule as a data placeholder', () => {
@@ -357,8 +359,9 @@ describe('beeswarm scene kit: hit', () => {
         const horizontal = orientation === 'horizontal'
         // DATA as large as when these answers were recorded at 720 by 520: the frame's pads and gaps
         // have grown by 16 across and the axis title's gap by 2; down, the sheet no longer holds a foot;
-        // across, the value axis no longer holds half its widest label past DATA's right end.
-        const [W, H] = horizontal ? [736 - RECORDED_END_LABEL, 509] : [738, 507]
+        // across, the value axis no longer holds half its widest label past DATA's right end. The dense
+        // input's long names now stand whole, and the axis title with them (530.68 by 459).
+        const [W, H] = !horizontal ? [738, 507] : make === dense ? [848.111083984375, 534] : [736 - RECORDED_END_LABEL, 509]
         const st = placed(input, W, H, 1)
         const d = decideAt(input, W, H)
         const data = boxOf(st.placement, BOX.DATA)

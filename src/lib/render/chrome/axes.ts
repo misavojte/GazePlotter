@@ -15,7 +15,7 @@ import type { Typesetter } from '../font'
 import { ticksPerUnitFor } from '../kit'
 import { NONE8, PLACE_CHANNELS, ROLE, TIME_TICKS_PER_MS, type SceneBuilder } from '../scene'
 import { withoutQualifiers } from '$lib/plots/shared/labels'
-import { BOX, CHANNEL, FADE, frameBoxes, titleRooms, type FrameLayout } from './frame'
+import { BOX, CHANNEL, FADE, type TitleRuns } from './frame'
 import { AXIS_TITLE_GAP, FACE, INK, JOIN_TICK, TEXT_SIZE, TICK_LABEL_GAP, TICK_LENGTH, TITLE_LINE, ascent, capHeight, formatNumber } from './tokens'
 
 /** Levels of the tick ladder emitted at most, and fade channels an axis takes. */
@@ -156,14 +156,36 @@ function levelFits(spec: AxisSpec, k: number, length: number, text: Typesetter):
 }
 
 /**
- * Room the axis takes beside DATA, content px: the height of BOTTOM, or the width of LEFT's labels
- * and title. From the input alone (every candidate level over the extent), so a decision never
- * changes it.
+ * Room the axis's labels take beside DATA, content px: the height of BOTTOM, or the width of LEFT.
+ * From the input alone (every candidate level over the extent), so a decision never changes it.
+ * Its title's room is the frame's, held only while the title stands (layout.titles, axisTitle).
  */
 export function axisReserve(spec: AxisSpec, text: Typesetter): number {
-  const title = spec.title === '' ? 0 : AXIS_TITLE_GAP + TITLE_LINE
-  if (spec.side === 'bottom') return TICK_LABEL_GAP + TEXT_SIZE + title
-  return widestLabel(spec, text) + title
+  return spec.side === 'bottom' ? TICK_LABEL_GAP + TEXT_SIZE : widestLabel(spec, text)
+}
+
+/**
+ * Width of the labels a decided left axis shows at rest, content px: LEFT's room at the decision's
+ * size, so a level only a taller plot shows holds none and the group is centred on what is drawn.
+ * axisReserve, every level's, is what decide measures DATA with before the axis is decided.
+ */
+export function labelsReserve(spec: AxisSpec, d: AxisDecision, text: Typesetter): number {
+  let widest = 0
+  const label = (v: number, step: number) => {
+    widest = Math.max(widest, text.measure(formatTick(v, step, spec.format), FACE.REGULAR) * TEXT_SIZE)
+  }
+  for (let l = 0; l < d.shown; l++) {
+    const step = ladderStep(d.rungs[l])
+    for (const v of rungTicks(d.from, d.to, d.rungs[l], l === 0)) if (!spec.first || v >= d.crowd) label(v, step)
+  }
+  if (!Number.isNaN(d.far)) label(d.far, ladderStep(d.rungs[0] - 1))
+  if (spec.first) label(spec.lo, 1)
+  return widest
+}
+
+/** An axis title's runs whole and without its qualifiers, for layout.titles; '' for none. */
+export function axisTitle(text: Typesetter, title: string): TitleRuns {
+  return { whole: titleRun(text, title), bare: titleRun(text, withoutQualifiers(title)) }
 }
 
 /**
@@ -347,30 +369,8 @@ export function emitGrid(b: SceneBuilder, spec: AxisSpec, d: AxisDecision, fade0
 }
 
 /**
- * Picks the form of each of the frame's titles at the stepped size: whole where it fits its room
- * (titleRooms), else without its qualifiers where that fits, else none; writes the two fades of each (FADE.TITLE_*).
- * Returns the layout with leftTitle the run of the left title shown. defineSceneKit calls it after
- * the kit's decide; a kit of its own calls it in decide.
- */
-export function fitTitles(f: FrameLayout, width: number, height: number, text: Typesetter, fades: Float32Array): FrameLayout {
-  const rooms = titleRooms(f, frameBoxes(f, width, height), width, height)
-  const pick = (title: string, room: number, fade0: number): string => {
-    const bare = withoutQualifiers(title)
-    const whole = titleRun(text, title) <= room
-    // A cut title would cut its unit: shown whole, or bare, or not at all.
-    const shown = whole ? title : titleRun(text, bare) <= room ? bare : ''
-    fades[fade0] = whole ? 1 : 0
-    fades[fade0 + 1] = !whole && shown !== '' ? 1 : 0
-    return shown
-  }
-  pick(f.titles.bottom, rooms.bottom, FADE.TITLE_BOTTOM)
-  pick(f.titles.colorbar, rooms.colorbar, FADE.TITLE_COLORBAR)
-  return { ...f, leftTitle: titleRun(text, pick(f.titles.left, rooms.left, FADE.TITLE_LEFT)) }
-}
-
-/**
  * The title of the frame's bottom or left axis (layout.titles), whole and without its qualifiers,
- * each under its fade (fitTitles), so the form that fits shows.
+ * each under its fade (fitFrame, giveWay), so the form that fits shows.
  */
 export function emitTitle(b: SceneBuilder, side: 'bottom' | 'left', title: string): void {
   if (title === '') return

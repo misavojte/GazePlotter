@@ -156,15 +156,19 @@ function measure(spec: LegendSpec, text: Typesetter): Measured {
   const under = Math.max(baseline + descent(text, FACE.REGULAR) * TEXT_SIZE - SWATCH_SIZE, 0)
   const heights = (columns: number) => rowTops(spec, columns, over).map(top => top + ROW_HEIGHT + under)
   const at: number[] = []
-  const rows = [heights(1)]
+  const layouts = [1]
   for (let k = 2; k <= widest; k++) {
     if (rowsAt(spec, k) < rowsAt(spec, k - 1)) {
       at.push(gutter + k * column - ITEM_SPACING)
-      rows.push(heights(k))
+      layouts.push(k)
     }
   }
-  const band: LegendBand = { height: rows[0].at(-1) ?? 0, dropAt: Float64Array.from(at), rows }
-  const result = { band, gutter, column, widest, over, under, flows: new Map<number, Flow>() }
+  const flows = new Map<number, Flow>()
+  const whole = layouts.map(heights)
+  const sized = { band: { height: whole[0].at(-1) ?? 0, dropAt: Float64Array.from(at), rows: whole }, gutter, column, widest, over, under, flows }
+  // A count of rows that holds the count of those left out alone shows nothing (decideLegend): it is no height to give the legend.
+  const rows = whole.map((heights, j) => heights.filter((_, r) => shownAt(spec, sized, flowOf(spec, sized, layouts[j]), layouts[j], r + 1, text) > 0))
+  const result = { ...sized, band: { ...sized.band, rows } }
   measured.set(spec, result)
   return result
 }

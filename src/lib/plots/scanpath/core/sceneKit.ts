@@ -291,7 +291,6 @@ function decideScanpath(input: ScanpathInput, frame: DecideFrame): ScanpathDecis
     ...BARE_FRAME,
     aspect: p.stage.aspect,
     colorbar: p.colorbar === null ? null : decideColorbar(p.colorbar, frame.text),
-    titles: { ...BARE_FRAME.titles, colorbar: p.colorbar?.title ?? '' },
   }
   const boxes = frameBoxes(layout, frame.width, frame.height)
   const viewW = boxValue(boxes, BOX.DATA, 2)
